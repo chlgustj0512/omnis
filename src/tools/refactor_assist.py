@@ -265,6 +265,28 @@ def review_selection(request, catalog, views, result):
     return dict(source="\n".join(source), mentionsElsewhere=others)
 
 
+def review_question(intent, catalog):
+    """Make a follow-up possible using only names already returned by list."""
+    clash = set(intent["take"]) & set(intent["keep"])
+    clash.update(set(intent["owners"]) & set(intent["excluded"]))
+    if clash:
+        print("옮길 것과 남길 것에 모두 들어간 항목  " + describe(sorted(clash)))
+        print("같은 항목이 두 뜻으로 쓰였다면 남길 계산을 별도 문장으로 구체화해 주세요.")
+    rows = [f for f in catalog if f["bindings"] or f["target"] in intent["owners"]]
+    if rows:
+        print("다시 요청할 때 쓸 수 있는 현재 코드의 이름")
+        for row in rows[:6]:
+            names = ", ".join(row["bindings"][:8]) + (" …" if len(row["bindings"]) > 8 else "")
+            print("  " + row["target"] + ("  ·  " + names if names else ""))
+    if len(rows) != len(catalog) or len(rows) > 6 or any(len(r["bindings"]) > 8 for r in rows):
+        print("함수와 내부 값 전체는 explore로 확인할 수 있습니다.")
+
+
+def describe(items):
+    keywords = {"@loop": "반복문", "@if": "조건문", "@propagate": "실패 전파", "@return": "반환문"}
+    return ", ".join(keywords.get(k, k) for k in items)
+
+
 def preview(a, reporter):
     session = Session(a.target, a.new_name, guard=a.guard)
     tool = [sys.executable, "-B", "-X", "utf8", Path(__file__).with_name("refactor.py"),
@@ -313,6 +335,8 @@ def preview(a, reporter):
         return
     if result["status"] == "ask":
         print("확인 필요  " + result["question"])
+        if session.intent and "question" in session.intent:
+            review_question(session.intent, catalog)
     elif result["status"] == "budget":
         print("응답 한도 안에 검증 가능한 제안을 만들지 못했습니다.")
     else:

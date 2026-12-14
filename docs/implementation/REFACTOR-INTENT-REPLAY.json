@@ -1,0 +1,562 @@
+{
+  "replay": [
+    {
+      "session": 1,
+      "target": "냉동보관",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 2,
+      "target": "냉동보관",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 3,
+      "target": "냉동보관",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 4,
+      "target": "냉동보관",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 5,
+      "target": "예보",
+      "span": "1-4-1-1-1-1..1-4-1-1-1-2",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 6,
+      "target": "예보",
+      "span": "1-4-1-1-1-1..1-4-1-1-1-3",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 7,
+      "target": "예보",
+      "span": "1-4-1-1-1-1..1-4-1-1-1-3",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 8,
+      "target": "예보",
+      "span": "1-4-1-1-1-1..1-4-1-1-1-2",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 9,
+      "target": "두채널",
+      "span": "1-4..1-6",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 10,
+      "target": "두채널",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 11,
+      "target": "두채널",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 12,
+      "target": "두채널",
+      "span": "1-3..1-6",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 14,
+      "target": "생산검수",
+      "span": "1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 15,
+      "target": "생산검수",
+      "span": "1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 17,
+      "target": "빌리기",
+      "span": "1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 18,
+      "target": "빌리기",
+      "span": "1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 19,
+      "target": "빌리기",
+      "span": "1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 20,
+      "target": "빌리기",
+      "span": "1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 21,
+      "target": "대여요금",
+      "span": "3-4..3-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 22,
+      "target": "대여요금",
+      "span": "3-4..3-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 23,
+      "target": "대여요금",
+      "span": "3-4..3-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 24,
+      "target": "대여요금",
+      "span": "3-4..3-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 25,
+      "target": "화면치수",
+      "span": "2-3..2-5",
+      "correctName": true,
+      "withRequestedName": "scope"
+    },
+    {
+      "session": 28,
+      "target": "출력치수",
+      "span": "1-3..1-5",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 29,
+      "target": "산길",
+      "span": "3-3..3-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 30,
+      "target": "산길",
+      "span": "3-3..3-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 31,
+      "target": "산길",
+      "span": "3-3..3-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 32,
+      "target": "산길",
+      "span": "3-3..3-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 33,
+      "target": "시급정산",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 34,
+      "target": "시급정산",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 35,
+      "target": "시급정산",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 36,
+      "target": "시급정산",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 37,
+      "target": "우편요금",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 38,
+      "target": "우편요금",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 39,
+      "target": "우편요금",
+      "span": "2-3..2-5",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 40,
+      "target": "우편요금",
+      "span": "2-3..2-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    }
+  ],
+  "direct": [
+    {
+      "task": "O01",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@return",
+          "포장료"
+        ],
+        "name": "저온비용",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "2-3..2-4"
+        ],
+        "take": [
+          "냉각할증",
+          "선반요금"
+        ],
+        "target": "냉동보관"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "2-3..2-4",
+      "elapsedNs": 3284020900
+    },
+    {
+      "task": "O02",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@if",
+          "@return"
+        ],
+        "name": "우천경보",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-4-1-1-1-1..1-4-1-1-1-2"
+        ],
+        "take": [
+          "빗물보정",
+          "풍속보정"
+        ],
+        "target": "예보"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-4-1-1-1-1..1-4-1-1-1-2",
+      "elapsedNs": 5188590300
+    },
+    {
+      "task": "O03",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@return",
+          "masterGain"
+        ],
+        "name": "stereoLevels",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-4..1-5"
+        ],
+        "take": [
+          "leftGain",
+          "rightGain"
+        ],
+        "target": "두채널"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-4..1-5",
+      "elapsedNs": 3317615900
+    },
+    {
+      "task": "O04",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@loop",
+          "@return"
+        ],
+        "name": "불량집계",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 계산과 남길 계산이 겹칩니다. 각각 무엇인가요?",
+        "spans": [],
+        "take": [
+          "@loop",
+          "불량수",
+          "손실점"
+        ]
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 550951200
+    },
+    {
+      "task": "O05",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "연체료"
+        ],
+        "name": "대출제한",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-3"
+        ],
+        "take": [
+          "@if"
+        ],
+        "target": "빌리기"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-3",
+      "elapsedNs": 3104326800
+    },
+    {
+      "task": "O06",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@return",
+          "기본료"
+        ],
+        "name": "초과금",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "3-4..3-5"
+        ],
+        "take": [
+          "@propagate",
+          "초과운임"
+        ],
+        "target": "대여요금"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "3-4..3-5",
+      "elapsedNs": 3295111600
+    },
+    {
+      "task": "O07",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "인화영역",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 712336500
+    },
+    {
+      "task": "O08",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "등산시간",
+        "optionalReturn": true,
+        "owners": [],
+        "spans": [
+          "3-3..3-4",
+          "3-3..3-5"
+        ],
+        "take": [
+          "경사거리",
+          "보행시간"
+        ],
+        "target": "산길"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "3-3..3-4",
+      "elapsedNs": 3498082000
+    },
+    {
+      "task": "G01",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "근무비",
+        "optionalReturn": false,
+        "owners": [
+          "시급정산"
+        ],
+        "position": "1-4..1-5",
+        "spans": [
+          "1-4..1-5"
+        ],
+        "take": [],
+        "target": "시급정산"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-4..1-5",
+      "elapsedNs": 3494252100
+    },
+    {
+      "task": "G02",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@return"
+        ],
+        "name": "우편기본",
+        "optionalReturn": false,
+        "owners": [
+          "우편요금"
+        ],
+        "spans": [
+          "2-3..2-4"
+        ],
+        "take": [
+          "무게단가",
+          "지역요금"
+        ],
+        "target": "우편요금"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "2-3..2-4",
+      "elapsedNs": 3267566200
+    },
+    {
+      "task": "Q01",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "관람비",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "일치하는 구간이 여러 개입니다. 어느 계산인가요? 오전공연, 저녁공연",
+        "spans": [],
+        "take": [
+          "예매액",
+          "할인액"
+        ]
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 557407100
+    },
+    {
+      "task": "Q02",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "소포산출",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 511963300
+    }
+  ]
+}

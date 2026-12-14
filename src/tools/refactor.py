@@ -529,9 +529,7 @@ def report_step(report):
         print(f'{info["function"]} → {info["helper"]}  선택 {len(info["selected"])}개 · 하위 포함 {info["statements"]}개')
         if "intent" in info:
             intent = info["intent"]
-            keywords = {"@loop": "반복문", "@if": "조건문", "@propagate": "실패 전파", "@return": "반환문"}
-            def describe(items):
-                return ", ".join(keywords.get(k, k) for k in items)
+            from refactor_assist import describe
             print("요청에서 확인한 계산  " + (describe(intent["take"]) or intent.get("position", "없음")))
             print("남길 계산  " + (describe(intent["keep"]) or "식별하지 못함"))
             print("표시된 이름과 구간만 대조했습니다. 요청 전체와 일치하는지 검토하세요.")

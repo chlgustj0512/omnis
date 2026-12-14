@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unicodedata import normalize
 
-from check_refactor import DATA, ROOT, SHOP, Suite, digest, run
+from check_refactor import CLI, DATA, ROOT, SHOP, Suite, digest, run
 from check_bound_refactor import reply, transcript
 from check_workspace import tree
 from trial_refactor_flow import pinned, check_copy, fixtures
@@ -97,6 +97,16 @@ def boundaries(t):
     t.edit("원본수정", *block, *expect, "--request", q, error="E_STALE")
 
 
+def guidance(t):
+    src = DATA/"04-구간.omni"
+    before = digest(src)
+    text = run(t.tool[0], "-B", "-X", "utf8", CLI, "--exe", t.exe, src,
+               "assist", "반복문을 집계 함수로 빼줘. 반복은 유지해줘.", "--direct")
+    assert "옮길 것과 남길 것에 모두 들어간 항목  반복문" in text
+    assert "합계  ·  누적, 건수, 단가, 추가" in text
+    assert "저장할 때" not in text and digest(src) == before
+
+
 def linked(t):
     src = SHOP/"가게.omni"
     scope = ["--workspace", DATA, "--app-case", "정산/가게.omni", "차액", "99", "9"]
@@ -120,5 +130,6 @@ if __name__ == "__main__":
         t = Suite(Path(tmp), parser.parse_args().exe.resolve())
         passed = development(t)
         boundaries(t)
+        guidance(t)
         linked(t)
         print(f"요청 대조 검사 통과 · 기존 사례의 허용 범위 {passed}개 · 저장 거절 {len(t.denied)}건 · 연결 앱 대조")

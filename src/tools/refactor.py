@@ -56,14 +56,25 @@ def cli():
     access.add_argument("--local-model", choices=["qwen2.5-coder:7b", "llama3.1:8b"],
                         help="assist에서 요청과 조회 결과를 로컬 모델에 전달")
     access.add_argument("--stdio", action="store_true", help="assist에서 표준 입출력으로 명령을 한 줄씩 연결")
+    access.add_argument("--direct", action="store_true", help="assist에서 모델 없이 요청과 일치하는 구간 검사")
     p.add_argument("--new-name", help="assist로 분리할 새 함수 이름을 직접 지정")
+    p.add_argument("--guard", action="store_true", help="assist에서 옮길 계산과 남길 계산을 대조")
+    p.add_argument("--request", help="explore와 block에서 대조할 함수 분리 요청")
     a = p.parse_args()
+    if a.guard and a.action != "assist":
+        p.error("--guard는 assist 전용입니다.")
+    if a.request is not None:
+        if (not a.request.strip() or a.action not in ("explore", "block") or
+                (a.action == "explore" and a.target) or a.then):
+            p.error("--request는 함수 목록 조회 또는 단독 block에 분리 요청을 지정합니다.")
+        a.request = normalize("NFC", a.request)
     if a.action == "assist":
         if (not a.target or a.item or a.name or a.out or a.then or a.fields or a.expect or a.choices or a.seen
-                or not (a.local_model or a.stdio)):
-            p.error("assist '요청' (--local-model 모델 또는 --stdio) [--new-name 이름]은 미리보기 전용입니다.")
-    elif a.local_model or a.stdio or a.new_name is not None:
-        p.error("--local-model, --stdio, --new-name은 assist 전용입니다.")
+                or not (a.local_model or a.stdio or a.direct)):
+            p.error("assist '요청' (--direct 또는 --local-model 모델 또는 --stdio) [--new-name 이름]은 미리보기 전용입니다.")
+        a.guard = a.guard or a.direct
+    elif a.local_model or a.stdio or a.direct or (a.new_name is not None and not (a.action == "explore" and a.request)):
+        p.error("--local-model, --stdio, --direct는 assist 전용이고 --new-name은 assist 또는 explore --request에 사용합니다.")
     elif a.action == "explore":
         if a.item or a.name or a.out or a.then or a.app_case or a.pair or a.cases or a.fields or a.expect or a.show:
             p.error("explore [함수] [--choices]는 저장하거나 실행 예시를 평가하지 않는 조회 명령입니다.")
@@ -146,7 +157,8 @@ class Project:
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
-                 Path(__file__).with_name("refactor_explore.py"))
+                 Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
+                 Path(__file__).with_name("refactor_assist.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -164,7 +176,7 @@ class Project:
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
-                                    getattr(a, "fields", None)]))
+                                    getattr(a, "fields", None), getattr(a, "request", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -405,7 +417,15 @@ class Project:
                 numeric = any(NUMBER.fullmatch(s) for s in a.item.split(".."))
                 root = function_root(self, file, fn, rows) if self.initial_step else None
                 require(root or not numeric, "E_RANGE 동명 함수는 문장 고정 ID나 이름을 사용하세요.")
+                if getattr(a, "request", None):
+                    from refactor_assist import requested_name
+                    from refactor_explore import overview
+                    from refactor_intent import check
+                    helper = requested_name(a.request, a.name)
+                    _, plan = overview(self, existing=(file, doc, path), helper=helper)
                 info = Block(edit, a.item, a.name, facts, root).apply()
+                if getattr(a, "request", None):
+                    info["intent"] = check(plan, a.target, info["selected"])
             else:
                 info = edit.extract(a.item, a.name, facts)
         else:
@@ -507,6 +527,14 @@ def report_step(report):
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
     elif report["operation"] == "block":
         print(f'{info["function"]} → {info["helper"]}  선택 {len(info["selected"])}개 · 하위 포함 {info["statements"]}개')
+        if "intent" in info:
+            intent = info["intent"]
+            keywords = {"@loop": "반복문", "@if": "조건문", "@propagate": "실패 전파", "@return": "반환문"}
+            def describe(items):
+                return ", ".join(keywords.get(k, k) for k in items)
+            print("요청에서 확인한 계산  " + (describe(intent["take"]) or intent.get("position", "없음")))
+            print("남길 계산  " + (describe(intent["keep"]) or "식별하지 못함"))
+            print("표시된 이름과 구간만 대조했습니다. 요청 전체와 일치하는지 검토하세요.")
         print('입력  ' + (", ".join(info["captured"]) or "없음"))
         print('이어서 쓸 값  ' + (", ".join(info["outputs"]) or "없음"))
         if info["returns"] or info["propagates"]:

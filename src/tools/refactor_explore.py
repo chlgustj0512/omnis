@@ -29,7 +29,7 @@ def expressions_in(nodes, n):
         yield row, items
 
 
-def overview(project):
+def overview(project, *, existing=None, helper=None):
     # List only the modules for which the editor accepts a target. Do not
     # present unlinked modules from the same package as editable app aliases.
     visible = {}
@@ -37,8 +37,9 @@ def overview(project):
         file = project.libs[identity(link)]
         visible.setdefault(file, {}).setdefault(link["module"], []).append(alias)
     result = []
+    sources = []
     for file, modules in (visible or {project.app: {}}).items():
-        doc, _ = project.read(file)
+        doc, path = existing[1:] if existing and existing[0] == file else project.read(file)
         nodes = index(doc)
 
         def targets(fn):
@@ -66,7 +67,13 @@ def overview(project):
             for target in targets(fn):
                 result.append(dict(target=target, inputs=inputs, bindings=locals_,
                                    calls=list(calls), file=file))
-    return sorted(result, key=lambda row: (row["target"], row["file"]))
+                if helper:
+                    sources.append((nodes, fn, path))
+    if helper:
+        from refactor_intent import resolve
+        intent = resolve(project, result, sources, helper)
+    result.sort(key=lambda row: (row["target"], row["file"]))
+    return (result, intent) if helper else result
 
 
 def candidates(nodes, fn, root):
@@ -162,7 +169,14 @@ def detail(project):
 
 def explore(project):
     project.build(project.base, project.work/"review.obc", project.app, project.lock)
-    view = detail(project) if project.a.target else dict(functions=overview(project))
+    if getattr(project.a, "request", None):
+        from refactor_assist import requested_name
+        helper = requested_name(project.a.request, project.a.new_name)
+        catalog, intent = overview(project, helper=helper)
+        intent["spans"] = list(intent.get("spans", {}))
+        view = dict(functions=catalog, intent=intent)
+    else:
+        view = detail(project) if project.a.target else dict(functions=overview(project))
     project.freshness()
     report = dict(operation="explore", seen=project.seen, compilerCalls=project.commands, **view)
     if project.a.json:
@@ -191,4 +205,11 @@ def explore(project):
             print("제외한 구간  " + ", ".join(f"{k} {v}개" for k, v in view["omitted"].items()))
         if view["truncated"]:
             print("처음 40개 구간만 분석했습니다.")
+    if "intent" in view:
+        plan = view["intent"]
+        if "question" in plan:
+            print("확인 필요  " + plan["question"])
+        else:
+            print(f'요청과 일치하는 구간  {plan["target"]}  {", ".join(plan["spans"])} → {plan["name"]}')
+            print("구조와 실행 검사는 block에서 진행합니다.")
     print("조회 지문  " + project.seen)

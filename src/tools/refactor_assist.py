@@ -80,7 +80,10 @@ def manual_span(groups, text):
 
 
 class Session:
-    def __init__(self, request, name=None):
+    def __init__(self, request, name=None, *, guard=False):
+        self.guard = guard
+        self.request = request
+        self.intent = None
         self.name = requested_name(request, name)
         self.messages = [dict(role="system", content=RULE), dict(role="user", content=request)]
         self.actions = {"list": ("list", "", ""), "ask": ("ask", "", "")}
@@ -106,8 +109,12 @@ class Session:
         for f in functions:
             require(f["target"] and not f["target"].startswith("-") and f["target"].isprintable(),
                     "E_CHOICE 이 함수 이름은 도구 인자로 사용할 수 없습니다.")
-            self.offer("read", f["target"])
+            if not self.guard or f["target"] == report["intent"].get("target"):
+                self.offer("read", f["target"])
         del self.actions["list"]
+        if self.guard:
+            self.intent = report["intent"]
+            return dict(functions=functions, intent=self.intent)
         return functions
 
     def opened(self, target, report):
@@ -116,11 +123,20 @@ class Session:
         self.views[target] = groups
         items = []
         for row in report["choices"]:
+            if self.guard and row["span"] not in self.intent["spans"]:
+                continue
             span = manual_span(groups, row["span"])
             key = self.offer("block", target, span)
             items.append(dict(pick=key, inputs=row["captured"], outputs=row["outputs"],
                               returns=row["returns"], propagates=row["propagates"]))
-        self.offer("manual", target)
+        if self.guard:
+            # Independent adjacent calculations need not be a data-flow candidate.
+            for span in self.intent["spans"]:
+                if not any(action == ("block", target, span) for action in self.actions.values()):
+                    key = self.offer("block", target, manual_span(groups, span))
+                    items.append(dict(pick=key))
+        else:
+            self.offer("manual", target)
         del self.actions["read " + target]
         return dict(target=target, source=report["source"], choices=items, truncated=report["truncated"])
 
@@ -142,6 +158,10 @@ class Session:
                 args = ["block", target, span, self.name]
             else:
                 args = ["explore"] + ([target, "--choices"] if op == "read" else [])
+            if self.guard and op in ("list", "block"):
+                args += ["--request=" + self.request]
+                if op == "list":
+                    args += ["--new-name", self.name]
             if self.seen:
                 args += ["--seen", self.seen]
             event["dispatched"] = 1
@@ -154,11 +174,17 @@ class Session:
             require(self.seen in (None, report["seen"]), "E_STALE 조회 판본이 달라졌습니다.")
             self.seen = report["seen"]
             view = self.listed(report) if op == "list" else self.opened(target, report)
+            if self.intent and "question" in self.intent:
+                event["result"] = "ask"
+                self.closed = True
+                return dict(status="ask", question=self.intent["question"])
             event["result"] = "view"
         except Refusal as exc:
             if str(exc).startswith(("E_STALE", "E_SCOPE", "E_INVERSE")):
                 self.closed = True
                 raise
+            if self.guard:
+                event["error"] = str(exc)
             view = {"error": str(exc)}
             event["result"] = "rejected"
         if len(self.events) == BUDGET:
@@ -166,6 +192,23 @@ class Session:
             return dict(status="budget")
         self.messages.extend([dict(role="assistant", content=raw), dict(role="user", content=wire(view))])
         return None
+
+    def direct(self, invoke):
+        """No inference or guessing. Prefer the shorter permitted span for optional returns."""
+        require(self.guard, "E_INTENT 요청 대조가 필요합니다.")
+        for step in ("list", "read", "block"):
+            if step == "list":
+                pick = "list"
+            elif step == "read":
+                pick = "read " + self.intent["target"]
+            else:
+                pick = "block " + self.intent["target"] + " " + self.intent["spans"][0]
+            result = self.accept(wire(dict(pick=pick, detail="")), invoke)
+            require(self.events[-1]["result"] != "rejected",
+                    "E_INTENT " + self.events[-1].get("error", "이 구간을 분리할 수 없습니다."))
+            if result is not None:
+                return dict(result, events=self.events)
+        raise Refusal("E_INTENT 확인할 수 없는 구간입니다.")
 
     def run(self, respond, invoke):
         require(not self.closed, "E_CLOSED 이미 종료된 요청입니다.")
@@ -223,7 +266,7 @@ def review_selection(request, catalog, views, result):
 
 
 def preview(a, reporter):
-    session = Session(a.target, a.new_name)
+    session = Session(a.target, a.new_name, guard=a.guard)
     tool = [sys.executable, "-B", "-X", "utf8", Path(__file__).with_name("refactor.py"),
             "--json", "--exe", a.exe, a.source]
     shared = []
@@ -260,7 +303,9 @@ def preview(a, reporter):
             return local(a.local_model, messages, schema)
     else:
         respond = interactive
-    result = session.run(respond, invoke)
+    result = session.direct(invoke) if a.direct else session.run(respond, invoke)
+    if session.intent:
+        result["intent"] = session.intent
     if result["status"] == "candidate":
         result["review"] = review_selection(a.target, catalog, views, result)
     if a.json or a.stdio:
@@ -283,4 +328,6 @@ def preview(a, reporter):
         for app, results in report["consumers"].items():
             print(f"함께 검사한 앱  {app} · 실행 결과와 상태 {len(results)}건 일치")
         print("원본·요청 지문  " + report["basis"])
+        if a.guard:
+            print("저장할 때 block에 --request로 같은 요청을 전달하세요.")
         print("요청한 위치와 범위인지 검토하세요. 저장한 사본은 없습니다.")

@@ -9,7 +9,7 @@ from trial_refactor_flow import (ROOT, MODEL, SCHEMA, SYSTEM, TASKS, ARMS, SEEDS
                                  check_copy, digest, fixtures, pinned, read, run, Suite, summarize)
 
 
-def audit(report, *, path=TASKS, arms=ARMS):
+def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None):
     tasks = fixtures(path)
     info = report["protocol"]
     assert info["model"] == MODEL and info["budget"] == BUDGET and info["seeds"] == SEEDS
@@ -37,7 +37,9 @@ def audit(report, *, path=TASKS, arms=ARMS):
             else:
                 assert row["reason"] in ("scope", "boundary", "behavior", "verified")
         elif row["asked"]:
-            assert row["reason"] == last["result"] == last["op"] == "ask"
+            assert row["reason"] == last["result"] == "ask"
+            assert last["op"] == "ask" or (question_on_list and row["arm"] == question_on_list
+                                           and last["op"] == "list" and last["dispatched"])
         else:
             assert row["reason"] == "budget" and len(events) == BUDGET
             assert last["result"] in ("view", "rejected")
@@ -66,7 +68,7 @@ def from_log(report, tasks, log):
     return attempts
 
 
-def replay(exe, report, tasks, attempts):
+def replay(exe, report, tasks, attempts, *, guarded_arm=None):
     expected = [i+1 for i, r in enumerate(report["sessions"]) if r["saved"] and r["group"] != "ask"]
     assert [x["session"] for x in attempts] == expected
     for x in attempts:
@@ -80,7 +82,8 @@ def replay(exe, report, tasks, attempts):
             home = Path(tmp)
             src, dest = home/"app.omni", home/"copy"
             src.write_bytes(source.encode())
-            run(*Suite(home, exe).tool, src, "block", x["target"], x["span"], task["name"], "--out", dest)
+            guard = ["--request", task["request"]] if row["arm"] == guarded_arm else []
+            run(*Suite(home, exe).tool, src, "block", x["target"], x["span"], task["name"], *guard, "--out", dest)
             passed, reason = check_copy(exe, home, src, dest/src.name, task, ids)
             if x["correctName"]:
                 assert row["success"] == passed and row["reason"] == reason

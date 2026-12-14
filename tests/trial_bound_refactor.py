@@ -45,7 +45,7 @@ def bound(task, arm, seed, exe, infer, log):
             return invoke_checked(tool, args)
 
         start = perf_counter_ns()
-        result = Session(task["request"]).run(respond, invoke)
+        result = Session(task["request"], guard=arm == "guarded").run(respond, invoke)
         events = result["events"]
         reason = result["status"]
         saved, done = reason == "candidate", False

@@ -116,6 +116,21 @@ python -B -X utf8 .\src\tools\guard_demo.py
 
 첫 명령은 금액이 같은 주문을 두 건씩 넘길 때의 결과를 보여 준다. 둘째 명령에서는 첫쪽을 읽은 뒤 주문표가 바뀐다. 이어 읽은 주문 번호는 `[32, 33]`이고 새로고침한 첫쪽은 `[35, 11]`이다. [정렬 기준과 책갈피의 적용 범위](docs/implementation/PAGINATION.md)를 참고한다.
 
+### 3-5. 같은 번호를 쓰는 고객과 상품 구분하기
+
+[주문 장부 예제](examples/data/주문장부.omni)에서 고객과 상품은 모두 10번이다. 아래 호출은 매번 처음부터 예제 장부를 메모리에 만들어 실행한다. 실제 파일에 주문이나 삭제 이력을 기록하지 않는다.
+
+```powershell
+$app = '.\examples\data\주문장부.omni'
+$link = @('--lock', '.\examples\data\장부.lock', '--library', '.\src\stdlib\rows\행관리.ons')
+.\build\first\omnis.exe run $app 주함수 @link
+.\build\first\omnis.exe run $app 상품삭제 @link
+.\build\first\omnis.exe run $app 주문취소 @link
+.\build\first\omnis.exe run $app 중복접수 @link
+```
+
+첫 실행에서는 주문 71번에 상품 연결만 남는다. 둘째에서는 이 주문 때문에 상품 삭제가 거절된다. 셋째에서는 상세와 주문이 함께 삭제된다. 마지막은 같은 접수번호를 두 번 쓰려 할 때 판본과 유일성을 차례로 검사한다. [행 관리 설명과 전체 검사 방법](docs/implementation/ROWS.md)을 참고한다.
+
 ## 4. 전체 저장소의 기본 검사
 
 빌드한 뒤 아래 한 줄로 새 작업 폴더의 기본 동작을 확인한다. Windows x64와 Python 3.11 이상을 사용하며 외부 패키지가 필요 없다. 로컬 모델을 호출하지 않는다.
@@ -134,7 +149,7 @@ python -B -X utf8 .\tests\check_checkout.py
 | [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni) | 1과 1을 더해 두 비트로 표현한다 | 0b10 |
 | [연속 득점](examples/rv64/연속득점.omni) | 분기와 반복이 포함된 예제를 실행한다 | 140 |
 
-[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 표 결합·결제 집계·쪽 조회와 SQLite 대조, 식당 사본 비교, 요금 실습과 147·148·149·150차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 150차는 `python -B -X utf8 .\tests\check_retry_costs.py`로 과제별 입력과 출력, 도구 호출, 실행 시간과 성공당 비용을 검산한다. 이 검사들은 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
+[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 표 결합·결제 집계·쪽 조회·행 삭제와 SQLite 대조, 식당 사본 비교, 요금 실습과 147·148·149·150차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 150차는 `python -B -X utf8 .\tests\check_retry_costs.py`로 과제별 입력과 출력, 도구 호출, 실행 시간과 성공당 비용을 검산한다. 이 검사들은 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
 
 ## 5. 무엇이 보관되나
 

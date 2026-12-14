@@ -13,6 +13,7 @@ import check_guard_demo
 import check_relations
 import check_aggregate
 import check_pagination
+import check_rows
 import check_guard_public
 import check_guards_native
 import smoke_where
@@ -62,6 +63,9 @@ def test(exe):
     print(f"결제 집계 · SQL로 그룹 {aggregate['batch']['sqlGroups']}개 대조, 두 모듈 연결 {aggregate['linkedCases']}건 확인")
     paged=check_pagination.check(exe)
     print(f"쪽 조회 · 정렬 결과 {paged['batch']['sqlTables']}개 표 대조, 기존 구조 {paged['links']['stableNodes']}개 보존")
+    rows=check_rows.check(exe)
+    stats=rows["batch"]
+    print(f"행 관리 · {stats['scenarios']}가지, 삭제 정책 SQL 대조 {stats['sqlAllowed']+stats['sqlBlocked']}건, 필드 이름 변경 후 ID {rows['links']['stableNodes']}개 보존")
     edit=smoke_where.check(exe)
     print(f"조건으로 찾기 · 사본 {edit['copies']}개 일치, 관찰값 {edit['observations']}개 확인")
     guarded=smoke_guard.check(exe)

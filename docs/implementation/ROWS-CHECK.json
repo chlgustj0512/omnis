@@ -1,0 +1,33 @@
+{
+  "compiler": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "행관리.omni": "863f27c448ed3023f53af6a6e6ee2678930d37afb8f03c67c9725993f2630754",
+    "행관리.ons": "04a0b005c8fc38bbe869cd2a2e5830b37243d20cce29ad33c37fc13b8f0a862c",
+    "주문장부.omni": "8d69088b5d6c9753fcba9bec8c56ce1145cdb12212103ff515ad1cddd19659ba",
+    "장부.lock": "0b4cafdf6baa00cc26c5ad1175042ffb3dfc8948d0357075c2710637dde848a9"
+  },
+  "links": {
+    "roundTrips": 6,
+    "stableNodes": 506,
+    "renamedField": "155eecc8-ebf4-4cbc-b6f1-d5ac86977fdb",
+    "oldLockRefused": true
+  },
+  "app": {
+    "staticWrongTypeRefused": true,
+    "examples": 4,
+    "alsoFromSource": true
+  },
+  "batch": {
+    "scenarios": 293,
+    "calls": 586,
+    "refused": 80,
+    "contracts": 61,
+    "sqlAllowed": 164,
+    "sqlBlocked": 28,
+    "mixedAllowed": 36,
+    "mixedBlocked": 4
+  },
+  "imagesCompared": 2,
+  "testSource": "0174bfed0b58452e34242e5de233a0730e40b80d2769f2b59304fa2fbfdf0978",
+  "testHelper": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
+}

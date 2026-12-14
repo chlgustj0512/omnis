@@ -201,3 +201,47 @@ $view.choices | Format-Table span, captured, outputs, returns, propagates
 `--seen`은 조회한 원문과 직접 연결된 잠금·패키지, 사용한 실행기와 도구의 지문을 대조한다. 조회 후 한 글자라도 바뀌면 `E_STALE`로 중단한다. 다른 앱과 검사 입력까지 정해 미리 본 **변경 요청 전체**를 고정할 때에는 기존 `--expect`도 함께 쓴다. `--then`으로 이어지는 단계는 직전 단계에서 검증한 사본을 사용한다.
 
 [탐색 검사](../../tests/check_explore.py)는 조회와 실제 분리의 입출력 대조, 제안에 없는 직접 선택, 조회 지문이 오래된 요청, 두 패키지의 동명 함수, 후보가 많은 함수와 잘못된 사본을 다룬다. [실험 계획](REFACTOR-FLOW-PLAN.md) · [측정 결과](REFACTOR-FLOW.md)
+
+## 9-3-1-11 · 사용자 요청에서 함수 분리 제안 받기
+
+어느 줄인지 모르더라도 요청과 새 이름을 주면 모델이 함수 목록과 본문을 찾아볼 수 있다. 편집기가 사용자가 정한 새 이름을 따로 보관한다. 모델은 열어 본 함수에 대해서만 구간을 선택한다. 도구가 선택한 구간의 구조와 실행 결과를 검사한 뒤 미리보기를 보여 준다.
+
+```powershell
+$p = 'examples/refactor/04-구간.omni'
+$q = '합계에서 반복 전체와 바로 다음 추가 계산을 가격계산 함수로 분리해줘. 마지막 반환은 남겨줘.'
+.\refactor.ps1 $p assist $q --local-model qwen2.5-coder:7b
+```
+
+기존 로컬 Ollama 서비스와 지정한 모델이 필요하다. `--local-model`에는 `qwen2.5-coder:7b`와 `llama3.1:8b`를 지정할 수 있다. [기존 로컬 연결 코드](../../src/tools/omnis_review.py)는 같은 컴퓨터의 127.0.0.1 포트 11434로 요청을 보낸다. 모델이 조회한 목록과 본문에 코드가 포함된다. 새로 모델을 내려받는 동작은 없다. 별도 로컬 서비스가 필요 없는 기존 `explore`와 `block`도 그대로 쓸 수 있다.
+
+### 9-3-1-11-1 · 이름과 범위
+
+- `가격계산 함수로`, `“가격계산”으로 분리`, `function named 'priceTotal'` 같은 표기를 지원한다. 자유로운 문장에서는 이름을 정확히 구별하기 어려울 수 있다. 이름을 명시하려면 요청 문장에서 이름을 빼고 `--new-name 가격계산`을 붙인다. 이름이 서로 다르거나 식별할 수 없으면 모델 호출 전에 멈춘다.
+- 모델은 최대 다섯 번 응답할 수 있다. 입출력 선언과 다른 함수의 문장 번호, 서로 다른 갈래에 걸친 범위는 선택할 수 없다. 후보 밖의 문장도 같은 본문에서 연속으로 고를 수 있다. `--lock`·`--workspace`와 검사 예시도 기존 명령처럼 사용할 수 있다.
+- [편집기 연결](../../src/tools/refactor_assist.py)에는 `--stdio`도 있다. 표준 입출력으로 한 줄에 JSON 한 개씩 주고받는다. 매 응답에서 현재 허용되는 `pick` 값과 `detail` 문자열만 받는다. `list`로 목록을 보고 `read 합계`로 펼친 뒤 `block 합계 2-6..2-7`처럼 제공된 구간을 선택한다. `manual 합계`이면 `detail`에 번호나 범위를 쓰고, `ask`이면 질문을 쓴다. 모델에 경로나 저장 권한을 주지 않는다.
+- `--json` 결과의 `status`는 검사를 통과한 미리보기 `candidate`, 확인할 내용이 있는 `ask`, 응답 한도를 소진한 `budget` 중 하나다. 이 명령에서는 `--out`을 사용할 수 없다.
+
+### 9-3-1-11-2 · 검토한 범위만 저장하기
+
+미리보기로 제안된 계산의 범위가 사용자의 요청과 일치하는지 직접 확인한다. **동작을 보존하는 두 사본이 서로 다른 함수를 수정할 수도 있다.** 검토할 때 아래 예시처럼 제안과 판본을 변수 하나에 받아 둔다.
+
+```powershell
+$plan = .\refactor.ps1 $p assist $q --local-model qwen2.5-coder:7b --json | ConvertFrom-Json
+if ($LASTEXITCODE -or $plan.status -ne 'candidate') { throw '검토할 후보 없음' }
+$plan.target
+$plan.span
+$plan.name
+$plan.review.source
+$plan.review.mentionsElsewhere
+$plan.report.views
+```
+
+선택한 함수, 원문 번호, 새 함수 이름, 변경 후 내용을 승인했을 때만 아래 명령으로 별도 사본을 만든다. 예시와 다르게 연결 앱이나 검사 입력을 지정했다면 동일하게 붙인다.
+
+```powershell
+.\refactor.ps1 $p block $plan.target $plan.span $plan.name --expect $plan.report.basis --out build/분리검토사본
+```
+
+미리보기의 원문에는 실제로 옮기는 문장과 그 아래의 갈래만 표시한다. 요청에서 공백을 뺀 문구가 다른 함수의 내부 이름을 포함하면 그 함수와 이름도 표시한다. 두 글자 이상인 상수와 변수 이름만 비교한다. 예컨대 야간할증액이 운임표에 있는데 택배비를 골랐다면 운임표도 확인할 수 있다. 바꾸지 말라고 요청한 값도 이 목록에 나올 수 있어, 일치만으로 대상을 자동 교체하거나 요청의 정확성을 보증하지 않는다.
+
+두 번째 명령은 모델을 다시 부르지 않는다. 원문이나 도구, 요청과 검사 범위가 달라졌으면 저장하지 않는다. [사전 기준](REFACTOR-BOUND-PLAN.md) · [실험 결과와 한계](REFACTOR-BOUND.md) · [응답·잘못된 범위·저장 확인 검사](../../tests/check_bound_refactor.py)

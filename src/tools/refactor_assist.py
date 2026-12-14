@@ -194,6 +194,34 @@ def interactive(messages, schema, turn):
     return dict(answer=raw.decode("utf8").strip())
 
 
+def review_selection(request, catalog, views, result):
+    """Show the exact before-image behind a preview, without changing the model's selection."""
+    target = result["target"]
+    view = views[target]
+    ends = result["span"].split("..")
+    start, end = ends[0], ends[-1]
+    siblings = next(group for group in view["groups"] if start in group and end in group)
+    selected = set(siblings[siblings.index(start):siblings.index(end)+1])
+    source = []
+    for line in view["source"].splitlines():
+        key = line.partition(" ")[0]
+        if any(key == p or key.startswith(p+"-") for p in selected):
+            source.append(line)
+    require(source and len(source) == result["report"]["change"]["statements"],
+            "E_SCOPE 제안한 범위의 원문을 대조하지 못했습니다.")
+
+    # Substring matches can describe either the change or a protected item.
+    # They are review cues only, never permission to change more code.
+    words = "".join(normalize("NFC", request).split())
+    others = []
+    for row in catalog:
+        if row["target"] != target:
+            matches = sorted({v for v in row["bindings"] if len(v) >= 2 and v in words})
+            if matches:
+                others.append(dict(target=row["target"], names=matches))
+    return dict(source="\n".join(source), mentionsElsewhere=others)
+
+
 def preview(a, reporter):
     session = Session(a.target, a.new_name)
     tool = [sys.executable, "-B", "-X", "utf8", Path(__file__).with_name("refactor.py"),
@@ -208,6 +236,8 @@ def preview(a, reporter):
     for path in a.library or []:
         shared += ["--library", path]
 
+    catalog, views = [], {}
+
     def invoke(args):
         # The model never supplies paths, flags, a destination, or a way to run shell text.
         argv = [*args, *shared]
@@ -216,7 +246,13 @@ def preview(a, reporter):
             for option, values in (("--case", a.cases), ("--app-case", a.app_case), ("--pair", a.pair)):
                 for group in values:
                     argv.extend([option, *group])
-        return invoke_checked(tool, argv)
+        report = invoke_checked(tool, argv)
+        if args[0] == "explore":
+            if "functions" in report:
+                catalog.extend(report["functions"])
+            else:
+                views[report["target"]] = report
+        return report
 
     if a.local_model:
         from omnis_review import local
@@ -225,6 +261,8 @@ def preview(a, reporter):
     else:
         respond = interactive
     result = session.run(respond, invoke)
+    if result["status"] == "candidate":
+        result["review"] = review_selection(a.target, catalog, views, result)
     if a.json or a.stdio:
         print(wire(result))
         return
@@ -235,6 +273,11 @@ def preview(a, reporter):
     else:
         report = result["report"]
         print(f'제안  {result["target"]}의 {result["span"]} → {result["name"]}')
+        print("선택한 원문")
+        print(result["review"]["source"])
+        for mention in result["review"]["mentionsElsewhere"]:
+            print(f'요청 문구와 겹치는 다른 함수의 이름도 확인하세요. {mention["target"]} · {", ".join(mention["names"])}')
+        print("\n변경 후")
         reporter(report)
         print(f'실행 결과와 상태 {len(report["results"])}건 일치')
         for app, results in report["consumers"].items():

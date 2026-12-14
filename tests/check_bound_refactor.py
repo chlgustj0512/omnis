@@ -69,6 +69,9 @@ def standalone(t):
     assert "block 합계 2-6" not in choices[1] and "block 합계 2-6" in choices[3]
     assert "manual 검사" not in choices[3] and "manual 합계" in choices[3]
     assert result["status"] == "candidate" and result["span"] == "2-6"
+    lines = result["review"]["source"].splitlines()
+    assert len(lines) == result["report"]["change"]["statements"] == 12
+    assert lines[0].startswith("2-6 반복") and all(s.startswith("2-6-") for s in lines[1:])
     assert result["name"] == result["report"]["change"]["helper"] == "집계"
     assert [e["dispatched"] for e in result["events"]] == [1, 0, 1, 0, 1]
     assert digest(src) == before and set(t.home.iterdir()) == {src}
@@ -83,6 +86,12 @@ def standalone(t):
         reply("manual 합계", "2-6-4..2-6-3"), reply("manual 합계", "2-6-3..2-6-4")])
     assert manual["span"] == "2-6-3..2-6-4" and manual["report"]["change"]["assigned"] == ["누적", "건수"]
     assert [e["result"] for e in manual["events"]].count("rejected") == 2
+    assert [s.split(" ")[0] for s in manual["review"]["source"].splitlines()] == ["2-6-3", "2-6-4"]
+    _, mismatch = transcript([*t.tool, src, "assist", "건수와 누적 계산을 ‘집계’ 함수로 분리해줘"], [
+        reply("list"), reply("read 검사"), reply("block 검사 1-3")])
+    assert mismatch["target"] == "검사"
+    assert mismatch["review"]["mentionsElsewhere"] == [{"target": "합계", "names": ["건수", "누적"]}]
+    assert set(t.home.iterdir()) == {src} and digest(src) == before
 
     block = [src, "block", result["target"], result["span"], result["name"]]
     expected = ["--expect", result["report"]["basis"]]

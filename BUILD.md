@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -184,6 +184,12 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 ```powershell
 .\refactor.ps1 examples/refactor/04-구간.omni explore
 .\refactor.ps1 examples/refactor/04-구간.omni explore 합계 --choices
+```
+
+선택 기능인 [로컬 AI 분리 제안](docs/implementation/REFACTOR.md)은 요청과 함수 목록, 선택한 함수의 본문을 지정한 모델에 전달한다. 아래 예제는 같은 컴퓨터의 Ollama 서비스와 설치된 qwen2.5-coder:7b를 사용한다. 도구가 모델을 설치하지 않는다. 모델이 필요 없는 기존 명령은 그대로 쓸 수 있다.
+
+```powershell
+.\refactor.ps1 examples/refactor/04-구간.omni assist '합계에서 반복 전체와 바로 다음 추가 계산을 가격계산 함수로 분리해줘. 마지막 반환은 남겨줘.' --local-model qwen2.5-coder:7b
 ```
 
 여러 문장을 함수로 옮기려면 `block` 다음에 함수, 범위, 새 함수 이름을 쓴다. [구간 분리 예제](examples/refactor/04-구간.omni)는 반복부터 추가 계산까지 옮기며, 한도에 먼저 도달할 때와 음수를 먼저 만날 때를 검사한다.

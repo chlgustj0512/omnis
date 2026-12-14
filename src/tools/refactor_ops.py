@@ -1,4 +1,5 @@
 """Structure-preserving operations on compiler-checked ONS documents."""
+from collections import deque
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -76,6 +77,23 @@ def expressions(node, visit):
     for key in ("value", "test", "items", "count"):
         if key in attrs:
             attrs[key] = rewrite(attrs[key], visit)
+
+
+def unused_inputs(nodes, fn):
+    """Look for actual reads, including unexecuted branches, by declaration ID."""
+    used = set()
+
+    def note(expr):
+        if expr[0] == "ref":
+            used.add(expr[1])
+        return expr
+
+    for node in descend(nodes, fn):
+        if node["kind"] == "set":
+            used.add(node["attributes"]["target"])
+        expressions(deepcopy(node), note)
+    return [n["attributes"]["name"] for n in children(nodes, fn)
+            if n["kind"] == "input" and n["id"] not in used]
 
 
 def has_effect_primitive(doc):
@@ -243,15 +261,67 @@ class Edit:
         return dict(function=label(self.fn), site=site["id"], helper=label(self.nodes[helper]),
                     captured=captures, calls=1)
 
+    def signature(self, impl, order=None, drop=None):
+        """Change the implementation's inputs without changing the old entry."""
+        args = [n for n in children(self.nodes, self.fn) if n["kind"] == "input"]
+        by_name = {n["attributes"]["name"]: n for n in args}
+        drop = drop or []
+        require(len(set(drop)) == len(drop) and set(drop) <= by_name.keys(),
+                "E_SIGNATURE 뺄 입력은 기존 이름으로 한 번씩만 지정하세요.")
+        remaining = [name for name in by_name if name not in drop]
+        if order is None:
+            order = remaining
+        require(sorted(order) == sorted(remaining),
+                "E_SIGNATURE 남길 입력을 모두 한 번씩 지정하세요. 남길 입력  " + ", ".join(remaining))
+        require(order != list(by_name), "E_SIGNATURE 입력 구성에 변화가 없습니다.")
+        used = set(drop) - set(unused_inputs(self.nodes, self.fn)) if drop else set()
+        require(not used, "E_USED 본문에서 쓰는 입력은 뺄 수 없습니다. " + ", ".join(sorted(used)))
+
+        slots = {by_name[name]["id"]: self.add("input", deepcopy(by_name[name]["attributes"]))
+                 for name in order}
+        reads = {k: ["ref", v] for k, v in slots.items()}
+        reverse = {v: k for k, v in slots.items()}
+        removed = deque()
+
+        def pack(pairs, *, entry=False):
+            # Argument expressions run in written order. An unused result does
+            # not imply that computing it is unobservable (e.g. propagation).
+            omitted = [(i, k, v) for i, (k, v) in enumerate(pairs) if k not in slots]
+            if any(v[0] not in ("ref", "integer", "text", "boolean") for _, _, v in omitted):
+                return None
+            if drop:
+                removed.append(omitted)
+            return [[slots[k], v] for k, v in pairs if k in slots]
+
+        def unpack(pairs):
+            # Both traversals are postorder. Removed leaves contain no calls.
+            original = [[reverse[k], v] for k, v in pairs]
+            if not drop:
+                return original
+            invariant(removed)
+            for i, k, value in removed.popleft():
+                invariant(k not in slots and i <= len(original))
+                # A recursive call can pass a retained input in a dropped slot.
+                # That leaf was remapped before packing but never visited by undo.
+                original.insert(i, [k, unread(value)])
+            return original
+
+        def unread(expr):
+            if expr[0] == "ref" and expr[1] in reverse:
+                return ["ref", reverse[expr[1]]]
+            return expr
+
+        info = self.adapt(impl, args, list(slots.values()), reads, pack, unpack, unread)
+        invariant(not removed)
+        invariant([self.nodes[k]["attributes"] for k in slots.values()]
+                  == [by_name[name]["attributes"] for name in order])
+        return dict(info, inputs=list(by_name), order=order, dropped=drop)
+
     def bundle(self, record, impl, fields=None):
         """Group selected inputs. Retain the public entry and argument order at every site."""
         parts = children(self.nodes, self.fn)
         args = [n for n in parts if n["kind"] == "input"]
         require(len(args) >= 2, "E_INPUTS 묶을 입력이 두 개 이상 필요합니다.")
-        original = self.fn["id"]
-        output = parts[len(args)]
-        invariant(output["kind"] == "output")
-        start = len(args) + 1
         names = {a["attributes"]["name"] for a in args}
         if fields is not None:
             require(set(fields) <= names, "E_FIELDS 없는 입력입니다. " + ", ".join(sorted(set(fields) - names)))
@@ -272,14 +342,15 @@ class Edit:
             slot = separate.get(arg["id"], formal)
             if slot != formal or formal not in signature:
                 signature.append(slot)
-        result = self.add("output", deepcopy(output["attributes"]))
-        core = self.add("function", dict(name=impl), signature + [result] + [n["id"] for n in parts[start:]])
         reads = {k: ["field", ["ref", formal], v] for k, v in members.items()}
         reads.update({k: ["ref", v] for k, v in separate.items()})
-        arg_ids = [a["id"] for a in args]
 
-        def grouped(pairs):
-            invariant(len(pairs) == len(args) and {k for k, _ in pairs} == reads.keys())
+        def pack(pairs, *, entry=False):
+            positions = [i for i, (k, _) in enumerate(pairs) if k in members]
+            invariant(len(positions) == len(members))
+            # Moving a non-adjacent expression earlier may change which error is observed.
+            if not entry and positions[-1] - positions[0] + 1 != len(positions):
+                return None
             values = [[members[k], v] for k, v in pairs if k in members]
             packed = []
             placed = False
@@ -289,64 +360,87 @@ class Edit:
                 elif not placed:
                     packed.append([formal, ["record", shape, values]])
                     placed = True
-            return ["call", core, packed]
+            return packed
 
-        sites, forwarded = [], []
-        for node in self.original["nodes"]:
-            actual = self.nodes[node["id"]]
-            def group(expr):
-                if expr[:2] == ["call", original]:
-                    positions = [i for i, (k, _) in enumerate(expr[2]) if k in members]
-                    invariant(len(positions) == len(members))
-                    # Gathering non-adjacent arguments would run a later expression early.
-                    # Let the existing entry evaluate all arguments first, even in recursion.
-                    if positions[-1] - positions[0] + 1 != len(positions):
-                        forwarded.append(actual["id"])
-                        return expr
-                    sites.append(actual["id"])
-                    return grouped(expr[2])
-                return via_inputs(expr, reads)
-            expressions(actual, group)
-
-        # The wrapper receives fully evaluated values. It only reads its own inputs.
-        wrapper = self.add("return", dict(value=grouped([[k, ["ref", k]] for k in arg_ids])))
-        prefix = self.fn["children"][:start]
-        self.fn["children"] = prefix + [{"id": wrapper, "positionKey": str(int(prefix[-1]["positionKey"]) + 1)}]
-
-        restored = deepcopy(self.nodes)
         reverse = {v: k for k, v in members.items()}
         plain = {v: k for k, v in separate.items()}
-        def ungroup(expr):
+
+        def unread(expr):
             if expr[:2] == ["field", ["ref", formal]]:
                 return ["ref", reverse[expr[2]]]
             if expr[0] == "ref" and expr[1] in plain:
                 return ["ref", plain[expr[1]]]
-            if expr[:2] == ["call", core]:
-                invariant(len(expr[2]) == len(signature) and {k for k, _ in expr[2]} == set(signature))
-                pairs = []
-                for k, value in expr[2]:
-                    if k == formal:
-                        invariant(value[:2] == ["record", shape])
-                        pairs.extend([reverse[field], v] for field, v in value[2])
-                    else:
-                        pairs.append([plain[k], value])
-                return ["call", original, pairs]
             return expr
 
+        def unpack(pairs):
+            original = []
+            for k, value in pairs:
+                if k == formal:
+                    invariant(value[:2] == ["record", shape])
+                    original.extend([reverse[field], v] for field, v in value[2])
+                else:
+                    original.append([plain[k], value])
+            return original
+
+        info = self.adapt(impl, args, signature, reads, pack, unpack, unread)
+        return dict(info, record=record, fields=[a["attributes"]["name"] for a in selected],
+                    separate=[a["attributes"]["name"] for a in args if a["id"] in separate])
+
+    def adapt(self, impl, args, signature, reads, pack, unpack, unread):
+        """Share one entry, caller migration and inverse check for both signature changes."""
+        original = self.fn["id"]
+        parts = children(self.nodes, self.fn)
+        output = parts[len(args)]
+        invariant(output["kind"] == "output")
+        start = len(args) + 1
+        result = self.add("output", deepcopy(output["attributes"]))
+        core = self.add("function", dict(name=impl), signature + [result] + [n["id"] for n in parts[start:]])
+        arg_ids = [a["id"] for a in args]
+        old_keys, new_keys = set(arg_ids), set(signature)
+        sites, forwarded = [], []
+
+        def retarget(expr):
+            if expr[:2] != ["call", original]:
+                return via_inputs(expr, reads)
+            pairs = expr[2]
+            invariant(len(pairs) == len(args) and {k for k, _ in pairs} == old_keys)
+            packed = pack(pairs)
+            if packed is None:
+                forwarded.append(node["id"])
+                return expr
+            sites.append(node["id"])
+            return ["call", core, packed]
+
+        for node in self.original["nodes"]:
+            expressions(self.nodes[node["id"]], retarget)
+
+        # The entry receives fully evaluated values. It only reads its own inputs.
+        passed = pack([[k, ["ref", k]] for k in arg_ids], entry=True)
+        invariant(passed is not None)
+        wrapper = self.add("return", dict(value=["call", core, passed]))
+        prefix = self.fn["children"][:start]
+        self.fn["children"] = prefix + [{"id": wrapper, "positionKey": str(int(prefix[-1]["positionKey"]) + 1)}]
+
+        def undo(expr):
+            if expr[:2] == ["call", core]:
+                invariant(len(expr[2]) == len(signature) and {k for k, _ in expr[2]} == new_keys)
+                return ["call", original, unpack(expr[2])]
+            return unread(expr)
+
+        restored = deepcopy(self.nodes)
         for uid, node in restored.items():
             if uid not in self.new or uid == wrapper:
-                expressions(node, ungroup)
+                expressions(node, undo)
         delegated = restored[wrapper]["attributes"]["value"]
+        # A record may gather nonadjacent reads here. Every original binding must match.
         invariant(delegated[:2] == ["call", original] and len(delegated[2]) == len(arg_ids)
                   and dict(delegated[2]) == {k: ["ref", k] for k in arg_ids})
-        body = restored[core]["children"][len(signature)+1:]
+        body = restored[core]["children"]
         edges = index(self.original)[original]["children"][start:]
-        invariant([c["id"] for c in body] == [c["id"] for c in edges])
+        invariant([c["id"] for c in body] == signature + [result] + [c["id"] for c in edges])
         restored[original]["children"] = prefix + edges
         self.conclude(restored)
-        return dict(function=label(self.fn), helper=label(self.nodes[core]), record=record,
-                    fields=[a["attributes"]["name"] for a in selected], calls=len(sites),
-                    separate=[a["attributes"]["name"] for a in args if a["id"] in separate],
+        return dict(function=label(self.fn), helper=label(self.nodes[core]), calls=len(sites),
                     sites=sites, forwardedSites=forwarded, retainedEntry=True)
 
 

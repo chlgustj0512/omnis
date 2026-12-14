@@ -27,9 +27,9 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "move"])
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "move"])
     p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, 이동 목적지 별명")
+    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
@@ -40,6 +40,8 @@ def cli():
     p.add_argument("--app-case", action="append", nargs="+", default=[], metavar="앱과실행예시",
                    help="추가 앱의 상대 경로, 함수 이름과 인자. 앱마다 반복")
     p.add_argument("--fields", nargs="+", metavar="입력", help="bundle에서 함께 묶을 입력 이름 두 개 이상")
+    p.add_argument("--order", action="extend", nargs="+", metavar="입력", help="signature에서 남길 입력을 새 선언 순서대로 지정")
+    p.add_argument("--drop", action="extend", nargs="+", metavar="입력", help="signature에서 쓰지 않는 입력을 지정해 제외")
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
@@ -117,8 +119,16 @@ def cli():
         p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
     steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
     for step in steps:
-        if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
-            p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
+        if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "signature": (3,), "move": (3,) if a.lock else ()}.get(step[0], ()):
+            p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | move 출발별명 도착별명 --lock 잠금")
+    signatures = sum(step[0] == "signature" for step in steps)
+    if signatures or a.order or a.drop:
+        if signatures != 1 or not (a.order or a.drop):
+            p.error("signature 단계 하나에 --order 또는 --drop을 지정하세요.")
+        if a.order:
+            a.order = [normalize("NFC", arg) for arg in a.order]
+        if a.drop:
+            a.drop = [normalize("NFC", arg) for arg in a.drop]
     if a.fields:
         if not a.bundle_as and [a.action, *(step[0] for step in a.then)].count("bundle") != 1:
             p.error("--fields에는 bundle 단계가 정확히 하나 필요합니다.")
@@ -203,7 +213,8 @@ class Project:
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
-                                    getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None)]))
+                                    getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
+                                    getattr(a, "order", None), getattr(a, "drop", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -469,12 +480,23 @@ class Project:
             else:
                 info = edit.extract(a.item, a.name, facts)
         else:
-            info = edit.bundle(a.item, a.name or fn["attributes"]["name"] + "구현", getattr(a, "fields", None))
+            if a.action == "signature":
+                info = edit.signature(a.item, order=a.order, drop=a.drop)
+            else:
+                info = edit.bundle(a.item, a.name or fn["attributes"]["name"] + "구현", getattr(a, "fields", None))
             # Includes calls nested in arguments and calls in branches never run by a case.
-            nodes, sites = index(edit.original), set(info["sites"])
-            callers = [nodes[k] for k in edit.original["roots"]
-                       if any(n["id"] in sites for n in descend(nodes, nodes[k]))]
+            nodes = index(edit.original)
+            sites, kept = set(info["sites"]), set(info["forwardedSites"])
+            callers, forwarded = [], []
+            for key in edit.original["roots"]:
+                owner = nodes[key]
+                ids = {n["id"] for n in descend(nodes, owner)}
+                if sites.intersection(ids):
+                    callers.append(owner)
+                if kept.intersection(ids):
+                    forwarded.append(label(owner))
             info["callers"] = [label(n) for n in callers]
+            info["forwardedCallers"] = forwarded
             # ONS packages are closed. In the absence of *any* effect primitive in
             # this package there is no need to launch effects once per caller.
             # When in doubt fall back to the compiler's transitive effect graph.
@@ -588,12 +610,18 @@ def report_step(report):
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
     else:
-        print(f'{info["function"]} → {info["helper"]}  {report["item"]}({", ".join(info["fields"])})')
+        if report["operation"] == "signature":
+            print(f'{info["function"]}({", ".join(info["inputs"])}) → {info["helper"]}({", ".join(info["order"])})')
+            if info["dropped"]:
+                print("새 함수에서 뺀 입력  " + ", ".join(info["dropped"]))
+        else:
+            print(f'{info["function"]} → {info["helper"]}  {report["item"]}({", ".join(info["fields"])})')
         print(f'함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳을 바꾸고 기존 함수의 입구를 유지했습니다.')
-        if info["separate"]:
+        if info.get("separate"):
             print("개별 입력 유지  " + ", ".join(info["separate"]))
         if info["forwardedSites"]:
-            print(f'계산 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
+            print(f'계산과 실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
+            print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
     for file, view in report["views"].items():
         print(f"\n[{file}]")
         if view["removed"]:

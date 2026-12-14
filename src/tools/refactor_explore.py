@@ -2,7 +2,7 @@
 from copy import deepcopy
 import json
 
-from refactor_ops import Refusal, children, descend, expressions, index, label, require
+from refactor_ops import Refusal, children, descend, expressions, index, label, require, unused_inputs
 from refactor_block import Flow, HEADS, STATEMENTS
 from refactor_scope import identity
 
@@ -164,7 +164,7 @@ def detail(project):
         project.pure(path, fn["id"])
         facts = {r["id"]: r["type"] for r in rows}
         nodes = index(doc)
-        result.update(options(nodes, fn, root, facts))
+        result.update(options(nodes, fn, root, facts), unusedInputs=unused_inputs(nodes, fn))
         result["groups"] = list(groups(nodes, fn, root))
     return result
 
@@ -193,6 +193,8 @@ def explore(project):
     if "source" in view:
         print(view["source"])
     if "choices" in view:
+        if view["unusedInputs"]:
+            print("본문에서 쓰지 않는 입력  " + ", ".join(view["unusedInputs"]) + "  ·  signature --drop으로 검토할 수 있습니다.")
         print("\n분리 후보 · 데이터 흐름 분석만 수행했습니다. 다른 구간도 직접 지정할 수 있습니다.")
         for row in view["choices"]:
             suffix = []

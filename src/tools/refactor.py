@@ -27,7 +27,7 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["assist", "explore", "extract", "block", "bundle", "move"])
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "move"])
     p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
@@ -57,10 +57,25 @@ def cli():
                         help="assist에서 요청과 조회 결과를 로컬 모델에 전달")
     access.add_argument("--stdio", action="store_true", help="assist에서 표준 입출력으로 명령을 한 줄씩 연결")
     access.add_argument("--direct", action="store_true", help="assist에서 모델 없이 요청과 일치하는 구간 검사")
-    p.add_argument("--new-name", help="assist로 분리할 새 함수 이름을 직접 지정")
+    p.add_argument("--new-name", help="assist 또는 guide에서 분리할 새 함수 이름을 직접 지정")
     p.add_argument("--guard", action="store_true", help="assist에서 옮길 계산과 남길 계산을 대조")
     p.add_argument("--request", help="explore와 block에서 대조할 함수 분리 요청")
+    p.add_argument("--pick", help="guide --json이 돌려준 선택 지문")
+    p.add_argument("--page", type=int, help="guide의 후보 페이지 번호. 1부터 시작합니다.")
+    p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
+    p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    if a.bundle_as is not None or a.move_to is not None:
+        if a.action != "guide" or any(v is not None and not v.strip() for v in (a.bundle_as, a.move_to)):
+            p.error("--bundle-as와 --move-to는 guide 전용이며 이름을 지정해야 합니다.")
+        if a.bundle_as:
+            a.bundle_as = normalize("NFC", a.bundle_as)
+        if a.move_to:
+            a.move_to = normalize("NFC", a.move_to)
+    if a.page is not None and (a.action != "guide" or a.page < 1):
+        p.error("--page는 guide에서 1 이상의 정수로 지정하세요.")
+    if a.pick is not None and a.action != "guide":
+        p.error("--pick은 guide 전용입니다.")
     if a.guard and a.action != "assist":
         p.error("--guard는 assist 전용입니다.")
     if a.request is not None:
@@ -68,7 +83,15 @@ def cli():
                 (a.action == "explore" and a.target) or a.then):
             p.error("--request는 함수 목록 조회 또는 단독 block에 분리 요청을 지정합니다.")
         a.request = normalize("NFC", a.request)
-    if a.action == "assist":
+    if a.action == "guide":
+        if (not a.target.strip() or a.item or a.name or a.then or a.seen or a.choices or
+                a.local_model or a.stdio or a.direct or a.guard or a.show):
+            p.error("guide '함수 분리 요청' [--new-name 이름] [--out 새폴더] 형식입니다.")
+        if not a.json and (a.pick is not None or a.expect is not None):
+            p.error("번호를 직접 고르거나 --json으로 선택 지문을 사용하세요.")
+        if a.json and ((a.out and not (a.pick and a.expect)) or (a.expect is not None and not a.pick)):
+            p.error("guide --json 저장에는 --pick과 미리보기의 --expect가 필요합니다.")
+    elif a.action == "assist":
         if (not a.target or a.item or a.name or a.out or a.then or a.fields or a.expect or a.choices or a.seen
                 or not (a.local_model or a.stdio or a.direct)):
             p.error("assist '요청' (--direct 또는 --local-model 모델 또는 --stdio) [--new-name 이름]은 미리보기 전용입니다.")
@@ -90,12 +113,14 @@ def cli():
         a.lock = a.source.with_suffix(".lock")
         if not a.lock.is_file() or a.lock.is_symlink():
             p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
-    steps = [] if a.action == "assist" else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
+    if a.move_to and not a.lock:
+        p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
+    steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
     for step in steps:
         if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
             p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
     if a.fields:
-        if [a.action, *(step[0] for step in a.then)].count("bundle") != 1:
+        if not a.bundle_as and [a.action, *(step[0] for step in a.then)].count("bundle") != 1:
             p.error("--fields에는 bundle 단계가 정확히 하나 필요합니다.")
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
@@ -134,6 +159,7 @@ class Project:
         self.generated = {}
         self.views = {}
         self.commands = 0
+        self.declarations = {}  # original source rows, scoped to this immutable input snapshot
         require(a.source.suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
         if a.lock:
@@ -158,7 +184,8 @@ class Project:
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
-                 Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"))
+                 Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
+                 Path(__file__).with_name("refactor_guide.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -176,7 +203,7 @@ class Project:
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
-                                    getattr(a, "fields", None), getattr(a, "request", None)]))
+                                    getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -422,7 +449,11 @@ class Project:
                     from refactor_explore import overview
                     from refactor_intent import check
                     helper = requested_name(a.request, a.name)
-                    _, plan = overview(self, existing=(file, doc, path), helper=helper)
+                    if getattr(a, "pick", None):
+                        from refactor_guide import confirm
+                        plan = confirm(self, (file, doc, path), helper)
+                    else:
+                        _, plan = overview(self, existing=(file, doc, path), helper=helper)
                 selection = a.item
                 feeding = a.item.startswith(("@direct:", "@chain:"))
                 if feeding:
@@ -543,7 +574,8 @@ def report_step(report):
         if "intent" in info:
             intent = info["intent"]
             from refactor_assist import describe
-            print("요청에서 확인한 계산  " + (describe(intent["take"]) or intent.get("position", "없음")))
+            what = "직접 고른 계산  " if intent.get("manual") else "요청에서 확인한 계산  "
+            print(what + (describe(intent["take"]) or intent.get("position", "없음")))
             print("남길 계산  " + (describe(intent["keep"]) or "식별하지 못함"))
             print("표시된 이름과 구간만 대조했습니다. 요청 전체와 일치하는지 검토하세요.")
         print('입력  ' + (", ".join(info["captured"]) or "없음"))
@@ -571,59 +603,57 @@ def report_step(report):
         print()
 
 
-def main(a):
-    if a.action == "assist":
-        from refactor_assist import preview
-        return preview(a, report_step)
-    if a.out:
-        require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
-    with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
-        original = project = Project(a, Path(tmp))
-        if a.action == "explore":
-            return explore(project)
-        steps = [project.verify()]
-        for i, step in enumerate(a.then, 2):
-            # Use exactly the validated intermediate project, including refreshed locks.
-            work = Path(tmp)/str(i)
-            work.mkdir()
-            if step[0] == "block":
-                require(not any(NUMBER.fullmatch(s) for s in step[2].split("..")),
-                        "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
-            nxt = copy(a)
-            nxt.seen = None
-            nxt.action, nxt.target, nxt.item = step[:3]
-            nxt.name = step[3] if len(step) == 4 else None
-            nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
-            if project.lock:
-                nxt.lock = project.after/project.lock
-                if project.scope:
-                    nxt.workspace = project.after
-                nxt.library = [project.after/n for n in (*project.libs.values(), *project.copies)]
-            project = Project(nxt, work, project)
-            invariant(project.tools == original.tools)
-            steps.append(project.verify(steps[-1]))
-        if a.then:
-            original.freshness()
-        project.publish(steps[-1])
-        report = steps[0]
-        if a.then:
-            final = steps[-1]["after"]
-            report = dict(operation="sequence", basis=original.basis, steps=steps,
-                          consumers=steps[-1]["consumers"], results=steps[-1]["results"], before=original.checked, after=final,
-                          compilerCalls=sum(step["compilerCalls"] for step in steps),
-                          changed=sorted(k for k in final if final[k] != original.checked[k]))
+def prepare(original):
+    """Verify a sequence, leaving the final copy private until publication."""
+    project, a = original, original.a
+    steps = [project.verify()]
+    for i, step in enumerate(a.then, 2):
+        # Use exactly the validated intermediate project, including refreshed locks.
+        work = original.work/str(i)
+        work.mkdir()
+        if step[0] == "block":
+            require(not any(NUMBER.fullmatch(s) for s in step[2].split("..")),
+                    "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
+        nxt = copy(a)
+        nxt.seen, nxt.pick, nxt.request = None, None, None
+        nxt.action, nxt.target, nxt.item = step[:3]
+        nxt.name = step[3] if len(step) == 4 else None
+        nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
+        if project.lock:
+            nxt.lock = project.after/project.lock
+            if project.scope:
+                nxt.workspace = project.after
+            nxt.library = [project.after/n for n in (*project.libs.values(), *project.copies)]
+        project = Project(nxt, work, project)
+        invariant(project.tools == original.tools)
+        steps.append(project.verify(steps[-1]))
+    if a.then:
+        original.freshness()
+    report = steps[0]
+    if a.then:
+        final = steps[-1]["after"]
+        report = dict(operation="sequence", basis=original.basis, steps=steps,
+                      consumers=steps[-1]["consumers"], results=steps[-1]["results"], before=original.checked, after=final,
+                      compilerCalls=sum(step["compilerCalls"] for step in steps),
+                      changed=sorted(k for k in final if final[k] != original.checked[k]))
     report["excludedLocks"] = original.skipped
     report["retainedPins"] = original.pinned
     report["consumerLocks"] = {app: name for app, (name, _) in original.consumers.items()}
     report["packageCopies"] = original.copies
     report["unchecked"] = ["externalConsumers", "stringReferences", "generatedFiles", "otherInputs"]
-    if a.json:
-        print(json.dumps(report, ensure_ascii=False))
-        return
-    if not a.out:
-        print("미리보기")
+    return project, report
+
+
+def publish(original, project, report):
+    if original is not project:
+        original.freshness()
+    project.publish(report["steps"][-1] if original is not project else report)
+
+
+def display_report(report):
+    steps = report.get("steps", [report])
     for i, step in enumerate(steps, 1):
-        if a.then:
+        if len(steps) > 1:
             print(f"[{i}/{len(steps)}]")
         report_step(step)
     print("변경 파일  " + ", ".join(report["changed"]))
@@ -636,6 +666,29 @@ def main(a):
         if reason == "differentRevision":
             print(f"다른 판본 유지  {name} · 사본에 포함하지 않음")
     print("확인 범위 밖  나머지 앱, 문자열 참조, 생성 파일, 시험하지 않은 입력")
+
+
+def main(a):
+    if a.action == "guide":
+        from refactor_guide import guide
+        return guide(a, Project, prepare, publish, display_report)
+    if a.action == "assist":
+        from refactor_assist import preview
+        return preview(a, report_step)
+    if a.out:
+        require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
+    with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
+        original = Project(a, Path(tmp))
+        if a.action == "explore":
+            return explore(original)
+        project, report = prepare(original)
+        publish(original, project, report)
+    if a.json:
+        print(json.dumps(report, ensure_ascii=False))
+        return
+    if not a.out:
+        print("미리보기")
+    display_report(report)
     print("원본·요청 지문  " + report["basis"])
     print(f"새 사본  {a.out}" if a.out else "저장하려면 --out 뒤에 새 폴더 이름을 지정하세요.")
 

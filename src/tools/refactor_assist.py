@@ -28,7 +28,7 @@ NAMING = (
 )
 
 
-def requested_name(text, explicit=None):
+def marked_names(text, explicit=None):
     """Recognize marked names only. Never use a model-generated spelling or a hidden task label."""
     text = normalize("NFC", text)
     names = set()
@@ -41,6 +41,11 @@ def requested_name(text, explicit=None):
             names.add(name)
     if explicit is not None:
         names.add(normalize("NFC", explicit))
+    return names
+
+
+def requested_name(text, explicit=None):
+    names = marked_names(text, explicit)
     require(len(names) == 1, 'E_NAME 새 이름을 하나만 지정하세요. 예를 들어 “배송비” 함수로 분리해줘 또는 --new-name 배송비')
     name = names.pop()
     require(re.fullmatch(IDENT, name), "E_NAME 이름은 글자나 밑줄로 시작하고 공백은 넣지 마세요.")

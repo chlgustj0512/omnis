@@ -1,5 +1,6 @@
 """Select the calculations feeding a checked statement. Keep the consumer in place."""
 from copy import deepcopy
+from functools import partial
 import json
 import re
 
@@ -171,8 +172,7 @@ def relation(request, helper, catalog):
     return unique_role(sink, r"\s*".join(map(re.escape, sink)))
 
 
-def resolve_sources(project, catalog, sources, plan, query, ask):
-    from refactor_intent import source_root
+def resolve_sources(project, catalog, sources, plan, query, ask, *, offer=None):
     mode, sink = query
     if not mode or not sink:
         return ask("어느 값에 바로 들어가는 계산인가요? 앞 단계까지 포함하면 ‘필요한 계산 전체’라고 적어 주세요.")
@@ -188,11 +188,25 @@ def resolve_sources(project, catalog, sources, plan, query, ask):
             targets = [n for n in descend(nodes, fn) if n["kind"] in ("const", "var")
                        and n["attributes"]["name"] == sink]
         matches.extend((row, doc, nodes, fn, path, n["id"]) for n in targets)
+    if offer and matches:
+        # An origin lookup launches the native checker. Defer it until the
+        # matching consumer is on the visible page. Never display unverified IDs.
+        for match in matches:
+            row, _, nodes, fn, path, _ = match
+            lookup = partial(source_plan, project, match, dict(plan), mode, sink, ask)
+            offer(row["target"], row["file"], nodes, fn, path, lookup, plan)
+        return ask("어느 곳에 쓰이는 계산을 분리할까요?")
     if len(matches) != 1:
         names = ", ".join(sorted({m[0]["target"] for m in matches}))
         return ask("계산이 들어가는 곳을 하나로 확인할 수 없습니다. 함수 이름을 지정해 주세요. " + names)
-    row, doc, nodes, fn, path, uid = matches[0]
-    root = source_root(project, row["file"], fn, path)
+    return source_plan(project, matches[0], plan, mode, sink, ask)
+
+
+def source_plan(project, match, plan, mode, sink, ask, *, root=None):
+    from refactor_intent import source_root
+    row, doc, nodes, fn, path, uid = match
+    if root is None:
+        root = source_root(project, row["file"], fn, path)
     if not root:
         return ask("원본의 문장 번호를 확인할 수 없습니다. 소속을 지정해 주세요.")
     ids, info = origins(project, path, doc, nodes, fn, uid, mode, root)

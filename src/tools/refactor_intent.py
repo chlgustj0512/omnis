@@ -136,7 +136,7 @@ def source_root(project, file, fn, path):
     return function_root(project, file, fn, rows)
 
 
-def resolve(project, catalog, sources, helper):
+def resolve(project, catalog, sources, helper, *, offer=None):
     rule = directives(project.a.request, helper, catalog)
     take, keep = set(rule["take"]), set(rule["keep"])
     plan = dict(**rule, name=helper)
@@ -155,23 +155,43 @@ def resolve(project, catalog, sources, helper):
         if set(rule["owners"]) & set(rule["excluded"]) or re.search(
                 r"\d+-\d+|표시한|선택한|\b(?:highlighted|selected)\b", project.a.request, re.I):
             return ask("값의 출처 요청과 별도 위치 지정을 함께 사용할 수 없습니다.")
-        return resolve_sources(project, catalog, sources, plan, query, ask)
+        return resolve_sources(project, catalog, sources, plan, query, ask, offer=offer)
     if take & keep or set(rule["owners"]) & set(rule["excluded"]):
         return ask("옮길 계산과 남길 계산이 겹칩니다. 각각 무엇인가요?")
     address = r"[1-9]\d*(?:-[1-9]\d*)+"
     numbers = re.findall(address, project.a.request)
     if numbers:
-        match = re.search(r"(?:의\s+|문장\s+|lines?\s+)(" + address + r")"
+        prefix = r"(?:의|문장|lines?)" if offer is None else r"(?:의|문장|lines?|함수에서|에서)"
+        match = re.search(prefix + r"\s+(" + address + r")"
                           r"(?:(?:부터\s*|\s*\.\.\s*|\s+to\s+)(" + address + r"))?"
                           r"(?=까지|\s|$|[.!,])", project.a.request, re.I)
         if not match or len(rule["owners"]) != 1 or [x for x in match.groups() if x] != numbers:
             return ask("번호와 소속을 함께 확인할 수 없습니다. 어느 함수의 어느 문장인가요?")
         plan["position"] = "..".join(numbers)
     if not numbers and (not take or take == {"@return"}):
+        if offer and not take and not re.search(
+                r"표시한|선택한|위에서\s*말한|(?:분리|옮기|바꾸|빼)지|\b(?:highlighted|selected|don't|never)\b",
+                project.a.request, re.I):
+            for row, (_, nodes, fn, path) in zip(catalog, sources, strict=True):
+                target = row["target"]
+                if (not rule["owners"] or target in rule["owners"]) and target not in rule["excluded"]:
+                    offer(target, row["file"], nodes, fn, path, None, plan)
         return ask("옮길 값 이름이나 조건문·반복문을 알려 주세요.")
     if re.search(r"표시한|선택한|위에서\s*말한|\b(?:highlighted|selected)\b", project.a.request, re.I):
         return ask("앞서 고른 영역을 볼 수 없습니다. 분리할 계산을 알려 주세요.")
 
+    variants = [rule]
+    if offer and not numbers and len(take) > 1:
+        # Only a separate, explicitly optional clause can make a named
+        # calculation optional. Never drop a name required in another clause.
+        optional, required = set(), set()
+        for clause, protected in clauses(project.a.request):
+            if not protected:
+                bucket = optional if re.search(r"(?:옮겨|넣어|포함해)도\s*(?:돼|됨|괜찮)|\boptionally\b", clause, re.I) else required
+                bucket.update(mentions(clause, take))
+        loose = optional - required
+        if loose and take - loose:
+            variants.append(dict(rule, take=sorted(take - loose), keep=sorted(keep | loose)))
     choices = []
     for row, (_, nodes, fn, path) in zip(catalog, sources, strict=True):
         owner = row["target"]
@@ -188,9 +208,17 @@ def resolve(project, catalog, sources, helper):
             if not take and not keep:
                 choices.append((owner, row["file"], nodes, fn, path, selected))
                 continue
-        for ids in ranges(nodes, fn, rule):
-            if not numbers or selected == ids:
-                choices.append((owner, row["file"], nodes, fn, path, ids))
+        for variant in variants:
+            for ids in ranges(nodes, fn, variant):
+                if not numbers or selected == ids:
+                    if offer:
+                        offer(owner, row["file"], nodes, fn, path, ids, dict(plan, **variant))
+                    else:
+                        choices.append((owner, row["file"], nodes, fn, path, ids))
+    if offer:
+        for candidate in choices:
+            offer(*candidate, plan)
+        return ask("일치하는 구간을 찾지 못했습니다. 옮길 계산과 남길 계산을 확인하세요.")
     if not choices:
         return ask("요청한 계산을 한 구간으로 찾지 못했습니다. 함께 옮겨도 되는 계산을 알려 주세요.")
     owner, file, nodes, fn, path, ids = choices[0]

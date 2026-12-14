@@ -12,7 +12,9 @@ def function_root(project, file, fn, rows):
     # a path we can map back to the user's original document.
     if file.endswith(".ons"):
         return next(r["path"] for r in rows if r["id"] == fn["id"])
-    decl = json.loads(project.run("locate", project.base/file, "--declaration"))["statements"]
+    if file not in project.declarations:
+        project.declarations[file] = json.loads(project.run("locate", project.base/file, "--declaration"))["statements"]
+    decl = project.declarations[file]
     names = [r["path"] for r in decl if r["kind"] == "function"
              and r["declared"]["value"] == fn["attributes"]["name"]]
     pinned = [r["path"] for r in decl if r.get("id") == fn["id"]]
@@ -29,7 +31,7 @@ def expressions_in(nodes, n):
         yield row, items
 
 
-def overview(project, *, existing=None, helper=None):
+def overview(project, *, existing=None, helper=None, offer=None):
     # List only the modules for which the editor accepts a target. Do not
     # present unlinked modules from the same package as editable app aliases.
     visible = {}
@@ -71,7 +73,7 @@ def overview(project, *, existing=None, helper=None):
                     sources.append((doc, nodes, fn, path))
     if helper:
         from refactor_intent import resolve
-        intent = resolve(project, result, sources, helper)
+        intent = resolve(project, result, sources, helper, offer=offer)
     result.sort(key=lambda row: (row["target"], row["file"]))
     return (result, intent) if helper else result
 

@@ -211,7 +211,11 @@ def summarize(tasks, rows, arms=ARMS):
             cost = Counter({k: 0 for k in METRICS})
             for r in trials:
                 events = r["events"]
-                assert 0 < len(events) <= BUDGET and r["elapsedNs"] > 0
+                if r["reason"] == "E_NAME":
+                    assert events == [] and not (r["saved"] or r["asked"] or r["success"])
+                else:
+                    assert 0 < len(events) <= BUDGET
+                assert r["elapsedNs"] > 0
                 assert r["success"] == (r["reason"] == "verified") and (not r["success"] or r["saved"])
                 assert not (r["saved"] and r["asked"])
                 cost.update(elapsedNs=r["elapsedNs"], models=len(events))

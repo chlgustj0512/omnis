@@ -40,6 +40,16 @@ def direct(task, exe):
         cli = [*flow.Suite(home, exe).tool, src]
         request = task["request"]
         start = perf_counter_ns()
+        from refactor_assist import Refusal, requested_name
+        try:
+            requested_name(request)
+        except Refusal as exc:
+            if not str(exc).startswith("E_NAME "):
+                raise
+            flow.run(*cli, "assist", request, "--direct", error="E_NAME")
+            assert flow.digest(src) == original and not dest.exists()
+            return dict(task=task["id"], group=task["group"], intent={}, tools=0,
+                        saved=False, success=False, reason="E_NAME", elapsedNs=perf_counter_ns()-start)
         preview = json.loads(flow.run(*cli, "assist", request, "--direct"))
         info = dict(task=task["id"], group=task["group"], intent=preview["intent"],
                     tools=sum(e["dispatched"] for e in preview["events"]))
@@ -104,6 +114,9 @@ def verify(report, tasks, exe, evidence):
         assert row["group"] == task["group"]
         for e in row["events"]:
             assert e["bodyBytes"] > e["schemaBytes"] > 0
+        if not row["events"]:
+            assert row["reason"] == by_id[row["task"]]["reason"] == "E_NAME"
+            continue
         if row["arm"] == "guarded":
             intent = by_id[row["task"]]["intent"]
             if row["events"][-1]["op"] == "list" and row["asked"]:

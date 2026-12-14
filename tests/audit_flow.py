@@ -9,7 +9,7 @@ from trial_refactor_flow import (ROOT, MODEL, SCHEMA, SYSTEM, TASKS, ARMS, SEEDS
                                  check_copy, digest, fixtures, pinned, read, run, Suite, summarize)
 
 
-def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None):
+def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None, allow_name_refusal=False):
     tasks = fixtures(path)
     info = report["protocol"]
     assert info["model"] == MODEL and info["budget"] == BUDGET and info["seeds"] == SEEDS
@@ -22,6 +22,9 @@ def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None):
     question_arms = (question_on_list,) if isinstance(question_on_list, str) else question_on_list or ()
     for row in rows:
         events = row["events"]
+        if not events:
+            assert allow_name_refusal and row["reason"] == "E_NAME"
+            continue
         last = events[-1]
         assert sum(e["modelMs"] for e in events)*1e6 <= row["elapsedNs"]+len(events)*10_000
         for e in events[:-1]:

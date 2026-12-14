@@ -26,7 +26,7 @@ Windows x64, PowerShell 7.3 이상, Zig 0.17.0에서 검증합니다. Zig는 별
 """
 def archive(record=False):
     members=old.source_files()
-    for name in ("build-trace.ps1","src/trace/visits.inc","src/trace/emit_visits.inc","src/trace/value_sources.inc","src/trace/경로.omni"):
+    for name in ("build-trace.ps1","src/trace/visits.inc","src/trace/emit_visits.inc","src/trace/경로.omni"):
         members[name]=ROOT/name
     with patch.multiple(base,ARCHIVE=ARCHIVE,GUIDE=GUIDE,sources=lambda:members):
         result=base.archive(record)

@@ -7,13 +7,13 @@
 PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 실행기를 만드는 데 필요한 도구다. 아래 명령은 프로젝트 루트에서 실행하며 Zig의 실제 위치를 `-ZigPath`로 지정한다. 이미 있는 출력 폴더를 덮어쓰지 않으므로 새 이름을 사용한다.
 
 ```powershell
-.\build-trace.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\first
+.\build-sources.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\first
 .\build\first\omnis.exe doctor --json
 .\build\first\omnis.exe run .\examples\01-혼용-더하기.omni
 .\build\first\omnis.exe run .\examples\02-정확한-계산.omni
 ```
 
-[제작 절차](build-trace.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
+[제작 절차](build-sources.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
 ### 1-1. 빌드부터 기본 검사와 파일 정산까지
 
@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -190,6 +190,13 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 
 ```powershell
 .\refactor.ps1 examples/refactor/04-구간.omni assist '누적과 건수를 더하는 반복문만 「집계」 함수로 분리해줘. 추가 계산과 마지막 반환은 남겨줘.' --direct
+```
+
+계산 이름을 모두 모르면 [인화 예제](examples/refactor/05-값의출처.omni)에서 결과를 사용하는 문장을 기준으로 범위를 찾는다. 아래 두 미리보기는 각각 가로와 세로만, 또는 재단폭까지 함께 옮긴다. 면적과 반환은 그대로 둔다.
+
+```powershell
+.\refactor.ps1 examples/refactor/05-값의출처.omni assist '면적에 바로 들어가는 계산을 「치수」 함수로 분리해줘. 면적은 남겨줘.' --direct
+.\refactor.ps1 examples/refactor/05-값의출처.omni block 인화 '@chain:면적' 치수 --show
 ```
 
 선택 기능인 [로컬 AI 분리 제안](docs/implementation/REFACTOR.md)은 요청과 함수 목록, 선택한 함수의 본문을 지정한 모델에 전달한다. 아래 예제는 같은 컴퓨터의 Ollama 서비스와 설치된 qwen2.5-coder:7b를 사용한다. 도구가 모델을 설치하지 않는다. 모델이 필요 없는 기존 명령은 그대로 쓸 수 있다.

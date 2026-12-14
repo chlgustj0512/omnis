@@ -82,7 +82,7 @@ def origins(project, path, doc, nodes, fn, sink, mode, root):
                                         "--expect-revision", doc["revision"]))
     except Refusal as exc:
         if "E_ARGUMENT" in str(exc):
-            raise Refusal("E_VERSION 값의 출처를 지원하는 build-trace 실행기가 필요합니다.") from None
+            raise Refusal("E_VERSION 값의 출처를 지원하는 build-sources 실행기가 필요합니다.") from None
         raise
     require(result["format"] == "omnis-producers/1" and result["revision"] == doc["revision"]
             and result["packageId"] == doc["packageId"] and result["sink"]["id"] == uid,
@@ -153,12 +153,22 @@ def relation(request, helper, catalog):
             return re.match(s + r"(?!\w)", suffix)
         final = matches(r"(?:the\s+)?final\s+return")
     mode = "direct" if direct and not chain else "chain" if chain and not direct else ""
+    def unique_role(sink, pattern):
+        # The cue names the reader once. A second unprotected mention could
+        # ask us to move that reader as well, which this operation never does.
+        token = r"(?<!\w)" + pattern + r"(?=(?:이랑|에서|까지|만을|만|과|와|은|는|이|가|을|를|의|도|에|로|하고)?(?!\w))"
+        count = sum(len(re.findall(token, part)) for part, protected in clauses(text) if not protected)
+        return (mode, sink) if count == 1 else ("", "")
+
     if final:
-        return mode, "@return"
+        return unique_role("@return", r"(?:반환(?:값|문|식)?|(?i:return))")
     names = {v for row in catalog for v in row["bindings"] if v != helper}
     found = {name for name in names if matches(r"[‘“「\x22\x27]?" + r"\s*".join(map(re.escape, name))
                                                + r"[’”」\x22\x27]?")}
-    return mode, next(iter(found)) if len(found) == 1 else ""
+    if len(found) != 1:
+        return "", ""
+    sink = found.pop()
+    return unique_role(sink, r"\s*".join(map(re.escape, sink)))
 
 
 def resolve_sources(project, catalog, sources, plan, query, ask):

@@ -245,6 +245,9 @@ def requests(t):
     assert not r["events"][2]["dispatched"]
     for request in [CHAIN+" 재단폭은 유지해줘.", DIRECT.replace("바로 ", ""), DIRECT+" 가로길이는 유지해줘.",
                     "마지막 반환에 바로 들어가는 계산을 치수 함수로 옮겨줘.",
+                    CHAIN+" 면적도 옮겨줘.", "면적에 바로 들어가는 계산과 면적을 치수 함수로 옮겨줘.",
+                    "Move the direct inputs to 면적 and 면적 into a function named '치수'.",
+                    "인화의 마지막 반환에 바로 들어가는 계산을 치수 함수로 분리해줘. 반환도 옮겨줘.",
                     "면적에 바로 들어가는 계산을 치수 함수로 옮기지 마."]:
         result = json.loads(run(*t.tool, src, "assist", request, "--direct"))
         assert result["status"] == "ask", request

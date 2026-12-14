@@ -1,0 +1,706 @@
+{
+  "replay": [
+    {
+      "session": 2,
+      "target": "후가공",
+      "span": "2-4..2-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 3,
+      "target": "후가공",
+      "span": "2-4..2-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 5,
+      "target": "보상",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 6,
+      "target": "보상",
+      "span": "1-6",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 7,
+      "target": "보상",
+      "span": "1-6",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 8,
+      "target": "보상",
+      "span": "1-4..1-5",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 9,
+      "target": "운송",
+      "span": "1-3-1-4",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 10,
+      "target": "운송",
+      "span": "1-3-1-2..1-3-1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 11,
+      "target": "운송",
+      "span": "1-3-1-2..1-3-1-3",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 12,
+      "target": "운송",
+      "span": "1-3-1-4",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 13,
+      "target": "출사",
+      "span": "1-4..1-6",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 14,
+      "target": "출사",
+      "span": "1-7",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 15,
+      "target": "출사",
+      "span": "1-7",
+      "correctName": true,
+      "withRequestedName": "boundary"
+    },
+    {
+      "session": 16,
+      "target": "출사",
+      "span": "1-4..1-6",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 25,
+      "target": "수익",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 26,
+      "target": "수익",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 27,
+      "target": "수익",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 28,
+      "target": "수익",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 34,
+      "target": "매표",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    },
+    {
+      "session": 35,
+      "target": "매표",
+      "span": "1-3..1-4",
+      "correctName": true,
+      "withRequestedName": "verified"
+    }
+  ],
+  "direct": [
+    {
+      "task": "O01",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "feeding": {
+          "mode": "direct",
+          "sink": "2-6",
+          "status": "ready"
+        },
+        "keep": [
+          "제본비"
+        ],
+        "name": "책등준비",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "2-4..2-5"
+        ],
+        "take": [
+          "실비",
+          "풀비"
+        ],
+        "target": "후가공"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "2-4..2-5",
+      "elapsedNs": 3447243500
+    },
+    {
+      "task": "O02",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "feeding": {
+          "mode": "chain",
+          "sink": "1-6",
+          "status": "ready"
+        },
+        "keep": [
+          "reward"
+        ],
+        "name": "promo",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-4..1-5"
+        ],
+        "take": [
+          "points"
+        ],
+        "target": "보상"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-4..1-5",
+      "elapsedNs": 3306818300
+    },
+    {
+      "task": "O03",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "feeding": {
+          "mode": "direct",
+          "sink": "1-3-1-4",
+          "status": "ready"
+        },
+        "keep": [
+          "@if",
+          "@return",
+          "배차료"
+        ],
+        "name": "심야비용",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-3-1-2..1-3-1-3"
+        ],
+        "take": [
+          "대기료",
+          "야간수당"
+        ],
+        "target": "운송"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-3-1-2..1-3-1-3",
+      "elapsedNs": 3551206800
+    },
+    {
+      "task": "O04",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "feeding": {
+          "mode": "chain",
+          "sink": "1-7",
+          "status": "ready"
+        },
+        "keep": [
+          "여분포장",
+          "필름수량"
+        ],
+        "name": "준비수량",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-4..1-6"
+        ],
+        "take": [
+          "기본컷",
+          "시험컷",
+          "촬영조"
+        ],
+        "target": "출사"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-4..1-6",
+      "elapsedNs": 4101480900
+    },
+    {
+      "task": "O05",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "대여원금",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 734189100
+    },
+    {
+      "task": "O06",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "운임계산",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 763432400
+    },
+    {
+      "task": "O07",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "배송비"
+        ],
+        "name": "밭예측",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-3..1-4"
+        ],
+        "take": [
+          "예상수확",
+          "파종량"
+        ],
+        "target": "수익"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-3..1-4",
+      "elapsedNs": 3553782900
+    },
+    {
+      "task": "O08",
+      "group": "open",
+      "intent": {},
+      "tools": 0,
+      "saved": false,
+      "success": false,
+      "reason": "E_NAME",
+      "elapsedNs": 231752300
+    },
+    {
+      "task": "G01",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "feeding": {
+          "mode": "chain",
+          "sink": "1-5",
+          "status": "ready"
+        },
+        "keep": [
+          "@return"
+        ],
+        "name": "좌석합산",
+        "optionalReturn": false,
+        "owners": [
+          "매표"
+        ],
+        "spans": [
+          "1-3..1-4"
+        ],
+        "take": [
+          "동반",
+          "쌍"
+        ],
+        "target": "매표"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-3..1-4",
+      "elapsedNs": 3800488400
+    },
+    {
+      "task": "G02",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "센서보정",
+        "optionalReturn": false,
+        "owners": [
+          "수온"
+        ],
+        "question": "번호와 소속을 함께 확인할 수 없습니다. 어느 함수의 어느 문장인가요?",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 709578300
+    },
+    {
+      "task": "Q01",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "시간당비용",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "계산이 들어가는 곳을 하나로 확인할 수 없습니다. 함수 이름을 지정해 주세요. 체육실, 회의실",
+        "spans": [],
+        "take": [
+          "사용료"
+        ]
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 760625900
+    },
+    {
+      "task": "Q02",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "일용품",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "어느 값에 바로 들어가는 계산인가요? 앞 단계까지 포함하면 ‘필요한 계산 전체’라고 적어 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 739270200
+    }
+  ],
+  "prior": [
+    {
+      "task": "O01",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "제본비"
+        ],
+        "name": "책등준비",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 계산과 남길 계산이 겹칩니다. 각각 무엇인가요?",
+        "spans": [],
+        "take": [
+          "제본비"
+        ]
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 707158700
+    },
+    {
+      "task": "O02",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "promo",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-6"
+        ],
+        "take": [
+          "reward"
+        ],
+        "target": "보상"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": false,
+      "reason": "boundary",
+      "span": "1-6",
+      "elapsedNs": 3621988500
+    },
+    {
+      "task": "O03",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "@if",
+          "@return"
+        ],
+        "name": "심야비용",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-3-1-4"
+        ],
+        "take": [
+          "배차료"
+        ],
+        "target": "운송"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": false,
+      "reason": "boundary",
+      "span": "1-3-1-4",
+      "elapsedNs": 3751548800
+    },
+    {
+      "task": "O04",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "여분포장"
+        ],
+        "name": "준비수량",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-7"
+        ],
+        "take": [
+          "필름수량"
+        ],
+        "target": "출사"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": false,
+      "reason": "boundary",
+      "span": "1-7",
+      "elapsedNs": 3833203900
+    },
+    {
+      "task": "O05",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "대여원금",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 765270000
+    },
+    {
+      "task": "O06",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "운임계산",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 698290900
+    },
+    {
+      "task": "O07",
+      "group": "open",
+      "intent": {
+        "excluded": [],
+        "keep": [
+          "배송비"
+        ],
+        "name": "밭예측",
+        "optionalReturn": false,
+        "owners": [],
+        "spans": [
+          "1-3..1-4"
+        ],
+        "take": [
+          "예상수확",
+          "파종량"
+        ],
+        "target": "수익"
+      },
+      "tools": 4,
+      "saved": true,
+      "success": true,
+      "reason": "verified",
+      "span": "1-3..1-4",
+      "elapsedNs": 3593713100
+    },
+    {
+      "task": "O08",
+      "group": "open",
+      "intent": {},
+      "tools": 0,
+      "saved": false,
+      "success": false,
+      "reason": "E_NAME",
+      "elapsedNs": 287956600
+    },
+    {
+      "task": "G01",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "좌석합산",
+        "optionalReturn": false,
+        "owners": [
+          "매표"
+        ],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 729865100
+    },
+    {
+      "task": "G02",
+      "group": "given",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "센서보정",
+        "optionalReturn": false,
+        "owners": [
+          "수온"
+        ],
+        "question": "번호와 소속을 함께 확인할 수 없습니다. 어느 함수의 어느 문장인가요?",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 675169800
+    },
+    {
+      "task": "Q01",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "시간당비용",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "일치하는 구간이 여러 개입니다. 어느 계산인가요? 체육실, 회의실",
+        "spans": [],
+        "take": [
+          "사용료"
+        ]
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 719103700
+    },
+    {
+      "task": "Q02",
+      "group": "ask",
+      "intent": {
+        "excluded": [],
+        "keep": [],
+        "name": "일용품",
+        "optionalReturn": false,
+        "owners": [],
+        "question": "옮길 값 이름이나 조건문·반복문을 알려 주세요.",
+        "spans": [],
+        "take": []
+      },
+      "tools": 1,
+      "saved": false,
+      "success": false,
+      "reason": "ask",
+      "elapsedNs": 702467300
+    }
+  ]
+}

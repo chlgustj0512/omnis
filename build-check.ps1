@@ -18,7 +18,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     python -B -X utf8 -c 'import sys; assert sys.version_info >= (3,11); print(sys.version)'
     if ($LASTEXITCODE) { throw 'E_PYTHON Python 3.11 이상이 필요합니다.' }
-    & ./build-trace.ps1 -Destination $dest -ZigPath $zig
+    & ./build-sources.ps1 -Destination $dest -ZigPath $zig
     $meta=Get-Content -Raw -LiteralPath (Join-Path $dest 'rebuild.json') | ConvertFrom-Json
     $stages=foreach ($file in 'first/omnis.exe','second/omnis.exe','omnis.exe') {
         (Get-FileHash -LiteralPath (Join-Path $dest $file)).Hash
@@ -67,6 +67,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_REFACTOR_INTENT_AUDIT' }
     python -B -X utf8 -u tests/check_value_sources.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_VALUE_SOURCES' }
+    python -B -X utf8 -u tests/trial_refactor_sources.py --report docs/implementation/REFACTOR-SOURCES-RESULTS.json --replay docs/implementation/REFACTOR-SOURCES-REPLAY.json --exe $runner
+    if ($LASTEXITCODE) { throw 'E_VALUE_SOURCES_AUDIT' }
     $replicas=Join-Path $dest 'replica'
     & ./build-replica.ps1 -ZigPath $zig -Runner $runner -Destination $replicas -FaultTests
     python -B -X utf8 -u tests/check_replica.py --exe $runner --bin $replicas

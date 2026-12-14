@@ -74,6 +74,10 @@ __pycache__/
 *.zip
 *.jsonl
 *.key
+*.omcluster
+*.omcluster.tmp-*
+*.odb
+*.odb.tmp-*
 *.pem
 .env
 .env.*

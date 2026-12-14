@@ -1,0 +1,40 @@
+{
+  "executable": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "build-replica.ps1": "85e112d553bb61a0c0b16d832715d9a352c82a896b0fd6801e52f460ffeff495",
+    "examples/data/주문보상.omni": "dfa85504a5a743f43a7927ab24f335685950cee719e946dcc54b3940d655b062",
+    "tests/check_replica.py": "263b383d4cf3589eb11348d752fe653806112c66cc8a716173f3ef52ed8f2bc4",
+    "tests/replica_cluster.py": "88b202fd58b2653acb68dba63c1341d76a4d22026a508a5f275ce75a0f0f2504",
+    "src/replication/consensus.h": "9f1c547cede3568a852d0979386e037298b07923d83c229dd1e988d3b93f3356",
+    "src/replication/disk.h": "9f7f92c356f9d3b250dd94cc3d59853a0a9a45ee8e83a1d1f2542f8cee3244dd",
+    "src/replication/transport.h": "2c6a3d776617cbea2c386475a7edbeff8c0c90ca5e3ba67e67f3c8532bba37dd",
+    "src/replication/replica.c": "0c2daf8d55ff3ca6d9710dca782386e693fd84db11afaeed93da33155d651a55",
+    "src/storage/base.h": "b7909d8e857cabb6575dca149f0d91b91d651d8ad3c38a4d9e946525e85e9767",
+    "src/storage/file.h": "7588ce51b2f41075e18cfa9a5dfea14abc388df5db76009a36eae64b389bc588",
+    "src/storage/tree.h": "2f9c242a0dcdd32fbc764320c5cc8694b7852896041783883c9ae505f9a476c3",
+    "src/storage/journal.h": "b6e3be51b60595e9622670a53df3d283c6b2c2233ab22ce32fda639902b6411f"
+  },
+  "binaries": {
+    "omnis-replica.exe": "132c31c3dd6dab0ec34186aecf8c6f70cf11dd23793d4832814d1214a50d769c",
+    "omnis-replica-test.exe": "8c66a7fc03963fdfb0c99cdebad8a6dbc536aa0ac0ec4fbf13894e6a4529c968",
+    "주문보상.obc": "8ff68bdc524b59478813289e735e3abce30c2ffd5c5070c60dd61913dfe7f6ac"
+  },
+  "durabilityFaults": 36,
+  "schedule": {
+    "rounds": 80,
+    "leaders": 11,
+    "acknowledged": 50,
+    "committed": 63
+  },
+  "workflow": {
+    "steps": 2,
+    "entryCases": 4,
+    "matchedStatesAndMessages": 10,
+    "cases": [
+      "확정",
+      "재고 부족과 환불 실패 후 재개"
+    ],
+    "groups": 2,
+    "membersEach": 3
+  }
+}

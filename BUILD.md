@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -231,6 +231,18 @@ $작업 = @{ 장부=$명단; 작업번호=$계획.job }
 ```
 
 도중에 멈추면 `& $도우미 @작업 -동작 조회`로 확인한다. 복사나 검증 중이면 `& $도우미 @작업 -동작 재개`로 이어 간다. [중단·복원 조건과 저장 형식](docs/implementation/MIGRATIONS.md) · [구조 이전 검사](tests/check_migration.py)
+
+### 3-10. 주문과 재고의 처리 결과를 구조 변경 전후로 비교하기
+
+빌드한 옴니스 실행기와 같은 Zig로 별도 실험 도구를 만든다. 아래 검사는 컴퓨터 한 대 안에서만 통신하며 임시 폴더의 예제 자료만 사용한다. 빌드 폴더에는 같은 이름의 실행 파일이 없어야 한다.
+
+```powershell
+.\build-replica.ps1 -ZigPath 'C:\zig\zig.exe' -FaultTests
+.\build\first\omnis.exe run .\build\replica\주문보상.obc
+python -B -X utf8 -u tests/check_replica.py
+```
+
+[주문 예제](examples/data/주문보상.omni)의 주함수에서 환불에 한 번 실패한 후 재시도하면 잔액은 100이고 상태는 환불완료다. 자동 검사는 원본과 구조를 바꾼 사본 모두에서 주문과 재고를 별도 복제 그룹에 기록한다. [실험 범위와 명령](docs/implementation/REPLICATION.md)을 참조한다.
 
 ## 4. 전체 저장소의 기본 검사
 

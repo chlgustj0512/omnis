@@ -14,6 +14,7 @@ from refactor_ops import (Edit, Refusal, descend, encode, function, has_effect_p
                           index, invariant, label, move_module, require, serialize)
 from refactor_block import Block, NUMBER
 from refactor_explore import explore, function_root
+from refactor_inline import Inline, resolve_caller
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,10 +28,10 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "move"])
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "inline", "move"])
     p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, 이동 목적지 별명")
-    p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
+    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, 이동 목적지 별명")
+    p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
@@ -42,12 +43,14 @@ def cli():
     p.add_argument("--fields", nargs="+", metavar="입력", help="bundle에서 함께 묶을 입력 이름 두 개 이상")
     p.add_argument("--order", action="extend", nargs="+", metavar="입력", help="signature에서 남길 입력을 새 선언 순서대로 지정")
     p.add_argument("--drop", action="extend", nargs="+", metavar="입력", help="signature에서 쓰지 않는 입력을 지정해 제외")
+    p.add_argument("--remove-helper", action="store_true", help="inline 후 호출이 남지 않은 비공개 보조 함수 제거")
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
     p.add_argument("--seen", help="explore로 살펴본 원문과 직접 연결 패키지의 조회 지문")
+    p.add_argument("--callers", action="store_true", help="explore 함수에서 이 함수를 부르는 같은 패키지의 문장 찾기")
     p.add_argument("--choices", action="store_true", help="explore 함수에서 입출력과 문장 분리 후보도 보기")
     p.add_argument("--expect", help="앞서 확인한 원본·요청 지문")
     p.add_argument("--out", type=Path, help="검사 후 만들 새 폴더. 생략하면 미리보기")
@@ -78,6 +81,8 @@ def cli():
         p.error("--page는 guide에서 1 이상의 정수로 지정하세요.")
     if a.pick is not None and a.action != "guide":
         p.error("--pick은 guide 전용입니다.")
+    if a.callers and (a.action != "explore" or not a.target):
+        p.error("--callers는 explore 다음에 함수 이름을 지정하세요.")
     if a.guard and a.action != "assist":
         p.error("--guard는 assist 전용입니다.")
     if a.request is not None:
@@ -118,9 +123,15 @@ def cli():
     if a.move_to and not a.lock:
         p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
     steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
+    sizes = {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,),
+             "bundle": (3, 4), "signature": (3,), "inline": (3, 4), "move": (3,) if a.lock else ()}
     for step in steps:
-        if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "signature": (3,), "move": (3,) if a.lock else ()}.get(step[0], ()):
-            p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | move 출발별명 도착별명 --lock 잠금")
+        if len(step) not in sizes.get(step[0], ()):
+            p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | "
+                    "signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | "
+                    "inline 합칠함수 호출함수 [문장] | move 출발별명 도착별명 --lock 잠금")
+    if a.remove_helper and sum(step[0] == "inline" for step in steps) != 1:
+        p.error("--remove-helper에는 inline 단계 하나가 필요합니다.")
     signatures = sum(step[0] == "signature" for step in steps)
     if signatures or a.order or a.drop:
         if signatures != 1 or not (a.order or a.drop):
@@ -195,7 +206,7 @@ class Project:
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
-                 Path(__file__).with_name("refactor_guide.py"))
+                 Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -214,7 +225,8 @@ class Project:
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
-                                    getattr(a, "order", None), getattr(a, "drop", None)]))
+                                    getattr(a, "order", None), getattr(a, "drop", None),
+                                    getattr(a, "remove_helper", False)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -443,12 +455,28 @@ class Project:
         fn = function(doc, name, module or None)
         return file, doc, path, fn
 
-    def edit_function(self):
+    def edit_function(self, previous=None):
         a = self.a
         file, doc, path, fn = self.subject()
         self.pure(path, fn["id"])
         edit = Edit(doc, fn)
-        if a.action in ("extract", "block"):
+        if a.action == "inline":
+            root = None
+            if a.name and NUMBER.fullmatch(a.name):
+                require(self.initial_step and a.item != "@all",
+                        "E_RANGE 문장 번호는 첫 단계에서 호출하는 함수 하나에만 사용할 수 있습니다.")
+                owner = resolve_caller(doc, fn, a.item)
+                rows = json.loads(self.run("locate", path, "--type"))["statements"]
+                root = function_root(self, file, owner, rows)
+                require(root, "E_RANGE 문장 번호를 구별할 수 없습니다. 고정 ID나 이름을 사용하세요.")
+            tail_origin = None
+            if previous and previous["operation"] == "block" and previous["change"]["mode"] == "tail":
+                tail_origin = previous["change"]["helperId"]
+            info = Inline(edit).apply(a.item, a.name, root, a.remove_helper, tail_origin)
+            if has_effect_primitive(edit.original):
+                for uid in info["callerIds"]:
+                    self.pure(path, uid)
+        elif a.action in ("extract", "block"):
             rows = json.loads(self.run("locate", path, "--type"))["statements"]
             facts = {r["id"]: r["type"] for r in rows}
             if a.action == "block":
@@ -505,8 +533,9 @@ class Project:
                     if caller["id"] != fn["id"]:
                         self.pure(path, caller["id"])
         candidate = self.write(file, doc)
-        self.pure(candidate, fn["id"])
-        info.update(addedIds=len(edit.new), preservedIds=len(edit.original["nodes"]))
+        removed = info.get("removedIds", [])
+        self.pure(candidate, info["callerIds"][0] if removed else fn["id"])
+        info.update(addedIds=len(edit.new), preservedIds=len(edit.original["nodes"]) - len(removed))
         return info
 
     def move(self):
@@ -537,7 +566,7 @@ class Project:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
             baseline = previous["consumers"]
-        info = self.move() if self.a.action == "move" else self.edit_function()
+        info = self.move() if self.a.action == "move" else self.edit_function(previous)
         invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         for path, data in self.snapshots.items():
             key = self.keys[path]
@@ -607,6 +636,16 @@ def report_step(report):
         if info["tailSuggestion"]:
             print(f'참고  바로 뒤의 반환까지 함께 옮기려면 {info["tailSuggestion"]} 범위를 검토하세요.'
                   ' 새 함수에서 최종값을 바로 돌려줄 수 있습니다. 이 대안은 별도로 검증해야 합니다.')
+    elif report["operation"] == "inline":
+        print(f'{info["function"]} 본문을 함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳에 합쳤습니다.')
+        print("변경한 함수  " + ", ".join(info["callers"]))
+        if info["bindings"]:
+            print(f'계산 순서와 횟수를 지키기 위해 값 {info["bindings"]}개를 따로 저장합니다.')
+        if info["retainedEntry"]:
+            print(f'기존 함수 유지  ·  같은 패키지에서 남은 호출 {info["remaining"]}곳')
+        else:
+            print(f'더 쓰지 않는 내부 함수 제거  ·  본문 ID {len(info["reusedIds"])}개 이전, '
+                  f'ID {len(info["removedIds"])}개 제거')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
     else:
@@ -625,7 +664,8 @@ def report_step(report):
     for file, view in report["views"].items():
         print(f"\n[{file}]")
         if view["removed"]:
-            print("다른 패키지로 이동  " + ", ".join(view["removed"]))
+            reason = "내부 함수 제거" if report["operation"] == "inline" else "다른 패키지로 이동"
+            print(reason + "  " + ", ".join(view["removed"]))
         if view["source"]:
             print(view["source"])
         print()
@@ -684,7 +724,7 @@ def display_report(report):
         if len(steps) > 1:
             print(f"[{i}/{len(steps)}]")
         report_step(step)
-    print("변경 파일  " + ", ".join(report["changed"]))
+    print("변경 파일  " + (", ".join(report["changed"]) or "없음 · 모든 파일이 원본과 같습니다."))
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
     for app, results in report["consumers"].items():
         print(f"함께 검사한 앱  {app} · 실행 결과와 상태 {len(results)}건 일치")

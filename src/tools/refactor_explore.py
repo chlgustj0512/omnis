@@ -5,6 +5,7 @@ import json
 from refactor_ops import Refusal, children, descend, expressions, index, label, require, unused_inputs
 from refactor_block import Flow, HEADS, STATEMENTS
 from refactor_scope import identity
+from refactor_inline import call_index
 
 
 def function_root(project, file, fn, rows):
@@ -150,6 +151,23 @@ def groups(nodes, parent, path):
             yield from groups(nodes, child, path + "-" + edge["positionKey"])
 
 
+def incoming(project, file, doc, fn, rows):
+    nodes = index(doc)
+    sites, _ = call_index(doc, nodes, fn["id"])
+    for owner, uses in sites.items():
+        other = nodes[owner]
+        name = label(other) if other["attributes"].get("module") != fn["attributes"].get("module") else other["attributes"]["name"]
+        root = function_root(project, file, other, rows)
+
+        def walk(node, path):
+            if node["id"] in uses:
+                yield dict(caller=name, position=path, calls=uses[node["id"]])
+            for edge in node["children"]:
+                child_path = path + "-" + edge["positionKey"] if path else None
+                yield from walk(nodes[edge["id"]], child_path)
+        yield from walk(other, root)
+
+
 def detail(project):
     file, doc, path, fn = project.subject()
     rows = json.loads(project.run("locate", path, "--type"))["statements"]
@@ -160,6 +178,8 @@ def detail(project):
     selected = [line for line in lines if line.partition(" ")[0].partition("-")[0] == root]
     require(selected, "E_SOURCE 선택한 함수의 원문을 확인할 수 없습니다.")
     result = dict(target=project.a.target, file=file, source="\n".join(selected))
+    if getattr(project.a, "callers", False):
+        result["incoming"] = list(incoming(project, file, doc, fn, rows))
     if project.a.choices:
         project.pure(path, fn["id"])
         facts = {r["id"]: r["type"] for r in rows}
@@ -192,6 +212,11 @@ def explore(project):
             print("  직접 호출  " + ", ".join(fn["calls"]))
     if "source" in view:
         print(view["source"])
+    if "incoming" in view:
+        print(f'같은 패키지에서 이 함수를 부르는 문장 {len(view["incoming"])}개 · 합치기 가능 여부는 별도 검사')
+        for row in view["incoming"]:
+            place = row["position"] or "위치 미확인"
+            print(f'  {row["caller"]}  {place}  ·  호출 {row["calls"]}곳')
     if "choices" in view:
         if view["unusedInputs"]:
             print("본문에서 쓰지 않는 입력  " + ", ".join(view["unusedInputs"]) + "  ·  signature --drop으로 검토할 수 있습니다.")

@@ -53,6 +53,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_FIELDS_TEST' }
     python -B -X utf8 -u tests/check_signature.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_SIGNATURE_TEST' }
+    python -B -X utf8 -u tests/check_inline.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_INLINE_TEST' }
     python -B -X utf8 -u tests/check_block.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_BLOCK_TEST' }
     python -B -X utf8 -u tests/check_explore.py --exe $runner
@@ -77,5 +79,5 @@ try {
     & ./build-replica.ps1 -ZigPath $zig -Runner $runner -Destination $replicas -FaultTests
     python -B -X utf8 -u tests/check_replica.py --exe $runner --bin $replicas
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
-    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 매개변수 변경, 문장 분리, 구간 탐색, 분리 제안, 요청 대조, 계산 출처, 선택형 함수 분리, 복제 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 매개변수 변경, 함수 합치기, 문장 분리, 구간 탐색, 분리 제안, 요청 대조, 계산 출처, 선택형 함수 분리, 복제 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
 } finally { Pop-Location }

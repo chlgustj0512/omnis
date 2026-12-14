@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py)와 [구조 변경 검사](tests/check_refactor.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -189,6 +189,42 @@ $p = '.\examples\refactor\가게'
 ```
 
 기존 앱은 그대로이고 두 패키지와 잠금 파일이 바뀐다. 주함수 결과는 각 단계에서 `[24, 6, 6]`이다. [적용 범위와 중단 조건](docs/implementation/REFACTOR.md) · [구조 변경 시험](tests/check_refactor.py)
+
+### 3-9. 글자로 보관하던 나이를 정수로 옮기기
+
+3-7에서 만든 저장 도구를 사용한다. [실습 표](examples/data/migration/기존.tsv)와 [새 구조](examples/data/migration/변경.tsv)는 이체 장부와 별개다. 새 파일 이름을 사용한다. 각 단계가 성공한 뒤에 다음 단계로 진행한다.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$표 = '.\build\store\omnis-migrate.exe'
+$도우미 = '.\src\tools\구조이전.ps1'
+$예제 = '.\examples\data\migration'
+$명단 = '.\build\회원.odb'
+$첫판 = & $표 init $명단 "$예제\기존.tsv" | ConvertFrom-Json
+& $표 write $명단 "$예제\기존.tsv" $첫판.token 첫등록 "$예제\회원.tsv"
+$변경 = @{ 새구조="$예제\변경.tsv"; 삭제보존=$true; 보존일=7 }
+$계획 = & $도우미 -장부 $명단 -동작 계획 @변경
+$계획 | Select-Object job,copyRows,convertedIds,dropIds,retentionDays
+```
+
+나이 2번을 바꾸고 메모 3번을 새 표에서 뺀다. 원본은 전환 뒤 최소 7일간 보관한다. `-삭제보존`을 빼면 메모 삭제가 거절된다. 아래 명령은 두 행씩 처리하고 검증에서 멈춘다.
+
+```powershell
+$작업 = @{ 장부=$명단; 작업번호=$계획.job }
+& $도우미 @작업 -동작 준비 @변경 -묶음크기 2
+```
+
+`state`가 `verified`일 때만 전환한다. 옴니스로 집계하면 3명, 나이 합계 75다. 마지막 줄은 실습을 마치며 기존 표로 되돌린다.
+
+```powershell
+& $도우미 @작업 -동작 전환
+& $표 view $명단 "$예제\변경.tsv" .\build\명단.tsv
+.\build\first\omnis.exe fold-rows .\build\store\명단.obc 명단시작 명단추가 명단완료 --read-file .\build\명단.tsv --tsv --require-ok
+& $도우미 @작업 -동작 되돌림
+```
+
+도중에 멈추면 `& $도우미 @작업 -동작 조회`로 확인한다. 복사나 검증 중이면 `& $도우미 @작업 -동작 재개`로 이어 간다. [중단·복원 조건과 저장 형식](docs/implementation/MIGRATIONS.md) · [구조 이전 검사](tests/check_migration.py)
 
 ## 4. 전체 저장소의 기본 검사
 

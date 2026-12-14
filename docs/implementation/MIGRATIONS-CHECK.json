@@ -1,0 +1,103 @@
+{
+  "source": {
+    "build-storage.ps1": "74ad2d78a001bdb1718ecffbd9e8dde2b4beb7df0ad0894d8ebe4d7bf594198e",
+    "src/tools/구조이전.ps1": "6ccbadbd5c8801b6ec5a8a42d2100471e5e3093f8441f0361bc01f050ea64a40",
+    "src/tools/수읽기.omni": "fa9e7795dcc9cb4b6001d3b54fe0538f554b63cc987711b01a89513db961b355",
+    "examples/data/이전확인.omni": "f4a5418a825e4daf96d6acda4b121ef181e61c22e99f892d76ab4295db4af122",
+    "tests/check_migration.py": "0bd9728c6d2845b6b4c59d2594d12d476a52a3fd0ccac1bc44934e0a68117857",
+    "tests/check_storage.py": "f58209bcf3ebb3b9250e53bd76559700bc72cb9b3bf57c62ac742e2dc682631e",
+    "src/storage/base.h": "b7909d8e857cabb6575dca149f0d91b91d651d8ad3c38a4d9e946525e85e9767",
+    "src/storage/file.h": "7588ce51b2f41075e18cfa9a5dfea14abc388df5db76009a36eae64b389bc588",
+    "src/storage/tree.h": "2f9c242a0dcdd32fbc764320c5cc8694b7852896041783883c9ae505f9a476c3",
+    "src/storage/journal.h": "b6e3be51b60595e9622670a53df3d283c6b2c2233ab22ce32fda639902b6411f",
+    "src/storage/change.h": "29d9255c992aad9437db830fce0b1514cfd3192a398b444517c7152d14f96bb0",
+    "src/storage/columns.h": "ce13dd392e8e6b4320faf7a1df9fd7f5d87c29475efea9d9057871b5348aa894",
+    "src/storage/migrate.c": "5191de090e5e077f269fb8c7a0564582899abe5f08e0280a44c3a1a46fb2764c",
+    "examples/data/migration/기존.tsv": "aa3ec483a7b5d7ac57b0d5f21ceb60c9e231e2846761f5099e6ca9dde6813e26",
+    "examples/data/migration/변경.tsv": "4c3956e16caa690fe50102e81bf4e5fcf4a4573fafa278bd50e78110af50714e",
+    "examples/data/migration/회원.tsv": "bf59f3d8f8f65fa5c7ff290f188dd608c55a1d50bc22a6fffb8caf978e3e45e1"
+  },
+  "runner": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "binaries": {
+    "omnis-migrate.exe": "fbdf73d97e40603dc2dd91db30a216f0c6f1049335c67895c376ca301bd53835",
+    "omnis-migrate-test.exe": "197af0710375bdd50de46a270bc01769afadace3804adbb859224a73a362647a",
+    "명단.obc": "2a68dbad8752315308a0794c178a75b6739464cf23730d2f44eb0d6361219fb7"
+  },
+  "sample": {
+    "vm": {
+      "인원": 3,
+      "합계": 75
+    },
+    "resumedAt": 10,
+    "rollbackBytes": 64,
+    "dropIds": [
+      3
+    ]
+  },
+  "rejectedRows": 10,
+  "scale": {
+    "rows": 4096,
+    "chunks": 17,
+    "stepLimit": 251
+  },
+  "blocked": [
+    "E_CELL",
+    "E_CLIENT_SCHEMA",
+    "E_CURSOR",
+    "E_DROP_POLICY",
+    "E_FIELD_ORDER",
+    "E_FILL",
+    "E_FILL_REQUIRED",
+    "E_JOB",
+    "E_NAME",
+    "E_NUMBER",
+    "E_PENDING",
+    "E_PHASE",
+    "E_PLAN_CHANGED",
+    "E_RETAINED",
+    "E_RETIRED_ID",
+    "E_REUSED_ID",
+    "E_ROW_ERRORS",
+    "E_ROW_ORDER",
+    "E_SOURCE_CHANGED",
+    "E_STALE",
+    "E_TABLE",
+    "E_TEXT",
+    "E_TSV",
+    "E_TYPE",
+    "E_UNIQUE",
+    "E_WRITTEN_AFTER_SWITCH"
+  ],
+  "interruptions": {
+    "events": {
+      "begin": [
+        11
+      ],
+      "step": [
+        11,
+        11,
+        15
+      ],
+      "abort": [
+        11
+      ],
+      "verify": [
+        11
+      ],
+      "switch": [
+        11
+      ],
+      "rollback": [
+        11
+      ],
+      "retire": [
+        11
+      ]
+    },
+    "stops": 103,
+    "partial": 49,
+    "diskFull": 49,
+    "flush": 54,
+    "resumed": 87
+  }
+}

@@ -13,7 +13,7 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 .\build\first\omnis.exe run .\examples\02-정확한-계산.omni
 ```
 
-[제작 절차](build-trace.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 일곱 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더도 지원한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
+[제작 절차](build-trace.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 여덟 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
 ## 2. 편집 검증
 
@@ -57,6 +57,18 @@ python -B -X utf8 .\src\tools\guard_demo.py
 
 500원으로 저장했다면 주함수는 `[0, 500]`, 테라스의 8인 일행은 `500`이다. [유지 조건](src/stdlib/contracts/유지계약.omni)은 바꾸지 않을 예시를 구분한다. 직접 수정으로 재시도했을 때도 원래 상태와 대조하는 부분은 [편집 도구](src/tools/guard_review.py)가 맡는다.
 
+### 3-2. 고객과 주문을 두 표로 조회하기
+
+[주문 명단](examples/data/주문명단.omni)은 [고정한 판본](examples/data/관계.lock)의 [관계 모듈](src/stdlib/relations/관계.ons)을 불러온다. 원문 실행과 빌드 후 실행 모두 외부 데이터베이스가 필요 없다.
+
+```powershell
+.\build\first\omnis.exe run .\examples\data\주문명단.omni --lock .\examples\data\관계.lock --library .\src\stdlib\relations\관계.ons
+.\build\first\omnis.exe build .\examples\data\주문명단.omni .\build\first\주문명단.obc --lock .\examples\data\관계.lock --library .\src\stdlib\relations\관계.ons
+.\build\first\omnis.exe run .\build\first\주문명단.obc
+```
+
+기대 결과는 `성공([있음(0), 없음, 있음(3500), 있음(1200)])`이다. [예제 설명과 전체 검사](docs/implementation/RELATIONS.md)에 정렬과 결합 방식, 행한도, 기본키와 외래키 오류를 정리했다.
+
 ## 4. 전체 저장소의 기본 검사
 
 빌드한 뒤 아래 한 줄로 새 작업 폴더의 기본 동작을 확인한다. Windows x64와 Python 3.11 이상을 사용하며 외부 패키지가 필요 없다. 로컬 모델을 호출하지 않는다.
@@ -75,7 +87,7 @@ python -B -X utf8 .\tests\check_checkout.py
 | [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni) | 1과 1을 더해 두 비트로 표현한다 | 0b10 |
 | [연속 득점](examples/rv64/연속득점.omni) | 분기와 반복이 포함된 예제를 실행한다 | 140 |
 
-[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 식당 사본 비교, 요금 실습과 147·148·149차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 두 검사 모두 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
+[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 표 결합과 SQLite 대조, 식당 사본 비교, 요금 실습과 147·148·149차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 두 검사 모두 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
 
 ## 5. 무엇이 보관되나
 

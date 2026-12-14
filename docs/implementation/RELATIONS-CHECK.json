@@ -1,0 +1,27 @@
+{
+  "compiler": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "관계.omni": "4d965568e6cc4b0136dcfac613514655e65e8ed4157835fab2ae50267f557a35",
+    "관계.ons": "f9b6b93d5e507fea1c0a4f4ba45da163a4b92c13d23968f751f7c13319ecb57b",
+    "관계.lock": "0197221b960618fc0a0fb4d2ede84ad2a11b5938008a5efbf2c44a989840ddf8",
+    "주문명단.omni": "90d4c90ffd91297a1eb05f6e248e6fe96f186ac01b569bd9463d1d3fc5749385"
+  },
+  "projections": 6,
+  "linkedOutputs": 4,
+  "negativeChecks": 7,
+  "directChecks": 8,
+  "batch": {
+    "vectors": 98,
+    "sqlComparisons": 384,
+    "nativeCalls": 1312,
+    "bigintJoins": 8
+  },
+  "batchBuilds": 2,
+  "sqlite": "3.50.4",
+  "stress": {
+    "ascending3072": "418366350bfc78ae31aae0bca8871c6bda56bc2922c04ff078b0d85626d1f1cd",
+    "descending1024": "a3d6546f0ac32106b9d5f2ca48a9446e1fc25f9e9a127e3cd101ee9d4996880d",
+    "shuffled1024": "a4e8bcdd2e8d867c29d6fdc22618e97271f9ef0ef454f205c425b2ee7578edbc"
+  },
+  "testSource": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
+}

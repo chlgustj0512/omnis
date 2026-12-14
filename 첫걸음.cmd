@@ -34,7 +34,17 @@ echo [7] 민지의 득점 전후 점수
 "%OMNIS_RUNNER%" run "%~dp0examples\records\선수.omni" 득점전후
 if errorlevel 1 goto failed
 echo.
+if not exist "%~dp0build\first\omnis.exe" goto legacy
+echo [8] 고객별 주문 조회 - 무료 주문과 주문 없음 구분하기
+"%OMNIS_RUNNER%" run "%~dp0examples\data\주문명단.omni" --lock "%~dp0examples\data\관계.lock" --library "%~dp0src\stdlib\relations\관계.ons"
+if errorlevel 1 goto failed
+echo 가람은 0원 주문이 있고 나래는 주문이 없습니다. 다온의 주문 두 건도 모두 남습니다.
+echo.
+echo 여덟 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
+goto finished
+:legacy
 echo 일곱 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
+:finished
 echo 이 버전은 언어의 첫 실행 실험입니다. 전체 기능은 아직 구현 중입니다.
 if /I not "%~1"=="--no-pause" pause
 exit /b 0

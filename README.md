@@ -18,6 +18,12 @@
 
 [기본 예제 실행](첫걸음.cmd) · [두 작업과 기다림](examples/tasks/저녁준비.omni) · [게임 입력의 상태 구별](examples/tasks/게임입력전달.omni) · [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni)
 
+**고객과 주문을 연결하기 · 12-1-1**
+
+[0원 주문과 주문 없음](docs/implementation/RELATIONS.md) · [주문 예제](examples/data/주문명단.omni) · [표 결합 원문](src/stdlib/relations/관계.omni) · [검사 기록](docs/implementation/RELATIONS-CHECK.json)
+
+가람은 무료 주문 한 건, 나래는 주문 없음, 다온은 두 건이다. [첫걸음](첫걸음.cmd) 8번을 실행하면 `성공([있음(0), 없음, 있음(3500), 있음(1200)])`을 볼 수 있다. 옴니스로 작성한 관계 모듈이 정수 키로 두 표를 연결하고, 잘못된 참조나 결과 행 수 초과를 확인한다. 이번 구현은 메모리에서 실행한다.
+
 **바꿀 값과 그대로 둘 값을 함께 검토하기 · 2-3-1-149**
 
 [실내·테라스 요금 실습](BUILD.md) · [어디서 잘못 고쳤나](docs/implementation/AI-EDIT-149.md) · [요청별 비교 HTML](output/guard-0.23/OMNIS_유지조건.html) · [비용표](output/guard-0.23/비용표.md) · [검증표](output/guard-0.23/verification.json)

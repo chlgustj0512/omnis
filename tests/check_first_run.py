@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=["5","참","10","1267650600228229401496703205376","등록된 연락처 없음","60","[30, 35]"]
 
-def launch(home,missing):
+ORDERS="성공([있음(0), 없음, 있음(3500), 있음(1200)])"
+
+def launch(home,missing,linked=False):
     p=subprocess.run([os.environ["ComSpec"],"/d","/c",r".\첫걸음.cmd --no-pause"],
                         cwd=home,capture_output=True,timeout=45)
     output=p.stdout.decode("utf8").splitlines()
@@ -13,13 +15,18 @@ def launch(home,missing):
     if missing:
         assert p.returncode==2 and "BUILD.md" in p.stdout.decode("utf8")
     else:
-        assert p.returncode==0 and [s for s in output if s in EXPECTED]==EXPECTED,output
+        expected=EXPECTED+([ORDERS] if linked else [])
+        assert p.returncode==0 and [s for s in output if s in EXPECTED+[ORDERS]]==expected,output
+        assert any(s.startswith('[8]') for s in output)==linked
 
 def check(exe):
     with TemporaryDirectory(prefix="옴니스 첫 실행 ") as name:
         home=Path(name)
         shutil.copyfile(ROOT/"첫걸음.cmd",home/"첫걸음.cmd")
         shutil.copytree(ROOT/"examples",home/"examples")
+        rel=Path("src/stdlib/relations/관계.ons")
+        (home/rel.parent).mkdir(parents=True)
+        shutil.copyfile(ROOT/rel,home/rel)
         launch(home,True)
         (home/"build").mkdir()
         legacy=home/"build/omnis.exe"
@@ -29,8 +36,8 @@ def check(exe):
         shutil.copyfile(exe,home/"build/first/omnis.exe")
         # Distinguish the two paths without invoking any earlier program.
         legacy.write_bytes(b"invalid runner")
-        launch(home,False)
-    return dict(locations=2,missing=1,examples=7)
+        launch(home,False,linked=True)
+    return dict(locations=2,missing=1,examples=8,legacyExamples=7)
 if __name__=="__main__":
     if not __debug__:raise ValueError("Assertions required")
     print(check(Path(sys.argv[1]).resolve(strict=True)))

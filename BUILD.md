@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -178,6 +178,13 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 ```
 
 [차이 함수](examples/refactor/02-고정번호.omni)의 두 입력을 비교값으로 묶은 모습을 보여 준다. 주함수와 직접 호출한 차이 함수는 모두 전후에 5가 나와야 한다. 결과를 남기려면 같은 명령에 `--out build/비교사본`을 추가한다. 기존 파일을 보존하며 새 폴더에서 작업을 이어 갈 수 있다.
+
+어떤 함수를 고를지 모르면 먼저 목록에서 입력과 호출 관계를 확인한다. 함수 하나를 펼쳐서 분리 후보를 볼 수도 있다. 두 명령은 사본을 저장하지 않는다.
+
+```powershell
+.\refactor.ps1 examples/refactor/04-구간.omni explore
+.\refactor.ps1 examples/refactor/04-구간.omni explore 합계 --choices
+```
 
 여러 문장을 함수로 옮기려면 `block` 다음에 함수, 범위, 새 함수 이름을 쓴다. [구간 분리 예제](examples/refactor/04-구간.omni)는 반복부터 추가 계산까지 옮기며, 한도에 먼저 도달할 때와 음수를 먼저 만날 때를 검사한다.
 

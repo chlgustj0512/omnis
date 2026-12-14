@@ -106,11 +106,11 @@ def map_bindings(node, substitutions):
     expressions(node, replace)
 
 
-class Block:
-    def __init__(self, edit, selector, name, checked, root):
-        self.edit, self.add, self.name = edit, edit.add, name
-        self.old, self.nodes = index(edit.original), edit.nodes
-        self.fn = self.old[edit.fn["id"]]
+class Flow:
+    """Read-only boundary analysis shared by exploration and the editor."""
+
+    def __init__(self, nodes, fn, selector, checked, root):
+        self.old, self.fn = nodes, fn
         self.facts, self.selector = checked, selector
         self.parent, self.before, self.chosen, self.after = interval(
             self.old, self.fn, selector, root)
@@ -120,14 +120,7 @@ class Block:
                           "출력")["attributes"]["type"]
         self.reads, self.writes = {}, {}
         self.returns, self.propagates = [], False
-        self.names = {n["attributes"].get("name") for n in self.old.values()} | {name}
         self.inspect()
-
-    def fresh(self, hint):
-        while hint in self.names:
-            hint += "_"
-        self.names.add(hint)
-        return hint
 
     def binding_type(self, uid):
         a = self.old[uid]["attributes"]
@@ -173,6 +166,31 @@ class Block:
         self.escaping = [uid for uid in self.chosen if uid in used]
         self.outputs = [] if self.ends else [*self.writes, *self.escaping]
         self.types = {uid: self.binding_type(uid) for uid in [*self.reads, *self.escaping]}
+
+    def summary(self):
+        def names(ids):
+            return [self.old[k]["attributes"]["name"] for k in ids]
+        return dict(statements=len(self.inside), captured=names(self.reads), assigned=names(self.writes),
+                    published=names(self.escaping), outputs=names(self.outputs),
+                    returns=len(self.returns), propagates=self.propagates, terminal=self.ends)
+
+
+class Block(Flow):
+    def __init__(self, edit, selector, name, checked, root):
+        self.edit, self.add, self.name = edit, edit.add, name
+        self.nodes = edit.nodes
+        old = index(edit.original)
+        super().__init__(old, old[edit.fn["id"]], selector, checked, root)
+        self.names = {n["attributes"].get("name") for n in self.old.values()} | {name}
+        self.prepare()
+
+    def fresh(self, hint):
+        while hint in self.names:
+            hint += "_"
+        self.names.add(hint)
+        return hint
+
+    def prepare(self):
         self.bind, self.subs, self.initial = [], {}, []
         for uid in self.reads:
             attrs = self.old[uid]["attributes"]
@@ -312,13 +330,9 @@ class Block:
                 and (self.mode in ("branch", "optional") or len(self.outputs) > 1)):
             suggestion = self.selector.split("..")[0] + "..@last"
 
-        def names(ids):
-            return [self.old[k]["attributes"]["name"] for k in ids]
         return dict(function=label(self.fn), helper=label(self.nodes[self.helper]), mode=self.mode,
-                    selected=self.chosen, statements=len(self.inside), captured=names(self.reads),
-                    assigned=names(self.writes), published=names(self.escaping), outputs=names(self.outputs),
-                    returns=len(self.returns), propagates=self.propagates, calls=1, helperId=self.helper,
-                    tailSuggestion=suggestion)
+                    selected=self.chosen, calls=1, helperId=self.helper, tailSuggestion=suggestion,
+                    **self.summary())
 
     def verify_bridge(self):
         """Follow the generated call and pair every returned value with its original destination."""

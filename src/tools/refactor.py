@@ -13,6 +13,7 @@ from unicodedata import normalize
 from refactor_ops import (Edit, Refusal, descend, encode, function, has_effect_primitive,
                           index, invariant, label, move_module, require, serialize)
 from refactor_block import Block, NUMBER
+from refactor_explore import explore, function_root
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,9 +27,9 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["extract", "block", "bundle", "move"])
-    p.add_argument("target", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", help="값 이름 또는 반환, 문장 범위(시작..끝), 새 묶음 이름, 이동 목적지 별명")
+    p.add_argument("action", choices=["explore", "extract", "block", "bundle", "move"])
+    p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
+    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝), 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
@@ -44,12 +45,21 @@ def cli():
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
+    p.add_argument("--seen", help="explore로 살펴본 원문과 직접 연결 패키지의 조회 지문")
+    p.add_argument("--choices", action="store_true", help="explore 함수에서 입출력과 문장 분리 후보도 보기")
     p.add_argument("--expect", help="앞서 확인한 원본·요청 지문")
     p.add_argument("--out", type=Path, help="검사 후 만들 새 폴더. 생략하면 미리보기")
     p.add_argument("--exe", type=Path, default=ROOT/"build/first/omnis.exe")
     p.add_argument("--show", action="store_true", help="바뀐 선언을 한글 간결형으로 보기")
     p.add_argument("--json", action="store_true")
     a = p.parse_args()
+    if a.action == "explore":
+        if a.item or a.name or a.out or a.then or a.app_case or a.pair or a.cases or a.fields or a.expect or a.show:
+            p.error("explore [함수] [--choices]는 저장하거나 실행 예시를 평가하지 않는 조회 명령입니다.")
+        if a.choices and not a.target:
+            p.error("--choices 앞에 살펴볼 함수 이름을 지정하세요.")
+    elif a.choices or not a.target or not a.item:
+        p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
@@ -59,7 +69,7 @@ def cli():
         if not a.lock.is_file() or a.lock.is_symlink():
             p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
     for step in [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]:
-        if len(step) not in {"extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
+        if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
             p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
     if a.fields:
         if [a.action, *(step[0] for step in a.then)].count("bundle") != 1:
@@ -114,19 +124,32 @@ class Project:
                         self.locks[name] = parse_links(name, (self.base/name).read_bytes())
                     self.snapshot(prior.after/app)
                     self.consumers[app] = (name, self.locks[name])
+            elif a.action == "explore":
+                if self.scope:
+                    self.inventory_bytes = self.inventory()
             elif self.scope or getattr(a, "siblings", False):
                 self.find_consumers()
             self.load_libraries(prior)
         self.probes = bind_cases(a, self.scope, self.consumers)
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
-                 Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"))
+                 Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
+                 Path(__file__).with_name("refactor_explore.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
             locks, packages = self.inventory_bytes
             scan = [{k: digest(v) for k, v in locks.items()}, packages]
         bindings = {app: name for app, (name, _) in self.consumers.items()}
+        observed = {self.app: self.checked[self.app]}
+        if self.lock:
+            observed[self.lock] = self.checked[self.lock]
+            for link in self.imports.values():
+                key = self.libs[identity(link)]
+                observed[key] = self.checked[key]
+        self.seen = digest(encode([self.app, self.lock, observed, list(self.tools.values())]))
+        require(getattr(a, "seen", None) in (None, self.seen),
+                "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
                                     getattr(a, "fields", None)]))
@@ -276,7 +299,7 @@ class Project:
     def execute(self, directory, image):
         return self.run_cases(directory, image, self.app, self.lock, self.a.cases)
 
-    def run_cases(self, directory, image, app, lock, cases):
+    def build(self, directory, image, app, lock):
         args = []
         if lock:
             args += ["--lock", directory/lock]
@@ -285,6 +308,9 @@ class Project:
             for pair in dict.fromkeys(identity(r) for r in links):
                 args += ["--library", directory/catalog[pair]]
         self.run("build", directory/app, image, *args)
+
+    def run_cases(self, directory, image, app, lock, cases):
+        self.build(directory, image, app, lock)
         args = []
         for name, *values in cases:
             args += ["--case", name]
@@ -344,7 +370,7 @@ class Project:
         require(result["selected"]["id"] == uid and result["effects"] == [],
                 "E_EFFECT 파일·동시 작업의 실행 순서가 관련된 함수는 처리하지 않습니다.")
 
-    def edit_function(self):
+    def subject(self):
         a = self.a
         module, _, name = a.target.rpartition("::")
         file = self.app
@@ -353,25 +379,20 @@ class Project:
             file, module = self.libs[identity(link)], link["module"]
         doc, path = self.read(file)
         fn = function(doc, name, module or None)
+        return file, doc, path, fn
+
+    def edit_function(self):
+        a = self.a
+        file, doc, path, fn = self.subject()
         self.pure(path, fn["id"])
         edit = Edit(doc, fn)
         if a.action in ("extract", "block"):
             rows = json.loads(self.run("locate", path, "--type"))["statements"]
             facts = {r["id"]: r["type"] for r in rows}
             if a.action == "block":
-                # Packing unpinned source assigns IDs and can reorder roots. Resolve
-                # visible numbers on the original source before descending by position.
-                root = next(r["path"] for r in rows if r["id"] == fn["id"])
-                if not self.initial_step:
-                    root = None
-                elif file.endswith(".omni"):
-                    decl = json.loads(self.run("locate", self.base/file, "--declaration"))["statements"]
-                    names = [r["path"] for r in decl if r["kind"] == "function"
-                             and r["declared"]["value"] == fn["attributes"]["name"]]
-                    pinned = [r["path"] for r in decl if r.get("id") == fn["id"]]
-                    root = pinned[0] if pinned else names[0] if len(names) == 1 else None
-                    if not root and any(NUMBER.fullmatch(s) for s in a.item.split("..")):
-                        raise Refusal("E_RANGE 동명 함수는 문장 고정 ID나 이름을 사용하세요.")
+                numeric = any(NUMBER.fullmatch(s) for s in a.item.split(".."))
+                root = function_root(self, file, fn, rows) if self.initial_step else None
+                require(root or not numeric, "E_RANGE 동명 함수는 문장 고정 ID나 이름을 사용하세요.")
                 info = Block(edit, a.item, a.name, facts, root).apply()
             else:
                 info = edit.extract(a.item, a.name, facts)
@@ -504,6 +525,8 @@ def main(a):
         require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
     with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
         original = project = Project(a, Path(tmp))
+        if a.action == "explore":
+            return explore(project)
         steps = [project.verify()]
         for i, step in enumerate(a.then, 2):
             # Use exactly the validated intermediate project, including refreshed locks.
@@ -513,6 +536,7 @@ def main(a):
                 require(not any(NUMBER.fullmatch(s) for s in step[2].split("..")),
                         "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
             nxt = copy(a)
+            nxt.seen = None
             nxt.action, nxt.target, nxt.item = step[:3]
             nxt.name = step[3] if len(step) == 4 else None
             nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []

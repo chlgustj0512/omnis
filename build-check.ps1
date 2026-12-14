@@ -47,9 +47,13 @@ try {
     if ($LASTEXITCODE) { throw 'E_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_consumers.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
+    python -B -X utf8 -u tests/check_workspace.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_WORKSPACE_TEST' }
+    python -B -X utf8 -u tests/check_fields.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_FIELDS_TEST' }
     $replicas=Join-Path $dest 'replica'
     & ./build-replica.ps1 -ZigPath $zig -Runner $runner -Destination $replicas -FaultTests
     python -B -X utf8 -u tests/check_replica.py --exe $runner --bin $replicas
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
-    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 복제 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 복제 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
 } finally { Pop-Location }

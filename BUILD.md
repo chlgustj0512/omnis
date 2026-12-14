@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -195,6 +195,20 @@ $p = '.\examples\refactor\가게'
 ```powershell
 .\refactor.ps1 examples/refactor/가게/가게.omni move 가격 별도 --siblings --show
 ```
+
+**폴더가 다른 두 앱을 함께 검사하려면** 아래 명령을 쓴다. [가게](examples/refactor/가게/가게.omni)와 [정산](examples/refactor/정산/가게.omni)은 파일 이름이 같다. 가게의 결과는 `[24, 6, 6]`이고 정산은 주함수에서 7, 차액에 3과 7을 넣으면 -4가 나와야 한다.
+
+```powershell
+.\refactor.ps1 examples/refactor/가게/가게.omni move 가격 별도 --workspace examples/refactor --app-case 정산/가게.omni 주함수 --app-case 정산/가게.omni 차액 3 7
+```
+
+**입력 일부만 묶으려면** `--fields` 뒤에 두 개 이상 적는다. 아래 예제는 신청 함수에서 금액과 수량을 묶고 번호와 한도는 따로 받는다. 인자 계산 순서를 지키기 위해 기존 함수를 거쳐야 하는 호출은 따로 센다.
+
+```powershell
+.\refactor.ps1 examples/data/주문보상.omni bundle 신청 신청양식 --fields 금액 수량 --show
+```
+
+두 명령 모두 미리보기다. `--out`과 새 폴더 이름을 지정하면 검사한 사본을 남긴다. [직접 연결된 앱을 찾는 범위와 예외](docs/implementation/REFACTOR.md)를 참고한다.
 
 ### 3-9. 글자로 보관하던 나이를 정수로 옮기기
 

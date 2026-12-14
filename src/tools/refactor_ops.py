@@ -197,70 +197,111 @@ class Edit:
         return dict(function=label(self.fn), site=site["id"], helper=label(self.nodes[helper]),
                     captured=captures, calls=1)
 
-    def bundle(self, record, impl):
-        """Pass a record to the new core. Retain the public entry and all old IDs."""
+    def bundle(self, record, impl, fields=None):
+        """Group selected inputs. Retain the public entry and argument order at every site."""
         parts = children(self.nodes, self.fn)
         args = [n for n in parts if n["kind"] == "input"]
         require(len(args) >= 2, "E_INPUTS 묶을 입력이 두 개 이상 필요합니다.")
+        original = self.fn["id"]
         output = parts[len(args)]
         invariant(output["kind"] == "output")
         start = len(args) + 1
-        original = self.fn["id"]
-        members = {a["id"]: self.add("field", deepcopy(a["attributes"])) for a in args}
+        names = {a["attributes"]["name"] for a in args}
+        if fields is not None:
+            require(set(fields) <= names, "E_FIELDS 없는 입력입니다. " + ", ".join(sorted(set(fields) - names)))
+            require(len(fields) == len(set(fields)) and len(fields) >= 2,
+                    "E_FIELDS 서로 다른 입력을 두 개 이상 지정하세요.")
+        chosen = set(fields) if fields is not None else names
+        selected = [a for a in args if a["attributes"]["name"] in chosen]
+        members = {a["id"]: self.add("field", deepcopy(a["attributes"])) for a in selected}
         shape = self.add("record", dict(name=record), members.values())
         local = {n["attributes"].get("name") for n in descend(self.nodes, self.fn)}
         param = "묶은값"
         while param in local:
             param += "_"
         formal = self.add("input", dict(name=param, type=["record", shape]))
+        separate = {a["id"]: self.add("input", deepcopy(a["attributes"])) for a in args if a["id"] not in members}
+        signature = []
+        for arg in args:
+            slot = separate.get(arg["id"], formal)
+            if slot != formal or formal not in signature:
+                signature.append(slot)
         result = self.add("output", deepcopy(output["attributes"]))
-        core = self.add("function", dict(name=impl), [formal, result] + [n["id"] for n in parts[start:]])
+        core = self.add("function", dict(name=impl), signature + [result] + [n["id"] for n in parts[start:]])
         reads = {k: ["field", ["ref", formal], v] for k, v in members.items()}
+        reads.update({k: ["ref", v] for k, v in separate.items()})
+        arg_ids = [a["id"] for a in args]
 
         def grouped(pairs):
-            invariant(len(pairs) == len(members) and {k for k, _ in pairs} == members.keys())
-            # Keep evaluation order, even for out-of-declaration-order named arguments.
-            fields = [[members[key], val] for key, val in pairs]
-            return ["call", core, [[formal, ["record", shape, fields]]]]
+            invariant(len(pairs) == len(args) and {k for k, _ in pairs} == reads.keys())
+            values = [[members[k], v] for k, v in pairs if k in members]
+            packed = []
+            placed = False
+            for k, v in pairs:
+                if k in separate:
+                    packed.append([separate[k], v])
+                elif not placed:
+                    packed.append([formal, ["record", shape, values]])
+                    placed = True
+            return ["call", core, packed]
 
-        sites = []
+        sites, forwarded = [], []
         for node in self.original["nodes"]:
             actual = self.nodes[node["id"]]
             def group(expr):
                 if expr[:2] == ["call", original]:
+                    positions = [i for i, (k, _) in enumerate(expr[2]) if k in members]
+                    invariant(len(positions) == len(members))
+                    # Gathering non-adjacent arguments would run a later expression early.
+                    # Let the existing entry evaluate all arguments first, even in recursion.
+                    if positions[-1] - positions[0] + 1 != len(positions):
+                        forwarded.append(actual["id"])
+                        return expr
                     sites.append(actual["id"])
                     return grouped(expr[2])
                 return via_inputs(expr, reads)
             expressions(actual, group)
 
-        wrapper = self.add("return", dict(value=grouped([[k, ["ref", k]] for k in members])))
+        # The wrapper receives fully evaluated values. It only reads its own inputs.
+        wrapper = self.add("return", dict(value=grouped([[k, ["ref", k]] for k in arg_ids])))
         prefix = self.fn["children"][:start]
         self.fn["children"] = prefix + [{"id": wrapper, "positionKey": str(int(prefix[-1]["positionKey"]) + 1)}]
 
         restored = deepcopy(self.nodes)
         reverse = {v: k for k, v in members.items()}
+        plain = {v: k for k, v in separate.items()}
         def ungroup(expr):
             if expr[:2] == ["field", ["ref", formal]]:
                 return ["ref", reverse[expr[2]]]
+            if expr[0] == "ref" and expr[1] in plain:
+                return ["ref", plain[expr[1]]]
             if expr[:2] == ["call", core]:
-                invariant(len(expr[2]) == 1 and expr[2][0][0] == formal)
-                data = expr[2][0][1]
-                invariant(data[:2] == ["record", shape])
-                return ["call", original, [[reverse[k], value] for k, value in data[2]]]
+                invariant(len(expr[2]) == len(signature) and {k for k, _ in expr[2]} == set(signature))
+                pairs = []
+                for k, value in expr[2]:
+                    if k == formal:
+                        invariant(value[:2] == ["record", shape])
+                        pairs.extend([reverse[field], v] for field, v in value[2])
+                    else:
+                        pairs.append([plain[k], value])
+                return ["call", original, pairs]
             return expr
 
         for uid, node in restored.items():
             if uid not in self.new or uid == wrapper:
                 expressions(node, ungroup)
-        invariant(restored[wrapper]["attributes"]["value"] == ["call", original, [[k, ["ref", k]] for k in members]])
-        body = restored[core]["children"][2:]
+        delegated = restored[wrapper]["attributes"]["value"]
+        invariant(delegated[:2] == ["call", original] and len(delegated[2]) == len(arg_ids)
+                  and dict(delegated[2]) == {k: ["ref", k] for k in arg_ids})
+        body = restored[core]["children"][len(signature)+1:]
         edges = index(self.original)[original]["children"][start:]
         invariant([c["id"] for c in body] == [c["id"] for c in edges])
         restored[original]["children"] = prefix + edges
         self.conclude(restored)
         return dict(function=label(self.fn), helper=label(self.nodes[core]), record=record,
-                    fields=[a["attributes"]["name"] for a in args], calls=len(sites),
-                    sites=sites, retainedEntry=True)
+                    fields=[a["attributes"]["name"] for a in selected], calls=len(sites),
+                    separate=[a["attributes"]["name"] for a in args if a["id"] in separate],
+                    sites=sites, forwardedSites=forwarded, retainedEntry=True)
 
 
 def move_module(source, target, module):

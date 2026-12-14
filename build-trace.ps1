@@ -57,5 +57,7 @@ if ($suffix -lt 0) { throw 'E_TRACE_SCRIPT' }
 . ([scriptblock]::Create($baseSource.Substring(0,$suffix)))
 $script=$script.Replace('Write-OmnisGroupRules $work $stage','Write-OmnisGroupRules $work $stage; Write-OmnisVisitHeaders $work $stage')
 $script=$script.Replace("in 'stdlib/groups','stream','values'","in 'trace','stdlib/groups','stream','values'")
-$script=$script.Replace("format='omnis-group-build/1';","format='omnis-trace-build/1';"+'visits=(Get-FileHash (Join-Path $source ''trace/visits.inc'')).Hash;emit=(Get-FileHash (Join-Path $source ''trace/emit_visits.inc'')).Hash;')
+$script=$script.Replace('#include "transform.inc"''','#include "transform.inc"''+[char]10+''#include "value_sources.inc"''')
+$script=$script.Replace('int transformed=stream_command','int sources=value_sources_command(argc,argv); if(sources>=0) return sources; int transformed=stream_command')
+$script=$script.Replace("format='omnis-group-build/1';","format='omnis-trace-build/1';"+'sources=(Get-FileHash (Join-Path $source ''trace/value_sources.inc'')).Hash;visits=(Get-FileHash (Join-Path $source ''trace/visits.inc'')).Hash;emit=(Get-FileHash (Join-Path $source ''trace/emit_visits.inc'')).Hash;')
 & ([scriptblock]::Create($script)) -Destination $Destination -Prepared $Prepared -ZigPath $ZigPath

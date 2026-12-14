@@ -29,7 +29,7 @@ def cli():
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
     p.add_argument("action", choices=["assist", "explore", "extract", "block", "bundle", "move"])
     p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝), 새 묶음 이름, 이동 목적지 별명")
+    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
@@ -158,7 +158,7 @@ class Project:
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
-                 Path(__file__).with_name("refactor_assist.py"))
+                 Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -423,7 +423,16 @@ class Project:
                     from refactor_intent import check
                     helper = requested_name(a.request, a.name)
                     _, plan = overview(self, existing=(file, doc, path), helper=helper)
-                info = Block(edit, a.item, a.name, facts, root).apply()
+                selection = a.item
+                feeding = a.item.startswith(("@direct:", "@chain:"))
+                if feeding:
+                    from refactor_sources import selector
+                    ids, evidence = selector(self, path, doc, fn, a.item, root)
+                    selection = ids[0] + ".." + ids[-1]
+                info = Block(edit, selection, a.name, facts, root).apply()
+                if feeding:
+                    invariant(info["selected"] == ids)
+                    info["feeding"] = evidence
                 if getattr(a, "request", None):
                     info["intent"] = check(plan, a.target, info["selected"])
             else:
@@ -527,6 +536,10 @@ def report_step(report):
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
     elif report["operation"] == "block":
         print(f'{info["function"]} → {info["helper"]}  선택 {len(info["selected"])}개 · 하위 포함 {info["statements"]}개')
+        feeding = info.get("feeding") or info.get("intent", {}).get("feeding")
+        if feeding:
+            level = "직접 입력" if feeding["mode"] == "direct" else "앞 단계 포함"
+            print(f'원래 자리에 남는 문장  {feeding["sink"]}  ·  {level}')
         if "intent" in info:
             intent = info["intent"]
             from refactor_assist import describe

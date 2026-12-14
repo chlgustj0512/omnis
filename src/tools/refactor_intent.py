@@ -29,6 +29,16 @@ def mentions(text, names):
             yield word
 
 
+def clauses(text):
+    # Separate clauses before classifying the direction of an edit.
+    parts = re.split(r"[.!?;\n]+|(?<=두고)|(?<=남기고)|(?<=유지하고)|(?<=옮기고)|(?<=분리하고)|"
+                     r"(?:,\s*|\s+and\s+)(?=keep\b|leave\b|preserve\b|move\b|extract\b|do not\b)", text, flags=re.I)
+    for clause in parts:
+        protected = re.search(r"남겨|남기|유지(?!비)|그대로|두고|건드리지|빼지\s*마|옮기지|분리하지|"
+                              r"\b(?:keep|leave|preserve|unchanged|do not|don't)\b", clause, re.I)
+        yield clause, bool(protected)
+
+
 def directives(text, helper, catalog):
     """Keep inferred constraints visible. Unmatched prose is never claimed to be verified."""
     text = normalize("NFC", text)
@@ -37,16 +47,11 @@ def directives(text, helper, catalog):
     targets = {f["target"] for f in catalog}
     take, keep, owners, excluded = set(), set(), set(), set()
     optional = False
-    # Separate clauses before classifying the direction of an edit.
-    parts = re.split(r"[.!?;\n]+|(?<=두고)|(?<=남기고)|(?<=유지하고)|(?<=옮기고)|(?<=분리하고)|"
-                     r"(?:,\s*|\s+and\s+)(?=keep\b|leave\b|preserve\b|move\b|extract\b|do not\b)", text, flags=re.I)
-    for clause in parts:
+    for clause, protected in clauses(text):
         # Compound identifiers such as 반환금액 are not control keywords.
         def keyword(ko, en):
             return re.search(r"(?<!\w)(?:(?:" + ko + r")(?:(?:은|는|이|가|을|를|만|과|와|도|까지|까지는|까지도))?"
                              r"(?!\w)|(?:" + en + r")\b)", clause, re.I)
-        protected = re.search(r"남겨|남기|유지(?!비)|그대로|두고|건드리지|빼지\s*마|옮기지|분리하지|"
-                              r"\b(?:keep|leave|preserve|unchanged|do not|don't)\b", clause, re.I)
         refs = set(mentions(clause, names))
         if keyword("반복(?:문)?", "loop|iteration"):
             refs.add("@loop")
@@ -144,6 +149,13 @@ def resolve(project, catalog, sources, helper):
         return ask("따옴표로 지정한 이름을 구별하지 못했습니다. " + ", ".join(sorted(unknown)))
     if re.search(r"(?<!\w)(?:아닌|말고|제외|except|instead|not)(?!\w)", project.a.request, re.I):
         return ask("제외할 범위를 구별하기 어렵습니다. 옮길 것과 남길 것을 따로 적어 주세요.")
+    from refactor_sources import relation, resolve_sources
+    query = relation(project.a.request, helper, catalog)
+    if query:
+        if set(rule["owners"]) & set(rule["excluded"]) or re.search(
+                r"\d+-\d+|표시한|선택한|\b(?:highlighted|selected)\b", project.a.request, re.I):
+            return ask("값의 출처 요청과 별도 위치 지정을 함께 사용할 수 없습니다.")
+        return resolve_sources(project, catalog, sources, plan, query, ask)
     if take & keep or set(rule["owners"]) & set(rule["excluded"]):
         return ask("옮길 계산과 남길 계산이 겹칩니다. 각각 무엇인가요?")
     address = r"[1-9]\d*(?:-[1-9]\d*)+"
@@ -161,7 +173,7 @@ def resolve(project, catalog, sources, helper):
         return ask("앞서 고른 영역을 볼 수 없습니다. 분리할 계산을 알려 주세요.")
 
     choices = []
-    for row, (nodes, fn, path) in zip(catalog, sources, strict=True):
+    for row, (_, nodes, fn, path) in zip(catalog, sources, strict=True):
         owner = row["target"]
         if (rule["owners"] and owner not in rule["owners"]) or owner in rule["excluded"]:
             continue
@@ -189,10 +201,8 @@ def resolve(project, catalog, sources, helper):
     root = source_root(project, file, fn, path)
     if not root:
         return ask("동명 함수를 구별할 수 없습니다. 소속을 확인해 주세요.")
-    paths = {fn["id"]: root}
-    for parent in descend(nodes, fn):
-        for edge in parent["children"]:
-            paths[edge["id"]] = paths[parent["id"]] + "-" + edge["positionKey"]
+    from refactor_sources import addresses
+    paths = addresses(nodes, fn, root)
     spans = {}
     for *_, chosen in choices:
         span = paths[chosen[0]]

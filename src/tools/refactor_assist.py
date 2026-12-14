@@ -180,6 +180,9 @@ class Session:
                 return dict(status="ask", question=self.intent["question"])
             event["result"] = "view"
         except Refusal as exc:
+            if str(exc).startswith("E_VERSION"):
+                self.closed = True
+                raise Refusal("E_VERSION 값의 출처 조회가 필요합니다. 새 build-trace 실행기를 --exe로 지정하세요.") from None
             if str(exc).startswith(("E_STALE", "E_SCOPE", "E_INVERSE")):
                 self.closed = True
                 raise

@@ -19,6 +19,7 @@ def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None):
     order = [(task["id"], arm, seed) for i, task in enumerate(tasks) for j, seed in enumerate(SEEDS)
              for arm in arms[::(-1 if (i+j)%2 else 1)]]
     assert order == [(s["task"], s["arm"], s["seed"]) for s in rows]
+    question_arms = (question_on_list,) if isinstance(question_on_list, str) else question_on_list or ()
     for row in rows:
         events = row["events"]
         last = events[-1]
@@ -38,7 +39,7 @@ def audit(report, *, path=TASKS, arms=ARMS, question_on_list=None):
                 assert row["reason"] in ("scope", "boundary", "behavior", "verified")
         elif row["asked"]:
             assert row["reason"] == last["result"] == "ask"
-            assert last["op"] == "ask" or (question_on_list and row["arm"] == question_on_list
+            assert last["op"] == "ask" or (row["arm"] in question_arms
                                            and last["op"] == "list" and last["dispatched"])
         else:
             assert row["reason"] == "budget" and len(events) == BUDGET

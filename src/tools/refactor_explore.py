@@ -68,7 +68,7 @@ def overview(project, *, existing=None, helper=None):
                 result.append(dict(target=target, inputs=inputs, bindings=locals_,
                                    calls=list(calls), file=file))
                 if helper:
-                    sources.append((nodes, fn, path))
+                    sources.append((doc, nodes, fn, path))
     if helper:
         from refactor_intent import resolve
         intent = resolve(project, result, sources, helper)

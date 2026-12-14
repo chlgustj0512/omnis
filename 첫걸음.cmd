@@ -46,7 +46,12 @@ if errorlevel 1 goto failed
 echo 고객 30은 확인된 두 건의 합계가 4701원이고 승인 대기는 한 건입니다.
 echo 고객 20은 주문이 없고 고객 40은 결제가 한 건이지만 금액은 없습니다.
 echo.
-echo 아홉 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
+echo [10] 금액이 같은 주문을 두 건씩 넘겨 보기
+"%OMNIS_RUNNER%" run "%~dp0examples\data\주문쪽.omni" --lock "%~dp0examples\data\주문쪽.lock" --library "%~dp0src\stdlib\relations\관계-쪽조회.ons"
+if errorlevel 1 goto failed
+echo 금액이 같은 주문 31, 32, 33번이 두 쪽에 걸쳐 한 번씩 나옵니다.
+echo.
+echo 열 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
 goto finished
 :legacy
 echo 일곱 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.

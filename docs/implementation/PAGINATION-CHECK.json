@@ -1,0 +1,49 @@
+{
+  "compiler": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "쪽조회.omni": "4ff0d50c91a63ec031aae0b4e2cf650fe173114dfa9ae275b9e47065cf87ad52",
+    "관계-쪽조회.ons": "8a7b443d4a647f26ffd285d2f7dfe6822ecb2b1721e3e5c6c73f32372883af65",
+    "관계.ons": "f9b6b93d5e507fea1c0a4f4ba45da163a4b92c13d23968f751f7c13319ecb57b",
+    "주문명단.omni": "90d4c90ffd91297a1eb05f6e248e6fe96f186ac01b569bd9463d1d3fc5749385",
+    "관계.lock": "0197221b960618fc0a0fb4d2ede84ad2a11b5938008a5efbf2c44a989840ddf8",
+    "주문쪽.lock": "d1ef7f3d302216ff136bac08c2b9a86ee8b379aeefb2ecc2177e11f05339d8cc",
+    "주문쪽.omni": "8d393962f20de680faa8a5f73feb2302966b487f9c479ae5dfe5ba505b171ed5"
+  },
+  "links": {
+    "stableNodes": 285,
+    "addedNodes": 158,
+    "projections": 6,
+    "staleLocks": 2,
+    "priorAppChecks": 2,
+    "exampleChecks": 4
+  },
+  "directChecks": 4,
+  "argumentErrors": 4,
+  "batch": {
+    "sqlTables": 155,
+    "sqlRows": 743,
+    "vectors": 157,
+    "resumeSteps": 165,
+    "calls": 1000,
+    "badInputs": 6,
+    "badCursors": 7
+  },
+  "batchBuilds": 2,
+  "sqlite": "3.50.4",
+  "stress": [
+    {
+      "rows": 2048,
+      "pageSize": 31,
+      "tied": true,
+      "pages": 67
+    },
+    {
+      "rows": 512,
+      "pageSize": 1,
+      "tied": false,
+      "pages": 512
+    }
+  ],
+  "testSource": "cde9135e5cea9ce31053d3792d6f431a40f31b43beb1c7479dde237cbf611a84",
+  "testHelper": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
+}

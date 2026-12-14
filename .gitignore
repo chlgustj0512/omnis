@@ -17,6 +17,7 @@
 /output/*
 !/output/aim-0.23/
 !/output/where-0.23/
+!/output/guard-0.23/
 /output/*/*
 !/output/*/비용표.md
 !/output/*/시도기록.csv
@@ -45,6 +46,15 @@
 !/output/where-0.23/trial/protocol.json
 !/output/where-0.23/trial/cases.json
 !/output/where-0.23/trial/projects.json
+
+!/output/guard-0.23/historical.json
+!/output/guard-0.23/retry.json
+!/output/guard-0.23/OMNIS_유지조건.html
+!/output/guard-0.23/trial/
+/output/guard-0.23/trial/*
+!/output/guard-0.23/trial/protocol.json
+!/output/guard-0.23/trial/projects.json
+!/output/guard-0.23/trial/cases.json
 
 # Local files generated in nested folders.
 __pycache__/

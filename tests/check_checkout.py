@@ -6,7 +6,12 @@ import subprocess
 import sys
 
 import check_first_run
+import check_bound
+import check_guard_demo
+import check_guard_public
+import check_guards_native
 import smoke_where
+import smoke_guard
 import verify_shared
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -48,8 +53,16 @@ def test(exe):
     print(f"첫걸음 · 실행기 위치 {legacy['locations']}곳과 누락 안내")
     edit=smoke_where.check(exe)
     print(f"조건으로 찾기 · 사본 {edit['copies']}개 일치, 관찰값 {edit['observations']}개 확인")
-    for folder in ("aim-0.23","where-0.23"):
-        info=verify_shared.audit(ROOT/"output"/folder)
+    guarded=smoke_guard.check(exe)
+    print(f"유지 조건 · 함수 검사 {guarded['probes']}건, 거절 확인 {len(guarded['blocked'])}건, 원본·사본 관찰 {guarded['observations']}건")
+    native=check_guards_native.check(exe)
+    print(f"한영 대조 · 유지 조건 {native['cases']}개, 함수 실행 {native['runs']}회")
+    bound=check_bound.check(exe)
+    print(f"직접 수정 대조 · 거절 {bound['rejected']}건, 허용 {bound['accepted']}건")
+    demo=check_guard_demo.check(exe)
+    print(f"요금 실습 · 대화 {demo['demoSessions']}건, 사본과 빌드의 실행값 {demo['observations']}건")
+    for folder in ("aim-0.23","where-0.23","guard-0.23"):
+        info=check_guard_public.check() if folder=="guard-0.23" else verify_shared.audit(ROOT/"output"/folder)
         print(f"{folder} · 대화 {info['sessions']}건과 모델 호출 {info['modelCalls']}건 집계 일치")
     print("저장소 검사 통과")
 

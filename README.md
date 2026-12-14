@@ -18,6 +18,14 @@
 
 [기본 예제 실행](첫걸음.cmd) · [두 작업과 기다림](examples/tasks/저녁준비.omni) · [게임 입력의 상태 구별](examples/tasks/게임입력전달.omni) · [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni)
 
+**바꿀 값과 그대로 둘 값을 함께 검토하기 · 2-3-1-149**
+
+[실내·테라스 요금 실습](BUILD.md) · [어디서 잘못 고쳤나](docs/implementation/AI-EDIT-149.md) · [요청별 비교 HTML](output/guard-0.23/OMNIS_유지조건.html) · [비용표](output/guard-0.23/비용표.md) · [검증표](output/guard-0.23/verification.json)
+
+“테라스 요금만 바꾸고 실내는 그대로 둬.” 이미 무료인 실내는 유지 조건으로 기록하고, 테라스에 손님이 있을 때만 요금이 달라지는지 확인한다. 모델 없이 실습할 수 있다. [옴니스 함수](src/stdlib/contracts/유지계약.omni)와 [보호를 적용하는 편집 도구](src/tools/guard_review.py)를 분리했다.
+
+🔴T3 [AI 생성] 위치 미지정의 정확한 완료는 기존 3/16회, 유지 조건 6/16회다. 잘못된 사본이 0개에서 3개로 늘어 선택 기능으로 둔다. 직접 수정도 처음에 요청한 결과와 대조하는 [후속 검사](src/tools/bound_review.py)는 사후 재생에서 세 건을 막았다. 새 요청에서의 효과는 확인 전이다.
+
 **기능 이름과 입력 조건으로 고치기 · 2-3-1-148**
 
 [이번 실험에서 확인한 점](docs/implementation/AI-EDIT-148.md) · [비용표](output/where-0.23/비용표.md) · [요청별 비교 HTML](output/where-0.23/OMNIS_조건선택.html) · [옴니스 조건 함수](src/stdlib/filters/조건선택.omni) · [검증표](output/where-0.23/verification.json)

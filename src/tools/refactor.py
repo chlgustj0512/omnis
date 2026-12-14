@@ -12,6 +12,7 @@ from unicodedata import normalize
 
 from refactor_ops import (Edit, Refusal, descend, encode, function, has_effect_primitive,
                           index, invariant, label, move_module, require, serialize)
+from refactor_block import Block, NUMBER
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,9 +26,9 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["extract", "bundle", "move"])
+    p.add_argument("action", choices=["extract", "block", "bundle", "move"])
     p.add_argument("target", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", help="분리할 값 이름 또는 반환, 새 묶음 이름, 이동 목적지 별명")
+    p.add_argument("item", help="값 이름 또는 반환, 문장 범위(시작..끝), 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
@@ -58,8 +59,8 @@ def cli():
         if not a.lock.is_file() or a.lock.is_symlink():
             p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
     for step in [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]:
-        if len(step) not in {"extract": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
-            p.error("extract 함수 값 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
+        if len(step) not in {"extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
+            p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
     if a.fields:
         if [a.action, *(step[0] for step in a.then)].count("bundle") != 1:
             p.error("--fields에는 bundle 단계가 정확히 하나 필요합니다.")
@@ -77,6 +78,7 @@ def cli():
 class Project:
     def __init__(self, a, work, prior=None):
         self.a = a
+        self.initial_step = prior is None
         self.exe = a.exe.absolute()
         self.work = work
         self.base = work/"before"
@@ -118,7 +120,7 @@ class Project:
         self.probes = bind_cases(a, self.scope, self.consumers)
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
-                 Path(__file__).with_name("refactor_scope.py"))
+                 Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -353,9 +355,26 @@ class Project:
         fn = function(doc, name, module or None)
         self.pure(path, fn["id"])
         edit = Edit(doc, fn)
-        if a.action == "extract":
-            rows = json.loads(self.run("locate", path, "--expr-types"))["statements"]
-            info = edit.extract(a.item, a.name, {r["id"]: r["expression"] for r in rows})
+        if a.action in ("extract", "block"):
+            rows = json.loads(self.run("locate", path, "--type"))["statements"]
+            facts = {r["id"]: r["type"] for r in rows}
+            if a.action == "block":
+                # Packing unpinned source assigns IDs and can reorder roots. Resolve
+                # visible numbers on the original source before descending by position.
+                root = next(r["path"] for r in rows if r["id"] == fn["id"])
+                if not self.initial_step:
+                    root = None
+                elif file.endswith(".omni"):
+                    decl = json.loads(self.run("locate", self.base/file, "--declaration"))["statements"]
+                    names = [r["path"] for r in decl if r["kind"] == "function"
+                             and r["declared"]["value"] == fn["attributes"]["name"]]
+                    pinned = [r["path"] for r in decl if r.get("id") == fn["id"]]
+                    root = pinned[0] if pinned else names[0] if len(names) == 1 else None
+                    if not root and any(NUMBER.fullmatch(s) for s in a.item.split("..")):
+                        raise Refusal("E_RANGE 동명 함수는 문장 고정 ID나 이름을 사용하세요.")
+                info = Block(edit, a.item, a.name, facts, root).apply()
+            else:
+                info = edit.extract(a.item, a.name, facts)
         else:
             info = edit.bundle(a.item, a.name or fn["attributes"]["name"] + "구현", getattr(a, "fields", None))
             # Includes calls nested in arguments and calls in branches never run by a case.
@@ -453,6 +472,15 @@ def report_step(report):
     info = report["change"]
     if report["operation"] == "move":
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
+    elif report["operation"] == "block":
+        print(f'{info["function"]} → {info["helper"]}  선택 {len(info["selected"])}개 · 하위 포함 {info["statements"]}개')
+        print('입력  ' + (", ".join(info["captured"]) or "없음"))
+        print('이어서 쓸 값  ' + (", ".join(info["outputs"]) or "없음"))
+        if info["returns"] or info["propagates"]:
+            print(f'반환 {info["returns"]}곳 · 실패 전파 ' + ("있음" if info["propagates"] else "없음"))
+        if info["tailSuggestion"]:
+            print(f'참고  바로 뒤의 반환까지 함께 옮기려면 {info["tailSuggestion"]} 범위를 검토하세요.'
+                  ' 새 함수에서 최종값을 바로 돌려줄 수 있습니다. 이 대안은 별도로 검증해야 합니다.')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
     else:
@@ -481,6 +509,9 @@ def main(a):
             # Use exactly the validated intermediate project, including refreshed locks.
             work = Path(tmp)/str(i)
             work.mkdir()
+            if step[0] == "block":
+                require(not any(NUMBER.fullmatch(s) for s in step[2].split("..")),
+                        "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
             nxt = copy(a)
             nxt.action, nxt.target, nxt.item = step[:3]
             nxt.name = step[3] if len(step) == 4 else None

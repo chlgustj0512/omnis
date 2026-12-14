@@ -93,6 +93,62 @@ def ordinary(expr):
     return expr
 
 
+TYPE_ERROR = "E_TYPE 계산 결과의 자료형과 고정 ID를 확인하지 못했습니다. 종류를 명시하세요."
+
+
+def compound(head, *arguments):
+    # ONS stores nominal types as trees, but standard types as one canonical string.
+    if any(isinstance(arg, list) for arg in arguments):
+        return [head, *arguments]
+    return head + "<" + ",".join(map(str, arguments)) + ">"
+
+
+def arguments(typ, family):
+    if isinstance(typ, list):
+        require(typ[0] == family, TYPE_ERROR)
+        return typ[1:]
+    require(typ.startswith(family+"<") and typ.endswith(">"), TYPE_ERROR)
+    body = typ[len(family)+1:-1]
+    parts, start, level = [], 0, 0
+    for i, char in enumerate(body):
+        if char == "," and level == 0:
+            parts.append(body[start:i])
+            start = i+1
+        level += (char == "<") - (char == ">")
+        require(level >= 0, TYPE_ERROR)
+    require(level == 0, TYPE_ERROR)
+    return parts + [body[start:]]
+
+
+def checked_type(nodes, info):
+    """Use the compiler's record leaves in the order emitted by locate, never a global name search."""
+    require(info.get("state") == "inferred", TYPE_ERROR)
+    records = iter(info["records"])
+    current = next(records, None)
+
+    def parse(text):
+        nonlocal current
+        if current:
+            record = nodes.get(current["id"])
+            require(record and record["kind"] == "record", TYPE_ERROR)
+            if text == label(record):
+                require(text not in ("integer", "rational", "text", "boolean", "logic")
+                        and not any(c in text for c in "<>,"), TYPE_ERROR)
+                current = next(records, None)
+                return ["record", record["id"]]
+        head, sep, _ = text.partition("<")
+        if not sep or not current:
+            return text
+        parts = arguments(text, head)
+        if head == "array":
+            return compound(head, parse(parts[0]), int(parts[1]))
+        return compound(head, *(parse(arg) for arg in parts))
+
+    result = parse(info["canonical"])
+    require(current is None, TYPE_ERROR)
+    return result
+
+
 def via_inputs(expr, mapping):
     if expr[0] == "ref" and expr[1] in mapping:
         return mapping[expr[1]]
@@ -154,24 +210,14 @@ class Edit:
             declared = node["attributes"].get("type")
             if declared:
                 return declared
-            info = checked_types.get(node["id"], {})
-            require(info.get("state") == "checked", "E_TYPE 확인한 자료형이 없습니다.")
-            if not info["records"]:
-                return info["canonical"]
-            # A direct nominal type has one compiler-resolved record leaf.
-            # Never look up a record by its spelling or drop outer type constructors.
-            record = info["records"][0]
-            require(len(info["records"]) == 1 and info["canonical"] == record["name"]
-                    and self.nodes[record["id"]]["kind"] == "record",
-                    "E_TYPE 이 복합 자료형을 고정 ID와 함께 옮길 수 없습니다.")
-            return ["record", record["id"]]
+            return checked_type(self.nodes, checked_types.get(node["id"], {}))
 
         def lift(expr):
             ordinary(expr)
             require(expr[0] != "propagate", "E_CONTROL 실패를 바깥으로 전파하는 식은 분리할 수 없습니다.")
             if expr[0] == "ref" and expr[1] not in inputs:
                 src = self.nodes[expr[1]]
-                require(src["kind"] in ("input", "const", "var"), "E_CAPTURE 반복·분기 전용 이름입니다.")
+                require(src["kind"] in ("input", "const", "var", "loop", "case"), "E_CAPTURE 값 선언이 아닙니다.")
                 key = src["attributes"]["name"]
                 uid = self.add("input", dict(name=key, type=inferred(src)))
                 inputs[src["id"]] = ["ref", uid]

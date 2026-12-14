@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 
-from check_refactor import ROOT, SHOP, Suite, group, read, run
+from check_refactor import ROOT, SHOP, Refusal, Suite, group, read, refactor, run
 
 
 def check(home, exe):
@@ -68,7 +68,34 @@ def check(home, exe):
     suite.edit("새 잠금", *args, "--siblings", "--expect", preview["basis"], error="E_STALE")
     (p/"새.lock").unlink()
     assert group(p) == initial
-    print("연결 앱 검사 통과 · 앱 4개 동시 변경 3단계, 구판 1개 분리, 이동 복원, 거절 6건")
+    # The main app still returns the expected value. Only the second app
+    # changes behaviour, and both versions still compile.
+    class BrokenConsumer(refactor.Project):
+        def check_consumers(self, directory, phase):
+            if phase == "after":
+                path = directory/"정산.omni"
+                path.write_bytes(path.read_bytes().replace(b"11", b"12"))
+            return super().check_consumers(directory, phase)
+
+    args = argparse.Namespace(source=p/"가게.omni", lock=p/"가게.lock", exe=exe, library=[], siblings=True,
+                              target="가격", action="move", item="별도", name=None, expect=None,
+                              cases=[["주함수"]], out=home/"실패한 사본", show=False, then=[])
+    for cls, code in ((BrokenConsumer, "E_BEHAVIOR"), (refactor.Project, "E_STALE")):
+        with TemporaryDirectory(dir=home) as work:
+            project = cls(args, Path(work))
+            try:
+                result = project.verify()
+                if cls is refactor.Project:
+                    (p/"새.lock").write_bytes((p/"구판.lock").read_bytes())
+                project.publish(result)
+            except Refusal as exc:
+                assert code in str(exc) and not args.out.exists(), exc
+            else:
+                raise AssertionError(code)
+            if cls is refactor.Project:
+                (p/"새.lock").unlink()
+            assert group(p) == initial
+    print("연결 앱 검사 통과 · 앱 4개 동시 변경 3단계, 구판 1개 분리, 이동 복원, 거절 8건")
 
 
 if __name__ == "__main__":

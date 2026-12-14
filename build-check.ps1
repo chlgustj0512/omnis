@@ -31,5 +31,15 @@ try {
     if ($LASTEXITCODE) { throw 'E_CHECKOUT' }
     python -B -X utf8 -u tests/check_settlement.py $runner
     if ($LASTEXITCODE) { throw 'E_SETTLEMENT' }
-    Write-Output '기본 검사와 정산 파일 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+    $storage=Join-Path $dest 'store'
+    & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests
+    $reference=Get-Content -Raw -LiteralPath ./docs/implementation/STORAGE-CHECK.json | ConvertFrom-Json
+    foreach ($name in 'omnis-store.exe','omnis-store-test.exe','이체.obc','저장장부.obc') {
+        if ((Get-FileHash -LiteralPath (Join-Path $storage $name)).Hash -ne $reference.binaries.$name) {
+            throw "E_STORAGE_BINARY $name 빌드 결과가 검증 기록과 다릅니다."
+        }
+    }
+    python -B -X utf8 -u tests/check_storage.py --exe $runner --bin $storage
+    if ($LASTEXITCODE) { throw 'E_STORAGE_TEST' }
+    Write-Output '기본 검사와 파일 정산, 저장 복구 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
 } finally { Pop-Location }

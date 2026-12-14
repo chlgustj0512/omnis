@@ -40,6 +40,23 @@ python -B -X utf8 .\tests\smoke_where.py .\build\first\omnis.exe
 
 조건 연결은 정수 하나를 입력받는 기능의 공개 예시에 적용한다. 문자열이나 판정 입력을 정수로 간주하지 않는다. 권한은 프로젝트가 지정하고, AI가 제안한 조건은 권한을 늘릴 수 없다.
 
+### 3-1. 바꿀 값과 유지할 값을 함께 검토하기
+
+[자리 요금 실습](examples/review/자리요금.omni)에서 실내와 테라스는 이름이 같은 요금 함수를 따로 쓴다. 아래 명령은 모델이나 네트워크 없이 옴니스 실행기로 사본을 시험한다. Python 3.11 이상과 앞에서 빌드한 실행기가 필요하다.
+
+```powershell
+python -B -X utf8 .\src\tools\guard_demo.py
+```
+
+요금 입력에서 Enter를 누르면 500원이다. 사람 수가 0명, 1명, 8명인 경우를 두 장소에서 각각 확인한다. 마지막에 Enter를 누르면 취소된다. `저장`이나 `save`를 입력하면 `build/seat-example/reviewed.ons`에 새 사본을 만든다. 기존 파일이 있으면 보존한다. 다시 실습할 때는 `--folder .\build\seat-second`처럼 새 폴더를 지정할 수 있다.
+
+```powershell
+.\build\first\omnis.exe run .\build\seat-example\reviewed.ons
+.\build\first\omnis.exe run .\build\seat-example\reviewed.ons 테라스요금 --arg 8
+```
+
+500원으로 저장했다면 주함수는 `[0, 500]`, 테라스의 8인 일행은 `500`이다. [유지 조건](src/stdlib/contracts/유지계약.omni)은 바꾸지 않을 예시를 구분한다. 직접 수정으로 재시도했을 때도 원래 상태와 대조하는 부분은 [편집 도구](src/tools/guard_review.py)가 맡는다.
+
 ## 4. 전체 저장소의 기본 검사
 
 빌드한 뒤 아래 한 줄로 새 작업 폴더의 기본 동작을 확인한다. Windows x64와 Python 3.11 이상을 사용하며 외부 패키지가 필요 없다. 로컬 모델을 호출하지 않는다.

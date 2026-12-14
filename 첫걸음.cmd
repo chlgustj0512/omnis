@@ -40,7 +40,13 @@ echo [8] 고객별 주문 조회 - 무료 주문과 주문 없음 구분하기
 if errorlevel 1 goto failed
 echo 가람은 0원 주문이 있고 나래는 주문이 없습니다. 다온의 주문 두 건도 모두 남습니다.
 echo.
-echo 여덟 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
+echo [9] 고객별 결제 합계 - 승인 대기와 금액 없음 구분하기
+"%OMNIS_RUNNER%" run "%~dp0examples\data\결제요약.omni" --lock "%~dp0examples\data\결제.lock" --library "%~dp0src\stdlib\relations\관계.ons" --library "%~dp0src\stdlib\aggregate\집계.ons"
+if errorlevel 1 goto failed
+echo 고객 30은 확인된 두 건의 합계가 4701원이고 승인 대기는 한 건입니다.
+echo 고객 20은 주문이 없고 고객 40은 결제가 한 건이지만 금액은 없습니다.
+echo.
+echo 아홉 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.
 goto finished
 :legacy
 echo 일곱 예제 실행을 마쳤습니다. examples 폴더에서 코드를 열어 볼 수 있습니다.

@@ -9,6 +9,7 @@ import check_first_run
 import check_bound
 import check_guard_demo
 import check_relations
+import check_aggregate
 import check_guard_public
 import check_guards_native
 import smoke_where
@@ -54,6 +55,8 @@ def test(exe):
     print(f"첫걸음 · 실행기 위치 {legacy['locations']}곳과 누락 안내")
     relations=check_relations.check(exe)
     print(f"표 결합 · SQL과 {relations['batch']['sqlComparisons']}건 대조, 주문 없음과 0원 구분 확인")
+    aggregate=check_aggregate.check(exe)
+    print(f"결제 집계 · SQL로 그룹 {aggregate['batch']['sqlGroups']}개 대조, 두 모듈 연결 {aggregate['linkedCases']}건 확인")
     edit=smoke_where.check(exe)
     print(f"조건으로 찾기 · 사본 {edit['copies']}개 일치, 관찰값 {edit['observations']}개 확인")
     guarded=smoke_guard.check(exe)

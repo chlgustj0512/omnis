@@ -1,0 +1,32 @@
+{
+  "compiler": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "집계.omni": "0a23c2a804ddcc1ba760b51f8a6bc273a3269a5e34875469572eea9946711abb",
+    "집계.ons": "4fcf98394680de84bb787c4d1f6d4c9288d65e76d4f446c85d85bcdc89ee781c",
+    "관계.ons": "f9b6b93d5e507fea1c0a4f4ba45da163a4b92c13d23968f751f7c13319ecb57b",
+    "결제.lock": "84269e7e29991aca25340d1eb1c8e1a750fe71317dab944ff6e939efd650b0f4",
+    "결제요약.omni": "15f431f59b5455985f4f8bbc5325aa524bb547496c6ef7098d73149bb33a4f7a"
+  },
+  "projections": 6,
+  "linkedExamples": 6,
+  "linkedJoinErrors": 3,
+  "linkedCases": 100,
+  "importErrors": 2,
+  "argumentErrors": 4,
+  "directChecks": 8,
+  "batch": {
+    "sampleVectors": 247,
+    "calls": 2192,
+    "sqlGroups": 165,
+    "sqlTables": 50,
+    "groupTables": 52
+  },
+  "batchBuilds": 2,
+  "sqlite": "3.50.4",
+  "stress": {
+    "singleGroupRows": 2048,
+    "singletonGroups": 512
+  },
+  "testSource": "2a069eaf898d8a7d1f94272fd408b06ba8cd84c93dea3228a94e896036a076a9",
+  "testHelper": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
+}

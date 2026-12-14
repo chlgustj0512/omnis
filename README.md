@@ -18,6 +18,12 @@
 
 [기본 예제 실행](첫걸음.cmd) · [두 작업과 기다림](examples/tasks/저녁준비.omni) · [게임 입력의 상태 구별](examples/tasks/게임입력전달.omni) · [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni)
 
+**고객별 결제 금액과 승인 대기 건수 · 12-1-1-4**
+
+[첫걸음](첫걸음.cmd) 9번의 고객 30은 3,500원과 1,201원을 결제했다. 취소 한 건은 빼고, 승인 대기 한 건은 따로 표시한다. 대기 중인 주문을 허용하지 않으면 5번째 행에서 조회를 멈춘다. 무료 주문, 주문 없음, 금액이 없는 결제도 구별한다.
+
+[결과 읽기와 두 가지 조회 방식](docs/implementation/AGGREGATE.md) · [결제 예제](examples/data/결제요약.omni) · [집계 원문](src/stdlib/aggregate/집계.omni) · [검사 기록](docs/implementation/AGGREGATE-CHECK.json)
+
 **고객과 주문을 연결하기 · 12-1-1**
 
 [0원 주문과 주문 없음](docs/implementation/RELATIONS.md) · [주문 예제](examples/data/주문명단.omni) · [표 결합 원문](src/stdlib/relations/관계.omni) · [검사 기록](docs/implementation/RELATIONS-CHECK.json)

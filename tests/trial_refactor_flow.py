@@ -48,8 +48,8 @@ def pinned(task):
     return re.sub(r"^(\d+(?:-\d+)*) [^ \n]+", add, task["code"], flags=re.M), ids
 
 
-def fixtures():
-    tasks = read(TASKS)
+def fixtures(path=TASKS):
+    tasks = read(path)
     assert Counter(t["group"] for t in tasks) == {"open": 8, "given": 2, "ask": 2}
     assert len({t["id"] for t in tasks}) == len(tasks)
     for t in tasks:
@@ -200,13 +200,13 @@ def play(task, arm, seed, exe, infer, log):
                     saved=saved, asked=asked, reason=reason, events=events, elapsedNs=perf_counter_ns()-start)
 
 
-def summarize(tasks, rows):
-    expected = {(t["id"], t["group"], a, s) for t in tasks for a in ARMS for s in SEEDS}
+def summarize(tasks, rows, arms=ARMS):
+    expected = {(t["id"], t["group"], a, s) for t in tasks for a in arms for s in SEEDS}
     assert len(rows) == len(expected) and {(r["task"], r["group"], r["arm"], r["seed"]) for r in rows} == expected
     groups = {}
     for group in ("open", "given", "ask"):
         groups[group] = {}
-        for arm in ARMS:
+        for arm in arms:
             trials = [r for r in rows if r["group"] == group and r["arm"] == arm]
             cost = Counter({k: 0 for k in METRICS})
             for r in trials:
@@ -235,7 +235,7 @@ def version(exe):
                 model=MODEL, executable=digest(exe), budget=BUDGET, seeds=SEEDS)
 
 
-def live(tasks, exe, dest):
+def live(tasks, exe, dest, *, arms=ARMS, session=play, protocol=version):
     # Use the existing local-only launcher, request serialization and model counters.
     # No downloads or data from a user's project. Keep raw turns in the local trial folder.
     sys.path.insert(0, str(ROOT/"experiments/ai_view"))
@@ -243,7 +243,7 @@ def live(tasks, exe, dest):
     import model_trials
     from referrer_trials import infer
     dest.mkdir()
-    info = version(exe)
+    info = protocol(exe)
     rows = []
     with review_field_model.server() as installed, (dest/"private.jsonl").open("x", encoding="utf8") as log:
         assert MODEL in installed and model_trials.SERVER.startswith("http://127.0.0.1:")
@@ -253,16 +253,17 @@ def live(tasks, exe, dest):
         try:
             for i, task in enumerate(tasks):
                 for j, seed in enumerate(SEEDS):
-                    for arm in ARMS[::(-1 if (i+j)%2 else 1)]:
-                        result = play(task, arm, seed, exe, infer, log)
+                    for arm in arms[::(-1 if (i+j)%2 else 1)]:
+                        result = session(task, arm, seed, exe, infer, log)
                         rows.append(result)
                         with (dest/"sessions.jsonl").open("a", encoding="utf8") as f:
                             f.write(wire(result)+"\n")
                         print(len(rows), task["id"], arm, seed, result["reason"], flush=True)
         finally:
             model_trials.api("/api/generate", dict(model=MODEL, keep_alive=0, stream=False))
-    assert version(exe) == {k: info[k] for k in version(exe)}
-    summary = summarize(tasks, rows)
+    current = protocol(exe)
+    assert current == {k: info[k] for k in current}
+    summary = summarize(tasks, rows, arms)
     (dest/"report.json").write_bytes((wire(dict(protocol=info, summary=summary, sessions=rows))+"\n").encode())
     print(wire(summary))
 

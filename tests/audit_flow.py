@@ -9,15 +9,15 @@ from trial_refactor_flow import (ROOT, MODEL, SCHEMA, SYSTEM, TASKS, ARMS, SEEDS
                                  check_copy, digest, fixtures, pinned, read, run, Suite, summarize)
 
 
-def audit(report):
-    tasks = fixtures()
+def audit(report, *, path=TASKS, arms=ARMS):
+    tasks = fixtures(path)
     info = report["protocol"]
     assert info["model"] == MODEL and info["budget"] == BUDGET and info["seeds"] == SEEDS
-    assert info["files"][TASKS.relative_to(ROOT).as_posix()] == digest(TASKS)
+    assert info["files"][path.relative_to(ROOT).as_posix()] == digest(path)
     rows = report["sessions"]
-    assert report["summary"] == summarize(tasks, rows)
+    assert report["summary"] == summarize(tasks, rows, arms)
     order = [(task["id"], arm, seed) for i, task in enumerate(tasks) for j, seed in enumerate(SEEDS)
-             for arm in ARMS[::(-1 if (i+j)%2 else 1)]]
+             for arm in arms[::(-1 if (i+j)%2 else 1)]]
     assert order == [(s["task"], s["arm"], s["seed"]) for s in rows]
     for row in rows:
         events = row["events"]

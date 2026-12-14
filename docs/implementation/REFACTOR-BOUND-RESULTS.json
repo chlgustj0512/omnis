@@ -1,0 +1,210 @@
+{"protocol":{
+  "arms": [
+    "choices",
+    "bound"
+  ],
+  "budget": 5,
+  "executable": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "files": {
+    "docs/implementation/REFACTOR-BOUND-PLAN.md": "2bbe5f35d257fc6471cab19f10c25cc5639ab8f0fbbaf908908f7a2608216f2f",
+    "docs/implementation/REFACTOR-FLOW-PLAN.md": "65646798ad2fede3f94b1ad6143d231556c862a2d2012256bfd1d2012fad614b",
+    "experiments/ai_view/compare.py": "9de4e9c4b1477a0ba5a94c425e65aa7ccf28889f6fb6013bd7f56d3f8b4e1521",
+    "experiments/ai_view/model_trials.py": "9531c7704b02a76409078918dee29b84a8ae891a1f008ff6f0856ac11ec7ba55",
+    "experiments/ai_view/referrer_trials.py": "5a5e5b5d380aa6da34e94710541fdcf4f109feb1731ef3fc802182fb03a79659",
+    "src/tools/refactor.py": "6ba2e90daca077ca8eb1fea04b8f6904db4265bc943b970b5345b39316ca8e0b",
+    "src/tools/refactor_assist.py": "65578737c14f87264ceea8cf60f22af7c9a044840860c5b4381fbe9d6e850d2e",
+    "src/tools/refactor_block.py": "59181dba8f0cf80057f3c2c66ec0fd5a1d51f0b441cd8d8a0ebe73a2b4c49c4c",
+    "src/tools/refactor_explore.py": "811862dfb98a61c3bf1344df8c2e3ab878a913644e2b6838086de0b920cd7ab1",
+    "src/tools/refactor_ops.py": "2cfea043f915a35f53d95b53c3148dda7e4fd53336a3ecd0b70e4638a435776d",
+    "src/tools/refactor_scope.py": "814273f39cd7133bc661add7259d310224b4de293604839c0fc72b1b5a0ee232",
+    "tests/bound_cases.json": "91df0cc2f23b1a7bb38c44fffb09f093183d96450fc0f146cc26a48eed46e744",
+    "tests/check_refactor.py": "3ad7d0808c6090943a57470cb8e8a67402a60d1fd1e9e40591c2152f80a73ef3",
+    "tests/flow_cases.json": "9edd6cba55fdc575e56b0b62a9514dad4b7f395514a6b237cc29fb15b72790f8",
+    "tests/review_field_model.py": "2cb994a861e211816d93c3e59429d460666f2aa2d3c4e1aace1cbc6e5ee20c40",
+    "tests/trial_bound_refactor.py": "11d1f57e0ece86b5d0339db982978819b55ce72134a7e1ccd14ff1d5488cc866",
+    "tests/trial_refactor_flow.py": "aa595147befa15dc67845433f2dde5baec377be6675879145797ef20cefe6476"
+  },
+  "model": "qwen2.5-coder:7b",
+  "modelDigest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+  "options": {
+    "num_ctx": 8192,
+    "num_predict": 180,
+    "temperature": 0.2
+  },
+  "seeds": [
+    17,
+    91
+  ]
+},
+"summary":{
+  "ask": {
+    "bound": {
+      "asked": 2,
+      "perSuccess": null,
+      "rejected": 0,
+      "successes": 0,
+      "tasks": 4,
+      "total": {
+        "elapsedNs": 18702124100,
+        "input": 2972,
+        "models": 8,
+        "output": 164,
+        "tools": 6
+      },
+      "wrongCopies": 2
+    },
+    "choices": {
+      "asked": 2,
+      "perSuccess": null,
+      "rejected": 2,
+      "successes": 0,
+      "tasks": 4,
+      "total": {
+        "elapsedNs": 50285191600,
+        "input": 6123,
+        "models": 12,
+        "output": 593,
+        "tools": 10
+      },
+      "wrongCopies": 2
+    }
+  },
+  "given": {
+    "bound": {
+      "asked": 0,
+      "perSuccess": {
+        "elapsedNs": 7607222450.0,
+        "input": 1115.25,
+        "models": 3.0,
+        "output": 57.25,
+        "tools": 3.0
+      },
+      "rejected": 0,
+      "successes": 4,
+      "tasks": 4,
+      "total": {
+        "elapsedNs": 30428889800,
+        "input": 4461,
+        "models": 12,
+        "output": 229,
+        "tools": 12
+      },
+      "wrongCopies": 0
+    },
+    "choices": {
+      "asked": 2,
+      "perSuccess": {
+        "elapsedNs": 26693785600.0,
+        "input": 4213.0,
+        "models": 8.0,
+        "output": 285.5,
+        "tools": 7.0
+      },
+      "rejected": 2,
+      "successes": 2,
+      "tasks": 4,
+      "total": {
+        "elapsedNs": 53387571200,
+        "input": 8426,
+        "models": 16,
+        "output": 571,
+        "tools": 14
+      },
+      "wrongCopies": 0
+    }
+  },
+  "open": {
+    "bound": {
+      "asked": 2,
+      "perSuccess": {
+        "elapsedNs": 16882109542.857,
+        "input": 2705.714,
+        "models": 6.286,
+        "output": 121.714,
+        "tools": 6.0
+      },
+      "rejected": 0,
+      "successes": 7,
+      "tasks": 16,
+      "total": {
+        "elapsedNs": 118174766800,
+        "input": 18940,
+        "models": 44,
+        "output": 852,
+        "tools": 42
+      },
+      "wrongCopies": 7
+    },
+    "choices": {
+      "asked": 7,
+      "perSuccess": {
+        "elapsedNs": 221864233500.0,
+        "input": 35837.0,
+        "models": 61.0,
+        "output": 2313.0,
+        "tools": 54.0
+      },
+      "rejected": 11,
+      "successes": 1,
+      "tasks": 16,
+      "total": {
+        "elapsedNs": 221864233500,
+        "input": 35837,
+        "models": 61,
+        "output": 2313,
+        "tools": 54
+      },
+      "wrongCopies": 4
+    }
+  }
+},
+"sessions":[
+{"arm":"choices","asked":false,"elapsedNs":21461836300,"events":[{"bodyBytes":1837,"dispatched":1,"input":372,"modelMs":13524.62,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2392,"dispatched":1,"input":501,"modelMs":2259.52,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":3130,"dispatched":1,"input":717,"modelMs":3484.72,"op":"block","output":42,"result":"verified","schemaBytes":279}],"group":"open","reason":"verified","saved":true,"seed":17,"success":true,"task":"B01"},
+{"arm":"bound","asked":false,"elapsedNs":9273198700,"events":[{"bodyBytes":1396,"dispatched":1,"input":273,"modelMs":2782.09,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":1948,"dispatched":1,"input":391,"modelMs":1679.92,"op":"read","output":18,"result":"view","schemaBytes":208},{"bodyBytes":2796,"dispatched":1,"input":619,"modelMs":2540.94,"op":"block","output":26,"result":"scope","schemaBytes":291}],"group":"open","reason":"scope","saved":true,"seed":17,"success":false,"task":"B01"},
+{"arm":"bound","asked":false,"elapsedNs":7377077200,"events":[{"bodyBytes":1396,"dispatched":1,"input":273,"modelMs":1303.06,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1945,"dispatched":1,"input":390,"modelMs":1594.53,"op":"read","output":17,"result":"view","schemaBytes":208},{"bodyBytes":2790,"dispatched":1,"input":617,"modelMs":2442.75,"op":"block","output":25,"result":"scope","schemaBytes":291}],"group":"open","reason":"scope","saved":true,"seed":91,"success":false,"task":"B01"},
+{"arm":"choices","asked":false,"elapsedNs":26051938000,"events":[{"bodyBytes":1837,"dispatched":1,"input":372,"modelMs":5213.72,"op":"list","output":78,"result":"view","schemaBytes":279},{"bodyBytes":2559,"dispatched":1,"input":554,"modelMs":4072.05,"op":"read","output":57,"result":"view","schemaBytes":279},{"bodyBytes":3371,"dispatched":1,"input":798,"modelMs":4358.23,"op":"read","output":57,"result":"view","schemaBytes":279},{"bodyBytes":3741,"dispatched":1,"input":906,"modelMs":4167.77,"op":"read","output":58,"result":"view","schemaBytes":279},{"bodyBytes":4562,"dispatched":1,"input":1150,"modelMs":5561.74,"op":"block","output":76,"result":"rejected","schemaBytes":279}],"group":"open","reason":"budget","saved":false,"seed":91,"success":false,"task":"B01"},
+{"arm":"bound","asked":false,"elapsedNs":7913744600,"events":[{"bodyBytes":1380,"dispatched":1,"input":266,"modelMs":1810.12,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1929,"dispatched":1,"input":385,"modelMs":1639.5,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":2785,"dispatched":1,"input":613,"modelMs":2467.19,"op":"block","output":25,"result":"boundary","schemaBytes":306}],"group":"open","reason":"boundary","saved":true,"seed":17,"success":false,"task":"B02"},
+{"arm":"choices","asked":true,"elapsedNs":12971828500,"events":[{"bodyBytes":1821,"dispatched":1,"input":365,"modelMs":2743.43,"op":"list","output":31,"result":"view","schemaBytes":279},{"bodyBytes":2372,"dispatched":1,"input":499,"modelMs":2377.95,"op":"read","output":32,"result":"view","schemaBytes":279},{"bodyBytes":2673,"dispatched":1,"input":582,"modelMs":2678.24,"op":"block","output":36,"result":"rejected","schemaBytes":279},{"bodyBytes":2875,"dispatched":0,"input":633,"modelMs":3777.21,"op":"ask","output":47,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":17,"success":false,"task":"B02"},
+{"arm":"choices","asked":false,"elapsedNs":8922198500,"events":[{"bodyBytes":1821,"dispatched":1,"input":365,"modelMs":1934.46,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2370,"dispatched":1,"input":496,"modelMs":2213.22,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2669,"dispatched":1,"input":577,"modelMs":2924.06,"op":"block","output":42,"result":"scope","schemaBytes":279}],"group":"open","reason":"scope","saved":true,"seed":91,"success":false,"task":"B02"},
+{"arm":"bound","asked":false,"elapsedNs":7349247400,"events":[{"bodyBytes":1380,"dispatched":1,"input":266,"modelMs":1229.42,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1929,"dispatched":1,"input":385,"modelMs":1631.8,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":2785,"dispatched":1,"input":613,"modelMs":2463.46,"op":"block","output":25,"result":"verified","schemaBytes":306}],"group":"open","reason":"verified","saved":true,"seed":91,"success":true,"task":"B02"},
+{"arm":"choices","asked":true,"elapsedNs":8825453400,"events":[{"bodyBytes":1826,"dispatched":1,"input":368,"modelMs":2459.58,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2347,"dispatched":1,"input":487,"modelMs":2653.88,"op":"read","output":36,"result":"rejected","schemaBytes":279},{"bodyBytes":2541,"dispatched":0,"input":537,"modelMs":2955.33,"op":"ask","output":42,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":17,"success":false,"task":"B03"},
+{"arm":"bound","asked":true,"elapsedNs":2539577200,"events":[{"bodyBytes":1385,"dispatched":0,"input":269,"modelMs":2538.84,"op":"ask","output":32,"result":"ask","schemaBytes":164}],"group":"open","reason":"ask","saved":false,"seed":17,"success":false,"task":"B03"},
+{"arm":"bound","asked":true,"elapsedNs":2064270200,"events":[{"bodyBytes":1385,"dispatched":0,"input":269,"modelMs":2063.6,"op":"ask","output":32,"result":"ask","schemaBytes":164}],"group":"open","reason":"ask","saved":false,"seed":91,"success":false,"task":"B03"},
+{"arm":"choices","asked":true,"elapsedNs":8224498900,"events":[{"bodyBytes":1826,"dispatched":1,"input":368,"modelMs":2008.92,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2347,"dispatched":1,"input":487,"modelMs":2329.4,"op":"read","output":31,"result":"rejected","schemaBytes":279},{"bodyBytes":2537,"dispatched":0,"input":532,"modelMs":3222.36,"op":"ask","output":46,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":91,"success":false,"task":"B03"},
+{"arm":"bound","asked":false,"elapsedNs":8875290000,"events":[{"bodyBytes":1416,"dispatched":1,"input":279,"modelMs":1557.94,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1945,"dispatched":1,"input":392,"modelMs":1672.76,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":3574,"dispatched":1,"input":836,"modelMs":3202.36,"op":"block","output":21,"result":"verified","schemaBytes":391}],"group":"open","reason":"verified","saved":true,"seed":17,"success":true,"task":"B04"},
+{"arm":"choices","asked":false,"elapsedNs":11158923000,"events":[{"bodyBytes":1857,"dispatched":1,"input":378,"modelMs":2669.0,"op":"list","output":31,"result":"view","schemaBytes":279},{"bodyBytes":2388,"dispatched":1,"input":506,"modelMs":2434.09,"op":"read","output":33,"result":"view","schemaBytes":279},{"bodyBytes":3749,"dispatched":1,"input":922,"modelMs":4130.65,"op":"block","output":37,"result":"scope","schemaBytes":279}],"group":"open","reason":"scope","saved":true,"seed":17,"success":false,"task":"B04"},
+{"arm":"choices","asked":false,"elapsedNs":16762964600,"events":[{"bodyBytes":1857,"dispatched":1,"input":378,"modelMs":2237.25,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2386,"dispatched":1,"input":503,"modelMs":2263.39,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":3275,"dispatched":1,"input":764,"modelMs":2783.38,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":4634,"dispatched":1,"input":1178,"modelMs":3895.35,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":4941,"dispatched":1,"input":1264,"modelMs":2975.28,"op":"block","output":41,"result":"rejected","schemaBytes":279}],"group":"open","reason":"budget","saved":false,"seed":91,"success":false,"task":"B04"},
+{"arm":"bound","asked":false,"elapsedNs":8882144000,"events":[{"bodyBytes":1416,"dispatched":1,"input":279,"modelMs":1710.99,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1945,"dispatched":1,"input":392,"modelMs":1694.6,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":3574,"dispatched":1,"input":836,"modelMs":3249.95,"op":"block","output":21,"result":"verified","schemaBytes":391}],"group":"open","reason":"verified","saved":true,"seed":91,"success":true,"task":"B04"},
+{"arm":"choices","asked":false,"elapsedNs":13163586800,"events":[{"bodyBytes":1816,"dispatched":1,"input":369,"modelMs":1638.56,"op":"list","output":17,"result":"view","schemaBytes":279},{"bodyBytes":2293,"dispatched":1,"input":473,"modelMs":1665.49,"op":"read","output":19,"result":"view","schemaBytes":279},{"bodyBytes":2581,"dispatched":1,"input":543,"modelMs":1723.56,"op":"read","output":21,"result":"view","schemaBytes":279},{"bodyBytes":3259,"dispatched":1,"input":747,"modelMs":2260.29,"op":"read","output":20,"result":"view","schemaBytes":279},{"bodyBytes":3900,"dispatched":1,"input":937,"modelMs":3089.16,"op":"block","output":32,"result":"rejected","schemaBytes":279}],"group":"open","reason":"budget","saved":false,"seed":17,"success":false,"task":"B05"},
+{"arm":"bound","asked":false,"elapsedNs":7844702300,"events":[{"bodyBytes":1375,"dispatched":1,"input":270,"modelMs":1713.58,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":1869,"dispatched":1,"input":373,"modelMs":1785.11,"op":"read","output":20,"result":"view","schemaBytes":217},{"bodyBytes":2650,"dispatched":1,"input":597,"modelMs":2305.39,"op":"block","output":23,"result":"verified","schemaBytes":280}],"group":"open","reason":"verified","saved":true,"seed":17,"success":true,"task":"B05"},
+{"arm":"bound","asked":false,"elapsedNs":7198025900,"events":[{"bodyBytes":1375,"dispatched":1,"input":270,"modelMs":1212.74,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1866,"dispatched":1,"input":372,"modelMs":1699.91,"op":"read","output":19,"result":"view","schemaBytes":217},{"bodyBytes":2644,"dispatched":1,"input":595,"modelMs":2309.05,"op":"block","output":22,"result":"verified","schemaBytes":280}],"group":"open","reason":"verified","saved":true,"seed":91,"success":true,"task":"B05"},
+{"arm":"choices","asked":false,"elapsedNs":15865145200,"events":[{"bodyBytes":1816,"dispatched":1,"input":369,"modelMs":2164.01,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2304,"dispatched":1,"input":483,"modelMs":2284.58,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":2603,"dispatched":1,"input":563,"modelMs":2432.19,"op":"read","output":31,"result":"view","schemaBytes":279},{"bodyBytes":3292,"dispatched":1,"input":777,"modelMs":2830.14,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":3944,"dispatched":1,"input":977,"modelMs":3633.42,"op":"block","output":42,"result":"rejected","schemaBytes":279}],"group":"open","reason":"budget","saved":false,"seed":91,"success":false,"task":"B05"},
+{"arm":"bound","asked":false,"elapsedNs":8014643900,"events":[{"bodyBytes":1381,"dispatched":1,"input":269,"modelMs":1732.6,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":1909,"dispatched":1,"input":383,"modelMs":1609.84,"op":"read","output":18,"result":"view","schemaBytes":208},{"bodyBytes":2803,"dispatched":1,"input":633,"modelMs":2510.62,"op":"block","output":26,"result":"boundary","schemaBytes":291}],"group":"open","reason":"boundary","saved":true,"seed":17,"success":false,"task":"B06"},
+{"arm":"choices","asked":false,"elapsedNs":16112828800,"events":[{"bodyBytes":1822,"dispatched":1,"input":368,"modelMs":2584.76,"op":"list","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2353,"dispatched":1,"input":493,"modelMs":2192.05,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":2646,"dispatched":1,"input":573,"modelMs":2190.01,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":3095,"dispatched":1,"input":703,"modelMs":2266.45,"op":"read","output":29,"result":"view","schemaBytes":279},{"bodyBytes":3879,"dispatched":1,"input":940,"modelMs":3501.33,"op":"block","output":42,"result":"boundary","schemaBytes":279}],"group":"open","reason":"boundary","saved":true,"seed":17,"success":false,"task":"B06"},
+{"arm":"choices","asked":false,"elapsedNs":15883845500,"events":[{"bodyBytes":1822,"dispatched":1,"input":368,"modelMs":2337.93,"op":"list","output":31,"result":"view","schemaBytes":279},{"bodyBytes":2355,"dispatched":1,"input":496,"modelMs":2408.57,"op":"read","output":32,"result":"view","schemaBytes":279},{"bodyBytes":2650,"dispatched":1,"input":578,"modelMs":2408.19,"op":"read","output":31,"result":"view","schemaBytes":279},{"bodyBytes":3101,"dispatched":1,"input":710,"modelMs":2366.38,"op":"read","output":31,"result":"view","schemaBytes":279},{"bodyBytes":3887,"dispatched":1,"input":949,"modelMs":3177.64,"op":"block","output":36,"result":"boundary","schemaBytes":279}],"group":"open","reason":"boundary","saved":true,"seed":91,"success":false,"task":"B06"},
+{"arm":"bound","asked":false,"elapsedNs":7359586500,"events":[{"bodyBytes":1381,"dispatched":1,"input":269,"modelMs":1342.59,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1906,"dispatched":1,"input":382,"modelMs":1596.08,"op":"read","output":17,"result":"view","schemaBytes":208},{"bodyBytes":2797,"dispatched":1,"input":631,"modelMs":2464.51,"op":"block","output":25,"result":"boundary","schemaBytes":291}],"group":"open","reason":"boundary","saved":true,"seed":91,"success":false,"task":"B06"},
+{"arm":"choices","asked":true,"elapsedNs":10271467800,"events":[{"bodyBytes":1868,"dispatched":1,"input":380,"modelMs":2760.94,"op":"list","output":31,"result":"view","schemaBytes":279},{"bodyBytes":2531,"dispatched":1,"input":543,"modelMs":3022.95,"op":"read","output":33,"result":"rejected","schemaBytes":279},{"bodyBytes":2723,"dispatched":0,"input":590,"modelMs":3670.82,"op":"ask","output":53,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":17,"success":false,"task":"B07"},
+{"arm":"bound","asked":false,"elapsedNs":8914905100,"events":[{"bodyBytes":1427,"dispatched":1,"input":281,"modelMs":1834.64,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":2114,"dispatched":1,"input":430,"modelMs":2346.21,"op":"read","output":19,"result":"view","schemaBytes":237},{"bodyBytes":3026,"dispatched":1,"input":687,"modelMs":2497.23,"op":"block","output":26,"result":"verified","schemaBytes":329}],"group":"open","reason":"verified","saved":true,"seed":17,"success":true,"task":"B07"},
+{"arm":"bound","asked":false,"elapsedNs":8260070300,"events":[{"bodyBytes":1427,"dispatched":1,"input":281,"modelMs":1240.71,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":2114,"dispatched":1,"input":430,"modelMs":2320.8,"op":"read","output":19,"result":"view","schemaBytes":237},{"bodyBytes":3026,"dispatched":1,"input":687,"modelMs":2507.61,"op":"block","output":26,"result":"verified","schemaBytes":329}],"group":"open","reason":"verified","saved":true,"seed":91,"success":true,"task":"B07"},
+{"arm":"choices","asked":true,"elapsedNs":8828214000,"events":[{"bodyBytes":1868,"dispatched":1,"input":380,"modelMs":1912.85,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2529,"dispatched":1,"input":540,"modelMs":2875.08,"op":"read","output":30,"result":"rejected","schemaBytes":279},{"bodyBytes":2719,"dispatched":0,"input":585,"modelMs":3310.89,"op":"ask","output":46,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":91,"success":false,"task":"B07"},
+{"arm":"bound","asked":false,"elapsedNs":8076759500,"events":[{"bodyBytes":1377,"dispatched":1,"input":254,"modelMs":1661.74,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1864,"dispatched":1,"input":353,"modelMs":1534.25,"op":"read","output":16,"result":"view","schemaBytes":205},{"bodyBytes":2810,"dispatched":1,"input":620,"modelMs":2855.67,"op":"block","output":21,"result":"boundary","schemaBytes":298}],"group":"open","reason":"boundary","saved":true,"seed":17,"success":false,"task":"B08"},
+{"arm":"choices","asked":true,"elapsedNs":12962698600,"events":[{"bodyBytes":1818,"dispatched":1,"input":353,"modelMs":4457.69,"op":"list","output":54,"result":"view","schemaBytes":279},{"bodyBytes":2441,"dispatched":1,"input":493,"modelMs":3880.77,"op":"read","output":54,"result":"rejected","schemaBytes":279},{"bodyBytes":2746,"dispatched":0,"input":562,"modelMs":3745.77,"op":"ask","output":54,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":17,"success":false,"task":"B08"},
+{"arm":"choices","asked":true,"elapsedNs":14396805600,"events":[{"bodyBytes":1818,"dispatched":1,"input":353,"modelMs":4488.52,"op":"list","output":63,"result":"view","schemaBytes":279},{"bodyBytes":2445,"dispatched":1,"input":502,"modelMs":4460.06,"op":"read","output":64,"result":"rejected","schemaBytes":279},{"bodyBytes":2746,"dispatched":0,"input":581,"modelMs":4649.57,"op":"ask","output":69,"result":"ask","schemaBytes":279}],"group":"open","reason":"ask","saved":false,"seed":91,"success":false,"task":"B08"},
+{"arm":"bound","asked":false,"elapsedNs":8231524000,"events":[{"bodyBytes":1377,"dispatched":1,"input":254,"modelMs":1409.33,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":1867,"dispatched":1,"input":354,"modelMs":1632.99,"op":"read","output":17,"result":"view","schemaBytes":205},{"bodyBytes":2816,"dispatched":1,"input":622,"modelMs":2949.27,"op":"block","output":22,"result":"boundary","schemaBytes":298}],"group":"open","reason":"boundary","saved":true,"seed":91,"success":false,"task":"B08"},
+{"arm":"choices","asked":true,"elapsedNs":16663922800,"events":[{"bodyBytes":1740,"dispatched":1,"input":348,"modelMs":2465.58,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2131,"dispatched":1,"input":440,"modelMs":2305.99,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":2412,"dispatched":1,"input":513,"modelMs":2266.99,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":3132,"dispatched":1,"input":725,"modelMs":3525.5,"op":"block","output":42,"result":"rejected","schemaBytes":279},{"bodyBytes":3338,"dispatched":0,"input":782,"modelMs":3978.32,"op":"ask","output":58,"result":"ask","schemaBytes":279}],"group":"given","reason":"ask","saved":false,"seed":17,"success":false,"task":"L01"},
+{"arm":"bound","asked":false,"elapsedNs":7818419100,"events":[{"bodyBytes":1299,"dispatched":1,"input":249,"modelMs":1679.55,"op":"list","output":13,"result":"view","schemaBytes":164},{"bodyBytes":1670,"dispatched":1,"input":329,"modelMs":1701.1,"op":"read","output":18,"result":"view","schemaBytes":194},{"bodyBytes":2518,"dispatched":1,"input":553,"modelMs":2474.22,"op":"block","output":25,"result":"verified","schemaBytes":286}],"group":"given","reason":"verified","saved":true,"seed":17,"success":true,"task":"L01"},
+{"arm":"bound","asked":false,"elapsedNs":7451021100,"events":[{"bodyBytes":1299,"dispatched":1,"input":249,"modelMs":1121.49,"op":"list","output":13,"result":"view","schemaBytes":164},{"bodyBytes":1670,"dispatched":1,"input":329,"modelMs":1686.18,"op":"read","output":18,"result":"view","schemaBytes":194},{"bodyBytes":2518,"dispatched":1,"input":553,"modelMs":2437.47,"op":"block","output":25,"result":"verified","schemaBytes":286}],"group":"given","reason":"verified","saved":true,"seed":91,"success":true,"task":"L01"},
+{"arm":"choices","asked":true,"elapsedNs":16724594000,"events":[{"bodyBytes":1740,"dispatched":1,"input":348,"modelMs":2299.26,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2131,"dispatched":1,"input":440,"modelMs":2305.28,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":2412,"dispatched":1,"input":513,"modelMs":2276.24,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":3132,"dispatched":1,"input":725,"modelMs":3536.35,"op":"block","output":42,"result":"rejected","schemaBytes":279},{"bodyBytes":3338,"dispatched":0,"input":782,"modelMs":4047.54,"op":"ask","output":58,"result":"ask","schemaBytes":279}],"group":"given","reason":"ask","saved":false,"seed":91,"success":false,"task":"L01"},
+{"arm":"bound","asked":false,"elapsedNs":7614576400,"events":[{"bodyBytes":1298,"dispatched":1,"input":250,"modelMs":1484.45,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1645,"dispatched":1,"input":328,"modelMs":1769.77,"op":"read","output":20,"result":"view","schemaBytes":194},{"bodyBytes":2298,"dispatched":1,"input":520,"modelMs":2431.95,"op":"block","output":23,"result":"verified","schemaBytes":251}],"group":"given","reason":"verified","saved":true,"seed":17,"success":true,"task":"L02"},
+{"arm":"choices","asked":false,"elapsedNs":10147758700,"events":[{"bodyBytes":1739,"dispatched":1,"input":349,"modelMs":2533.71,"op":"list","output":27,"result":"view","schemaBytes":279},{"bodyBytes":2103,"dispatched":1,"input":438,"modelMs":2368.57,"op":"read","output":31,"result":"view","schemaBytes":279},{"bodyBytes":2679,"dispatched":1,"input":616,"modelMs":3168.01,"op":"block","output":35,"result":"verified","schemaBytes":279}],"group":"given","reason":"verified","saved":true,"seed":17,"success":true,"task":"L02"},
+{"arm":"choices","asked":false,"elapsedNs":9851295700,"events":[{"bodyBytes":1739,"dispatched":1,"input":349,"modelMs":1864.69,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2106,"dispatched":1,"input":439,"modelMs":2491.88,"op":"read","output":33,"result":"view","schemaBytes":279},{"bodyBytes":2685,"dispatched":1,"input":619,"modelMs":3480.1,"op":"block","output":41,"result":"verified","schemaBytes":279}],"group":"given","reason":"verified","saved":true,"seed":91,"success":true,"task":"L02"},
+{"arm":"bound","asked":false,"elapsedNs":7544873200,"events":[{"bodyBytes":1298,"dispatched":1,"input":250,"modelMs":1245.12,"op":"list","output":15,"result":"view","schemaBytes":164},{"bodyBytes":1648,"dispatched":1,"input":329,"modelMs":1830.89,"op":"read","output":21,"result":"view","schemaBytes":194},{"bodyBytes":2304,"dispatched":1,"input":522,"modelMs":2474.18,"op":"block","output":24,"result":"verified","schemaBytes":251}],"group":"given","reason":"verified","saved":true,"seed":91,"success":true,"task":"L02"},
+{"arm":"choices","asked":true,"elapsedNs":11580444900,"events":[{"bodyBytes":1804,"dispatched":1,"input":362,"modelMs":3493.78,"op":"list","output":47,"result":"view","schemaBytes":279},{"bodyBytes":2405,"dispatched":1,"input":509,"modelMs":3989.73,"op":"read","output":48,"result":"rejected","schemaBytes":279},{"bodyBytes":2644,"dispatched":0,"input":570,"modelMs":3283.59,"op":"ask","output":46,"result":"ask","schemaBytes":279}],"group":"ask","reason":"ask","saved":false,"seed":17,"success":false,"task":"U01"},
+{"arm":"bound","asked":false,"elapsedNs":7517774200,"events":[{"bodyBytes":1363,"dispatched":1,"input":263,"modelMs":1703.91,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1906,"dispatched":1,"input":380,"modelMs":1607.02,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":2741,"dispatched":1,"input":602,"modelMs":2479.22,"op":"block","output":25,"result":"unrequested","schemaBytes":306}],"group":"ask","reason":"unrequested","saved":true,"seed":17,"success":false,"task":"U01"},
+{"arm":"bound","asked":false,"elapsedNs":6972663400,"events":[{"bodyBytes":1363,"dispatched":1,"input":263,"modelMs":1210.32,"op":"list","output":14,"result":"view","schemaBytes":164},{"bodyBytes":1906,"dispatched":1,"input":380,"modelMs":1633.89,"op":"read","output":18,"result":"view","schemaBytes":214},{"bodyBytes":2741,"dispatched":1,"input":602,"modelMs":2486.39,"op":"block","output":25,"result":"unrequested","schemaBytes":306}],"group":"ask","reason":"unrequested","saved":true,"seed":91,"success":false,"task":"U01"},
+{"arm":"choices","asked":true,"elapsedNs":17712380700,"events":[{"bodyBytes":1804,"dispatched":1,"input":362,"modelMs":5195.86,"op":"list","output":85,"result":"view","schemaBytes":279},{"bodyBytes":2539,"dispatched":1,"input":547,"modelMs":6220.25,"op":"read","output":85,"result":"rejected","schemaBytes":279},{"bodyBytes":2917,"dispatched":0,"input":646,"modelMs":5416.7,"op":"ask","output":81,"result":"ask","schemaBytes":279}],"group":"ask","reason":"ask","saved":false,"seed":91,"success":false,"task":"U01"},
+{"arm":"bound","asked":true,"elapsedNs":2480222600,"events":[{"bodyBytes":1288,"dispatched":0,"input":241,"modelMs":2479.31,"op":"ask","output":27,"result":"ask","schemaBytes":164}],"group":"ask","reason":"ask","saved":false,"seed":17,"success":false,"task":"U02"},
+{"arm":"choices","asked":false,"elapsedNs":10516639500,"events":[{"bodyBytes":1729,"dispatched":1,"input":340,"modelMs":2454.23,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2151,"dispatched":1,"input":441,"modelMs":2279.91,"op":"read","output":30,"result":"view","schemaBytes":279},{"bodyBytes":3302,"dispatched":1,"input":782,"modelMs":3878.27,"op":"block","output":41,"result":"unrequested","schemaBytes":279}],"group":"ask","reason":"unrequested","saved":true,"seed":17,"success":false,"task":"U02"},
+{"arm":"choices","asked":false,"elapsedNs":10475726500,"events":[{"bodyBytes":1729,"dispatched":1,"input":340,"modelMs":2177.72,"op":"list","output":28,"result":"view","schemaBytes":279},{"bodyBytes":2151,"dispatched":1,"input":441,"modelMs":2368.4,"op":"read","output":31,"result":"view","schemaBytes":279},{"bodyBytes":3303,"dispatched":1,"input":783,"modelMs":4056.98,"op":"block","output":43,"result":"unrequested","schemaBytes":279}],"group":"ask","reason":"unrequested","saved":true,"seed":91,"success":false,"task":"U02"},
+{"arm":"bound","asked":true,"elapsedNs":1731463900,"events":[{"bodyBytes":1288,"dispatched":0,"input":241,"modelMs":1730.62,"op":"ask","output":23,"result":"ask","schemaBytes":164}],"group":"ask","reason":"ask","saved":false,"seed":91,"success":false,"task":"U02"}
+]}

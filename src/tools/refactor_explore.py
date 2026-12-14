@@ -128,6 +128,19 @@ def options(nodes, fn, root, facts, limit=40):
     return dict(choices=rows, omitted=rejected, truncated=False)
 
 
+def groups(nodes, parent, path):
+    """Canonical sibling addresses for validating any manual span in a read session."""
+    if parent["kind"] in HEADS:
+        group = [path + "-" + e["positionKey"] for e in parent["children"]
+                 if nodes[e["id"]]["kind"] in STATEMENTS]
+        if group:
+            yield group
+    for edge in parent["children"]:
+        child = nodes[edge["id"]]
+        if child["children"]:
+            yield from groups(nodes, child, path + "-" + edge["positionKey"])
+
+
 def detail(project):
     file, doc, path, fn = project.subject()
     rows = json.loads(project.run("locate", path, "--type"))["statements"]
@@ -141,7 +154,9 @@ def detail(project):
     if project.a.choices:
         project.pure(path, fn["id"])
         facts = {r["id"]: r["type"] for r in rows}
-        result.update(options(index(doc), fn, root, facts))
+        nodes = index(doc)
+        result.update(options(nodes, fn, root, facts))
+        result["groups"] = list(groups(nodes, fn, root))
     return result
 
 

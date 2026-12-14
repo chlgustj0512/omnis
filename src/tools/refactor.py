@@ -27,7 +27,7 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["explore", "extract", "block", "bundle", "move"])
+    p.add_argument("action", choices=["assist", "explore", "extract", "block", "bundle", "move"])
     p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝), 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
@@ -52,8 +52,19 @@ def cli():
     p.add_argument("--exe", type=Path, default=ROOT/"build/first/omnis.exe")
     p.add_argument("--show", action="store_true", help="바뀐 선언을 한글 간결형으로 보기")
     p.add_argument("--json", action="store_true")
+    access = p.add_mutually_exclusive_group()
+    access.add_argument("--local-model", choices=["qwen2.5-coder:7b", "llama3.1:8b"],
+                        help="assist에서 요청과 조회 결과를 로컬 모델에 전달")
+    access.add_argument("--stdio", action="store_true", help="assist에서 표준 입출력으로 명령을 한 줄씩 연결")
+    p.add_argument("--new-name", help="assist로 분리할 새 함수 이름을 직접 지정")
     a = p.parse_args()
-    if a.action == "explore":
+    if a.action == "assist":
+        if (not a.target or a.item or a.name or a.out or a.then or a.fields or a.expect or a.choices or a.seen
+                or not (a.local_model or a.stdio)):
+            p.error("assist '요청' (--local-model 모델 또는 --stdio) [--new-name 이름]은 미리보기 전용입니다.")
+    elif a.local_model or a.stdio or a.new_name is not None:
+        p.error("--local-model, --stdio, --new-name은 assist 전용입니다.")
+    elif a.action == "explore":
         if a.item or a.name or a.out or a.then or a.app_case or a.pair or a.cases or a.fields or a.expect or a.show:
             p.error("explore [함수] [--choices]는 저장하거나 실행 예시를 평가하지 않는 조회 명령입니다.")
         if a.choices and not a.target:
@@ -68,7 +79,8 @@ def cli():
         a.lock = a.source.with_suffix(".lock")
         if not a.lock.is_file() or a.lock.is_symlink():
             p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
-    for step in [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]:
+    steps = [] if a.action == "assist" else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
+    for step in steps:
         if len(step) not in {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
             p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
     if a.fields:
@@ -521,6 +533,9 @@ def report_step(report):
 
 
 def main(a):
+    if a.action == "assist":
+        from refactor_assist import preview
+        return preview(a, report_step)
     if a.out:
         require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
     with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
@@ -589,5 +604,5 @@ def main(a):
 if __name__ == "__main__":
     try:
         main(cli())
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.TimeoutExpired) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, RecursionError, subprocess.TimeoutExpired) as exc:
         sys.exit(f"중단  {exc}")

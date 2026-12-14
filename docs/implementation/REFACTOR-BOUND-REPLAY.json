@@ -1,0 +1,177 @@
+[
+  {
+    "session": 1,
+    "target": "운임표",
+    "span": "1-3..1-4",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 2,
+    "target": "택배비",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "scope"
+  },
+  {
+    "session": 3,
+    "target": "택배비",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "scope"
+  },
+  {
+    "session": 5,
+    "target": "리그순위",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 7,
+    "target": "주함수",
+    "span": "3-2..3-2",
+    "correctName": true,
+    "withRequestedName": "scope"
+  },
+  {
+    "session": 8,
+    "target": "리그순위",
+    "span": "2-3..2-5",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 13,
+    "target": "부두운송",
+    "span": "2-5",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 14,
+    "target": "부두운송",
+    "span": "2-5..2-6",
+    "correctName": false,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 16,
+    "target": "부두운송",
+    "span": "2-5",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 18,
+    "target": "도시락접수",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 19,
+    "target": "도시락접수",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 21,
+    "target": "양장판",
+    "span": "2-3..2-6",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 22,
+    "target": "양장판",
+    "span": "2-3..2-6",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 23,
+    "target": "양장판",
+    "span": "2-3..2-6",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 24,
+    "target": "양장판",
+    "span": "2-3..2-6",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 26,
+    "target": "성인수영",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 27,
+    "target": "성인수영",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 29,
+    "target": "렌즈",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 32,
+    "target": "렌즈",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "boundary"
+  },
+  {
+    "session": 34,
+    "target": "원두계량",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 35,
+    "target": "원두계량",
+    "span": "2-3..2-4",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 37,
+    "target": "입실판정",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 38,
+    "target": "입실판정",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 39,
+    "target": "입실판정",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  },
+  {
+    "session": 40,
+    "target": "입실판정",
+    "span": "1-3",
+    "correctName": true,
+    "withRequestedName": "verified"
+  }
+]

@@ -18,10 +18,32 @@
 !/output/aim-0.23/
 !/output/where-0.23/
 /output/*/*
-!/output/*/*.md
-!/output/*/*.csv
-!/output/*/*.html
-!/output/*/*.json
+!/output/*/비용표.md
+!/output/*/시도기록.csv
+!/output/*/OMNIS_목표탐색.html
+!/output/*/OMNIS_조건선택.html
+!/output/*/assessment.json
+!/output/*/blind.json
+!/output/*/checks.json
+!/output/*/comparison.json
+!/output/*/controls.json
+!/output/*/display.json
+!/output/*/kit.json
+!/output/*/lookup-check.json
+!/output/*/matrix.json
+!/output/*/overlap.json
+!/output/*/precheck.json
+!/output/*/replay.json
+!/output/*/review.json
+!/output/*/scope-check.json
+!/output/*/scope-protocol.json
+!/output/*/scores.json
+!/output/*/verification.json
+!/output/where-0.23/trial/
+/output/where-0.23/trial/*
+!/output/where-0.23/trial/protocol.json
+!/output/where-0.23/trial/cases.json
+!/output/where-0.23/trial/projects.json
 
 # Local files generated in nested folders.
 __pycache__/

@@ -1,0 +1,40 @@
+{
+  "compiler": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "sources": {
+    "거래.omni": "64989bdc1bc0dd3e7081e194d03aee8633d03b42702d92a13a4cdd0f75828927",
+    "거래연결.omni": "acaf68e469418585b82de19bb2654af4dcc42b590a1bf1df10130b96d4110b1f",
+    "행관리.ons": "04a0b005c8fc38bbe869cd2a2e5830b37243d20cce29ad33c37fc13b8f0a862c",
+    "행관리-거래.ons": "3b0e7d75421041de83cec73bee388013fbf17ae1f36547d58f234a9de405f1ac",
+    "행관리-거래연결.ons": "2eb7c2e85e1f3316b3de7ebbf4e762b424111f5c9b3efa164941eb6850b5e796",
+    "이체.omni": "b0e1ecc976968d35f84e4c3fa428650e45cc073b5668203bcf4f9bd10b26e124",
+    "거래.lock": "4e6f36082594578ff619e90f84b9ed0436bfc79643d9a418eb9b1f5a66fe2d6b",
+    "이체.lock": "abd7036b7f9de112b875a55cf93d169ea340ca5b1043ed1df88b163563909919",
+    "장부.lock": "0b4cafdf6baa00cc26c5ad1175042ffb3dfc8948d0357075c2710637dde848a9"
+  },
+  "links": {
+    "nodeCounts": [
+      506,
+      963,
+      1015
+    ],
+    "roundTrips": 12,
+    "wrongLocksRefused": 2
+  },
+  "app": {
+    "sqlPairs": 81,
+    "commits": 105,
+    "rollbacks": 57,
+    "channelCases": 10
+  },
+  "batch": {
+    "scenarios": 252,
+    "contracts": 36,
+    "serial": 216
+  },
+  "imagesCompared": 2,
+  "tests": {
+    "check_transactions.py": "6e3b5e5323ddfdac0a7fa5cb094bcf2fad15d714740aeabaa6fea050f47873a2",
+    "check_rows.py": "0174bfed0b58452e34242e5de233a0730e40b80d2769f2b59304fa2fbfdf0978",
+    "check_relations.py": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
+  }
+}

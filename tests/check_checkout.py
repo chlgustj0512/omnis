@@ -14,6 +14,7 @@ import check_relations
 import check_aggregate
 import check_pagination
 import check_rows
+import check_transactions
 import check_guard_public
 import check_guards_native
 import smoke_where
@@ -66,6 +67,8 @@ def test(exe):
     rows=check_rows.check(exe)
     stats=rows["batch"]
     print(f"행 관리 · {stats['scenarios']}가지, 삭제 정책 SQL 대조 {stats['sqlAllowed']+stats['sqlBlocked']}건, 필드 이름 변경 후 ID {rows['links']['stableNodes']}개 보존")
+    tx=check_transactions.check(exe)
+    print(f"거래 처리 · {tx['batch']['scenarios']}가지, 이체 SQL 대조 {tx['app']['sqlPairs']}쌍, 연결 제어 {tx['app']['channelCases']}건")
     edit=smoke_where.check(exe)
     print(f"조건으로 찾기 · 사본 {edit['copies']}개 일치, 관찰값 {edit['observations']}개 확인")
     guarded=smoke_guard.check(exe)

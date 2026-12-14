@@ -131,6 +131,22 @@ $link = @('--lock', '.\examples\data\장부.lock', '--library', '.\src\stdlib\ro
 
 첫 실행에서는 주문 71번에 상품 연결만 남는다. 둘째에서는 이 주문 때문에 상품 삭제가 거절된다. 셋째에서는 상세와 주문이 함께 삭제된다. 마지막은 같은 접수번호를 두 번 쓰려 할 때 판본과 유일성을 차례로 검사한다. [행 관리 설명과 전체 검사 방법](docs/implementation/ROWS.md)을 참고한다.
 
+### 3-6. 이체 도중 실패와 취소 확인하기
+
+[이체 실습](examples/data/이체.omni)은 세 계좌의 잔액을 100, 30, 0으로 두고 시작한다. 실행할 때마다 장부를 새로 만든다. 계좌마다 최대 120까지 보유할 수 있다. 이체 알림은 장부에 등록만 한다.
+
+```powershell
+$app = '.\examples\data\이체.omni'
+$link = @('--lock', '.\examples\data\이체.lock', '--library', '.\src\stdlib\rows\행관리-거래연결.ons')
+.\build\first\omnis.exe run $app 주함수 @link
+.\build\first\omnis.exe run $app 한번 --arg 95 @link
+.\build\first\omnis.exe run $app 경합 --arg 70 --arg 45 @link
+.\build\first\omnis.exe run $app 취소시점 --arg 거짓 @link
+.\build\first\omnis.exe run $app 실시간 --arg '[1,2,3,5,0]' @link
+```
+
+순서대로 잔액은 `[60, 70, 0]`, `[100, 30, 0]`, `[30, 100, 0]`, `[100, 30, 0]`, `[60, 70, 0]`이다. 둘째는 입금 한도 초과, 셋째는 두 번째 출금의 잔액 부족, 넷째는 확정 전 취소다. 마지막은 작업 간 연결로 대기하던 72번을 취소해 71번만 확정한다. [거래 규칙과 검사 범위](docs/implementation/TRANSACTIONS.md)에서 거래번호별 기록과 제어 신호를 확인한다.
+
 ## 4. 전체 저장소의 기본 검사
 
 빌드한 뒤 아래 한 줄로 새 작업 폴더의 기본 동작을 확인한다. Windows x64와 Python 3.11 이상을 사용하며 외부 패키지가 필요 없다. 로컬 모델을 호출하지 않는다.
@@ -149,7 +165,7 @@ python -B -X utf8 .\tests\check_checkout.py
 | [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni) | 1과 1을 더해 두 비트로 표현한다 | 0b10 |
 | [연속 득점](examples/rv64/연속득점.omni) | 분기와 반복이 포함된 예제를 실행한다 | 140 |
 
-[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 표 결합·결제 집계·쪽 조회·행 삭제와 SQLite 대조, 식당 사본 비교, 요금 실습과 147·148·149·150차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 150차는 `python -B -X utf8 .\tests\check_retry_costs.py`로 과제별 입력과 출력, 도구 호출, 실행 시간과 성공당 비용을 검산한다. 이 검사들은 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
+[검사 코드](tests/check_checkout.py)는 첫걸음의 경로 선택, 표 결합·결제 집계·쪽 조회·행 삭제·이체와 SQLite 대조, 식당 사본 비교, 요금 실습과 147·148·149·150차 요약 집계도 점검한다. 이 검사는 소프트웨어 실행기를 사용한다. 실제 회로나 보드에서의 실행과 새 모델로 다시 실험하는 절차는 별도다. 실행기를 빌드하기 전에도 `python -B -X utf8 .\tests\verify_shared.py`로 147·148차의 시도별 비용을, `python -B -X utf8 .\tests\check_guard_public.py`로 149차의 비용·예제 원문 지문·비교 화면을 대조할 수 있다. 150차는 `python -B -X utf8 .\tests\check_retry_costs.py`로 과제별 입력과 출력, 도구 호출, 실행 시간과 성공당 비용을 검산한다. 이 검사들은 요약 자료의 일관성을 확인한다. 모델 응답을 재생하려면 별도 원자료가 필요하다.
 
 ## 5. 무엇이 보관되나
 

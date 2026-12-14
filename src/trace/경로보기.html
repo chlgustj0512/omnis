@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>옴니스 · 어떤 입력에서 이 문장이 실행됐을까?</title>
+<style>
+*{box-sizing:border-box}html{background:#f3f5f8;color:#172d46;font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+body{margin:0}main{max-width:1140px;margin:auto;padding:34px 4% 100px}header,section{margin-bottom:22px}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.065em;line-height:1.28;margin:10px 0 16px;text-wrap:balance}h2{font-size:20px;letter-spacing:-.04em;margin:2px 0 10px}p{margin:8px 0}small,.muted{font-size:14px;color:#526583}
+.tag{font-size:13px;letter-spacing:.15em;font-weight:bold;color:#1c5688}button,select,.file{border-radius:8px;padding:8px 13px;border:1px solid #afc1d4;background:white;color:#192f46;cursor:pointer;font:inherit;font-size:15px}
+button[aria-pressed=true]{background:#173653;border-color:#173653;color:white}button:disabled{opacity:.42;cursor:default}button:hover,.file:hover{border-color:#003b8c}input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible,.file:focus-within{outline:3px solid #276fe6;outline-offset:3px}
+.file{position:relative}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}nav,.flex{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+section{padding:22px 24px;border-radius:15px;background:white;border:1px solid #dce4ed}header p{max-width:66ch}
+#intro{color:#244a6c;font-weight:bold;padding:16px 0 0}
+#cases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.sample{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px;padding:13px 14px;background:#f5f7fa;border-radius:10px;border:1px solid #dce4ed;min-width:0}
+.sample b{font-size:15px;min-width:0}.sample small{display:block;margin-bottom:3px}.sample select{padding:5px;font-weight:bold;min-width:78px}
+.match{background:#e9f7f1;border-color:#76bcac;color:#075748}.avoid{background:#fff3e6;border-color:#e3ba98;color:#823d0d}.match small,.avoid small{color:inherit}
+.count{font-size:22px;font-weight:bold;color:#085e54;margin-right:auto}#summary{margin:16px 0 10px;line-height:1.4}
+.entry{padding:15px 0;border-top:1px solid #e0e6ef}.entry h3{margin:0;font-size:17px;line-height:1.48;letter-spacing:-.02em}.addr{color:#13588b;display:inline-block;margin-right:10px;font:600 16px Consolas,monospace}.code{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.55 Consolas,"Malgun Gothic",monospace;background:#f1f5f8;padding:10px 13px;border-radius:7px}
+.track{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:12px 0 8px}.track span{background:#edf1f6;color:#627187;border-radius:6px;text-align:center;font-size:14px;padding:6px 3px}.track span.hit{background:#d5f0e9;color:#044e47;font-weight:bold}.track span.load{background:#125f59;color:white;font-weight:bold}
+summary{cursor:pointer;color:#224d70;font-size:14px}details p{font-size:14px}.page{justify-content:flex-end}.page:has(button:disabled+span+button:disabled){display:none}
+#err{color:#912614;font-weight:bold}label.check{cursor:pointer;display:inline-flex;align-items:center;gap:5px}input[type=checkbox]{accent-color:#085e54;width:19px;height:19px}
+#none{padding:18px 0;color:#783312}.record{padding:10px 0;font-size:14px}
+@media(max-width:820px){#cases{grid-template-columns:repeat(2,minmax(0,1fr))}.sample{padding:10px}}
+@media(max-width:580px){section>.flex>h2{flex-basis:100%}main{padding:22px 13px 60px}section{padding:17px 14px}#cases{grid-template-columns:1fr;gap:6px}.track{gap:4px;grid-template-columns:repeat(3,minmax(0,1fr))}.sample b{font-size:14px}nav{gap:6px}button,.file{padding:8px 10px;font-size:14px}h2{font-size:18px}}
+</style>
+<main>
+<header>
+<div class="tag">OMNIS &nbsp; / &nbsp; 2-3-1-145</div>
+<h1>어떤 입력에서 이 문장이 실행됐을까?</h1>
+<p>예시를 골라 같은 값이 나오는 서로 다른 문장을 찾아보세요. 선택은 이 화면의 표시만 바꿉니다.</p>
+<nav aria-label="프로젝트"><button id="exhibit">전시 요금</button><button id="state">값과 실패</button><label class="file">기록 열기<input type="file" id="file" accept=".json,application/json" aria-label="실행 기록 JSON 파일 열기"></label></nav>
+<div id="err" role="alert"></div><div id="intro"></div>
+</header>
+<section>
+<div class="flex"><h2 style="margin-right:auto">1. 실행 조건 고르기</h2><button id="clear">모두 무관</button><button id="reset">처음 조건</button></div>
+<p class="muted">‘포함’한 예시에서 모두 실행되고 ‘제외’한 예시에서는 한 번도 실행되지 않은 문장을 보여 줍니다. ‘무관’은 조건에서 뺍니다.</p>
+<div id="cases"></div>
+<div class="flex page"><button id="prev">이전 입력</button><span id="slice"></span><button id="next">다음 입력</button></div>
+</section>
+<section>
+<div class="flex" style="margin-bottom:12px"><h2 style="margin-right:auto">2. 조건에 맞는 문장 확인하기</h2><select id="lang" aria-label="문장 표시 언어"><option value="ko">한국어</option><option value="en">English</option><option value="both">한영 병기</option></select></div>
+<div class="flex"><label class="check"><input id="loads" type="checkbox">문장 안의 고정값을 읽은 경우만 비교하기</label></div>
+<div class="flex" id="summary"><span id="total" class="count" role="status"></span><small>● 실행 &nbsp; ◆ 고정값 읽음 &nbsp; – 해당 없음</small></div>
+<p class="muted" id="mode"></p>
+<div id="list"></div>
+<div class="flex page"><button id="back">이전 문장</button><span id="range"></span><button id="forward">다음 문장</button></div>
+</section>
+<p>실행된 문장은 확인할 후보입니다. 결과에 영향을 줬는지, 어느 값을 고쳐야 하는지는 변경 전후에 같은 예시를 실행해 확인하세요.</p>
+<details class="record"><summary>원본 판본과 예시 지문 확인</summary><div id="proof"></div></details>
+<p class="muted">이 화면은 인터넷 연결 없이 동작합니다. 직접 연 파일은 기록 형식을 검사합니다. 파일 내용이 실제 실행과 일치하는지 확인하려면 같은 판본과 예시로 다시 실행하세요.</p>
+</main>
+<script>
+'use strict';
+const presets=/*TRACE_DATA*/null;
+const $=id=>document.getElementById(id), get=(p,tag,text,cls)=>{const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;p.append(el);return el};
+function requireIt(ok){if(!ok)throw Error('structure')}
+const uid=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
+function checked(doc){
+ requireIt(doc.format==='omnis-example-results/1'&&doc.action==='run'&&uid(doc.packageId));
+ for(const h of [doc.revision,doc.examplesSha256,doc.imageSha256])requireIt(typeof h==='string'&&/^[0-9a-f]{64}$/.test(h));
+ const t=doc.trace,a=doc.results;
+ requireIt(Array.isArray(a)&&a.length>=1&&a.length<=128&&t.format==='omnis-visited-statements/1'&&JSON.stringify(t.columns)==='["case","instructions","literalLoads"]');
+ const names=new Map,entryIds=new Map;
+ for(const r of a){
+   requireIt(uid(r.id)&&typeof r.entry==='string'&&r.entry&&Array.isArray(r.args)&&r.args.every(v=>typeof v==='string')&&typeof r.before==='string'&&typeof r.type==='string'&&typeof r.beforeState==='string'&&/^[a-f0-9]{64}$/.test(r.beforeState));
+   requireIt((!names.has(r.id)||names.get(r.id)===r.entry)&&(!entryIds.has(r.entry)||entryIds.get(r.entry)===r.id));
+   names.set(r.id,r.entry);entryIds.set(r.entry,r.id)
+ }
+ requireIt(doc.entries===names.size&&Array.isArray(t.statements)&&t.statements.length>0&&t.statements.length<=4096);
+ const seen=new Set,paths=new Set,used=new Set,owners=new Map;
+ let count=0;
+ for(const s of t.statements){
+   requireIt(uid(s.id)&&uid(s.functionId)&&typeof s.function==='string'&&s.function&&(!('module' in s)||typeof s.module==='string')&&typeof s.path==='string'&&/^[1-9]\d*(?:-[1-9]\d*)*$/.test(s.path));
+   const owner=JSON.stringify([s.function,s.module??null]);
+   requireIt(!owners.has(s.functionId)||owners.get(s.functionId)===owner);
+   owners.set(s.functionId,owner);
+   requireIt(!seen.has(s.id)&&!paths.has(s.path)&&Array.isArray(s.visits)&&s.visits.length>0);
+   seen.add(s.id);paths.add(s.path);
+   let last=0;
+   for(const v of s.visits){
+    requireIt(Array.isArray(v)&&v.length===3&&v.every(Number.isSafeInteger));
+    const [i,n,l]=v;requireIt(i>last&&i<=a.length&&n>0&&n<=16000000&&l>=0&&l<=n);
+    last=i;used.add(i);count++;
+   }
+ }
+ requireIt(used.size===a.length&&count===t.pairs&&count<=65536);
+ return doc
+}
+let d,source,flags,start,offset,kind,chosen,serial=0;
+const limit=8;
+function attach(which,custom){
+ const item=custom||presets[which];
+ const next=checked(item.doc);
+ kind=which;d=next;source=item.lines||{};$('lang').hidden=!item.lines;$('lang').value="ko";chosen=item.flags||Array(d.results.length).fill(0);
+ $('intro').textContent=item.prompt;$('err').textContent='';
+ for(const id of ['exhibit','state'])$(id).setAttribute('aria-pressed',String(kind===id));
+ $('reset').disabled=!!custom;
+ $('proof').replaceChildren();
+ for(const [label,key] of [['프로젝트','packageId'],['판본','revision'],['예시 지문','examplesSha256'],['실행 코드','imageSha256']])get($('proof'),'p',label+'  '+d[key]);
+ initial(false)
+}
+function initial(clear){
+ flags=clear?chosen.map(()=>0):[...chosen];start=offset=0;$('loads').checked=false;inputs()
+}
+function page(left,right,id,from,n,unit){
+ const max=Math.min(from+unit,n);
+ $(left).disabled=!from;$(right).disabled=max>=n;$(id).textContent=(n?from+1:0)+'–'+max+' / '+n
+}
+function short(s,n=60){return s.length>n?s.slice(0,n)+'…':s}
+function inputs(){
+ $('cases').replaceChildren();
+ d.results.slice(start,start+6).forEach((r,i)=>{
+   const ix=start+i;
+   const row=get($('cases'),'div','','sample');
+   const group=get(row,'div','');
+   get(group,'small','예시 '+(ix+1)+' · '+short(r.entry,45));
+   const text='('+r.args.join(', ')+') → '+r.before;
+   const b=get(group,'b',short(text));b.title=text;
+   if(text.length>60){const meta=get(group,'details','');get(meta,'summary','값 전체');get(meta,'p',text,'code')}
+   const sel=get(row,'select','');sel.setAttribute('aria-label','예시 '+(ix+1)+' 조건');
+   ['무관','포함','제외'].forEach((x,j)=>get(sel,'option',x).value=j);
+   const hue=()=>row.className='sample '+['','match','avoid'][flags[ix]];
+   sel.value=flags[ix];hue();
+   sel.onchange=()=>{flags[ix]=Number(sel.value);hue();offset=0;draw()};
+ });
+ page('prev','next','slice',start,d.results.length,6);draw()
+}
+function draw(){
+ const must=flags.filter(n=>n===1).length,skip=flags.filter(n=>n===2).length;
+ const only=$('loads').checked;
+ const set=d.trace.statements.filter(s=>{
+    let found=0;
+    for(const [j,n,l] of s.visits){
+      if(only&&!l)continue;
+      if(flags[j-1]===2)return false;
+      if(flags[j-1]===1)found++;
+    }
+    return found===must
+ });
+ $('total').textContent=set.length+' / '+d.trace.statements.length+'개 문장';
+ $('mode').textContent='포함 '+must+'개 · 제외 '+skip+'개  /  '+(only?'고정값 읽기가 발생한 예시만 실행으로 셉니다. 무관인 예시는 판정에 쓰지 않습니다.':'같은 문장에서 여러 명령을 실행해도 한 문장으로 셉니다.');
+ $('list').replaceChildren();
+ if(!set.length)get($('list'),'p','일치하는 문장이 없습니다. 조건 중 일부를 무관으로 바꿔 보세요.','muted').id='none';
+ for(const s of set.slice(offset,offset+limit)){
+  const box=get($('list'),'article','','entry');
+  const title=get(box,'h3','');get(title,'span',s.path,'addr');
+  get(title,'span',(s.module?s.module+'::':'')+s.function);
+  const code=source[$('lang').value]?.[s.id];if(code)get(box,'div',code,'code');
+  const track=get(box,'div','','track');
+  const rows=new Map(s.visits.map(v=>[v[0],v]));
+  for(let j=start+1;j<=Math.min(d.results.length,start+6);j++){
+   const v=rows.get(j),hit=v&&(!only||v[2]);
+   const node=get(track,'span',j+'  '+(hit?v[2]?'◆':'●':'–'),hit?v[2]?'load':'hit':'');
+   node.title='예시 '+j+' · '+(v?'명령 '+v[1]+'회 · 고정값 읽기 '+v[2]+'회':'미실행')
+  }
+  const m=get(box,'details','');get(m,'summary','고정 ID와 실행 횟수');
+  get(m,'p','문장  '+s.id);get(m,'p','함수  '+s.functionId);
+  for(const [j,n,l] of s.visits)get(m,'p','예시 '+j+' · 명령 '+n+'회 · 고정값 읽기 '+l+'회');
+ }
+ page('back','forward','range',offset,set.length,limit)
+}
+$('lang').onchange=draw;
+$('loads').onchange=()=>{offset=0;draw()};
+$('prev').onclick=()=>{start-=6;inputs()};$('next').onclick=()=>{start+=6;inputs()};
+$('back').onclick=()=>{offset-=limit;draw()};$('forward').onclick=()=>{offset+=limit;draw()};
+$('clear').onclick=()=>initial(true);$('reset').onclick=()=>initial(false);
+for(const name of ['exhibit','state'])$(name).onclick=()=>{serial++;attach(name)};
+$('file').onchange=async event=>{
+ const file=event.target.files[0];if(!file)return;
+ const current=++serial;event.target.value='';
+ try{
+   requireIt(file.size<=16*1024*1024);
+   const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+   if(current===serial)attach('imported',{doc,prompt:'직접 연 기록 · '+file.name+' · '+doc.results.length+'개 입력'})
+ }catch{
+   if(current===serial)$('err').textContent='파일을 열 수 없습니다. 16 MiB 이내의 trace-examples 기록인지 확인하세요. 이전 화면은 유지했습니다.'
+ }
+};
+attach('exhibit')
+</script></html>

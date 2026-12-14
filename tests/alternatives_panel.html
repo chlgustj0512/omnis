@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>옴니스 | 같은 계산과 다른 계산</title>
+<style>__STYLE__
+main{max-width:1160px}.grid{grid-template-columns:1.1fr 1fr}.panel:last-child{border-top-color:#8b6c33}.num{font-size:1.5rem;font-weight:bold;color:#194941;letter-spacing:.04em}
+button{border:1px solid #aac5bc;border-radius:6px;background:white;color:#17524a;font-weight:bold;cursor:pointer;padding:6px 12px;margin:4px 3px 8px 0}button[aria-pressed=true]{background:#155b52;color:white}
+#status{margin-top:10px}#cost th{width:auto}#cost td{font-variant-numeric:tabular-nums}#cost tr.active{background:#e1eee9}#cost{margin:14px 0}
+#cost th,#cost td{padding:9px}small{font-size:.84em}.filters{margin:15px 0 4px}.sub{line-height:1.6}
+@media(max-width:830px){.grid{grid-template-columns:1fr}#cost thead{display:none}#cost tr{display:block;border:1px solid #c5d6cf;border-radius:12px;background:white;margin:8px 0;padding:8px}#cost td{display:flex;justify-content:space-between;padding:3px 7px}#cost td:before{content:attr(data-title);color:#4a6259}#cost td:first-child{font-size:1.08em;font-weight:bold}#cost td:first-child:before{content:''}}
+</style>
+<main>
+<div id="brand">OMNIS　/　0.23 DEV　　 2-3-1-101</div>
+<h1>두 곳이 다 맞을 때, 어느 쪽을 고칠까?</h1>
+<p>“출근할 때 한 번만 내는 27원을 31원으로 올려 줘.” 아래 식에서 숫자 하나를 골라 보세요.</p>
+<section class="grid">
+<article class="panel">
+<div class="sub">원래 계산 &nbsp; 27 + 27 − 27 = 27</div>
+<div id="buttons"><button>첫째 27</button><button>둘째 27</button><button>셋째 27</button></div>
+<div id="expr" class="num" aria-live="polite"></div>
+<div id="status"></div>
+</article>
+<article class="panel">
+<h3>수정해도 되는 위치</h3>
+<label style="display:inline"><input id="allow" type="checkbox" checked> 앞의 두 자리 허용, 둘째 자리 우선</label>
+<p class="data" id="out" aria-live="polite"></p>
+</article>
+</section>
+<h2>새 프로젝트에서 비교한 결과</h2>
+<div class="filters">
+<label>요청 종류<select id="group"><option value="open">위치를 모르는 변경</option><option value="located">위치를 지정한 변경</option><option value="ask">먼저 물어볼 요청</option></select></label>
+<label>요청별 상세 결과<select id="route"></select></label>
+</div>
+<table id="cost"><thead></thead><tbody></tbody></table>
+<p class="data" id="note"></p>
+<p class="sub">구절 규칙은 문장을 나눠 수량과 반복 표현을 대조합니다. 모델 경로는 적용 조건이 불분명할 때만 사용자 문장에서 구절 하나를 복사하도록 합니다. 실패 비용과 검증을 포함합니다. 모델 예열과 프로젝트 제작은 제외했습니다. 금액은 확인할 수 없습니다.</p>
+<h2>문장별 결과</h2>
+<p class="sub">아래에서 문장을 펼치면 실제 응답과 비용을 확인할 수 있습니다. ‘추가 성공’은 계산 대조에서 실패한 요청을 해결했다는 뜻입니다.</p>
+<div id="records"></div>
+</main>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id)
+const labels=['기존 규칙','계산 대조','구절 규칙','필요할 때 Qwen 7B','필요할 때 Llama 8B']
+const header=['경로','정확한 완료','오저장','모델 호출','토큰 / 성공','동작 / 성공','실행기 / 성공','시간 / 성공']
+const add=(parent,tag,text,cls)=>{let item=document.createElement(tag);item.textContent=text??'';if(cls)item.className=cls;parent.append(item);return item}
+let chosen=1
+function demo(){
+ let v=[27,27,27];v[chosen]=31
+ let n=v[0]+v[1]-v[2]
+ document.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===chosen))
+ $('expr').textContent=v[0]+' + '+v[1]+' − '+v[2]+' = '+n
+ $('status').textContent=n===31?'목표 금액과 일치합니다.':'바꾸면 4원 낮아집니다.'
+ $('status').className=n===31?'ok':'bad'
+ $('out').textContent=$('allow').checked?'앞의 두 자리 중 하나를 바꾸면 덧셈 결과는 모두 58입니다. 두 곳이 모두 허용되어 있어 프로젝트가 우선한 둘째를 제안합니다.':'계산 결과가 같아도 두 자리 중 어디를 바꿔도 되는지 확인할 수 없어 보류합니다.'
+}
+document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{chosen=i;demo()})
+$('allow').onchange=demo;demo()
+const reasons={'ask-target':'대상 질문','ask-basis':'조건 질문',ambiguous:'후보가 여러 개',exclusion:'부정·제외 표현',quote:'원문 인용 불일치',units:'단위 확인',none:'통과 후보 없음'}
+const h=add(document.querySelector('thead'),'tr')
+header.forEach(s=>add(h,'th',s))
+d.routes.forEach((a,i)=>add($('route'),'option',labels[i]).value=a)
+$('route').value='clauses'
+function show(){
+ let g=$('group').value,v=$('route').value,body=document.querySelector('tbody')
+ let stats=d.stats[g]
+ body.replaceChildren();$('records').replaceChildren()
+ d.routes.forEach((a,i)=>{
+  let s=stats[a],p=s.perSuccess,tr=add(body,'tr','',v===a?'active':'')
+  let fields=[labels[i],s.success+'/'+s.tasks,s.wrongSaved+'회',s.totals.modelCalls+'회',...['tokens','toolCalls','nativeCalls','ms'].map(k=>!s.success?'산출 불가':k==='ms'?(p.ms/1000).toFixed(2)+'초':p[k].toFixed(2))]
+  fields.forEach((x,j)=>add(tr,'td',x).dataset.title=header[j])
+ })
+ let selected=d.rows.filter(r=>r.group===g&&r.route===v),stat=stats[v]
+ let all=stat.totals
+ $('note').textContent=labels[d.routes.indexOf(v)]+' 전체 '+stat.tasks+'회　입력 '+all.input+'토큰 · 출력 '+all.output+'토큰 · 도구 '+all.toolCalls+'회 · 실행기 '+all.nativeCalls+'회 · '+(all.ms/1000).toFixed(2)+'초. '+(g==='ask'?'올바른 질문과 저장 보류를 모두 확인합니다. 변경 성공과 따로 셉니다.':'정확히 완료하지 못한 요청에 '+stat.failureCost.tokens+'토큰과 '+(stat.failureCost.ms/1000).toFixed(2)+'초를 사용했습니다.')
+ for(let r of selected){
+  let c=d.cases[r.index],before=d.rows.find(x=>x.index===r.index&&x.route==='proof')
+  let box=add($('records'),'details')
+  let title=add(box,'summary')
+  let label=r.success?(g==='ask'?'올바른 질문':v!=='baseline'&&!before.success?'추가 성공':'완료'):r.saved?'오저장':'미완료'
+  add(title,'span',label,r.success?'ok':r.saved?'bad':'held')
+  add(title,'span','　'+c.request)
+  add(box,'div','채점 기준　'+c.expected,'sub')
+  if(r.reason)add(box,'div','판정　'+(reasons[r.reason]||r.reason))
+  if(r.proved)add(box,'div','후보 간 계산 일치 및 프로젝트 허용 순서 확인')
+  if(r.changed)add(box,'div','수정한 사용처　'+c.roles[r.changed[0]]+' · 식의 '+(r.changed[1]+1)+'번째 숫자')
+  if(r.answer)add(box,'code',r.answer);else add(box,'div','모델 호출 없음','sub')
+  add(box,'div','입력 '+r.input+'토큰 · 출력 '+r.output+'토큰 · 도구 '+r.toolCalls+'회 · 실행기 '+r.nativeCalls+'회 · '+(r.ms/1000).toFixed(2)+'초','sub')
+ }
+}
+$('route').onchange=show;$('group').onchange=show;show()
+</script></html>

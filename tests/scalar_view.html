@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 사용처와 변경 결과</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#142f36;font:16px/1.62 "Malgun Gothic",sans-serif;overflow-wrap:anywhere}main{max-width:1060px;margin:auto;padding:30px 18px 56px}header{border-bottom:1px solid #bed0d0;padding-bottom:20px}h1{font-size:clamp(24px,4vw,36px);margin:6px 0 10px;letter-spacing:-.06em}h2{font-size:21px;letter-spacing:-.04em;margin:23px 0 10px}h3{font-size:16px;margin:0}p{margin:6px 0 10px}small,.sub{font-size:14px;color:#415e64}button,select{font:inherit;border:1px solid #94b0b0;border-radius:9px;color:inherit;padding:8px 15px;background:white;cursor:pointer;max-width:100%;margin-bottom:5px}button[aria-pressed=true]{background:#14464e;color:white}button:hover,select:hover{border-color:#008174}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #df8d2e}nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:21px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}article,.req{background:#fff;border-radius:14px;border:1px solid #d8e3df;padding:19px;min-width:0}strong{font-size:29px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.line{display:flex;gap:15px;justify-content:space-between;border-top:1px solid #e1edeb;padding:6px 0;font-size:14px}.line b{text-align:right}summary{cursor:pointer;margin:9px 0 4px;color:#175563;font-weight:bold}.ok{color:#006753}.err{color:#a3370b}.req{background:#e4f0ee;margin:10px 0 14px;border-left:4px solid #1c7369}.req p{font-size:18px;font-weight:bold}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Consolas,"Malgun Gothic",monospace;padding:10px;background:#eef4f4;border-radius:7px}.action{font-size:14px;color:#47646c}.tag{font-size:13px;letter-spacing:.09em;font-weight:bold;color:#116557}.run{font-size:21px;font-weight:bold;margin:8px 0}footer{margin-top:20px}#picker{display:flex;gap:10px;flex-wrap:wrap;align-items:center}#case{flex:1;min-width:160px}@media(max-width:685px){.grid{grid-template-columns:minmax(0,1fr)}main{padding:20px 12px}button,select{font-size:14px;padding:8px 10px}article,.req{padding:14px}.line{gap:9px}}
+</style>
+<main>
+<header><div class="tag">OMNIS · 2-3-1-138</div><h1>어느 기능을 바꿨을까?</h1>
+<p>한쪽은 값부터 보여 주고, 다른 쪽은 그 값을 쓰는 기능과 원래 출력도 첫 목록에 붙였습니다. 두 방식 모두 추가 조회가 가능합니다.</p>
+<small>로컬 Qwen2.5 Coder 7B · 합성 요청 14개 · 각 2회 · 두 방식 총 56회 · 원본 보존</small></header>
+<nav id="groups" aria-label="요청 종류"></nav>
+<p id="summary" class="sub"></p>
+<div class="grid" id="cards"></div>
+<p class="sub" id="rule"></p>
+<h2>요청별로 살펴보기</h2>
+<div id="picker"><select id="case" aria-label="요청 선택"></select><select id="round" aria-label="회차 선택"><option value="17">첫 회차</option><option value="91">둘째 회차</option></select></div>
+<div class="req"><p id="request"></p><div id="scope"></div><details><summary>프로젝트 원문 보기</summary><pre id="source"></pre></details></div>
+<div class="grid" id="runs" aria-live="polite"></div>
+<footer class="sub">‘잘못 저장’은 시험용 임시 사본에 기록한 결과입니다. 실제 사용자 파일에는 적용하지 않았습니다. 질문 집단은 저장 없이 질문을 돌려준 경우를 셉니다. 질문의 구체성은 아래 기록에서 확인하세요. 금액은 확인할 수 없어 측정한 단위를 따로 표시합니다. 준비 시간과 사후 재검산은 제외했습니다.</footer>
+</main>
+<script>
+const data=/*RESULT*/null, $=id=>document.getElementById(id);
+const labels={open:'위치 미지정',located:'위치 지정',ask:'질문 필요'}, arms={focus:'간결한 목록',split:'사용처 포함'}, actions={list:'목록',source:'원문',ask:'질문',edit:'수정',uses:'사용처'};
+const fmt=x=>x.toLocaleString('ko-KR',{maximumFractionDigits:2}), sec=x=>fmt(x/1000)+'초';
+const make=(p,kind,txt,css='')=>{let x=document.createElement(kind);x.className=css;x.textContent=txt;p.append(x);return x};
+const line=(box,name,value)=>{let a=make(box,'div','','line');make(a,'span',name);make(a,'b',value)};
+function detail(parent,text,value){let d=make(parent,'details','');make(d,'summary',text);make(d,'pre',value)}
+let group='open';
+function show(){
+ const sel=data.tasks[Number($('case').value)-1], seed=Number($('round').value);
+ $('request').textContent=sel.request;$('scope').textContent=sel.scope;$('source').textContent=sel.source;
+ $('runs').replaceChildren();
+ for(const [arm,name] of Object.entries(arms)){
+  const row=sel.runs.find(x=>x.seed===seed&&x.arm===arm),s=row.stats,p=make($('runs'),'article','');
+  make(p,'h3',name);make(p,'div',row.label,'run '+(row.ok?'ok':'err'));
+  make(p,'p',row.actions.map(k=>actions[k]||'잘못된 명령').join(' → '),'action');
+  if(row.question)make(p,'p',row.question);
+  if(row.path)make(p,'p',row.path);
+  if(row.before){line(p,'기존 결과',row.before);line(p,'요청한 결과',row.want);line(p,'실제 결과',row.after)}
+  line(p,'입력 / 출력 토큰',s.input+' / '+s.output);
+  line(p,'도구 / 재시도 / 빌드',s.tools+' / '+s.retries+' / '+s.builds);
+  line(p,'경과 시간',sec(s.ms));
+  row.history.forEach((step,i)=>detail(p,(i+1)+' · '+(actions[step.action.tool]||'오류')+' 기록',JSON.stringify(step,null,2)))
+ }
+}
+function choose(key){
+ group=key;
+ for(let btn of $('groups').children)btn.setAttribute('aria-pressed',String(btn.value===key));
+ const g=data.groups[key],ask=key==='ask';
+ $('summary').textContent='서로 다른 요청 '+g.tasks+'개를 두 번씩 실행했습니다. '+(ask?'이 결과는 수정 성공에 포함하지 않습니다.':'동작과 수정 범위를 모두 지킨 경우만 완료입니다.');
+ $('cards').replaceChildren();
+ for(const [arm,name] of Object.entries(arms)){
+  const a=g.arms[arm],b=a.perSuccess,p=make($('cards'),'article',''),u=ask?'보류당 ':'완료당 ';
+  make(p,'h3',name);make(p,'strong',a.done+' / '+a.count+'회');make(p,'p',(ask?'저장 없이 질문 ':'정확한 완료 ')+fmt(a.rate*100)+'%','sub');
+  line(p,'잘못 저장',a.wrong+'회');line(p,'두 번 모두 통과',a.allRepeatsCorrect+' / '+g.tasks+'건');
+  line(p,u+'입력 / 출력 토큰',b?fmt(b.input)+' / '+fmt(b.output):'산출 불가');
+  line(p,u+'도구 호출',b?fmt(b.tools)+'회':'산출 불가');line(p,u+'시간',b?sec(b.ms):'산출 불가');
+  const d=make(p,'details','');make(d,'summary','전체 비용과 실패 비용');
+  for(const [n,x] of [['전체',a.totals],['실패',a.failed]]){
+   line(d,n+' 입력 / 출력',fmt(x.input)+' / '+fmt(x.output));
+   line(d,n+' 도구 / 빌드',x.tools+' / '+x.builds);line(d,n+' 시간',sec(x.ms))
+  }
+ }
+ $('rule').textContent='집단 전체에서 실패, 재시도, 검사까지 쓴 비용을 통과 횟수로 나눴습니다. 0회 통과 시 건당 비용은 산출할 수 없습니다.';
+ $('case').replaceChildren();
+ for(const task of data.tasks.filter(x=>x.group===key))make($('case'),'option',task.case+' · '+task.request).value=task.case;
+ $('round').value=17;show()
+}
+for(const [g,name] of Object.entries(labels)){let b=make($('groups'),'button',name);b.value=g;b.onclick=()=>choose(g)}
+$('case').onchange=show;$('round').onchange=show;choose(group)
+</script></html>

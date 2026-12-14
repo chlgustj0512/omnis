@@ -1,0 +1,5 @@
+# Build scripts and frozen verification records check exact bytes, including EOL.
+* -text
+*.gz binary
+*.zip binary
+*.pdf binary

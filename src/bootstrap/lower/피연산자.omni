@@ -1,0 +1,72 @@
+930 묶음 연산표시 모듈:피연산자 범위:공개
+930-1 칸 symbol 종류:글자
+930-2 칸 unary 종류:판정
+930-3 칸 binary 종류:판정
+
+931 함수 연산순서 모듈:피연산자 범위:공개
+931-1 출력 목록<연산표시>
+931-2 반환 [
+    연산표시(symbol:"+",unary:참,binary:참),
+    연산표시(symbol:"-",unary:참,binary:참),
+    연산표시(symbol:"*",unary:거짓,binary:참),
+    연산표시(symbol:"/",unary:거짓,binary:참),
+    연산표시(symbol:"%",unary:거짓,binary:참),
+    연산표시(symbol:"^",unary:거짓,binary:참),
+    연산표시(symbol:"=",unary:거짓,binary:참),
+    연산표시(symbol:"!=",unary:거짓,binary:참),
+    연산표시(symbol:"<",unary:거짓,binary:참),
+    연산표시(symbol:">",unary:거짓,binary:참),
+    연산표시(symbol:"<=",unary:거짓,binary:참),
+    연산표시(symbol:">=",unary:거짓,binary:참),
+    연산표시(symbol:"and",unary:거짓,binary:참),
+    연산표시(symbol:"or",unary:거짓,binary:참),
+    연산표시(symbol:"not",unary:참,binary:거짓),
+    연산표시(symbol:"length",unary:참,binary:거짓),
+    연산표시(symbol:"at",unary:거짓,binary:참),
+    연산표시(symbol:"append",unary:거짓,binary:참),
+    연산표시(symbol:"structural_equal",unary:거짓,binary:참),
+    연산표시(symbol:"of",unary:참,binary:거짓),
+    연산표시(symbol:"checked",unary:참,binary:거짓),
+    연산표시(symbol:"wrap",unary:참,binary:거짓),
+    연산표시(symbol:"saturate",unary:참,binary:거짓),
+    연산표시(symbol:"widen",unary:참,binary:거짓),
+    연산표시(symbol:"wrap_add",unary:거짓,binary:참),
+    연산표시(symbol:"wrap_sub",unary:거짓,binary:참),
+    연산표시(symbol:"wrap_mul",unary:거짓,binary:참),
+    연산표시(symbol:"saturate_add",unary:거짓,binary:참),
+    연산표시(symbol:"saturate_sub",unary:거짓,binary:참),
+    연산표시(symbol:"saturate_mul",unary:거짓,binary:참),
+    연산표시(symbol:"bit_and",unary:거짓,binary:참),
+    연산표시(symbol:"bit_or",unary:거짓,binary:참),
+    연산표시(symbol:"bit_xor",unary:거짓,binary:참),
+    연산표시(symbol:"bit_not",unary:참,binary:거짓),
+    연산표시(symbol:"shift_left",unary:거짓,binary:참),
+    연산표시(symbol:"shift_right",unary:거짓,binary:참),
+    연산표시(symbol:"concat",unary:거짓,binary:참),
+    연산표시(symbol:"slice",unary:거짓,binary:참),
+    연산표시(symbol:"reinterpret",unary:참,binary:거짓),
+    연산표시(symbol:"byte_length",unary:참,binary:거짓),
+    연산표시(symbol:"byte_at",unary:거짓,binary:참),
+    연산표시(symbol:"join",unary:참,binary:거짓),
+    연산표시(symbol:"from_utf8",unary:참,binary:거짓)
+]
+
+932 묶음 값표시 모듈:피연산자 범위:공개
+932-1 칸 form 종류:글자
+932-2 칸 limit 종류:정수
+
+933 함수 값기록 모듈:피연산자 범위:공개
+933-1 출력 목록<값표시>
+933-2 변수 rows 종류:목록<값표시> 값:[
+    값표시(form:"integer",limit:1048576),
+    값표시(form:"rational",limit:1048576),
+    값표시(form:"boolean",limit:1),
+    값표시(form:"text",limit:1048576),
+    값표시(form:"logic",limit:2)
+]
+933-3 변수 bytes 종류:정수 값:0
+933-4 반복 방식:정해진횟수 횟수:8
+933-4-1 바꾸기 대상:bytes 값:bytes+1
+933-4-2 반복 방식:정해진횟수 횟수:8
+933-4-2-1 바꾸기 대상:rows 값:목록.추가(rows,값표시(form:"bits",limit:bytes))
+933-5 반환 rows

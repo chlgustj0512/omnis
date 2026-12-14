@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>옴니스 · 선택 복구</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f4;color:#193537;font:16px/1.6 "Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1010px;margin:auto;padding:20px 30px 50px}
+header,nav,.line,.choices,.outrow,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,.outrow{justify-content:space-between}header{border-bottom:1px solid #d9e1dc;padding-bottom:16px}
+header b{font:700 16px/1.4 system-ui;letter-spacing:.14em}header b small{letter-spacing:normal;font-weight:500;margin-left:9px}
+nav{gap:4px;background:#e6ece8;border-radius:10px;padding:4px}
+button,a,select,label,summary{cursor:pointer}
+button,select,a{font:inherit;border:1px solid #d3dfd8;color:inherit;background:#fff;border-radius:8px;padding:7px 13px;max-width:100%}
+button:hover,select:hover{border-color:#097c69}nav button{border:none;background:transparent;font-weight:600;font-size:15px}
+nav button[aria-pressed=true]{background:white;color:#006858;box-shadow:0 1px 4px #00191012}
+button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #3278b6;outline-offset:3px}
+h1{font-size:clamp(24px,3.3vw,34px);letter-spacing:-.055em;line-height:1.4;margin:29px 0 4px}h2{font-size:19px;margin:0 0 15px;letter-spacing:-.035em}
+p{margin:4px 0 12px}p,small,footer{color:#536b69}small,footer,summary{font-size:14px}
+section{margin-top:22px}article,aside{border-radius:17px;padding:23px 25px;border:1px solid #dce5df;background:white;min-width:0}
+.grid{display:grid;grid-template-columns:1.12fr 1fr;gap:18px}
+label{display:flex;gap:13px;align-items:center;border:1px solid #dce5df;border-radius:11px;margin-top:10px;padding:14px 12px}
+label:hover{border-color:#118470}label:has(input:checked){background:#edf9f5;border-color:#118470}
+input{width:21px;height:21px;flex-shrink:0;accent-color:#047765;margin:0}
+label span{flex:1}label small{display:block;margin-top:1px}
+label i,.state{font:600 13px/1.5 "Malgun Gothic",sans-serif;padding:3px 7px;border-radius:6px;color:#516666;background:#f0f3f1}
+label:has(input:checked) i,.success{color:#006b59;background:#d4f3e7}
+.choices button{font-size:14px;padding:5px 10px}.choices{margin-top:19px}
+aside{background:#14383a;color:white;display:flex;flex-direction:column;border:none;justify-content:space-between}
+aside p,aside small{color:#bbcfca}aside p{font-size:14px;margin:3px 0}
+.outrow{padding:16px 0;border-top:1px solid #fff2;gap:5px}.outrow strong{font-size:22px;font-variant-numeric:tabular-nums}
+#price{color:#81e7c3}.outrow small{display:block}
+a{display:block;background:#94eed0;text-decoration:none;text-align:center;font-weight:700;border:0;color:#0d443a;padding:11px 10px}
+summary{color:#155d55;font-weight:600}details{margin-top:14px}
+pre{background:#f1f4f1;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;border-radius:8px;padding:14px;font:14px/1.7 Consolas,monospace}
+footer{margin-top:21px}.filters select{font-size:15px}#q{flex:1 1 250px}#question{margin:14px 0;padding:17px 21px}
+#question h2{margin:0 0 5px}#question b{color:#94eed0}.bad{color:#9f422d;background:#fff0ea}
+#trials h2{margin:0;font-size:17px}#trials p{margin:12px 0 0;font-size:15px}#trials strong{font-size:21px}
+table{font-size:15px;width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:9px 3px;border-bottom:1px solid #dde5e1}th{font-size:14px;color:#4c6766}
+th:first-child,td:first-child{text-align:left}#summary{margin:10px 0 14px}
+#view h2{margin:0}#view select{font-size:14px}#view .line{gap:6px}
+@media(max-width:650px){main{padding:15px 14px 28px}.grid{grid-template-columns:1fr;gap:13px}
+article,aside{padding:16px}h2{font-size:17px}#q{flex-basis:100%}.filters{gap:7px}
+.filters button{font-size:14px;padding:6px 10px}td,th{font-size:13px}.outrow{padding:12px 0}
+nav{width:100%}nav button{flex:1}.line{gap:6px}#question{padding:14px 15px}label{padding:11px 10px}}
+</style></head><body><main>
+<header><b>OMNIS <small>2-3-1-72</small></b><nav aria-label="내용 선택"><button id="direct" aria-pressed="true">직접 복구</button><button id="compare" aria-pressed="false">AI 시험 96회</button></nav></header>
+<div id="demo">
+<h1>오른쪽 주문에서 무엇을 되돌릴까요?</h1>
+<p>두 주문 모두 처음에는 우유 2개였습니다. 오른쪽만 차 3개로 바꾸고 포장을 추가했습니다.</p>
+<section class="grid">
+<article><h2>되돌릴 항목을 선택하세요</h2>
+<label><input type="checkbox" value="1"><span><b>포장</b><small>포장함 → 포장 안 함</small></span><i>유지</i></label>
+<label><input type="checkbox" value="2" checked><span><b>수량</b><small>3개 → 2개</small></span><i>복구</i></label>
+<label><input type="checkbox" value="3"><span><b>상품</b><small>차 → 우유</small></span><i>유지</i></label>
+<div class="choices"><button id="none">현재 주문 유지</button><button id="all">모두 되돌리기</button></div>
+</article>
+<aside aria-live="polite"><div><h2>옴니스 실행 결과</h2>
+<div class="outrow"><div><small>왼쪽 주문 · 그대로</small><b>우유 2개 · 포장 안 함</b></div><strong>4,000원</strong></div>
+<div class="outrow"><div><small id="status"></small><b id="item"></b></div><strong id="price"></strong></div>
+<p>개당 2,000원 · 포장 시 주문당 500원</p></div>
+<a id="save" download="복구주문.ons">선택한 옴니스 파일 받기</a></aside>
+</section>
+<section><article><b>이 화면의 작동 방식</b>
+<p>선택에 따라 미리 검증한 8개 결과 중 하나를 보여 줍니다. 파일은 원본과 수정본을 비교해 옴니스 도구로 만들고 직접 실행했습니다. 이 페이지에서 AI를 호출하거나 원본을 수정하지 않습니다.</p>
+<details id="explain"><summary>실행 원문과 파일 확인값 보기</summary><pre id="evidence"></pre></details>
+</article></section></div>
+<div id="ai" hidden>
+<h1>항목마다 따로 답하면 정확해질까요?</h1>
+<p>두 모델에 같은 질문과 변경 목록을 주고 답변 형식과 작성 안내를 달리했습니다. AI는 제안만 하고 정답표로 승인을 모의했습니다.</p>
+<section><div class="filters"><select id="q" aria-label="질문"></select><select id="model" aria-label="모델 및 회차"></select><button id="prev">이전</button><button id="next">다음</button></div>
+<aside id="question"><h2 id="title"></h2><b id="answer"></b></aside>
+<ol id="picks"></ol><div id="trials" class="grid"></div></section>
+<section><article id="view"><div class="line"><h2>정확한 복구 한 건당 비용</h2><select id="scope" aria-label="집계 모델"></select><select id="scale" aria-label="비용"><option value="model">모델 입출력</option><option value="o200k_base">전체 · o200k_base</option><option value="cl100k_base">전체 · cl100k_base</option><option value="qwen">전체 · Qwen</option></select></div>
+<table><thead><tr><th>답변</th><th>복구 성공</th><th>보류 정답</th><th>성공당 토큰</th></tr></thead><tbody id="summary"></tbody></table>
+<small>실패와 보류를 포함한 총토큰을 정확하게 복구한 건수로 나눴습니다. 모델마다 토큰을 세는 기준이 다릅니다. 전체 기록은 목록 조회, 모델 요청과 답, 모의 승인, 실행 도구 명령과 결과를 같은 눈금으로 다시 셉니다.</small>
+</article></section>
+<footer>🔴 T3 [AI 생성] 답변은 시험에 사용한 자료입니다. 사전 정답과 일치할 때만 새 후보를 만들어 전체 파일을 대조하고 빌드했습니다. 보류 정답은 변경을 확정할 수 없는 질문에 멈춘 횟수입니다.</footer>
+</div>
+</main><script>
+"use strict"
+const data=/*OMNIS*/, $=x=>document.getElementById(x)
+const boxes=Array.from(document.querySelectorAll('input'))
+const fmt=n=>n===null?'산정 불가':n.toLocaleString('ko-KR',{maximumFractionDigits:2})
+function render(){
+ const picked=boxes.filter(x=>x.checked).map(x=>x.value)
+ const rec=data.programs[picked.join('.')]
+ boxes.forEach(x=>x.parentNode.querySelector('i').textContent=x.checked?'복구':'유지')
+ $('item').textContent=rec.item+' '+rec.n+'개 · '+(rec.wrap?'포장함':'포장 안 함')
+ $('price').textContent=fmt(rec.price)+'원'
+ $('status').textContent='오른쪽 주문 · '+(picked.length?picked.length+'개 항목 복구':'그대로')
+ $('evidence').textContent=rec.result+'\n\n판본  '+rec.revision+'\n파일 SHA-256  '+rec.sha256
+ $('save').href='data:application/octet-stream;base64,'+rec.bytes
+ $('save').textContent=picked.length?'복구한 옴니스 파일 받기':'현재 옴니스 파일 받기'
+ $('save').download=picked.length?'복구주문.ons':'바꾼주문.ons'
+}
+boxes.forEach(x=>x.onchange=render)
+function setAll(v){boxes.forEach(x=>x.checked=v);render()}
+$('all').onclick=()=>setAll(true);$('none').onclick=()=>setAll(false)
+function change(on){$('direct').setAttribute('aria-pressed',String(!on));$('compare').setAttribute('aria-pressed',String(on));$('ai').hidden=!on;$('demo').hidden=on}
+$('direct').onclick=()=>change(false);$('compare').onclick=()=>change(true)
+const arms=[['digits','번호 연결'],['marks','항목별 선택']]
+const states={edited:'복구 성공',hold:'보류 정답',wrong:'오선택',missed:'불필요한 보류',invalid:'형식 오류'}
+const pick=x=>!x?'형식 오류':x.length?x.join('번, ')+'번':'보류'
+function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+function show(){
+ const r=data.pairs[4*$('q').selectedIndex+$('model').selectedIndex]
+ $('title').textContent=r.question;$('answer').textContent='정답　'+pick(r.expected)
+ $('picks').replaceChildren()
+ const rows=JSON.parse(r.digits.messages[1].content).menu.rows
+ const val=a=>a[0]==='boolean'?(a[1]?'포장함':'포장 안 함'):a[1]
+ for(const v of rows)$('picks').append(el('li','왼쪽 '+v.왼쪽+'번째 호출의 '+v.입력+'　'+val(v.현재)+' → '+val(v.복구)))
+ $('trials').replaceChildren()
+ for(const [a,name] of arms){
+  const x=r[a],box=el('article'),head=el('div',undefined,'line')
+  head.append(el('h2',name),el('span',states[x.outcome],'state '+(['edited','hold'].includes(x.outcome)?'success':'bad')))
+  box.append(head,el('p','AI가 고른 항목'),el('strong',pick(x.picked)),el('p','입력 '+fmt(x.reply.input)+' · 출력 '+fmt(x.reply.output)+' 토큰'))
+  const extra=el('details')
+  extra.append(el('summary','실제 요청과 답변 보기'),el('pre',JSON.stringify(x,null,2)))
+  box.append(extra);$('trials').append(box)
+ }
+}
+function totals(){
+ $('summary').replaceChildren()
+ for(const [a,name] of arms){
+  const x=data.summary[a][$('scope').value],s=$('scale').value,tr=el('tr')
+  for(const v of [name,x.edited+' / '+x.editable,x.hold+' / '+(x.questions-x.editable),fmt(s==='model'?x.modelPerEdit:x.perEdit[s])])tr.append(el('td',v))
+  $('summary').append(tr)
+ }
+}
+data.pairs.forEach((r,i)=>{
+ if(i%4===0)$('q').add(new Option((r.i+1)+'. '+r.question))
+ if(i<4)$('model').add(new Option(r.model+' · '+(i%2+1)+'회차'))
+})
+for(const m of Object.keys(data.summary.digits))$('scope').add(new Option(m==='both'?'두 모델 합계':m,m))
+$('scope').value='both';$('q').selectedIndex=9
+$('q').onchange=$('model').onchange=show
+$('scale').onchange=$('scope').onchange=totals
+$('next').onclick=()=>{$('q').selectedIndex=($('q').selectedIndex+1)%12;show()}
+$('prev').onclick=()=>{$('q').selectedIndex=($('q').selectedIndex+11)%12;show()}
+render();show();totals()
+</script></body></html>

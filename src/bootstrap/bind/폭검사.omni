@@ -1,0 +1,71 @@
+18 함수 폭형식 모듈:형식추론
+18-1 입력 family 종류:글자
+18-2 입력 width 종류:정수
+18-3 출력 형식
+18-4 반환 형식(family:family,first:0,second:0,owner:0,extent:width)
+
+19 함수 상수허용 모듈:형식추론 범위:공개
+19-1 입력 family 종류:글자
+19-2 입력 width 종류:정수
+19-3 입력 n 종류:정수
+19-4 입력 beyondWord 종류:판정
+19-5 출력 판정
+19-6 반환 아님 beyondWord 그리고 폭에맞음(target:폭형식(family:family,width:width),n:n)
+
+20 함수 정수변환 모듈:형식추론 범위:공개
+20-1 입력 op 종류:글자
+20-2 입력 family 종류:글자
+20-3 출력 글자
+20-4 조건 값:family!="signed" 그리고 family!="unsigned" 그리고 (family!="integer" 또는 op="widen")
+20-4-1 참일때
+20-4-1-1 반환 "invalid"
+20-4-2 거짓일때
+20-5 조건 값:op="checked"
+20-5-1 참일때
+20-5-1-1 반환 "checked"
+20-5-2 거짓일때
+20-6 조건 값:op="of"
+20-6-1 참일때
+20-6-1-1 반환 "literal"
+20-6-2 거짓일때
+20-7 반환 "target"
+
+21 함수 비트판정 모듈:형식추론 범위:공개
+21-1 입력 op 종류:글자
+21-2 입력 left 종류:글자
+21-3 입력 lw 종류:정수
+21-4 입력 right 종류:글자
+21-5 입력 rw 종류:정수
+21-6 입력 target 종류:글자
+21-7 입력 tw 종류:정수
+21-8 출력 결과<목록<정수>,글자>
+21-9 조건 값:target="" 그리고 (op="slice" 또는 op="reinterpret")
+21-9-1 참일때
+21-9-1-1 반환 실패("missing-width")
+21-9-2 거짓일때
+21-10 조건 값:target="" 그리고 op="concat" 그리고 left="bits" 그리고 right="bits" 그리고 lw+rw>64
+21-10-1 참일때
+21-10-1-1 반환 실패("concat-width")
+21-10-2 거짓일때
+21-11 상수 pool 종류:목록<형식> 값:[폭형식(family:"text",width:0)]
+21-12 상수 a 값:형식번호(pool:pool,shape:폭형식(family:left,width:lw))
+21-13 상수 b 값:형식번호(pool:a.pool,shape:폭형식(family:right,width:rw))
+21-14 상수 d 값:형식번호(pool:b.pool,shape:폭형식(family:target,width:tw))
+21-15 변수 dest 종류:정수 값:d.key
+21-16 조건 값:target=""
+21-16-1 참일때
+21-16-1-1 바꾸기 대상:dest 값:0
+21-16-2 거짓일때
+21-17 상수 s 값:단계(op:op,value:dest,args:[],fields:[1])
+21-18 상수 answer 값:비트계산(pool:d.pool,s:s,a:a.key,b:b.key)
+21-19 조건 값:answer.key<=0
+21-19-1 참일때
+21-19-1-1 반환 실패("invalid-bits")
+21-19-2 거짓일때
+21-20 상수 shape 값:종류칸(pool:answer.pool,key:answer.key)
+21-21 조건 값:shape.family="result"
+21-21-1 참일때
+21-21-1-1 상수 inner 값:종류칸(pool:answer.pool,key:shape.first)
+21-21-1-2 반환 성공([inner.extent,1])
+21-21-2 거짓일때
+21-22 반환 성공([shape.extent,0])

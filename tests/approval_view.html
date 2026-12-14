@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · 정확한 변경과 실패를 포함한 비용</title>
+<style>
+:root{--ink:#142d35;--muted:#47616a;--paper:#f5f5ef;--line:#cdd8d4;--green:#066353;--rust:#943921}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 'Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:995px;padding:26px clamp(14px,4vw,32px) 42px;margin:auto}
+header,.flex,dl,.scoreline,.rounds,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;color:var(--green);font-size:13px;font-weight:bold;letter-spacing:.06em;border-bottom:1px solid var(--line);padding:0 0 13px}
+h1{margin:23px 0 16px;font-size:clamp(25px,4.6vw,39px);letter-spacing:-.05em;line-height:1.3}
+h2{font-size:22px;letter-spacing:-.04em;margin:22px 0 8px}h3{font-size:19px;margin:5px 0 10px}
+p{margin:9px 0}button,select{font:inherit;font-weight:bold;line-height:1.5;background:white;color:var(--ink);border:1px solid #b9cbc7;border-radius:9px;padding:9px 14px;cursor:pointer}
+button{font-size:14px}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:hover{border-color:var(--green)}:focus-visible{outline:3px solid #c06c23;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+article{background:white;border-radius:15px;padding:18px 22px;border:1px solid var(--line)}
+article:nth-child(2){border-color:#72aea4}.small,aside,footer{font-size:14px;color:var(--muted)}
+.scoreline{justify-content:space-between;align-items:baseline;font-size:18px;font-weight:bold;font-variant-numeric:tabular-nums}
+.score{font-size:32px;letter-spacing:-.04em}.unit,.pass{color:var(--green)}.miss{color:var(--rust)}
+.track{background:#eef0ee;border-radius:5px;height:8px;overflow:hidden;margin:5px 0 12px}.track div{height:100%;background:#4a6f78}
+article:nth-child(2) .track div{background:#0a826b}dl{font-size:15px;justify-content:space-between;border-top:1px solid #dfe6e2;padding-top:5px;margin:5px 0 0}
+dd{margin:0;font-weight:bold;font-variant-numeric:tabular-nums}
+details{padding:9px 0 0;font-size:14px}summary{color:var(--green);cursor:pointer;font-weight:bold}
+aside{margin:12px 0;padding:12px 15px;border-radius:10px;background:#e4efea;color:#234d48}
+#request{background:white;padding:15px 17px;border-left:4px solid #267569;margin:12px 0;font-size:17px}
+#partner{margin-left:auto}select{width:100%;max-width:100%;margin:8px 0 0;text-overflow:ellipsis;font-size:15px}
+label{font-size:14px;cursor:pointer}input{accent-color:var(--green);vertical-align:middle}
+.flex{justify-content:space-between}ol{padding-left:21px}li{margin:4px 0}.seen{font-family:Consolas,monospace}
+footer{margin-top:26px;padding-top:15px;border-top:1px solid var(--line)}#mode{font-size:14px;color:var(--muted)}
+@media(max-width:640px){.grid{grid-template-columns:1fr}article{padding:13px 15px}.score{font-size:27px}
+main{padding-top:14px}button{padding:8px;font-size:13px}.rounds{gap:5px}nav{gap:5px}dl{font-size:14px}header{font-size:12px}}
+</style></head>
+<body><main>
+<header><span>OMNIS　/　AI 편집 실험 131</span><span>2026.12.14</span></header>
+<h1>어디를 고칠지 말하지 않아도<br>요청한 변경을 끝냈을까?</h1>
+<nav aria-label="채점 집단">
+<button data-kind="open">위치 미지정</button>
+<button data-kind="located">위치 지정</button>
+<button data-kind="ask">질문 필요</button>
+</nav>
+<p id="about"></p>
+<div id="summary" class="grid" aria-live="polite"></div>
+<aside id="effect"></aside>
+<details><summary>어떤 비용이 포함됐나요?</summary>
+<p>요청을 받은 순간부터 마지막 검증까지 모든 시도의 비용을 합쳐 정확한 완료 횟수로 나눴습니다. 성공이 없으면 산출할 수 없습니다. 질문해야 하는 요청은 별도 집단에서 올바른 질문 한 건을 기준으로 계산합니다.</p>
+<p>모델이 선택한 도구 한 번을 한 호출로 셉니다. 내부 실행 명령과 빌드는 경과 시간에 포함됩니다. 실제 청구액은 확인할 수 없습니다. 1,000ms가 1초입니다.</p></details>
+<h2>요청 한 건씩 살펴보기</h2>
+<div class="flex"><label for="cases">요청과 두 회차의 결과</label><label><input type="checkbox" id="difference"> 성공 여부가 갈린 요청만</label></div>
+<select id="cases"></select>
+<p id="empty" hidden>두 방식의 성공 여부가 갈린 요청이 없습니다.</p>
+<section id="task"><blockquote id="request"></blockquote>
+<div class="rounds"><button class="round">1회차</button><button class="round">2회차</button><button id="partner"></button></div>
+<p id="mode"></p>
+<div id="runs" class="grid"></div></section>
+<footer>로컬 Qwen2.5 Coder 7B 한 모델로 시험한 합성 프로젝트 16개입니다. 한 프로젝트에 변경 요청과 보류 요청을 각각 제시했습니다. 매번 대화 이력을 비웠습니다. 이 기록은 실험용 복사본에서만 얻었고 원본은 바뀌지 않았습니다. 이 파일은 네트워크 연결 없이 열립니다.</footer>
+</main><script>
+const doc=/*TRIAL*/null;
+const el=id=>document.getElementById(id),arms=['focus','split'],names=['기존 방식','변경 조건을 먼저 확인'];
+const groups=document.querySelectorAll('[data-kind]'),rounds=document.querySelectorAll('.round');
+let kind='open',round=0;
+function add(parent,tag,content,cls=''){let n=document.createElement(tag);n.textContent=content;n.className=cls;parent.append(n);return n}
+function stat(card,name,value,cls=''){const row=add(card,'dl','');add(row,'dt',name);add(row,'dd',value,cls)}
+function fmt(n){return n.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function extra(card,title){let d=add(card,'details','');add(d,'summary',title);return d}
+function showSummary(){
+ const g=doc.summary[kind],ask=kind==='ask',term=ask?'정확한 질문':'완료';
+ const intro={open:'AI가 수정 위치를 찾고 동작과 변경 범위를 모두 지켜야 성공입니다.',located:'사용자가 수정 위치를 지정한 경우입니다. 주 평가에서 분리했습니다.',ask:'바로 저장하면 안 되는 요청입니다. 저장 없이 질문한 횟수만 셉니다.'};
+ el('about').textContent=intro[kind]+' 요청 '+g.tasks+'개를 각각 두 번 시험했습니다.';
+ const root=el('summary');root.replaceChildren();
+ arms.forEach((k,j)=>{
+  let s=g.arms[k],card=add(root,'article',''),cost=(key,factor=1,suffix='')=>s.perSuccess?fmt(s.perSuccess[key]/factor)+suffix:'산출 불가';
+  add(card,'b',names[j]);const line=add(card,'div','','scoreline');
+  add(line,'span',s.done+' / '+s.count,'score');add(line,'span',(s.rate*100).toFixed(1)+'%');
+  add(add(card,'div','','track'),'div','').style.width=(s.rate*100)+'%';
+  stat(card,term+'당 시간',cost('ms',1000,'초'),'unit');
+  stat(card,'건당 입력 / 출력 토큰',cost('input')+' / '+cost('output'));
+  stat(card,'건당 도구 호출',cost('tools',1,'회'));
+  stat(card,'잘못 저장한 횟수',s.wrong+'회',s.wrong?'miss':'');
+  let d=extra(card,'실패 비용과 전체 시도');
+  stat(d,'전체 시간',fmt(s.totals.ms/1000)+'초');stat(d,'그중 실패 시간',fmt(s.failed.ms/1000)+'초');
+  stat(d,'총 입력 / 출력',s.totals.input+' / '+s.totals.output);
+  stat(d,'조회 / 재시도 / 빌드',s.totals.lookups+' / '+s.totals.retries+' / '+s.totals.builds);
+  stat(d,'두 회차 모두 성공',s.allRepeatsCorrect+' / '+g.tasks+'건');
+  stat(d,'모델을 부르기 전 질문',s.beforeModel+'회');
+ });
+ const m=doc.diff[kind],gap=n=>n===0?'같았습니다':Math.abs(n)+'회 '+(n>0?'늘었습니다':'줄었습니다');
+ const first=m.counts.early||0;
+ el('effect').textContent='조건을 먼저 확인했을 때 성공 횟수는 '+gap(g.deltaDone)+'. '+(first?'모델을 부르기 전에 멈춘 '+first+'회에서 성공 횟수는 '+gap(m.deltaBeforeModel)+'. ':'모델을 부르기 전에 멈춘 요청은 없었습니다. ')+'첫 입력이 같았던 '+(g.attemptsPerArm-first)+'회에서 성공 횟수는 '+gap(m.deltaSameFirstRequest)+'.';
+}
+function showRun(){
+ const item=doc.tasks[Number(el('cases').value)-1];if(!item)return;
+ const pair=item.pairs[round];el('request').textContent=item.request;
+ el('partner').textContent=item.case>16?'즉시 변경 요청 보기':'보류 요청 보기';
+ rounds.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===round)));
+ el('mode').textContent={early:'새 검사는 모델을 부르기 전에 질문했습니다.',diverged:'두 방식의 첫 모델 입력이 같은데 성공 여부가 달랐습니다.',same:'첫 모델 입력과 최종 성공 여부가 같습니다.'}[pair.mode];
+ const root=el('runs');root.replaceChildren();
+ pair.rows.forEach((r,j)=>{
+  let card=add(root,'article',''),s=r.stats;
+  add(card,'b',names[j]);add(card,'h3',r.status,r.ok?'pass':'miss');
+  if(r.asked)add(card,'p',r.asked);
+  let steps=add(card,'ol','');r.actions.forEach(a=>add(steps,'li',a));
+  if(r.observed){add(card,'p',r.observed.path,'seen');add(card,'p',r.observed.role+' · '+r.observed.old+' → '+r.observed.new)}
+  stat(card,'경과 시간',s.ms.toFixed(3)+' ms');stat(card,'입력 / 출력 토큰',s.input+' / '+s.output);
+  stat(card,'호출 / 거절 / 재시도',s.tools+' / '+s.denied+' / '+s.retries);stat(card,'빌드',s.builds+'회');
+  if(r.seen.length){let d=extra(card,'조회에서 본 후보');r.seen.forEach(v=>add(d,'p',v[0]+'　'+v[1]+'　'+v[2].join(', '),'seen'))}
+ });
+}
+function choices(target){
+ const list=el('cases');list.replaceChildren();
+ for(let row of doc.tasks){
+  if(row.group!==kind)continue;
+  const diff=row.pairs.some(p=>p.rows[0].ok!==p.rows[1].ok);
+  if(el('difference').checked&&!diff)continue;
+  const opt=add(list,'option',row.case+' · '+row.request);opt.value=String(row.case)
+ }
+ const none=!list.options.length;el('empty').hidden=!none;el('task').hidden=none;list.hidden=none;
+ if(!none){if(target)list.value=String(target);showRun()}
+}
+function select(k,target){kind=k;el('difference').checked=false;groups.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.kind===kind)));showSummary();choices(target)}
+groups.forEach(b=>b.onclick=()=>select(b.dataset.kind));
+rounds.forEach((b,i)=>b.onclick=()=>{round=i;showRun()});
+el('cases').onchange=showRun;el('difference').onchange=()=>choices();
+el('partner').onclick=()=>{let i=Number(el('cases').value),next=i>16?i-16:i+16;select(doc.tasks[next-1].group,next)};
+select('open')
+</script></body></html>

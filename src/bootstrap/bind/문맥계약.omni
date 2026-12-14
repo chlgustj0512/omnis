@@ -1,0 +1,96 @@
+8 함수 탐색 모듈:문맥계약 범위:공개
+8-1 입력 form 종류:글자
+8-2 입력 tag 종류:글자
+8-3 입력 annotated 종류:판정
+8-4 출력 글자
+8-5 조건 값:annotated
+8-5-1 참일때
+8-5-1-1 반환 "known"
+8-5-2 거짓일때
+8-6 조건 값:form="variant"
+8-6-1 참일때
+8-6-1-1 조건 값:tag="some" 또는 tag="confirmed"
+8-6-1-1-1 참일때
+8-6-1-1-1-1 반환 "left"
+8-6-1-1-2 거짓일때
+8-6-1-1-2-1 반환 "needs"
+8-6-2 거짓일때
+8-7 조건 값:form="list"
+8-7-1 참일때
+8-7-1-1 반환 "elements"
+8-7-2 거짓일때
+8-8 조건 값:form="at"
+8-8-1 참일때
+8-8-1-1 반환 "left"
+8-8-2 거짓일때
+8-9 조건 값:form="append" 또는 form="replace"
+8-9-1 참일때
+8-9-1-1 반환 "pair"
+8-9-2 거짓일때
+8-10 반환 "known"
+
+9 함수 근거 모듈:문맥계약 범위:공개
+9-1 입력 form 종류:글자
+9-2 입력 tag 종류:글자
+9-3 입력 annotated 종류:판정
+9-4 입력 expected 종류:글자
+9-5 입력 inner 종류:글자
+9-6 입력 family 종류:글자
+9-7 출력 글자
+9-8 조건 값:annotated
+9-8-1 참일때
+9-8-1-1 반환 "annotation"
+9-8-2 거짓일때
+9-9 조건 값:form="list"
+9-9-1 참일때
+9-9-1-1 조건 값:expected="list"
+9-9-1-1-1 참일때
+9-9-1-1-1-1 반환 "expected"
+9-9-1-1-2 거짓일때
+9-9-1-1-2-1 반환 "siblings"
+9-9-2 거짓일때
+9-10 조건 값:form="variant"
+9-10-1 참일때
+9-10-1-1 조건 값:expected=family
+9-10-1-1-1 참일때
+9-10-1-1-1-1 반환 "expected"
+9-10-1-1-2 거짓일때
+9-10-1-2 조건 값:tag="some" 또는 tag="confirmed"
+9-10-1-2-1 참일때
+9-10-1-2-1-1 반환 "payload"
+9-10-1-2-2 거짓일때
+9-10-1-2-2-1 반환 "missing"
+9-10-2 거짓일때
+9-11 조건 값:form="at" 그리고 expected="option"
+9-11-1 참일때
+9-11-1-1 반환 "option-element"
+9-11-2 거짓일때
+9-12 조건 값:form="append" 그리고 expected="list"
+9-12-1 참일때
+9-12-1-1 반환 "expected"
+9-12-2 거짓일때
+9-13 조건 값:form="replace" 그리고 expected="option" 그리고 inner="list"
+9-13-1 참일때
+9-13-1-1 반환 "option-list"
+9-13-2 거짓일때
+9-14 조건 값:form="append" 또는 form="replace"
+9-14-1 참일때
+9-14-1-1 반환 "item-or-collection"
+9-14-2 거짓일때
+9-15 반환 "collection"
+
+10 함수 공통원소 모듈:문맥계약 범위:공개
+10-1 입력 empty 종류:판정
+10-2 입력 same 종류:판정
+10-3 입력 prior 종류:글자
+10-4 입력 nextType 종류:글자
+10-5 출력 글자
+10-6 조건 값:empty 또는 지역계약::호환(same:same,expected:nextType,actual:prior)
+10-6-1 참일때
+10-6-1-1 반환 "next"
+10-6-2 거짓일때
+10-7 조건 값:지역계약::호환(same:same,expected:prior,actual:nextType)
+10-7-1 참일때
+10-7-1-1 반환 "prior"
+10-7-2 거짓일때
+10-7-2-1 반환 "conflict"

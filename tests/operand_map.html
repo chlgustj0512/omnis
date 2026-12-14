@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 한 줄 안의 계산</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f1;color:#192f3e;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all}main{width:min(900px,100%);margin:auto;padding:38px 22px 60px}header{display:flex;justify-content:space-between;align-items:center;font:bold 13px/1.4 Arial,sans-serif;letter-spacing:1.5px;border-bottom:2px solid;padding-bottom:16px}header b{font-size:20px}h1{font-size:clamp(28px,5vw,45px);letter-spacing:-.05em;line-height:1.2;margin:32px 0 10px}p{margin:6px 0 17px;color:#465860}button,select{border:1px solid #c0ccc8;border-radius:8px;background:#fff;color:inherit;font:inherit;font-weight:bold;padding:9px 16px;cursor:pointer}button[aria-pressed=true]{background:#10594f;color:white;border-color:#10594f}button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #c26808;outline-offset:2px}nav{display:flex;gap:6px;margin:25px 0 12px}article{background:#fff;border:1px solid #d6dfdb;border-radius:18px;overflow:hidden}.top{padding:24px 30px 18px}#expr{display:flex;align-items:center;flex-wrap:wrap;gap:4px;color:#174b4b;padding:16px 0;line-height:1.8;font:600 clamp(18px,3.3vw,32px)/1.8 Consolas,monospace}#expr button{min-width:38px;color:inherit;font:inherit;background:#e8f4f1;padding:0 8px;border:0;border-bottom:3px solid #72b4a5}#expr button[aria-pressed=true]{color:#482804;background:#ffdf96;border-color:#bc7114}#expr button:hover{box-shadow:0 0 0 2px #c26808}#topic,.tiny,small{font-size:14px;font-weight:bold;letter-spacing:.03em;color:#536867}.reading{display:grid;grid-template-columns:1fr 220px;gap:18px;padding:25px 30px;background:#e9f2ef;border-top:1px solid #d5e3df}h2{font-size:23px;line-height:1.4;margin:0 0 8px;letter-spacing:-.025em}.reading p{margin-bottom:0;color:#23433f}.answer{background:#114f49;color:white;padding:19px;border-radius:13px}.answer strong{display:block;font:bold 36px/1.4 Consolas,"Malgun Gothic",monospace;margin-top:6px}details{border-bottom:1px solid #bacdc7;padding:17px 2px}summary{font-weight:bold;cursor:pointer}details[open] summary{margin-bottom:12px}pre{font:15px/1.7 Consolas,"Malgun Gothic",monospace;background:#142f3e;color:#fff;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;user-select:all}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid #d6dfdb;padding:9px 6px}td:first-child,th:first-child{text-align:left}thead{background:#e4ebe8}label{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:15px}footer{margin-top:22px;color:#566564;font-size:14px}#note{margin:13px 0}.result{margin-top:8px;font-size:14px}
+@media(max-width:650px){main{padding:20px 14px 36px}.reading{grid-template-columns:1fr;padding:18px}.answer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px}.answer strong{font-size:26px;margin:0}.top{padding:17px 13px 14px}#expr{gap:3px}#expr button{padding:1px 4px;min-width:29px;min-height:42px}nav button{font-size:15px;padding:9px 10px;flex:1}header{font-size:11px}table{font-size:13px}td,th{padding:8px 3px}h2{font-size:20px}pre{font-size:13px}}
+</style>
+<main>
+<header><b>OMNIS</b><span>10-1-3-43　/　0.23 DEV</span></header>
+<h1>+는 항상 덧셈일까요?</h1>
+<p>색이 있는 숫자나 기호를 누르면 옴니스가 그 부분을 어떻게 읽었는지 볼 수 있습니다.</p>
+<nav aria-label="예제 선택"></nav>
+<article>
+<div class="top"><div id="topic"></div><div id="expr"></div><div class="tiny" id="loc"></div></div>
+<div class="reading" aria-live="polite"><div><h2 id="title"></h2><p id="meaning"></p></div><div class="answer">함수 실행 결과<strong id="answer"></strong></div></div>
+</article>
+<details><summary>원문과 실행 명령 보기</summary>
+<p>Windows 압축 파일을 푼 폴더에서 PowerShell을 열고 첫 줄을 실행하면 결과가 나옵니다. 두 번째 줄로 이 함수의 숫자와 기호를 확인할 수 있습니다.</p>
+<pre id="command"></pre><small>별나누기.omni에서 고정 번호를 접어 놓은 모습</small><pre id="source"></pre>
+<p>명령 번호는 이 판본 안에서만 유효합니다. 함수와 문장의 고정 번호는 원문에 남아 있습니다. 함수 안에 적힌 값을 보여 주므로 개인 정보가 들어 있는 원문의 조회 결과는 공유 전에 확인하세요.</p></details>
+<details><summary>같은 값이 두 곳에 있으면 어디를 바꿀까요?</summary>
+<p>세 칸 중 한 칸을 9090으로 바꾸려 합니다. 같은 값이 두 군데라면 위치를 직접 고르기 전까지 변경을 보류합니다.</p>
+<pre>[777, 1001, 777]</pre><p>1001을 고르면 <b>[777, 9090, 777]</b>이 됩니다. 777만 지정하면 후보가 두 곳이라 멈춥니다. 세 번째 칸을 지정하고 원래 값이 777인지 확인하면 <b>[777, 1001, 9090]</b>이 됩니다.</p>
+<p>압축 파일의 먼저읽기.txt 8번에서 세 경우를 직접 실행해 볼 수 있습니다. 97칸 실험에서는 전체 목록을 보내던 수정 요청이 363토큰이었고, 기존 값이 하나뿐일 때 판본·문장 번호·이전 값·새 값만 담은 요청은 68토큰이었습니다. o200k_base로 요청 부분만 센 값입니다.</p>
+</details>
+<details><summary>2-3-1-80　AI도 알맞은 위치를 골랐을까요?</summary>
+<p>같은 내용에 매번 항목 이름을 붙이거나, 순서를 정해 표로 만들거나, 자료형이 같은 것끼리 묶었습니다. 세 방식에서는 AI가 표에서 번호를 고릅니다. 후속 시험인 조건 검색에서는 AI가 값과 입력 개수를 말하면 도구가 일치하는 명령이 정확히 하나일 때만 그 번호를 돌려줍니다. 후보 선택에서는 코드에 있는 값과 기호의 종류를 먼저 보여 주고 번호로 선택합니다. 한 후보에 위치가 여럿이면 도구가 보류합니다.</p>
+<label>측정 기준<select id="unit"><option value="model">실제 모델 입출력</option><option>o200k_base</option><option>cl100k_base</option><option value="qwen">Qwen</option></select></label>
+<table><thead><tr><th>표현</th><th>찾음</th><th>보류 성공</th><th>오선택</th><th>정답당 토큰</th></tr></thead><tbody></tbody></table>
+<p id="note"></p><p class="result">각 방식당 12문항을 두 모델에서 두 번씩 풀었습니다. 찾아야 하는 32건과 멈춰야 하는 16건입니다. 정답당 토큰은 오답 비용까지 더한 뒤 찾기와 보류를 맞힌 수로 나눕니다. 오선택은 실제로 있는 다른 위치를 고른 수입니다. 입력 형식 오류, 없는 번호, 찾아야 할 때 보류한 경우도 정답에서 제외했습니다.</p>
+</details>
+<footer>실행기로 미리 확인한 결과를 담은 오프라인 안내입니다. 이 화면은 파일을 읽거나 바꾸지 않습니다.</footer>
+</main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id);
+function button(label,f){const b=document.createElement('button');b.textContent=label;b.onclick=f;b.setAttribute('aria-pressed','false');return b}
+function toggle(parent,current){for(const b of parent.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===current))}
+function show(s,b){
+ toggle(document.querySelector('nav'),b);
+ $('topic').textContent=s.topic;$('expr').replaceChildren();$('answer').textContent=s.answer;
+ $('command').textContent=s.command;$('source').textContent=s.source;
+ for(const part of s.parts){
+ if(typeof part==='string'){$('expr').append(part);continue}
+ const [label,pc,line,title,detail]=part;
+ const node=button(label,()=>{toggle($('expr'),node);$('title').textContent=title;$('meaning').textContent=detail;$('loc').textContent='원문 '+line+'번째 줄　/　'+s.name+' '+pc+'번 명령'});
+ node.setAttribute('aria-label',label+' · '+title);node.dataset.pc=pc;$('expr').append(node);
+ }
+ $('expr').querySelector('[data-pc="'+s.first+'"]').click()
+}
+for(const s of data.examples){const tab=button(s.name,()=>show(s,tab));document.querySelector('nav').append(tab)}
+document.querySelector('nav button').click();
+function scores(){const body=document.querySelector('tbody');body.replaceChildren();let k=$('unit').value;
+ for(const r of data.scores){let row=body.insertRow();for(const v of [r.name,r.found,r.hold,r.wrong,r[k].toFixed(2)])row.insertCell().textContent=v}
+ $('note').textContent=k==='model'?'실제로 모델이 읽고 쓴 양입니다. 실행 도구가 내부에서 처리한 기록은 별도입니다.':'조회 명령, 원본 응답, 모델 요청과 답변, 확인 결과를 한데 모아 이 규칙으로 다시 센 양입니다. 실제 청구량과 구별하세요.'
+}
+$('unit').onchange=scores;scores()
+</script></html>

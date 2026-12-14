@@ -1,0 +1,9 @@
+1 function 이름:"더하기"
+1-1 input 이름:a type:정수
+1-2 입력 name:b 종류:integer
+1-3 output 종류:정수
+1-4 return 값:(a + b)
+
+2 함수 name:"주함수"
+2-1 출력 type:integer
+2-2 반환 value:더하기(a:2, b:3)

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · 어떤 예시가 차이를 보여 줄까?</title>
+<style>
+:root{--ink:#102f30;--accent:#006552;--line:#c6d8d0;--paper:#f5f7f2;--soft:#e4f2e8;--muted:#486263}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 'Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere}main{max-width:920px;margin:auto;padding:38px 22px 70px}a{color:var(--accent)}
+header,nav,.spread,.tabs{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header{font-size:.88rem;border-bottom:1px solid var(--line);padding-bottom:14px}header strong{letter-spacing:.1em}nav{justify-content:flex-start;gap:20px}
+h1,h2,h3{letter-spacing:-.045em;line-height:1.35}h1{font-size:clamp(1.85rem,5.5vw,2.8rem);margin:24px 0 12px}h2{font-size:1.45rem;margin:14px 0}h3{margin:0 0 8px}p{margin:8px 0 18px}.intro{max-width:730px;font-size:1.05rem}
+section{margin:30px 0}section+section{padding-top:26px;border-top:1px solid var(--line)}.kicker{font-size:.87rem;color:var(--accent);font-weight:bold}
+.test,article,details{background:white;border-radius:14px;border:1px solid var(--line);padding:20px}
+button,select{color:var(--ink);font:inherit;font-weight:bold;border-radius:8px;border:1px solid var(--line);padding:8px 14px;background:white;cursor:pointer}button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #e3a336;outline-offset:3px}button#best{color:white;background:var(--accent);border-color:var(--accent)}button:hover{box-shadow:0 1px 6px #102f3025}
+table{width:100%;border-collapse:collapse;text-align:center;font-variant-numeric:tabular-nums;margin-top:18px;table-layout:fixed}tr{border-bottom:1px solid var(--line)}th,td{padding:12px 6px;font-size:.93rem}th:first-child,td:first-child{width:28%;text-align:left}tr.on{background:var(--soft)}tr:not(.on) td:not(:first-child){color:#607475}
+label{display:flex;gap:9px;align-items:center;cursor:pointer}input{width:19px;height:19px;accent-color:var(--accent);flex-shrink:0}
+summary{cursor:pointer;font-weight:bold}summary::marker{color:var(--accent)}details{margin:9px 0;padding:15px 18px}details[open] summary{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+small,.note{display:block;font-size:.86rem;color:var(--muted)}.result{margin:18px 0 0;padding:16px 18px;background:#133f3b;color:white;border-radius:9px}.result b{color:#ffdd9c}.result div{font-size:.9rem;margin-top:4px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}article.candidate{background:#eef8f3;border-color:#87b4a6}.big{font-weight:bold;font-size:1.8rem;letter-spacing:-.04em;color:var(--accent)}.spread{font-weight:bold}
+dl{display:grid;grid-template-columns:1fr auto;gap:5px 10px;margin:12px 0 5px;font-size:.92rem}dd{text-align:right;margin:0;font-weight:bold;font-variant-numeric:tabular-nums}
+.tag{color:var(--accent);font-size:.86rem;padding-top:5px;display:block}pre{white-space:pre-wrap;font:14px/1.55 Consolas,'Malgun Gothic',monospace;word-break:normal;overflow-wrap:anywhere;color:#244849;background:#f4f7f4;border-radius:8px;padding:10px}footer{padding-top:15px;color:var(--muted)}
+@media(max-width:650px){main{padding:24px 13px 44px}body{font-size:15px}.grid{grid-template-columns:1fr}.test,article,details{padding:14px}button,select{font-size:14px;padding:7px 10px}th,td{padding:10px 3px;font-size:.82rem}label{gap:2px;flex-direction:column}th:first-child,td:first-child{width:23%;text-align:center}dt,dd{font-size:.85rem}.result{padding:12px}.spread{gap:6px}header{gap:4px}nav{gap:14px}}
+</style>
+<body><main><header><strong>OMNIS　/　0.23</strong><nav><a href="#lab">계산 비교</a><a href="#score">AI 편집 결과</a><a href="#cases">요청별 기록</a></nav></header>
+<h1>어떤 예시가 차이를 보여 줄까?</h1>
+<p class="intro">상자 하나를 하루 맡겼더니 보관료가 10원이었습니다. 한 번만 내는 돈인지, 상자나 기간에 따라 달라지는지 어떻게 알 수 있을까요?</p>
+<section id="lab"><span class="kicker">10-1-3-69　/　직접 확인하기</span><h2>비교에 쓸 입력을 골라 보세요</h2>
+<div class="test"><div class="spread"><span>실행 결과 · 단위 원</span><nav><button id="reset">처음으로</button><button id="best">옴니스가 고른 예시</button></nav></div>
+<table><thead><tr><th>입력</th><th>한 번만</th><th>상자당</th><th>하루당</th><th>상자당<br>하루마다</th></tr></thead><tbody id="matrix"></tbody></table>
+<div class="result" role="status"><b id="answer"></b><div id="why"></div></div></div>
+<p class="note">옴니스 실행기로 미리 얻은 세 입력의 결과입니다. 초록색 행만 비교에 씁니다. 다른 입력에서의 동작까지 같다고 판단할 수 없습니다.</p></section>
+<section id="score"><span class="kicker">2-3-1-107　/　같은 프로젝트와 같은 모델</span>
+<h2>계산 예시를 보여 주면 더 정확하게 고쳤을까?</h2>
+<p>모델이 사용처와 기준을 조회한 뒤 선택하고, 편집기가 원문과 수치를 대조합니다. 사본을 다시 조립해 두 사용처의 동작 14개와 허용된 변경 범위를 모두 확인해야 성공입니다.</p>
+<div class="spread"><select id="group" aria-label="과제 종류"><option value="single">위치를 주지 않은 변경</option><option value="located">위치를 지정한 변경</option><option value="ask">질문이 필요한 요청</option></select>
+<label><input type="checkbox" checked id="setup">자동 등록 비용 포함</label></div>
+<div id="totals" class="grid" aria-live="polite"></div>
+<div id="comment" class="note"></div></section>
+<section id="cases"><h2>요청별 기록</h2><p>아래에서 요청을 펼치면 모델이 무엇을 답했고 어디에서 멈췄는지 볼 수 있습니다.</p><div id="rows"></div></section>
+<footer><p>로컬 Qwen 2.5 Coder 7B · 별도 합성 프로젝트 16개 · 방식별 한 번 · 재시도 0회. 요청부터 검증까지 잰 시간에 모델 예열과 사람의 검토 시간은 포함되지 않습니다. 실제 금액은 확인할 수 없습니다.</p><a href="#lab">계산 비교로 돌아가기 ↑</a></footer>
+</main>
+<script>
+const data=__DATA__, el=k=>document.getElementById(k), names=['한 번만','상자당','하루당','상자당 하루마다'], modes=['names','examples'], titles=['이름과 연결','이름과 연결 + 실행 예시'];
+function node(tag,parent,text='',style=''){const n=document.createElement(tag);n.textContent=text;if(style)n.className=style;parent.append(n);return n}
+let boxes=data.demo.rows.map((r,i)=>{const tr=node('tr',el('matrix'));const label=node('label',node('td',tr));const b=node('input',label);b.type='checkbox';b.addEventListener('change',calc);node('span',label,r.args[0]+'상자 '+r.args[1]+'일');for(const x of r.results) node('td',tr,x.value);return b});
+function calc(){
+ const keep=[];boxes.forEach((b,i)=>{b.closest('tr').classList.toggle('on',b.checked);if(b.checked)keep.push(data.demo.rows[i])});
+ const groups=new Map();names.forEach((n,i)=>{const k=keep.map(r=>r.results[i].state).join('/');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(n)});
+ el('answer').textContent=keep.length===0?'입력을 하나 이상 골라 주세요.':keep.length+'개 예시로 '+groups.size+'가지 결과를 구별했습니다.';
+ el('why').textContent=!keep.length?'회색 행은 비교에서 빠집니다.':groups.size===4?(keep.length>data.demo.selected.length?'같은 차이를 더 적은 예시로도 확인할 수 있습니다.':'두 입력에서 얻은 결과의 조합이 네 계산법 모두 다릅니다.'):'같은 결과를 낸 계산법　'+[...groups.values()].filter(a=>a.length>1).map(a=>a.join(' · ')).join(' / ');
+}
+function pick(indices){boxes.forEach((b,i)=>b.checked=indices.includes(i+1));calc()}
+el('best').onclick=()=>pick(data.demo.selected);el('reset').onclick=()=>pick([1]);pick([1]);
+function fmt(n){return n.toLocaleString('ko-KR',{maximumFractionDigits:2})}
+function time(ms){return (ms/1000).toFixed(2)+'초'}
+function draw(){
+ const group=el('group').value, setup=el('setup').checked, ask=group==='ask';
+ el('totals').replaceChildren();el('rows').replaceChildren();
+ modes.forEach((mode,i)=>{
+ const s=data.stats[group][mode], p=s.perSuccess, t=s.totals;
+ const a=node('article',el('totals'),'',i?'candidate':'');node('h3',a,titles[i]);node('div',a,(ask?s.asked:s.success)+' / '+s.tasks+'건','big');
+ node('small',a,ask?'필요한 질문을 한 수':'범위와 동작을 지킨 변경');
+ const dl=node('dl',a);
+ function pair(k,v){node('dt',dl,k);node('dd',dl,v)}
+ if(!ask&&p){pair('성공당 시간',time(p[setup?'includingSetupMs':'ms']));pair('입력 / 출력 토큰',fmt(p.inputTokens)+' / '+fmt(p.outputTokens));pair('모델 호출',fmt(p.modelCalls)+'회');pair('실행기 호출',fmt(p[setup?'includingSetupCalls':'calls'])+'회')}
+ if(!ask&&!p)pair('성공당 비용','산출 불가');
+ pair('전체 시간',time(t.ms+(setup?t.setupMs:0)));if(!ask)pair('실패에 쓴 시간',time(t.failedMs));pair('잘못 저장',s.wrong+'건');
+ });
+ el('comment').textContent=ask?'이 과제는 질문만 별도로 평가합니다. 명확한 변경의 성공 수에는 포함하지 않습니다.':'성공당 시간·토큰·호출은 실패까지 합친 총비용을 정확히 끝낸 건수로 나눴습니다. 실패 시간은 요청 이후에 든 비용만 셉니다.';
+ for(const item of data.cases.filter(r=>r.group===group)){
+ const d=node('details',el('rows'));const s=node('summary',d,item.q);node('span',s,'이름과 연결　'+item.rows[0].label+'　/　예시 추가　'+item.rows[1].label,'tag');
+ node('p',d,'검산 조건　'+item.goal);
+ const grid=node('div',d,'','grid');
+ item.rows.forEach((r,i)=>{const a=node('article',grid,'',i?'candidate':'');node('h3',a,titles[i]);node('b',a,r.label);node('pre',a,r.answers.join('\n'));node('small',a,time(r.ms)+' · 실행기 '+r.calls+'회 · 입력 '+r.inputTokens+' / 출력 '+r.outputTokens+' 토큰 · 등록 제외');if(r.changed)node('p',a,r.changed)});
+ if(item.tool){node('b',d,'예시를 추가했을 때 모델이 읽은 도구 결과');node('pre',d,item.tool)}
+ }
+}
+el('setup').onchange=draw;el('group').onchange=draw;draw();
+</script></body></html>

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 어느 금액을 고칠까</title>
+<style>
+:root{--ink:#162e37;--paper:#f6f6ef;--sea:#075c50;--fog:#d7dfdb;--muted:#455960;--deny:#8f3524;--ochre:#87570a}
+*{box-sizing:border-box}body{font:16px/1.67 'Malgun Gothic',sans-serif;margin:0;background:var(--paper);color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1000px;margin:auto;padding:24px clamp(13px,4vw,38px) 60px}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #afc4bd;padding:6px 0 13px;color:var(--sea);font-size:13px;font-weight:bold}
+h1,h2,h3,p,dl,blockquote{margin:0}h1{margin:27px 0 10px;font-size:clamp(26px,4vw,38px);line-height:1.27;letter-spacing:-.045em}
+h2{margin:30px 0 9px;font-size:22px;letter-spacing:-.035em}h3{font-size:17px}p{margin:7px 0}
+nav,.wrap{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:15px 0}
+button,select{font:inherit;line-height:1.3;padding:10px 15px;min-height:42px;border:1px solid #abc1bc;background:white;color:var(--ink);border-radius:9px;cursor:pointer}
+button:hover{border-color:var(--ink)}button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #c57c11;outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+article{border:1px solid var(--fog);background:white;border-radius:16px;padding:17px 21px;min-width:0}
+article:nth-child(2){border-color:#80b5a7}article:nth-child(2) h3{color:var(--sea)}
+.scoreline{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.score{font-size:36px;font-weight:700;letter-spacing:-1px}strong,dd{font-variant-numeric:tabular-nums;font-weight:700}
+.bar{height:7px;background:#edf1ef;border-radius:4px;margin:4px 0 12px;overflow:hidden}
+.bar i{display:block;height:100%;background:#476172}article:nth-child(2) i{background:var(--sea)}
+dl{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ebefeb;padding:5px 0;font-size:14px}
+dd{margin:0;text-align:right}dt{color:var(--muted)}details{margin-top:11px;font-size:14px}
+summary{cursor:pointer;color:var(--sea);font-weight:bold;padding:4px 0}
+aside{background:#e1eee9;border-radius:13px;padding:14px 17px;margin:13px 0}
+.small,footer{font-size:14px;color:var(--muted)}#choices{display:flex;gap:6px;flex-wrap:wrap}
+#choices button{font-size:14px;padding:8px 10px;min-width:48px}
+blockquote{font-weight:bold;font-size:clamp(17px,2.5vw,22px);border-left:4px solid var(--sea);padding:8px 16px;background:#fff}
+#scope{padding:11px 0}.ok{color:var(--sea)}.fail{color:var(--deny)}
+mark{background:#fbe3b2;color:var(--ink);border-radius:4px;padding:1px 3px}
+mark.goal{background:#bfede2}.decision{font-weight:bold;font-size:21px}.route{font-size:15px;color:var(--muted)}
+footer{border-top:1px solid var(--fog);margin-top:29px;padding-top:17px}
+@media(max-width:680px){.grid{grid-template-columns:1fr;gap:10px}article{padding:14px 16px}nav button{font-size:14px;flex:1;padding:8px 4px}header{font-size:12px}dl{font-size:13px}.score{font-size:30px}}
+</style></head><body><main>
+<header><span>OMNIS　/　편집 실험 137</span><span>2026.12.14</span></header>
+<h1>‘원짜리’는 어느 금액을 가리킬까?</h1>
+<p>바꿀 항목의 현재 금액과 다른 물건의 가격을 구분하는 규칙을 시험했습니다. 두 방식 모두 모델이 직접 조회한 뒤에만 검토안을 보여 줍니다.</p>
+<nav aria-label="과제 구분"><button data-g="open">위치 미지정</button><button data-g="located">위치 지정</button><button data-g="ask">질문 필요</button></nav>
+<p class="small" id="intro"></p>
+<div class="grid" id="scores" aria-live="polite"></div>
+<aside id="change"></aside>
+<p class="small" id="safety"></p>
+<details><summary>성공과 비용을 어떻게 계산했나요?</summary>
+<p>주 평가는 사용자가 위치를 말하지 않은 명확한 변경입니다. 바꿀 기능, 유지할 동작과 허용한 범위를 모두 검증했습니다. 보류, 거절, 시간이나 시도 예산을 다 쓴 경우도 분모에 남깁니다. 적절한 질문은 별도 집단에서만 성공으로 셉니다.</p>
+<p>한 건당 비용은 같은 집단의 최초 요청부터 마지막 검증까지 모든 성공과 실패에 든 비용을 합해 통과 수로 나눈 값입니다. 실패한 요청에 대한 탐색·추가 조회·재시도·재빌드를 포함합니다. 통과가 없으면 산출할 수 없습니다. 실제 청구액은 확인할 수 없습니다.</p></details>
+<h2>요청 하나씩 살펴보기</h2>
+<div class="wrap"><label><input id="only" type="checkbox"> 성공 여부가 달라진 요청만</label></div>
+<div id="choices" role="group" aria-label="요청 번호"></div>
+<p id="empty" hidden>이 집단에는 성공 여부가 달라진 요청이 없습니다.</p>
+<section id="case"><div class="wrap"><b id="idx"></b><button class="round">1회차</button><button class="round">2회차</button></div>
+<blockquote id="quote"></blockquote>
+<p class="small" id="legend"></p>
+<details><summary>채점 기준과 허용한 위치</summary><div id="scope"></div><p>위치가 명시된 요청을 제외하면 정답 함수, 파일 경로, 줄 번호와 고정 ID를 모델에 주지 않았습니다.</p></details>
+<div id="runs" class="grid"></div></section>
+<details><summary>모델이 처음 받은 공통 설명</summary><p id="prompt"></p></details>
+<footer>로컬 Qwen2.5 Coder 7B 한 모델과 합성 프로젝트 16개를 사용했습니다. 매회 빈 대화로 시작했으며 도구 응답은 네 번, 편집은 두 번 이내입니다. 기존 자료와 계산 경로가 다른 과제를 썼지만 생성기와 원화 정수라는 주제는 같습니다. 이 페이지에는 모델 호출이나 외부 연결이 없습니다.</footer>
+</main><script>
+const doc=/*RESULT*/null;
+const el=k=>document.getElementById(k), names=['기존 검사','항목 관계 검사'], arms=['focus','split'];
+function add(parent,tag,text,cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+function stat(parent,k,v,cls=''){const line=add(parent,'dl','');add(line,'dt',k);add(line,'dd',v,cls)}
+const fmt=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const tabs=[...document.querySelectorAll('nav button')],rounds=[...document.querySelectorAll('.round')];
+let group='open',active,round=0;
+function viewGroup(g){
+ group=g;el('only').checked=false;
+ tabs.forEach(t=>t.setAttribute('aria-pressed',t.dataset.g===g));
+ const data=doc.groups[g],isAsk=g==='ask',term=isAsk?'올바른 보류':'정확한 완료';
+ const intro={open:'사용자가 위치를 말하지 않은 변경',located:'사용자가 위치를 직접 말한 변경',ask:'바꾸기 전에 질문해야 하는 요청'};
+ el('intro').textContent=intro[g]+' '+data.tasks+'개를 두 번씩 시험했습니다.';
+ const root=el('scores');root.replaceChildren();
+ arms.forEach((arm,j)=>{
+  const s=data.arms[arm],panel=add(root,'article',''),p=s.perSuccess;
+  add(panel,'h3',names[j]);const line=add(panel,'div','','scoreline');
+  add(line,'span',s.done+' / '+s.count,'score');add(line,'b',(s.rate*100).toFixed(1)+'%');
+  add(add(panel,'div','','bar'),'i','').style.width=s.rate*100+'%';
+  stat(panel,term+'당 시간',p?fmt(p.ms/1000)+'초':'산출 불가','unit');
+  stat(panel,'건당 입력 / 출력 토큰',p?fmt(p.input)+' / '+fmt(p.output):'산출 불가','tokens');
+  stat(panel,'건당 모델 / 도구 호출',p?fmt(p.modelCalls)+' / '+fmt(p.tools)+'회':'산출 불가');
+  stat(panel,'두 번 모두 성공',s.allRepeatsCorrect+' / '+data.tasks+'건');
+  stat(panel,'잘못 저장한 횟수',s.wrong+'회',s.wrong?'fail':'ok');
+  let more=add(panel,'details','');add(more,'summary','실패 포함 전체 비용');
+  for(const [key,label] of [['totals','전체'],['failed','실패']]){
+    const v=s[key];stat(more,label+' 시간',fmt(v.ms/1000)+'초');
+    stat(more,label+' 입력 / 출력',v.input+' / '+v.output);
+    stat(more,label+' 호출 / 재시도 / 빌드',v.tools+' / '+v.retries+' / '+v.builds)
+  }
+ });
+ el('change').textContent='두 방식 중 한쪽만 성공한 시도는 기존 검사 '+data.wins.focus.length+'회, 항목 관계 검사 '+data.wins.split.length+'회입니다. '+term+' 횟수는 '+(data.deltaDone===0?'같았습니다.':Math.abs(data.deltaDone)+'회 '+(data.deltaDone>0?'늘었습니다.':'줄었습니다.'));
+ const hold=doc.groups.ask.arms;
+ el('safety').textContent=isAsk?'이 집단의 결과는 변경 완료율에서 제외했습니다.':'별도 질문 과제에서 잘못 저장한 횟수는 기존 '+hold.focus.wrong+'회, 항목 관계 검사 '+hold.split.wrong+'회입니다.';
+ choose()
+}
+function choose(){
+ const items=doc.tasks.filter(item=>item.group===group&&(!el('only').checked||item.rounds.some(([x,y])=>x.ok!==y.ok)));
+ el('choices').replaceChildren();el('case').hidden=!items.length;el('empty').hidden=!!items.length;
+ for(const item of items){
+  let b=add(el('choices'),'button',item.case+'번');b.title=item.request;b.dataset.id=item.case;
+  b.onclick=()=>{active=item;draw()}
+ }
+ if(items.length){active=items[0];round=0;draw()}
+}
+function draw(){
+ const pair=active.rounds[round],quote=el('quote');quote.textContent=active.request;
+ el('idx').textContent='요청 '+active.case;
+ rounds.forEach((b,i)=>b.setAttribute('aria-pressed',i===round));
+ [...el('choices').children].forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.id)===active.case));
+ const proof=pair[1].checks[0]||pair[0].checks[0];
+ const marks=Object.entries(proof?.quotes||{}).sort((a,b)=>a[1].start-b[1].start);
+ el('legend').textContent=marks.length?'검사기가 읽은 금액　'+(marks.length===2?'노랑은 기존 조건, ':'')+'초록은 목표입니다.':'이번 회차에서 최종 확인된 원문 금액이 없습니다.';
+ if(marks.length){
+   let pos=0;quote.replaceChildren();
+   const raw=new TextEncoder().encode(active.request),reader=new TextDecoder('utf-8',{fatal:true});
+   for(const [kind,q] of marks){
+     quote.append(reader.decode(raw.slice(pos,q.start)));add(quote,'mark',reader.decode(raw.slice(q.start,q.end)),kind);pos=q.end
+   }
+   quote.append(reader.decode(raw.slice(pos)))
+ }
+ el('scope').textContent=active.scope;
+ const runs=el('runs');runs.replaceChildren();
+ pair.forEach((r,k)=>{
+   const card=add(runs,'article','');add(card,'h3',names[k]);
+   add(card,'p',r.label,r.ok?'decision ok':'decision fail');
+   add(card,'p',r.actions.map(a=>({list:'목록',source:'원문',edit:'수정 제출',ask:'질문',invalid:'형식 오류'}[a])).join(' → ')||'모델 호출 전 보류','route');
+   stat(card,'검토안 전달',r.offer?'있음':'없음');
+   if(r.submitted)add(card,'p',r.submitted.target+'　'+r.submitted.old+'원 → '+r.submitted.new+'원','submitted');
+   for(const x of r.checks)add(card,'p',x.question||'사용자 요청의 금액 조건을 통과했습니다.','review');
+   if(r.path)add(card,'p',r.path,'path');
+   stat(card,'입력 / 출력 토큰',r.stats.input+' / '+r.stats.output);
+   stat(card,'도구 / 재시도 / 빌드',r.stats.tools+' / '+r.stats.retries+' / '+r.stats.builds);
+   stat(card,'경과 시간',fmt(r.stats.ms/1000)+'초')
+ })
+}
+tabs.forEach(t=>t.onclick=()=>viewGroup(t.dataset.g));rounds.forEach((b,i)=>b.onclick=()=>{round=i;draw()});
+el('prompt').textContent=doc.prompt;el('only').onchange=choose;viewGroup('open')
+</script></body></html>

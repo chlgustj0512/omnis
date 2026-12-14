@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>한 글자의 안쪽 · OMNIS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#172f36;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:980px;margin:auto;padding:32px clamp(15px,4vw,42px)}
+header{border-bottom:1px solid #b5c4c2;padding-bottom:25px}small,.note{font-size:14px;color:#486267}
+mark{background:#ffdf96;border-radius:6px;color:#182e33;padding:2px 5px}
+h1{margin:20px 0 4px;font-size:clamp(30px,5vw,46px);letter-spacing:-.06em;line-height:1.25}
+h2{font-size:19px;margin:0 0 12px;letter-spacing:-.04em}
+h3{font-size:14px;margin:0;color:#426060}p{margin:4px 0 8px}
+.tag{display:flex;justify-content:space-between;gap:8px;font:700 13px/1.5 Consolas,monospace;color:#006c60;letter-spacing:.04em}
+button{cursor:pointer;border:1px solid #9ab5ad;border-radius:10px;background:transparent;color:inherit;min-height:44px;padding:8px 15px;font:inherit;font-size:15px;transition:background .12s}
+button:hover{background:#d9ebe4}button[aria-pressed=true]{background:#085e54;border-color:#085e54;color:white}
+button:focus-visible,summary:focus-visible{outline:3px solid #c86011;outline-offset:3px}
+nav,.chooser,#letters,#ops{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+nav{margin-top:24px}.stage{margin:16px 0;background:#fffefa;border-radius:18px;padding:clamp(17px,3vw,30px);box-shadow:0 3px 12px #223c3910}
+#letters{gap:9px;margin:20px 0}#letters button{border:1px solid #a6bbb5;min-width:76px;padding:11px 15px;background:white;display:grid;gap:4px}
+#letters button[aria-pressed=true]{background:#fff2d0;border:2px solid #a25b00;padding:10px 14px;color:#241f19}
+.glyph{font:32px/1.4 "Segoe UI Emoji","Malgun Gothic",sans-serif;unicode-bidi:isolate}
+.num{font:600 13px/1.3 "Malgun Gothic",sans-serif;color:#486267}
+.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 0;border-top:1px solid #d5ded9}
+.numbers b{display:block;font:700 34px/1.25 Consolas,monospace;color:#085e54}.numbers span{font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}.grid>div{min-width:0}
+.block{border-top:1px solid #b5c4c2;padding-top:16px}
+code,pre{font:14px/1.65 Consolas,"Malgun Gothic",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#codes{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0 16px}
+#codes code{padding:2px 5px;background:#e1ebe6;border-radius:5px}
+#hex{display:block;margin:8px 0;word-break:normal}
+#ops{margin:10px 0}#ops button{font-size:14px;padding:6px 11px}
+#changed{font-size:25px;border-left:4px solid #085e54;padding:8px 12px;background:#e1ebe6;border-radius:0 10px 10px 0;margin-bottom:10px;white-space:pre-wrap;unicode-bidi:isolate}
+pre{background:#173439;color:#f5fcfa;padding:16px;border-radius:10px;margin:10px 0}
+summary{cursor:pointer;font-weight:700;color:#085e54}details{border-top:1px solid #b5c4c2;padding:15px 0}footer{padding:12px 0 20px}a{color:#085e54}
+@media(max-width:660px){main{padding-top:18px}.grid{grid-template-columns:1fr}button{font-size:14px;padding:7px 10px}.numbers span{font-size:13px}.numbers b{font-size:28px}#letters button{min-width:63px}.glyph{font-size:26px}.tag{font-size:11px}}
+</style>
+<main>
+<header>
+<div class="tag"><span>OMNIS / 3-4-4-1</span><span>UNICODE 16.0</span></div>
+<h1>한 글자의 안쪽</h1>
+<p>가족 이모지 하나에는 부호 7개가 들어 있습니다. 옴니스가 글자를 어디서 나누고 어떻게 바꾸는지 확인해 보세요.</p>
+</header>
+<nav id="samples" aria-label="예시 선택"></nav>
+<section class="stage">
+<h2 id="title"></h2>
+<p id="why" class="note"></p>
+<div id="letters" aria-label="바꿀 글자"></div>
+<div class="numbers"><div><b id="len"></b><span>글자 묶음</span></div><div><b id="scalars"></b><span>유니코드 부호</span></div><div><b id="bytes"></b><span>저장 바이트</span></div></div>
+<div class="grid" aria-live="polite">
+<div class="block">
+<h2 id="focus"></h2>
+<h3 id="cp"></h3><div id="codes"></div>
+<h3 id="range"></h3><code id="hex"></code>
+<p class="note">목록은 첫 글자를 1번으로 셉니다. 저장 위치는 데이터의 시작점에서 몇 바이트 떨어져 있는지 0부터 셉니다.</p>
+</div>
+<div class="block">
+<h2>한 글자만 편집하기</h2>
+<div id="ops" aria-label="연산"></div>
+<div id="changed"></div>
+<details open><summary>사용한 옴니스 표현</summary><pre id="program"></pre><small>이 예제에서 옴니스 실행기가 반환한 결과</small><pre id="reply"></pre></details>
+</div>
+</div>
+</section>
+<details><summary>왜 길이가 세 가지인가요?</summary>
+<p>‘한’을 완성된 글자로 적으면 부호 1개입니다. 초성·중성·종성을 이어 적으면 부호 3개입니다. 옴니스는 둘 다 한 글자로 세고 원래의 표기를 보존합니다.</p>
+<p>부호는 문자마다 정한 번호입니다. 바이트는 파일에 저장하는 단위입니다. 여기에 쓰인 UTF-8은 부호 하나를 1~4바이트로 적습니다. 같은 글자 묶음도 화면과 글꼴에 따라 보이는 폭이 다릅니다.</p>
+</details>
+<details><summary>빈 구간과 없는 구간은 어떻게 다른가요?</summary>
+<p>끝 바로 다음 자리에 길이 0을 요청하면 빈 글자열이 나옵니다. 같은 자리에서 한 글자를 요청하면 그 위치에는 글자가 없습니다.</p>
+<pre id="empty"></pre></details>
+<footer class="note">이 화면은 옴니스에서 실행해 저장한 예제를 보여 줍니다. 새 원문은 Windows 실습판에서 입력할 수 있습니다. ↵ 표시는 줄바꿈입니다. 글꼴에 따라 이모지가 여러 조각으로 표시될 수 있습니다.</footer>
+</main>
+<script>
+const db=/*INSERT*/null, $=x=>document.getElementById(x), put=(id,x)=>{$(id).textContent=x};
+let example=0,ordinal=1,mode=1;
+const label=s=>s.replaceAll('\r\n','↵').replaceAll('\n','↵').replaceAll('\r','↵');
+function button(parent,txt,act) {
+ const b=document.createElement('button');b.type='button';b.textContent=txt;b.addEventListener('click',act);$(parent).append(b);return b
+}
+function mark(id,i){Array.from($(id).children).forEach((b,k)=>b.setAttribute("aria-pressed",String(i===k)))}
+function paint(){
+ const x=db.samples[example],v=x.letters[ordinal],step=v.actions[mode];
+ mark('samples',example);mark('letters',ordinal);mark('ops',mode);
+ put('title',x.title);put('why',x.why);put('len',x.letters.length);put('scalars',x.scalars);put('bytes',x.bytes);
+ put('focus',(ordinal+1)+'번째 글자 · '+label(v.text));
+ put('cp','유니코드 부호 '+v.codes.length+'개');
+ $('codes').replaceChildren();
+ for(const name of v.codes){const c=document.createElement('code');c.textContent=name;$('codes').append(c)}
+ put('range','바이트 위치 '+v.begin+'부터 '+(v.end-1)+'까지 · '+(v.end-v.begin)+'바이트');
+ put('hex',v.hex);
+ put('changed',step.value===''?'빈 글자열':label(step.value));put('program',step.code);put('reply',step.answer);
+}
+function choose(i){
+ example=i;ordinal=db.samples[i].start;
+ $('letters').replaceChildren();
+ db.samples[i].letters.forEach((part,j)=>{
+ const b=button('letters','',()=>{ordinal=j;paint()});
+ for(const [cls,text] of [['glyph',label(part.text)],['num',(j+1)+'번']]){const s=document.createElement('span');s.className=cls;s.textContent=text;b.append(s)}
+ });paint()
+}
+db.samples.forEach((s,i)=>button('samples',s.name,()=>choose(i)));
+['한 글자 읽기','별로 교체','삭제'].forEach((s,i)=>button('ops',s,()=>{mode=i;paint()}));
+put('empty',db.empty);choose(0);
+</script></html>

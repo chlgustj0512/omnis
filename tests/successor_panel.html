@@ -1,0 +1,48 @@
+<!doctype html><html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>옴니스 · 두 번째 수정까지 확인하기</title>
+<style>__STYLE__
+.grid{grid-template-columns:1fr 1fr}main{max-width:990px}.steps{display:flex;gap:.45em;flex-wrap:wrap}
+.steps span{font-size:.83rem}summary{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+summary::before{content:"＋";color:#006456}details[open] summary::before{content:"－"}summary strong{margin-right:auto}
+#cards{margin:16px 0}.label{color:#53716b;font-weight:bold;font-size:.85rem}.panel h2{margin:0}
+small{display:block;margin-top:10px}.pair{padding:10px 0;border-top:1px solid #d2e4df}.proof{margin:9px 0;padding:8px 15px;border-left:3px solid #82b4a5;background:#f4f8f6}
+input{accent-color:#135952}label.setup{display:flex;align-items:center;gap:8px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.steps{width:100%}}
+</style></head><body><main>
+<div id="brand">OMNIS　/　0.23 DEV　　 2-3-1-104</div>
+<h1>첫 수정을 저장한 뒤, 다음 요청도 끝냈을까?</h1>
+<p>두 방식에 같은 검증기와 사본 저장 기능을 붙였습니다. 아래에서 프로젝트를 열면 실제 요청과 두 방식의 판단을 나란히 볼 수 있습니다.</p>
+<div class="filters"><label>과제 선택<select id="group"><option value="open">위치를 알려 주지 않은 변경</option><option value="located">위치를 지정한 변경</option><option value="ask">먼저 물어야 하는 요청</option></select></label>
+<label class="setup"><input type="checkbox" id="setup" checked>단위표와 이름표 준비 비용 포함</label></div>
+<div id="cards" class="grid" aria-live="polite"></div>
+<p class="sub" id="method"></p>
+<h2>요청과 판정 근거 펼쳐 보기</h2>
+<section id="items"></section>
+<small>새로 작성한 합성 프로젝트 11개입니다. 두 방식 모두 AI 호출과 재시도는 0회입니다. 시간에는 실행기와 독립 검산이 포함됩니다. 사람이 검토한 시간과 실제 요금은 확인하지 못했습니다.</small>
+</main>
+<script>
+const data=__DATA__, labels={search:"기존 해석",measure:"등록 단위 대조"}, arms=Object.keys(labels);
+const el=id=>document.getElementById(id);
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const seconds=ms=>(ms/1000).toFixed(2)+'초';
+const reasons={'ask-target':'사용처를 질문함','ask-basis':'적용 기준을 질문함','conflict':'서로 다른 단서를 발견함','units':'단위가 일치하지 않음','no-candidate':'일치하는 후보 없음'};
+function status(r){return r.complete?'완료':r.answered?'질문 적합':r.status==='blocked'?'앞 단계 실패로 진행 불가':r.saved?'잘못 저장':reasons[r.reason]||r.reason||r.status}
+function badge(r){return '<span class="'+(r.complete||r.answered?'ok':r.saved?'bad':'held')+'">'+safe(status(r))+'</span>'}
+function row(a,b){return '<dt>'+a+'</dt><dd>'+b+'</dd>'}
+function render(){
+ const g=el('group').value, ask=g==='ask', setup=el('setup').checked, cases=data.cases.filter(c=>c.group===g);
+ el('cards').innerHTML=arms.map(a=>{
+ const s=data.stats[g][a], t=s.totals,p=s.perSuccess, ms=t.ms+(setup?t.setupMs:0),calls=t.calls+(setup?t.setupCalls:0);
+ return '<article class="panel"><h2>'+labels[a]+'</h2><b>'+(ask?s.asked:s.success)+' / '+s.tasks+'건 '+(ask?'질문 적합':'완료')+'</b><dl>'+
+ (ask?'':row('첫 변경 완료',s.first+' / '+cases.length)+row('두 번 모두 완료',s.both+' / '+cases.length)+row('앞 단계에 막힌 요청',s.blocked+'건'))+
+ row('전체 시간',seconds(ms))+row('실행기 호출',calls+'회')+row('완료 한 건당 시간',p?seconds(ms/s.success):'산출 불가')+row('완료 한 건당 호출',p?(calls/s.success).toFixed(2)+'회':'산출 불가')+row('잘못 저장한 사본',s.wrong+'건')+'</dl></article>'
+ }).join('');
+ el('method').textContent=ask?'질문이 필요한 요청은 수정 성공률과 비용에서 제외합니다.':'첫 변경을 끝내지 못하면 다음 요청도 실패로 셉니다. 아래 개별 시간은 등록 준비를 제외한 값입니다. 처음부터 원·점만 읽던 방식과 새 단위까지 읽는 방식의 지원 범위가 다릅니다.';
+ el('items').innerHTML=cases.map(c=>'<details><summary><strong>'+safe(c.name)+'</strong><div class="steps">'+arms.map(a=>'<span>'+labels[a]+' '+c.steps.filter(s=>s[a].complete||s[a].answered).length+'/'+c.steps.length+'</span>').join('')+'</div></summary>'+
+ c.steps.map((s,i)=>'<div class="pair"><div class="label">'+(i?'두 번째 요청':'첫 요청')+'</div><p>'+safe(s.q)+'</p><p class="sub">판정 기준　'+safe(s.goal)+'</p>'+
+ arms.map(a=>{const r=s[a];return '<div class="proof">'+labels[a]+'　'+badge(r)+(r.detail?'<br>'+safe(r.detail):'')+
+ '<small>실행기 '+r.count+'회 · '+seconds(r.ms)+(r.session?' · 새 판본 '+r.session.slice(0,12):'')+'</small></div>'}).join('')+'</div>').join('')+'</details>').join('')
+}
+el('group').onchange=render;el('setup').onchange=render;render()
+</script></body></html>

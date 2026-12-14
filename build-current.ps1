@@ -1,0 +1,166 @@
+#requires -Version 7.0
+[CmdletBinding()]
+param(
+    [string]$Destination,
+    [string]$ZigPath = (Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe')
+)
+# No previous Omnis executable, archived build tree or Python package is used.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = $PSScriptRoot
+if (!$Destination) { $Destination = Join-Path $root ('build/current/' + [guid]::NewGuid().ToString('N')) }
+$dest = [IO.Path]::GetFullPath($Destination,$PWD.Path)
+$zig = (Get-Item -LiteralPath $ZigPath -ErrorAction Stop).FullName
+if (Test-Path -LiteralPath $dest) { throw 'E_BUILD_EXISTS 새 출력 폴더가 필요합니다.' }
+$null = New-Item -ItemType Directory -Path $dest
+$source = Join-Path $root 'src'
+$target = Join-Path $source 'targets/current'
+$portable = Join-Path $source 'bootstrap/portable'
+$bootstrap = Join-Path $source 'bootstrap'
+$compilerFlags = @('-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
+$utf8 = [Text.UTF8Encoding]::new($false)
+. (Join-Path $target 'host.ps1')
+
+function Get-OmnisDigest([string]$File) {
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash.ToLowerInvariant()
+}
+function Invoke-OmnisStep([string]$Tool,[string[]]$Parameters) {
+    $result = & $Tool @Parameters
+    if ($LASTEXITCODE) { throw "E_BUILD $Tool $($Parameters[0]) ($LASTEXITCODE)" }
+    $result
+}
+function New-OmnisObject([string]$Tool,[string]$File,[string]$Object) {
+    $null = Invoke-OmnisStep $Tool @('build',$File,$Object)
+    if (!(Test-Path -LiteralPath $Object -PathType Leaf)) { throw "E_OBJECT $Object" }
+}
+function Get-OmnisTable([string]$Tool,[string]$File,[string]$Name) {
+    $raw = Invoke-OmnisStep $Tool @('run',$File,$Name)
+    if ($raw -isnot [string] -or $raw -cnotmatch '^\[\[[-0-9, \[\]]+\]\]$') { throw "E_TABLE $Name" }
+    $rows = ConvertFrom-Json -InputObject $raw -NoEnumerate
+    $lengths = @()
+    $entries = foreach ($row in $rows) {
+        if ($row -isnot [Array] -or !$row.Count -or $row.Count -gt 33) { throw 'E_TABLE_ROW' }
+        foreach ($item in $row) {
+            if ($item -isnot [long] -or $item -gt 4095 -or $item -lt -1048576) { throw 'E_TABLE_VALUE' }
+        }
+        $lengths += $row.Count
+        '{' + ($row -join ',') + '}'
+    }
+    @{sizes=($lengths -join ','); rows=$entries}
+}
+function New-OmnisHeaders([string]$Tool,[string]$Work) {
+    # Freeze the board ABI independently of which executable generated the tables.
+    $gateImage = Join-Path $Work 'rules.obc'
+    $layoutImage = Join-Path $Work 'fields.obc'
+    $g = Get-OmnisTable $Tool $gateImage '주함수'
+    $r = Get-OmnisTable $Tool $layoutImage '주함수'
+    $l = Get-OmnisTable $Tool $layoutImage '한도표'
+    $nl = [string][char]10
+    $gate = 'static const char gate_rules_sha[]="' + (Get-OmnisDigest $gateImage) + '";' + $nl
+    $gate += 'static const unsigned char gate_widths[]={' + $g.sizes + '};' + $nl
+    $gate += 'static const unsigned char gate_words[][28]={' + ($g.rows -join (','+$nl)) + '};' + $nl
+    $layout = 'static const char rv_rules_sha[]="' + (Get-OmnisDigest $layoutImage) + '";' + $nl
+    $layout += 'static const unsigned rv_length[]={' + $r.sizes + '};' + $nl
+    $layout += 'static const unsigned rv_spec[][33]={' + ($r.rows -join ',') + '};' + $nl
+    $layout += 'static const int rv_limits[][6]={' + ($l.rows -join ',') + '};' + $nl
+    $gPath = Join-Path $Work 'gate_words.h'
+    $rPath = Join-Path $Work 'generated_fields.h'
+    [IO.File]::WriteAllText($gPath,$gate,$utf8)
+    [IO.File]::WriteAllText($rPath,$layout,$utf8)
+    if ((Get-OmnisDigest $gPath) -cne '790d5be19aa81ea852250d057387a87be499d9cb2942fd7fa6ef3d54376d9529' -or
+        (Get-OmnisDigest $rPath) -cne 'e198e3e8d0fcb041f32938fc0ef5bb551c0dd88e9398c7b6c19a0069a4168696') {
+        throw 'E_BOARD_TABLE 회로 또는 명령 배치 규약이 바뀌었습니다.'
+    }
+    $id = Get-OmnisDigest (Join-Path $Work 'relocation.obc')
+    [IO.File]::WriteAllText((Join-Path $Work 'address_id.h'),'#define RV_ADDRESS_ID "'+$id+'"'+$nl,$utf8)
+}
+function Join-OmnisTarget([string]$Tool,[string]$Work) {
+    $folder = Join-Path $source 'targets'
+    $list = Join-Path $Work 'order.obc'
+    $join = Join-Path $Work 'join.obc'
+    New-OmnisObject $Tool (Join-Path $target '대상목록.omni') $list
+    New-OmnisObject $Tool (Join-Path $bootstrap 'lower/첫조립.omni') $join
+    $names = (Invoke-OmnisStep $Tool @('run',$list,'대상목록')) | ConvertFrom-Json -NoEnumerate
+    if ($names -isnot [array] -or $names.Count -ne 10) { throw 'E_BOARD_ORDER' }
+    $files = @('fold-files',$join,'첫시작','첫누적','첫완료')
+    $seen = @{}
+    foreach ($name in $names) {
+        if ($name -isnot [string] -or $name -cnotmatch '^[a-z]+/[가-힣]+\.omni$' -or $seen.ContainsKey($name)) {
+            throw 'E_BOARD_SOURCE'
+        }
+        $seen[$name] = $true
+        $files += @('--read-file',(Join-Path $folder $name))
+    }
+    $combined = Join-Path $Work '전체주소.omni'
+    $receipt = (Invoke-OmnisStep $Tool ($files + @('--write-text',$combined))) | ConvertFrom-Json
+    if ($receipt.files -ne $names.Count -or $receipt.sha256 -ne (Get-OmnisDigest $combined)) { throw 'E_BOARD_JOIN' }
+    New-OmnisObject $Tool $combined (Join-Path $Work 'relocation.obc')
+}
+function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
+    if ($First) {
+        $null = New-Item -ItemType Directory -Path $Work
+        & (Join-Path $bootstrap 'lower/prepare_stage.ps1') -Directory $Work -Seed $Tool
+    } else {
+        $receipt = (Invoke-OmnisStep $Tool @('rebuild',$bootstrap,$Work)) | ConvertFrom-Json
+        if ($receipt.passes -ne 2) { throw 'E_REBUILD' }
+        New-OmnisObject $Tool (Join-Path $bootstrap 'lower/실행규격.omni') (Join-Path $Work 'profile.obc')
+    }
+    foreach ($entry in 'quantities:tools/수량근거.omni','spans:bootstrap/원문구간.omni','contrast:bootstrap/구별입력.omni',
+            'logic:bootstrap/wiring/회로출력.omni','rules:bootstrap/gates/회로규칙.omni','fields:targets/rv64/명령배치.omni') {
+        $name,$origin = $entry.Split(':')
+        New-OmnisObject $Tool (Join-Path $source $origin) (Join-Path $Work "$name.obc")
+    }
+    Join-OmnisTarget $Tool $Work
+    New-OmnisHeaders $Tool $Work
+    New-OmnisHostView $root $Work
+    $object = Join-Path $Work 'embedded.o'
+    $exe = Join-Path $Work 'omnis.exe'
+    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-std=c23',"--embed-dir=$Work","-I$portable",'-c',(Join-Path $target 'data.c'),'-o',$object))
+    $includes = @("-I$Work","-I$target","-I$portable","-I$source/seed","-I$bootstrap/lower","-I$source")
+    $units = foreach ($part in 'checker','checker_number','generator_number') { Join-Path $portable "$part.c" }
+    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-s','-std=c11')+$includes+@('-DOMNIS_PORTABLE=1',
+        (Join-Path $target 'compiler.c'))+$units+@((Join-Path $target 'address_vm.c'),(Join-Path $source 'seed/number.c'),
+        $object,'-municode','-lnormaliz','-lbcrypt','-o',$exe))
+    $meta = (Invoke-OmnisStep $exe @('builtins')) | ConvertFrom-Json
+    foreach ($item in 'contracts.obc','generator.obc') {
+        if ($meta.$item -ne (Get-OmnisDigest (Join-Path $Work $item))) { throw "E_EMBED $item" }
+    }
+    $sample = Join-Path $Work '호출.bin'
+    $null = Invoke-OmnisStep $exe @('build',(Join-Path $source 'targets/frames/전달예제.omni'),$sample,'--rv64','순서')
+    if ((Invoke-OmnisStep $exe @('run-rv64',$sample)) -cne '성공(7)') { throw 'E_BOARD_SMOKE' }
+    $exe
+}
+
+$oldEncoding = [Console]::OutputEncoding
+$oldGlobal = $env:ZIG_GLOBAL_CACHE_DIR
+$oldLocal = $env:ZIG_LOCAL_CACHE_DIR
+try {
+    [Console]::OutputEncoding = $utf8
+    $env:ZIG_GLOBAL_CACHE_DIR = Join-Path $root '.tools/zig-cache/global'
+    $env:ZIG_LOCAL_CACHE_DIR = Join-Path $root '.tools/zig-cache/local'
+    $seedExe = Join-Path $dest 'seed.exe'
+    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-std=c11','-s',(Join-Path $source 'seed/main.c'),
+        (Join-Path $source 'seed/number.c'),'-municode','-lnormaliz','-lbcrypt','-o',$seedExe))
+    $first = Join-Path $dest 'first'
+    $second = Join-Path $dest 'second'
+    $pass1 = New-OmnisGeneration $seedExe $first $true
+    $pass2 = New-OmnisGeneration $pass1 $second $false
+    $verified = [ordered]@{}
+    foreach ($file in 'generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
+            'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
+            'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe') {
+        $hash = Get-OmnisDigest (Join-Path $first $file)
+        if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
+        $verified[$file]=$hash
+    }
+    $report = [ordered]@{format='omnis-source-build/1'; zig=(Invoke-OmnisStep $zig @('version'))
+        seed=(Get-OmnisDigest $seedExe); generations=2; verified=$verified}
+    $json = ConvertTo-Json -InputObject $report -Depth 4
+    [IO.File]::WriteAllText((Join-Path $dest 'rebuild.json'),$json,$utf8)
+    [IO.File]::Copy($pass2,(Join-Path $dest 'omnis.exe'),$false)
+    $json
+} finally {
+    $env:ZIG_GLOBAL_CACHE_DIR = $oldGlobal
+    $env:ZIG_LOCAL_CACHE_DIR = $oldLocal
+    [Console]::OutputEncoding = $oldEncoding
+}

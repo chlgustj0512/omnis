@@ -1,0 +1,90 @@
+"""Verify an extracted board kit, including its own Omnis address implementation."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+import json, sys
+from build_elf import ROOT,BASE,BIN,DEST,digest,combined,execute
+from check_elf import SAMPLE,driver,read
+
+ZIP=BASE/"OMNIS_실행머리_Windows-x64.zip"
+REPORT=BASE/"kit.json"
+HELP=r"""옴니스 시험 보드 · 10-2-2-10 실행 파일 읽기
+
+압축을 푼 뒤 PowerShell 7에서 다음 명령을 한 줄씩 실행합니다.
+Windows x64판이며 대상 프로세서의 동작을 소프트웨어로 모사하는 시험 보드입니다.
+
+.\omnis.exe go 연속득점.omni
+.\omnis.exe build 연속득점.omni 점수.elf --rv64
+.\omnis.exe verify-rv64 점수.elf 연속득점.omni
+.\omnis.exe run-rv64 점수.elf --stats
+
+결과는 140입니다. 같은 경로에 이미 점수.elf가 있다면 새 이름을 사용하세요.
+
+.\omnis.exe inspect-rv64 점수.elf
+
+entry는 첫 명령의 보드 주소 65536입니다. offset은 파일에서 명령이 시작되는 위치 4096입니다.
+flags 값 5는 읽기와 실행 허용을 의미합니다. fileBytes와 memoryBytes는 같은 크기입니다.
+머리 형식 검사 뒤에는 원문과 일치하는지 verify-rv64로 확인하세요.
+
+주소 계산기를 옴니스 원문에서 다시 만들고 독립 실행할 수도 있습니다.
+
+.\omnis.exe build 전체주소.omni 새주소.obc
+.\omnis.exe run 새주소.obc 주소::연결표 --arg 64 --arg '[0,40,0,1,4,16,2,8,20,3,12,32]'
+
+.\omnis.exe run 새주소.obc 주소::실행머리 --arg 256 --arg '[65536,4096]'
+
+실행머리는 명령 256바이트에 해당하는 앞 120바이트를 만듭니다.
+연결표 입력은 전체 크기와 여러 연결입니다. 연결 한 개는 종류, 출발 위치, 도착 위치 순서입니다.
+종류 0은 무조건 이동, 1은 같음, 2는 다름, 3은 이상입니다.
+결과 [0, 0, 1, 5, -40, 12, 12, 20]의 앞 네 개는 조건 부호이고 뒤 네 개는 이동 거리입니다.
+"""
+
+
+def check(record=False):
+    if record and not (BASE/"omnis.exe").exists():
+        (BASE/"omnis.exe").write_bytes(BIN.read_bytes())
+    assert digest(BASE/"omnis.exe")==digest(BIN)
+    parts={"omnis.exe":BIN.read_bytes(),"먼저읽기.txt":HELP.encode("utf-8-sig"),
+           SAMPLE.name:SAMPLE.read_bytes(),"전체주소.omni":combined(),"전체주소.obc":(DEST/"relocation.obc").read_bytes()}
+    if record and not ZIP.exists():
+        with ZipFile(ZIP,"x") as z:
+            for name,data in sorted(parts.items()):
+                z.writestr(ZipInfo(name,(2026,12,13,0,0,0)),data,compress_type=ZIP_DEFLATED)
+    with TemporaryDirectory(dir=ROOT/"tmp") as d:
+        path=Path(d)/"옴니스 실행 머리"
+        with ZipFile(ZIP) as z:
+            assert z.testzip() is None and sorted(z.namelist())==sorted(parts)
+            assert all(z.read(n)==v for n,v in parts.items())
+            z.extractall(path)
+        binary=path/"omnis.exe"
+        src=path/SAMPLE.name
+        image=path/"점수.elf"
+        assert execute(binary,"go",src)=="140"
+        execute(binary,"build",src,image,"--rv64")
+        assert execute(binary,"verify-rv64",image,src)=="140"
+        assert digest(image)==read(BASE/"branches.json")["cases"][0]["sha"]
+        stats=json.loads(execute(binary,"run-rv64",image,"--stats"))
+        assert stats["value"]=="140"
+        explanation=json.loads(execute(binary,"explain-rv64",src))
+        head=[item for item in explanation["instructions"] if item["form"]=="B"]
+        assert head and head==read(BASE/"branches.json")["cases"][0]["branches"][:len(head)]
+        copy=path/"새주소.obc"
+        execute(binary,"build",path/"전체주소.omni",copy)
+        assert digest(copy)==digest(path/"전체주소.obc")
+        h=json.loads(execute(binary,"inspect-rv64",image))
+        assert h==read(BASE/"images.json")["modes"][0]["header"]
+        vals=execute(binary,"run",copy,"주소::실행머리","--arg",h["fileBytes"],"--arg","[65536,4096]")
+        assert vals=="성공("+str(list(image.read_bytes()[:120]))+")"
+        vals=execute(binary,"run",copy,"주소::연결표","--arg",64,"--arg","[0,40,0,1,4,16,2,8,20,3,12,32]")
+        assert vals=="성공([0, 0, 1, 5, -40, 12, 12, 20])"
+    result=dict(binary=digest(BIN),zip=digest(ZIP),stats=stats,header=h,first=head[0],files=sorted(parts))
+    if record:
+        driver.sealed(REPORT,result)
+    assert result==read(REPORT)
+    return result
+
+
+if __name__=="__main__":
+    if not __debug__:
+        raise SystemExit("Assertions required")
+    print(check("--record" in sys.argv))

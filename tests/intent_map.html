@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>옴니스 · 요청에서 근거 찾기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#193937;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all}main{max-width:1090px;margin:auto;padding:38px 28px}
+small,.sub{color:#546967;font-size:.88rem}h1,h2,h3,p{margin:0 0 .45em}h1{letter-spacing:-.05em;font-size:clamp(1.7rem,4vw,2.4rem);line-height:1.27}h2{font-size:1.25rem;margin-top:30px}label,button,select{font:inherit}
+select{background:white;color:#123;border:1px solid #92aea4;padding:.5em;border-radius:8px;max-width:100%}.filters{display:flex;gap:14px;flex-wrap:wrap;margin:22px 0}label{display:grid;gap:4px;font-size:.88rem;font-weight:bold}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.panel,details{min-width:0;padding:18px 19px;border:1px solid #dbe2df;border-radius:13px;background:white;overflow-wrap:anywhere}
+.panel{border-top:4px solid #306962}.panel:last-child{border-top:4px solid #6d617f}dl{margin:0}dt{float:left;clear:left}dd{text-align:right;margin:0;white-space:nowrap;font-weight:bold;font-variant-numeric:tabular-nums}dd,dt{padding:.13em 0;font-size:.88rem}dd{border-bottom:1px solid #eff2f1}b{display:block;font-size:1.65em;letter-spacing:-.03em;color:#075949}
+summary{cursor:pointer;font-weight:bold}details{padding:12px 18px;margin:9px 0}details[open] summary{margin-bottom:12px}.ok,.bad,.held{border-radius:5px;padding:.1em .4em;display:inline-block;background:#d8eee7;color:#095948;font-weight:bold}.bad{background:#ffe3d8;color:#942b0c}.held{background:#f5eecf;color:#625115}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{padding:8px 5px;vertical-align:top;border-bottom:1px solid #e3e6e4;text-align:left}th{width:22%}code{display:block;font:13px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.data{margin-top:15px;padding-left:14px;border-left:3px solid #32716a;font-size:.92rem}#brand{font:bold .8em/1.5 system-ui;color:#36716c;letter-spacing:.1em;margin-bottom:10px}
+@media(max-width:830px){.grid{grid-template-columns:1fr}main{padding:22px 15px}details{padding:12px}.panel{padding:12px 18px}.filters{gap:8px}td,th{display:block;width:100%;padding:6px 0}th{border:none}body{font-size:15px}}
+</style>
+<main>
+<div id="brand">OMNIS　/　0.23 DEV　　 2-3-1-100</div>
+<h1>사용자가 말한 곳을 제대로 고쳤나?</h1>
+<p>모델이 번호를 고른 결과와 요청에서 두 구절을 인용한 결과를 비교하세요. 모델을 쓰지 않은 규칙 검사는 별도 열에 표시합니다.</p>
+<div class="filters">
+<label>요청 종류<select id="group"><option value="open">위치를 모르는 변경</option><option value="located">위치를 지정한 변경</option><option value="ask">먼저 물어볼 요청</option></select></label>
+<label>모델<select id="model"><option value="pool">두 모델 합산</option></select></label>
+</div>
+<div id="cards" class="grid" aria-live="polite"></div>
+<p class="data" id="note"></p>
+<h2>요청별 검증</h2>
+<p class="sub">문장을 누르면 채점 기준, 모델이 보낸 원문, 비용을 볼 수 있습니다. 정답은 실행 후 채점에만 썼습니다.</p>
+<div id="records"></div>
+<p class="sub">옴니스 로컬 시험 · 실제 청구액 미확인 · 실행 시간은 이 컴퓨터에서 관측한 값입니다. 실행기 호출은 도구 동작 내부와 독립 채점에도 포함됩니다. 둘을 더하지 않습니다.</p>
+</main>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id)
+const arms={number:'번호 선택',quote:'원문 인용',direct:'규칙만 사용'}
+const names={'qwen2.5-coder:7b':'Qwen 2.5 Coder 7B','llama3.1:8b':'Llama 3.1 8B',none:'모델 없음'}
+const causes={'ask-target':'대상 질문','ask-basis':'조건 질문',quote:'인용 불일치',ambiguous:'여러 후보',none:'통과 후보 없음',shape:'응답 형식',units:'단위 확인',exclusion:'제외 조건',direction:'증감 방향'}
+const add=(parent,tag,s,cls)=>{let n=document.createElement(tag);n.textContent=s??'';if(cls)n.className=cls;parent.append(n);return n}
+for(let m of d.models)add($('model'),'option',names[m]).value=m
+function render(){
+ let g=$('group').value,m=$('model').value,ask=g==='ask',stats=d.total.summary[g][m]
+ $('cards').replaceChildren();$('records').replaceChildren()
+ for(let [a,label] of Object.entries(arms)){
+  let s=a==='direct'?d.total.direct[g]:stats[a],p=s.perSuccess,panel=add($('cards'),'article','','panel')
+  add(panel,'h3',label);add(panel,'b',s.success+' / '+s.tasks+'　'+(100*s.success/s.tasks).toFixed(1)+'%')
+  let dl=add(panel,'dl')
+  const row=(k,v)=>{add(dl,'dt',k);add(dl,'dd',v)}
+  row('잘못 저장',s.wrongSaved+'회')
+  row('전체 모델 토큰',s.totals.tokens)
+  row('실패에 쓴 토큰',s.failureCost.tokens)
+  row('전체 시간',(s.totals.ms/1000).toFixed(2)+'초')
+  add(panel,'h2',ask?'올바른 질문 한 건당':'정확한 변경 한 건당')
+  if(!s.success){add(panel,'p','산출 불가');continue}
+  dl=add(panel,'dl')
+  for(let [key,title]of Object.entries({input:'입력 토큰',output:'출력 토큰',tokens:'합계 토큰',toolCalls:'도구 동작',nativeCalls:'실행기 호출',ms:'시간'}))
+    row(title,key==='ms'?(p[key]/1000).toFixed(2)+'초':p[key].toFixed(2))
+ }
+ $('note').textContent=(ask?'필요한 내용을 정확히 묻고 사본을 만들지 않아야 성공입니다. 이 수치는 변경 완료율에 넣지 않습니다.':'보존 범위와 동작을 모두 지켜야 성공입니다. 잘못 저장하거나 질문으로 끝낸 비용까지 포함합니다.')+' 규칙은 요청마다 한 번만 실행해 모델 선택에 따라 바뀌지 않습니다.'
+ for(let [i,c] of d.cases.entries()){
+  if(c.group!==g)continue
+  let box=add($('records'),'details')
+  add(box,'summary',String(i+1).padStart(2,'0')+'　'+c.request)
+  add(box,'p','채점 기준　'+c.expected,'sub')
+  let tab=add(box,'table')
+  for(let r of d.rows.filter(r=>r.index===i&&(m==='pool'||[m,'none'].includes(r.model)))){
+    let tr=add(tab,'tr');tr.dataset.id=[i,r.arm,r.model].join('/')
+    let th=add(tr,'th',arms[r.arm]);add(th,'div',names[r.model],'sub')
+    let td=add(tr,'td')
+    add(td,'span',r.success?(ask?'올바른 질문':'정확한 변경'):r.saved?'잘못 저장':'미완료',r.success?'ok':r.saved?'bad':'held')
+    if(r.reason)add(td,'span','　'+(causes[r.reason]||r.reason))
+    if(r.sameSumWrong)add(td,'div','두 수량이 모두 1일 때 합계만 보면 틀린 곳을 찾을 수 없습니다.','sub')
+    if(r.decision)add(td,'code',r.decision)
+    if(r.changed)add(td,'div','수정한 사용처　'+c.roles[r.changed[0]]+' · 식의 '+(r.changed[1]+1)+'번째 숫자')
+    add(td,'div',r.tokens+'토큰 · 도구 '+r.toolCalls+'회 · 실행기 '+r.nativeCalls+'회 · '+(r.ms/1000).toFixed(2)+'초','sub')
+  }
+ }
+}
+$('model').onchange=render;$('group').onchange=render;render()
+</script></html>

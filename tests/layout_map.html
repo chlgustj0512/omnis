@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · 보너스는 어디에서 왔을까?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ef;color:#172f33;font:16px/1.7 "Malgun Gothic",system-ui,sans-serif;word-break:keep-all}
+main{max-width:950px;margin:auto;padding:26px clamp(16px,4vw,44px)}
+header,footer,.pair,.path{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{font-size:13px;color:#1b665a;font-weight:700}
+header{border-bottom:1px solid #bdcfc6;padding-bottom:14px}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.04em;margin:28px 0 0;line-height:1.4}
+h2{font-size:19px;margin:0 0 8px}
+h3{font-size:16px;margin:0 0 12px;color:#186c61}
+p{margin:6px 0 16px}
+header span+span,small{color:#516663}
+article{margin:18px 0;background:#fff;border:1px solid #d7e3db;padding:clamp(16px,3vw,26px);border-radius:16px}
+.path{background:#123f40;border-radius:12px;color:#fcfcf5;text-align:center;padding:20px 14px}
+.path span{flex:1 1 auto}
+.path b,.path em{display:block;font-size:20px;font-style:normal}
+.path em{color:#a4efc7}
+.path i{color:#a4efc7;font-style:normal}
+.pair{align-items:stretch;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:18px}
+nav{display:grid;gap:7px}
+button{cursor:pointer;font:inherit;color:#193832;background:#fff;border:1px solid #c5d7cf;border-radius:8px;display:flex;align-items:center;text-align:left;justify-content:space-between;padding:8px 12px}
+button[aria-pressed=true]{background:#ddf3eb;border-color:#096b59;box-shadow:inset 3px 0 #096b59}
+button small{font-size:13px}
+button:hover{border-color:#096b59}
+section{padding:18px;background:#f2f7f4;border-radius:12px}
+section h3{font-size:18px}
+#position{font-size:18px;font-weight:700;margin:10px 0}
+code{font:14px/1.6 Consolas,"Malgun Gothic",monospace;overflow-wrap:anywhere;word-break:break-all}
+details{margin:16px 0 0}summary{font-weight:bold;cursor:pointer}
+select{font:inherit;background:#fff;border:1px solid #bdcfc6;border-radius:6px;padding:5px}
+.meter{margin:10px 0;display:grid;grid-template-columns:95px 1fr 100px;align-items:center;gap:10px}
+.meter b{text-align:right;font-variant-numeric:tabular-nums}
+.meter div{background:#f0f1eb;border-radius:6px;height:16px}
+.meter div i{display:block;height:100%;background:#547775;border-radius:6px}
+#short{background:#0e8064}
+footer{padding:0 4px 14px}
+@media(max-width:680px){.pair{grid-template-columns:1fr}.path{gap:3px;padding:15px 5px;font-size:13px}.path b,.path em{font-size:15px}.meter{grid-template-columns:74px 1fr 86px;gap:6px;font-size:14px}body{font-size:15px}header{gap:4px}}
+</style>
+<main>
+<header><span>OMNIS　 /　 10-1-3-41</span><span>실행 파일 들여다보기</span></header>
+<h1>두 보너스 중 어느 쪽이 쓰였을까?</h1>
+<p>선수의 점수는 10점입니다. 경기와 훈련에는 이름이 같은 보너스 함수가 하나씩 있습니다. 시작 파일에서 경기 규칙을 가져오면 어떤 결과가 나올까요?</p>
+<div class="path"><span>시작 파일<b>10점</b></span><i>→</i><span>경기 계산<b>점수 + 보너스</b></span><i>→</i><span>경기 보너스<b>+2점</b></span><i>→</i><span>결과<em>12점</em></span></div>
+<article>
+<h2>함수 6개 중 3개가 남았습니다</h2>
+<p>함수를 선택하면 실행 파일에 들어간 이유와 번호가 보입니다. 제외한 함수의 원본도 그대로 보관됩니다.</p>
+<div class="pair">
+<nav aria-label="함수 선택" id="list"></nav>
+<section aria-live="polite">
+<h3 id="title"></h3>
+<div id="position"></div>
+<p id="reason"></p>
+<div id="site"></div>
+<details><summary>원본과 대조하기</summary>
+<p id="source"></p><small>고정 식별자</small><br><code id="uid"></code></details>
+</section></div>
+<details><summary>같은 이름의 함수를 어떻게 구별할까요?</summary>
+<p>선수 명단에서 동명이인을 소속 팀과 등록 번호로 구별하는 것과 같습니다. 실행용 번호는 이번에 만든 파일 안에서만 씁니다. 이 예제의 두 보너스는 소속과 고정 식별자가 모두 다릅니다.</p>
+<p>전체 실행용 파일의 SHA-256 지문</p><code id="hash"></code>
+</details>
+</article>
+<article>
+<h2>함수 하나를 확인할 때 얼마나 읽을까요?</h2>
+<p>재귀 호출을 넣은 별도 예제에서 전체 목록을 받는 경우와 특정 함수가 포함된 경로만 받는 경우를 비교합니다. 두 경우에 같은 경로를 찾았는지 대조했습니다.</p>
+<label>라이브러리 함수 <select id="size"><option>3</option><option>24</option><option selected>97</option></select>개</label>
+<label>　계산 기준 <select id="rule"><option>o200k_base</option><option>cl100k_base</option><option>qwen</option></select></label>
+<div aria-live="polite"><div class="meter">전체 목록<div><i></i></div><b id="full"></b></div>
+<div class="meter">한 경로<div><i id="short"></i></div><b id="focused"></b></div></div>
+<small>세 가지 호출 구조에서 도구 명령과 응답을 함께 센 토큰 수의 중앙값입니다. 한 경로를 조회할 때는 함수의 고정 번호를 이미 알고 있다고 가정했습니다. 모델의 작업 성공률과 총비용은 별도입니다.</small>
+</article>
+<footer>2026.12.13　·　옴니스 0.23 개발판　·　저장한 검사 결과로 작동합니다.</footer>
+</main>
+<script>
+"use strict"
+const evidence=__DATA__, el=id=>document.getElementById(id)
+const rows=evidence.league.functions,labels=["시작 파일","경기","점수 묶음","훈련","경기","훈련"]
+const reasons=[
+ "시작 파일에 선언한 함수입니다. 선수 점수 10을 경기의 계산 함수에 건넵니다.",
+ "경기에서 외부에 공개한 함수입니다. 시작 파일이 경기 모듈을 가져와 계산을 요청합니다.",
+ "점수 묶음 자체의 예제용 시작 함수입니다. 이번에는 다른 시작 파일을 쓰며 이 함수를 호출하지 않습니다.",
+ "훈련 보너스는 3점입니다. 훈련용 계산 함수가 부르지만 이번 실행 파일에는 그 계산 함수가 들어가지 않습니다.",
+ "경기 계산이 이 함수를 호출합니다. 원래 선언 5번은 앞에서 두 함수가 빠지면서 실행용 3번이 됩니다. 보너스 2점을 더해 총 12점입니다.",
+ "훈련 점수는 보너스를 곱해 계산합니다. 이번에 가져온 경기 모듈에서는 이 함수를 사용하지 않습니다."
+]
+function select(i){
+ const r=rows[i]
+ Array.from(el("list").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(i===n)))
+ el("title").textContent=labels[i]+" · "+r.function
+ el("position").textContent="선언 "+r.declaration+"번 → "+(r.slot?"실행 "+r.slot+"번":"제외")
+ el("reason").textContent=reasons[i]
+ el("site").textContent=r.via?"불러온 곳　경기 계산의 "+r.via.path+" 문장":""
+ el("source").textContent=(r.unit?"점수.ons의 복원 원문":"시작.omni")+" · "+r.line+"번째 줄 · 구조번호 "+r.path
+ el("uid").textContent=r.id||"이 원문에는 고정 번호가 없습니다."
+}
+rows.forEach((r,i)=>{
+ const b=document.createElement("button")
+ b.textContent=labels[i]+" · "+r.function
+ const tag=document.createElement("small")
+ tag.textContent=r.slot?"포함 "+r.slot:"제외"
+ b.append(tag);b.onclick=()=>select(i);el("list").append(b)
+})
+el("hash").textContent=evidence.league.artifactSha256
+function update(){
+ const group=evidence.cases.filter(c=>c.n===Number(el("size").value))
+ const middle=mode=>group.map(c=>c[mode][el("rule").value]).sort((a,b)=>a-b)[1]
+ const full=middle("all"),short=middle("target")
+ el("full").textContent=full.toLocaleString("en-US")+" 토큰"
+ el("focused").textContent=short.toLocaleString("en-US")+" 토큰"
+ el("short").style.width=(100*short/full)+"%"
+}
+el("size").onchange=el("rule").onchange=update
+select(4);update()
+</script></html>

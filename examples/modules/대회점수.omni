@@ -1,0 +1,23 @@
+1 묶음 기록 모듈:본선 범위:공개
+1-1 칸 득점 종류:정수
+1-2 칸 감점 종류:정수
+
+2 함수 점수 모듈:본선 범위:공개
+2-1 입력 선수 종류:기록
+2-2 입력 배수 종류:정수
+2-3 출력 정수
+2-4 반환 선수.득점*배수-선수.감점
+
+3 record 기록 module:예선 visibility:public
+3-1 field 득점 type:integer
+3-2 field 감점 type:integer
+
+4 function 점수 module:예선 visibility:public
+4-1 input 선수 type:기록
+4-2 input 배수 type:integer
+4-3 output integer
+4-4 return (선수.득점-선수.감점)*배수
+
+5 함수 주함수
+5-1 출력 목록<정수>
+5-2 반환 [본선::점수(배수:2,선수:본선::기록(감점:3,득점:10)),예선::점수(배수:2,선수:예선::기록(감점:3,득점:10))]

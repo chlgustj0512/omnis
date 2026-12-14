@@ -1,0 +1,93 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 정확하게 끝낸 변경의 비용</title>
+<style>
+:root{--ink:#152f3c;--muted:#4e6570;--line:#c5d7da;--accent:#006d5d;--paper:#f2f6f6;--warm:#a83f21}
+*{box-sizing:border-box}body{margin:0;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:970px;margin:auto;padding:32px 24px 55px}header{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px;font-weight:bold;color:var(--accent);letter-spacing:.06em;font-size:14px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,40px);line-height:1.38;margin:23px 0 10px;letter-spacing:-.045em}h2{font-size:22px;letter-spacing:-.03em;margin-bottom:10px}h3{font-size:16px}
+p{margin:7px 0 11px}.muted,small{color:var(--muted);font-size:14px}section{margin-top:27px}
+.tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:12px 0}.tools select{margin-left:auto}
+button,select{font:inherit;font-size:14px;font-weight:bold;color:var(--ink);background:white;border:1px solid #adbec3;border-radius:8px;padding:9px 12px;cursor:pointer;max-width:100%}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}:focus-visible{outline:3px solid #d09429;outline-offset:3px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+article,.box{background:white;padding:19px 22px;border:1px solid var(--line);border-radius:14px;min-width:0}article+article{border-top:4px solid var(--accent);padding-top:16px}
+.big{font-size:33px;font-weight:bold;letter-spacing:-.04em}.green{color:var(--accent)}.wrong{color:var(--warm)}.row{font-size:14px;border-top:1px solid #dce8e6;display:flex;justify-content:space-between;gap:7px;padding:6px 0}.row b{white-space:nowrap}
+.track{height:8px;background:#e3edee;border-radius:10px;overflow:hidden;margin:6px 0 13px}.fill{height:100%;background:#39596d}.grid article+article .fill{background:#0b8772}
+summary{cursor:pointer;font-size:15px;color:var(--accent);font-weight:bold;padding:8px 0}
+#brief{padding:13px 16px;background:#e1eeeb;border-left:4px solid var(--accent);margin-top:12px}
+#ask{font-size:17px;font-weight:bold;padding:13px 0 16px}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;background:#f5f8f8;font:13px/1.62 Consolas,"Malgun Gothic",monospace;padding:12px;border-radius:6px;max-height:360px;overflow:auto}
+input{accent-color:var(--accent);width:100%;margin:18px 0}.pair{background:#eaf4f1;padding:14px;border-radius:8px}label{font-weight:bold}.pair b{font-size:23px;display:block}.box{margin-top:14px}
+@media(max-width:660px){main{padding:18px 14px}header{font-size:11px}.grid{grid-template-columns:1fr;gap:10px}.tools select{margin-left:0}article,.box{padding:14px}button,select{padding:8px;font-size:13px}.row{font-size:13px}h2{font-size:20px}.big{font-size:27px}}
+</style>
+<main>
+<header><span>OMNIS　/　2-3-1-94</span><span>0.23 · 2026.12.13</span></header>
+<h1>위치를 알려 주지 않아도<br>요청한 곳을 정확히 고쳤을까?</h1>
+<p>같은 값을 내는 두 함수를 준비했습니다. 바꿔야 할 사용처, 유지할 동작, 허용한 수정 범위까지 지킨 경우만 성공입니다.</p>
+<div class="tools" id="tabs"><button data-g="open">위치 미지정</button><button data-g="located">위치 지정</button><button data-g="ask">질문 필요</button><select id="model" aria-label="모델"></select></div>
+<div class="grid" id="metrics"></div>
+<p id="brief"></p>
+<p class="muted">각 요청을 두 모델로 한 번씩 시험했습니다. 합산은 같은 요청을 두 번 센 값입니다. 비용에는 실패와 재시도도 들어갑니다. 모델마다 토큰 단위가 다르고 실제 결제 금액은 확인할 수 없습니다.</p>
+<div class="box"><h2>모델을 빼고 규칙만 적용해 봤습니다</h2>
+<p id="separate"></p><p class="muted">위치 미지정 8개에 각 한 번만 적용한 별도 진단입니다. 위 시험과 모델 사용 조건이 다릅니다. 자동 저장 설정은 바꾸지 않았습니다.</p></div>
+<section><h2>1　실제로 어떤 요청이었을까?</h2>
+<div class="tools"><select id="case" aria-label="과제"></select><select id="one" aria-label="한 모델 선택"></select></div>
+<p id="ask"></p><div id="decisions" class="grid"></div>
+<div class="box"><details><summary>채점 기준과 원래 코드 보기</summary><p id="goal"></p><pre id="source"></pre></details>
+<details><summary>AI 없이 같은 해석 규칙만 쓴 경우</summary><p id="diagnostic"></p><p class="muted">프로젝트당 한 번 실행한 별도 진단입니다. 모델 비교의 성공 수에 합산하지 않습니다. 규칙이 멈춘 경우에는 질문 성공으로 세지 않습니다.</p></details></div>
+</section>
+<section class="box"><h2>2　기본료와 단가가 모두 3원이라면</h2>
+<p>8명 이상 예약의 기본료만 3원에서 6원으로 올립니다. 인원을 바꾸면서 두 후보가 원래 요금에 얼마씩 더하는지 확인하세요.</p>
+<label for="people" id="num"></label><input type="range" id="people" min="0" max="16" value="8">
+<div class="grid"><div class="pair">단가를 6원으로 변경<b id="unit" class="wrong"></b></div><div class="pair">기본료를 6원으로 변경<b id="fixed" class="green"></b></div></div>
+<p id="why"></p><small>공개 연습 예제를 옴니스 실행기로 미리 계산했습니다. 시험 과제에 포함되지 않습니다.</small></section>
+<section><h2>3　어디까지 확인했나</h2>
+<p>수량을 하나 받아 두 구간 중 한 쪽에서 계산하는 합성 프로젝트에 한정했습니다. 같은 모델·권한과 응답 네 번, 편집 두 번의 한도를 두었습니다. 명확한 변경에서 멈추면 실패입니다. 기본 설정은 유지했습니다.</p>
+<p class="muted">실험에서만 임시 사본을 저장했습니다. 공개 도구는 미리보기로 끝납니다. 이 문서는 저장된 로컬 기록을 읽습니다. 모델을 부르거나 파일을 수정하지 않습니다.</p></section>
+</main>
+<script>
+const data=__DATA__, $=x=>document.getElementById(x),fmt=n=>n==null?'산출 불가':n.toLocaleString('ko-KR',{maximumFractionDigits:2}),secs=n=>n==null?'산출 불가':(n/1000).toFixed(2)+'초'
+const arms=['current','behavior'],titles=['기존 · 문장과 숫자 선택','후보 · 사용처와 변경 항목 선택']
+let group='open'
+function options(id,items){$(id).replaceChildren(...items.map(([id,name])=>new Option(name,id)))}
+function row(k,v){return '<div class="row"><span>'+k+'</span><b>'+v+'</b></div>'}
+function update(){
+ document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===group))
+ const m=$('model').value, s=data.stats[group][m], hold=group==='ask', label=hold?'보류':'성공'
+ $('metrics').innerHTML=arms.map((k,j)=>{
+ const x=s[k],p=x.perSuccess
+ return '<article><h3>'+titles[j]+'</h3><div class="big">'+x.success+' / '+x.tasks+'　'+fmt(100*x.success/x.tasks)+'%</div><div class="track"><div class="fill" style="width:'+100*x.success/x.tasks+'%"></div></div>'+
+ row('잘못 저장한 사본',x.wrongSaved+'건')+row(label+' 한 건당 총토큰',fmt(p.tokens))+row('도구 호출 / 건',fmt(p.toolCalls))+row('시간 / 건',secs(p.ms))+
+ '<details><summary>전체 비용과 실패분</summary>'+row('전체 토큰',fmt(x.totals.tokens))+row('그중 실패 토큰',fmt(x.failureCost.tokens))+row('전체 시간',secs(x.totals.ms))+row('그중 실패 시간',secs(x.failureCost.ms))+row('재시도',x.retries+'회')+row('입력 / 건',fmt(p.input))+row('출력 / 건',fmt(p.output))+row('모델 호출 / 건',fmt(p.modelCalls))+row('실행기 호출 / 건',fmt(p.nativeCalls))+'</details></article>'
+ }).join('')
+ $('brief').textContent=hold?'질문이 필요한 요청만 모았습니다. 모델이 직접 보류한 횟수입니다. 변경 완료와 분리했습니다.':((s.current.success===s.behavior.success?(s.current.success?'두 방식 모두 '+s.current.success+'건을 정확히 끝냈습니다.':'두 방식 모두 정확히 끝낸 변경이 없습니다.'):'기존 방식은 '+s.current.success+'건, 후보는 '+s.behavior.success+'건을 정확히 끝냈습니다.')+' 후보가 보류한 '+s.behavior.held+'건도 실패에 포함했습니다.')
+ options('case',data.cases.flatMap((c,i)=>c.group===group?[[i,(i+1)+'번 · '+c.request.slice(0,12)+'…']]:[]))
+ if(m!=='pool')$('one').value=m
+ detail()
+}
+function detail(){
+ const i=Number($('case').value),c=data.cases[i],m=$('one').value
+ $('ask').textContent=c.request
+ $('goal').textContent=c.group==='ask'?'질문이 필요한 요청입니다.':c.roles[c.side]+'의 '+c.names[c.side]+'::'+c.func+'에서 '+c.allow.map(j=>['경계','이상 구간 첫 수','이상 구간 둘째 수','미만 구간 첫 수','미만 구간 둘째 수'][j]).join(' 또는 ')+'를 '+c.new+'로 바꾸고 나머지는 유지합니다.'
+ $('source').textContent=data.source[i]
+ const d=data.rules.rows[i]
+ $('diagnostic').textContent=d.check.complete?'규칙만으로 이 변경을 완료했습니다.':d.status==='unsupported'?'규칙이 멈췄습니다. '+d.reason:'규칙이 잘못된 사본을 만들었습니다.'
+ $('decisions').replaceChildren(...arms.map((arm,j)=>{
+ const r=data.rows.find(x=>x.index===i&&x.arm===arm&&x.model===m), b=document.createElement('article'),z=r.check
+ const text=z.complete?'정확히 완료':z.saved?'오답 저장':({unsupported:'지원 범위 밖',rejected:'변경 거절',ask:'보류 선택',limit:'응답 소진'})[r.status]
+ b.innerHTML='<h3>'+titles[j]+'</h3><p><b>'+text+'</b></p>'+row('총토큰',fmt(r.turns.reduce((a,t)=>a+t.reply.input+t.reply.output,0)))+row('검증까지',secs(r.ms))+'<details><summary>모델 응답과 검사 내역</summary><pre></pre></details>'
+ b.querySelector('pre').textContent=r.turns.map((t,h)=>[h+1+'회　입력 '+t.reply.input+' / 출력 '+t.reply.output,t.reply.answer,JSON.stringify(t.result,null,2)].join('\n')).join('\n\n')+'\n\n'+JSON.stringify(r.probes||z,null,2)
+ return b
+ }))
+}
+function compare(){
+ const x=+$('people').value,[a,b,c]=data.demo[x];$('num').textContent=x+'명 · 원래 요금 '+a+'원'
+ $('unit').textContent=b+'원 (+'+(b-a)+'원)';$('fixed').textContent=c+'원 (+'+(c-a)+'원)'
+ $('why').textContent=x<8?'두 후보가 모두 그대로입니다. 이 구간만 시험하면 오답이 드러나지 않습니다.':'단가를 바꾸면 '+x+'명 모두에게 3원씩 더 붙습니다. 기본료는 한 번만 더합니다.'
+}
+options('model',[['pool','두 모델 합산'],...data.models.map(m=>[m,m])]);options('one',data.models.map(m=>[m,m]))
+$('model').onchange=update;$('case').onchange=detail;$('one').onchange=()=>{if($('model').value!=='pool'){$('model').value='pool';let v=$('case').value;update();$('case').value=v}detail()}
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{group=b.dataset.g;update()})
+const diagnostic=data.rules.groups.open
+$('separate').textContent='정확한 변경 '+diagnostic.complete+' / '+diagnostic.tasks+'건 · 오답 저장 '+diagnostic.wrongSaved+'건 · 실패까지 포함해 성공당 '+fmt(diagnostic.msPerSuccess)+'밀리초. 7번 요청의 ‘접수비’를 해석하지 못해 멈췄습니다.'
+$('people').oninput=compare;update();compare()
+</script></html>

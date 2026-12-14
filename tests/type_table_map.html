@@ -1,0 +1,78 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 자료형 따라가기와 AI 검색</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#16353d;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{width:min(930px,92%);margin:36px auto 54px}header{display:flex;justify-content:space-between;align-items:center;font:bold 13px monospace;letter-spacing:.06em;color:#126354;padding-bottom:11px;border-bottom:1px solid #acc6c0}
+h1,h2,h3,p{margin:0}h1,h2{letter-spacing:-.055em;line-height:1.35}h1{font-size:clamp(26px,4.5vw,39px);margin:23px 0 7px}h2{font-size:clamp(22px,3.2vw,30px);margin:14px 0 10px}h3{font-size:17px;margin-bottom:8px}p{margin-bottom:12px}
+button,select{font:inherit;color:inherit;background:#fff;border:1px solid #adc8bf;border-radius:9px;padding:9px 14px;cursor:pointer;max-width:100%}select{width:100%;margin-top:4px;font-size:15px}button{font-weight:bold;font-size:15px}button[aria-pressed=true]{color:#fff;background:#0e6459;border-color:#0e6459}
+button:hover,select:hover{border-color:#0e6459}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #d48c3a;outline-offset:3px}
+nav,.line{display:flex;gap:9px;flex-wrap:wrap;margin:20px 0}.line{margin:12px 0}.fields,.scores{display:grid;gap:14px;grid-template-columns:1fr 1fr}.scores{grid-template-columns:repeat(3,1fr);margin:16px 0}
+article{background:white;border:1px solid #d5ded8;border-radius:15px;padding:clamp(16px,3.8vw,31px)}
+label,small,summary,footer{font-size:14px;color:#226254}label,summary{font-weight:bold;min-width:0}summary{cursor:pointer}details{margin-top:16px;padding-top:14px;border-top:1px solid #d4e1dd}pre{font:14px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;background:#f1f6f2;padding:12px;border-radius:7px}
+#card,.note{padding:16px 20px;background:#eef6f2;border-left:4px solid #127465;border-radius:8px;margin:18px 0}#edges button{color:#07584d;text-align:left}#crumb{margin-top:18px;display:flex;gap:6px;flex-wrap:wrap}#crumb button{padding:4px 9px;border-radius:14px;font-size:13px}
+.box{padding:15px;border:1px solid #cadad3;border-radius:10px;min-width:0}.score{font-size:25px;font-weight:bold;color:#0c6056}.bar{height:6px;background:#e1e9e5;border-radius:4px;margin:8px 0 13px}.bar div{height:100%;background:#138471;border-radius:4px}#verdict{font-size:16px}
+footer{margin-top:20px}b{color:#07584d}.muted{color:#4d6263;font-size:14px}
+@media(max-width:640px){.fields,.scores{grid-template-columns:1fr;gap:10px}main{margin-top:18px}.box{padding:13px}nav{margin:16px 0}#edges button{flex-grow:1}select{padding:8px}#card,.note{padding:12px}}
+</style><main>
+<header><span>OMNIS · 0.23-dev</span><span>2026.12.13</span></header>
+<h1>값 하나를 따라가 볼까요?</h1><p>게임 입력의 ‘위치’를 눌러 보세요. 좌표를 구성하는 두 수가 어떤 형식인지 알 수 있습니다.</p>
+<nav><button id="a" aria-pressed="true">자료형 따라가기</button><button id="b" aria-pressed="false">AI 답변 비교</button></nav>
+<article id="types">
+<div class="fields"><label>예제 선택<select id="file"></select></label><label>보고 싶은 자료형<select id="kind"></select></label></div>
+<div id="crumb"></div>
+<section id="card" aria-live="polite"><small id="where"></small><h2 id="title"></h2><p id="describe"></p><div class="line" id="edges"></div></section>
+<p class="muted" id="detail"></p><p>자료형 번호는 이 파일 안에서만 유효합니다. 같은 이름으로 선언해도 소속이 다르면 다른 자료형입니다.</p>
+<details><summary>실제 판독 결과</summary><pre id="raw"></pre></details>
+</article>
+<article id="ai" hidden>
+<h2>어떤 정보를 줄 때 더 잘 찾았나요?</h2>
+<p>두 모델이 16문항에 각각 두 번씩 답했습니다. 세 방식 모두 잘못된 형식이나 자료형 번호에는 한 번 더 기회를 줬습니다. 조건과 위치가 모두 맞아야 정답입니다.</p>
+<div class="fields"><label>모델<select id="model"><option value="both">두 모델 합계</option></select></label><label>정답 한 건당 비용<select id="measure"><option value="model">실제 모델이 센 토큰</option><option value="o200k_base">전체 기록 · o200k_base</option><option value="cl100k_base">전체 기록 · cl100k_base</option><option value="qwen">전체 기록 · Qwen</option></select></label></div>
+<div class="scores" id="scores"></div>
+<p class="muted">전체 표와 번호 입력은 같은 시험에서 순서를 섞었습니다. 조합 선택은 그 결과를 본 뒤 같은 문항으로 추가 시험했습니다. 전체 기록에는 모델에 보내지 않은 도구 입출력까지 포함됩니다.</p>
+<label>문항<select id="case"></select></label>
+<div class="fields"><label>방식<select id="arm"></select></label><label>반복<select id="round"></select></label></div>
+<div class="note"><b id="verdict"></b><p id="answer"></p><p id="reason"></p></div>
+<details><summary>모델이 실제로 쓴 답과 도구 결과</summary><pre id="reply"></pre></details>
+</article>
+<footer>로컬 검증 파일의 기록만 사용합니다. 인터넷에 접속하거나 원문을 바꾸지 않습니다. Windows 개발판 먼저읽기.txt 11번에서 실행 예제를 확인할 수 있습니다.</footer>
+</main><script>
+const data=__DATA__,el=id=>document.getElementById(id),txt=(id,s)=>el(id).textContent=s,
+str=v=>JSON.stringify(v,null,2),num=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:2}),opt=(id,label,v)=>el(id).add(new Option(label,v));
+function button(id,label,act){const b=document.createElement('button');b.textContent=label;b.onclick=act;el(id).append(b)}
+function tab(ai){el('types').hidden=ai;el('ai').hidden=!ai;el('a').setAttribute('aria-pressed',!ai);el('b').setAttribute('aria-pressed',ai)}
+el('a').onclick=()=>tab(false);el('b').onclick=()=>tab(true);
+let table,path;
+function openType(t,history){
+ path=history.slice(-10);el('kind').value=t;
+ el('crumb').replaceChildren();path.forEach((k,i)=>button('crumb',table.rows[k].label,()=>openType(k,path.slice(0,i+1))));
+ const item=table.rows[t];txt('title',item.label);txt('where',table.name+'  /  자료형 '+t+'번');
+ txt('describe',item.explain);txt('raw',str(item.raw));txt('detail',item.detail);
+ el('edges').replaceChildren();for(const [what,to]of item.links)button('edges',what+'  →  '+table.rows[to].label,()=>openType(to,[...path,to]));
+}
+function openFile(){table=data.files[el('file').selectedIndex];el('kind').replaceChildren();
+ for(const [k,x]of Object.entries(table.rows))opt('kind',k+'  ·  '+x.label,k);
+ openType(table.first,[table.first])}
+data.files.forEach((e,i)=>opt('file',e.name,i));el('file').onchange=openFile;el('kind').onchange=e=>openType(+e.target.value,[+e.target.value]);openFile();
+const modes={operands:'전체 표',index:'번호 입력',shapes:'조합 선택'},outcomes={found:'정확한 위치',hold:'정확한 보류',invalid:'조건을 확정하지 못함',wrongQuery:'다른 조건으로 조회함',wrong:'다른 위치를 선택함'};
+function costs(){
+ el('scores').replaceChildren();
+ for(const [k,name]of Object.entries(modes)){
+  const r=data.totals[k][el('model').value],v=el('measure').value;
+  const total=v==='model'?r.modelTokens:r.transport[v];
+  const box=document.createElement('div');box.className='box';
+  box.innerHTML='<h3>'+name+'</h3><div class="score">'+r.correct+' / '+r.tasks+'</div><div class="bar"><div style="width:'+100*r.correct/r.tasks+'%"></div></div><b>'+(total.perCorrect===null?'계산 불가':num(total.perCorrect)+' 토큰')+'</b><br><span class="muted">찾음 '+r.found+' · 보류 '+r.hold+' · 재시도 '+r.retries+'</span>';
+  el('scores').append(box)
+ }
+}
+function response(){
+ const [model,seed]=JSON.parse(el('round').value);const i=el('case').selectedIndex;
+ const r=data.rows.find(x=>x.index===i&&x.arm===el('arm').value&&x.model===model&&x.seed===seed);
+ txt('verdict',outcomes[r.outcome]+' · '+r.modelTokens.toLocaleString('ko-KR')+' 토큰');
+ txt('answer','요청한 조건은 '+data.cases[i].gold);
+ txt('reason','도구가 받은 조건은 '+r.readable);txt('reply',str({모델답:r.answers,결과:r.returned}))}
+function rounds(){el('round').replaceChildren();for(const [k,v]of Object.entries(data.models))if(el('model').value==='both'||el('model').value===k)data.seeds.forEach((s,i)=>opt('round',v+' · '+(i+1)+'회차',JSON.stringify([k,s])));costs();response()}
+Object.entries(data.models).forEach(([k,v])=>opt('model',v,k));data.cases.forEach((e,i)=>opt('case',(i+1)+'. '+e.q,i));Object.entries(modes).forEach(([k,v])=>opt('arm',v,k));el('arm').value='shapes';
+el('measure').onchange=costs;el('model').onchange=rounds;for(const k of ['case','arm','round'])el(k).onchange=response;rounds();
+</script></html>

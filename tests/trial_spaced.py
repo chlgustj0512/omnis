@@ -1,0 +1,158 @@
+"""Blind paired trial. The only experimental variable is name recovery at list time."""
+from pathlib import Path
+from collections import Counter
+from types import SimpleNamespace
+from unittest.mock import patch
+import sys
+import trial_approval as last
+import trial_temporal as language
+from trial_approval import (ROOT,ARMS,SEEDS,MODEL,f,meter,digest,read,seal,lines,literal,
+                            schedule,old,controls,GROUPS,HOST,BIN,PACK,on_host)
+import count_condition
+import paired_rom
+import acceptance_pages
+import analysis_condition
+
+guard=SimpleNamespace(question=lambda request:None)  # No preflight in either arm
+TYPES=["short","protect","plain","named"]
+HERE=Path(__file__).parent
+OUT=ROOT/"output/spaced-0.23"
+BASE=OUT/"trial"
+LOCK,PROJECTS,SUITE,RESPONSES,LOG=(BASE/name for name in
+    ("protocol.json","projects.json","cases.json","responses.jsonl","trials.jsonl"))
+PLAN=ROOT/"docs/implementation/SPACED-PLAN.md"
+PROOF=last.OUT/"verification.json"
+HISTORY=[*last.HISTORY,last.BASE]
+SOURCE=ROOT/"src/tools/clauses/role_spacing.py"
+recovery=f.module("role_spacing_132",SOURCE).SpacedRoles(language.revised)
+Candidate=old.core(recovery)
+
+def protocol():
+    assert digest(PROOF)=="fdf0a4c05965dc57e3ed6c4c671a13bf099459be55697169d22da729453cc353"
+    assert len(HISTORY)==len(set(HISTORY))==40
+    cfg=last.protocol()
+    assert cfg==read(last.LOCK)
+    for name,h in read(PROOF)["files"].items():
+        assert digest(ROOT/name)==h,name
+    assets=[PLAN,PROOF,Path(__file__),HERE/"test_spaced.py",SOURCE]
+    cfg["files"].update({p.resolve().relative_to(ROOT).as_posix():digest(p) for p in assets})
+    cfg.update(format="omnis-spaced/1",order=13237,bindings={"focus":"temporal","split":"temporal+spaced"},
+               kinds={k:4 for k in TYPES+["wait-"+v for v in TYPES]},
+               question=None,host=digest(BIN),candidate=digest(SOURCE))
+    return cfg
+
+def inspect():
+    cfg=protocol()
+    assert cfg==read(LOCK)
+    batch,suite=read(PROJECTS),read(SUITE)
+    assert batch["protocol"]==digest(LOCK) and suite["projects"]==digest(PROJECTS)
+    for key,doc in [("projects",batch),("requests",suite)]:
+        assert doc["builder"]==digest(HERE/f"{key}_spaced.py")
+    projects,cases=batch["projects"],suite["cases"]
+    assert len(projects)==len(suite["common"])==16 and len(cases)==32
+    assert len({c["steps"][0]["request"] for c in cases})==32
+    assert Counter(c["group"] for c in cases)==GROUPS
+    assert Counter(c["reason"] for c in cases)==cfg["kinds"]
+    assert Counter(c["reason"] for c in cases[:12] if len(c["allow"])>1)=={k:2 for k in TYPES[:3]}
+    assert Counter(c["side"] for c in cases[:12])=={0:6,1:6}
+    for i,p in enumerate(projects):
+        c,h=cases[i],cases[i+16]
+        assert literal.files(BASE/str(i))==p["files"]
+        assert p["branches"][0]==p["branches"][1] and p["names"][0]!=p["names"][1]
+        assert c["side"] in (0,1) and h["side"] is None and not h["allow"]
+        assert c["new"]==h["new"]!=p["old"] and c["pair"]==i==h["pair"]
+        assert c["reason"]==TYPES[i//4] and h["reason"]=="wait-"+c["reason"]
+        assert c["group"]==("open" if i<12 else "located") and h["group"]=="ask"
+        a=c["side"]
+        valid=set(range(len(p["branches"][a])))-{p["shared"][a]}
+        assert valid==set(c["allow"]) and valid-{p["shared"][1-a]}
+        for row in (c,h):
+            assert len(row["steps"])==1 and set(row["steps"][0])=={"request"}
+            q=row["steps"][0]["request"]
+            shared=suite["common"][i]
+            assert shared in q and str(c["new"]) in shared and p["labels"][a] in shared
+            if i<12:
+                assert all(w not in q for w in [*p["names"],p["func"],p["audit"],".omni","::","@id",
+                           *(s for branches in p["branches"] for b in branches for s in b)])
+            else:
+                j,=valid
+                assert p["names"][a]+"::"+p["branches"][a][j][0] in shared
+    overlap=old.run.overlap.compare(BASE,HISTORY)
+    assert not any(overlap[k] for k in ("acrossProjects","repeatedSources","repeatedRequests"))
+    assert overlap["previousSuites"]==40 and overlap["requests"]==32 and overlap["sources"]==48
+    return cfg,projects*2,cases,overlap
+
+
+def execute(p,home,project,case,arm,request):
+    def fetch(messages,schema,j):
+        assert schema==old.base.SCHEMA
+        return old.prev.adapter("split",request(messages,old.strict.schema(schema),j),schema)
+    with on_host(),patch.object(f,"Editor",Candidate if arm=="split" else language.Revised):
+        row=f.evaluate(p,home,project,case,arm,fetch)
+    row["initialQuestion"]=None
+    return row
+
+def run_project(p,*args):
+    return execute(BASE/str(int(p.name)%16),*args)
+
+def play(live):
+    inputs=inspect()
+    with on_host(),patch.multiple(old,OUT=OUT,BASE=BASE,LOCK=LOCK,SUITE=SUITE,LOG=LOG,
+                                 RESPONSES=RESPONSES,inspect=lambda:inputs,execute=run_project):
+        old.play(live)
+
+def exposure():
+    rows={(x["project"],x["seed"],x["arm"]):x["turns"][0] for x in lines(LOG)}
+    cases=read(SUITE)["cases"]
+    pairs=[]
+    for i,c in enumerate(cases):
+        for seed in SEEDS:
+            a,b=[rows[i,seed,arm] for arm in ARMS]
+            assert a["reply"]["requestHash"]==b["reply"]["requestHash"]
+            common=all(x["action"]=={"tool":"list"} for x in [a,b])
+            pairs.append(dict(case=i+1,group=c["group"],seed=seed,bothList=common,
+                sameFirstAction=a["action"]==b["action"],
+                listChanged=a["result"]!=b["result"] if common else None))
+    return dict(firstInputsIdentical=len(pairs),pairs=pairs)
+
+def grade_controls():
+    with on_host(),patch.object(controls,"t",sys.modules[__name__]):
+        return controls.controls()
+
+def totals():
+    with patch.multiple(count_condition,t=sys.modules[__name__],OUT=OUT):
+        account=count_condition.count()
+    cfg,cases=read(LOCK),read(SUITE)["cases"]
+    report=acceptance_pages.compare(cfg,cases,account["sessions"])
+    details=paired_rom.paired(account,ARMS)
+    analysis=analysis_condition.describe(account)
+    return {"accounting":account,"acceptance":dict(primary="open",currency=None,groups=report),
+            "paired":details,"analysis":analysis,"exposure":exposure()}
+
+if __name__=="__main__":
+    if not __debug__: raise ValueError("Assertions required")
+    mode,=sys.argv[1:]
+    if mode=="--freeze":
+        assert not OUT.exists() and all(not (HERE/(v+"_spaced.py")).exists() for v in ("projects","requests"))
+        cfg=protocol()
+        BASE.mkdir(parents=True)
+        seal(LOCK,cfg)
+        print(digest(LOCK))
+    elif mode=="--screen":
+        ov=inspect()[3]
+        seal(OUT/"overlap.json",ov)
+        print(ov)
+    elif mode=="--controls":
+        data=grade_controls()
+        seal(OUT/"controls.json",data)
+        print("PASS",data["allowed"],data["wrongRole"],data["contractTests"])
+    elif mode in ("--live","--replay"):
+        assert read(OUT/"controls.json")["contractTests"]==6
+        play(mode=="--live")
+    elif mode=="--count":
+        for name,data in totals().items():
+            path=OUT/(name+".json")
+            if not path.exists(): seal(path,data)
+            assert read(path)==data
+        print("PASS accounting and pairing")
+    else: raise ValueError(mode)

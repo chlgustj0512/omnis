@@ -1,0 +1,155 @@
+575 함수 경계읽기 모듈:글자분석
+575-1 입력 state 종류:식상태
+575-2 입력 tokens 종류:목록<낱말>
+575-3 입력 t 종류:낱말
+575-4 입력 op 종류:글자
+575-5 출력 결과<식상태,낱말오류>
+575-6 변수 s 종류:식상태 값:state
+575-7 조건 값:s.current!=0
+575-7-1 참일때
+575-7-1-1 바꾸기 대상:s 값:전파(식접기(state:s,threshold:1,tokens:tokens))
+575-7-2 거짓일때
+575-8 상수 f 값:현재틀(s)
+575-9 변수 items 종류:목록<정수> 값:f.items
+575-10 조건 값:s.current=0
+575-10-1 참일때
+575-10-1-1 조건 값:s.pos!=f.mark+1 또는 (f.kind!="list" 그리고 f.kind!="call") 또는 op=","
+575-10-1-1-1 참일때
+575-10-1-1-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+575-10-1-1-2 거짓일때
+575-10-2 거짓일때
+575-10-2-1 바꾸기 대상:items 값:목록.추가(items,s.current)
+575-11 조건 값:op=","
+575-11-1 참일때
+575-11-1-1 조건 값:f.kind!="list" 그리고 f.kind!="call"
+575-11-1-1-1 참일때
+575-11-1-1-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+575-11-1-1-2 거짓일때
+575-11-1-2 반환 성공(틀추가(s:묶음.복사(s,depth:s.depth-1),f:묶음.복사(f,items:items),next:s.pos+1))
+575-11-2 거짓일때
+575-12 상수 round 값:f.kind="group" 또는 f.kind="call"
+575-13 상수 square 값:f.kind="index" 또는 f.kind="list"
+575-14 조건 값:(op=")" 그리고 아님 round) 또는 (op="]" 그리고 아님 square)
+575-14-1 참일때
+575-14-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+575-14-2 거짓일때
+575-15 상수 count 값:목록.길이(items)-1
+575-16 조건 값:f.op!=""
+575-16-1 참일때
+575-16-1-1 상수 family 값:식기호(식낱말(tokens:tokens,pos:f.first))
+575-16-1-2 상수 callee 값:현재식(묶음.복사(s,current:항목(data:items,index:1)))
+575-16-1-3 변수 form 종류:글자 값:내장인자형(family:family,member:f.op)
+575-16-1-4 조건 값:목록.길이(callee.children)>0
+575-16-1-4-1 참일때
+575-16-1-4-1-1 바꾸기 대상:form 값:형식인자형(family:family,member:f.op)
+575-16-1-4-2 거짓일때
+575-16-1-5 조건 값:아님 인자수맞음(form:form,count:count)
+575-16-1-5-1 참일때
+575-16-1-5-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+575-16-1-5-2 거짓일때
+575-16-2 거짓일때
+575-17 상수 node 값:식노드(kind:f.kind,op:f.op,first:f.first,last:s.pos,mark:f.mark,idToken:0,children:items)
+575-18 반환 성공(식추가(s:묶음.복사(s,top:f.outer,depth:s.depth-1),n:node,next:s.pos+1))
+
+576 함수 뒤읽기 모듈:글자분석
+576-1 입력 state 종류:식상태
+576-2 입력 tokens 종류:목록<낱말>
+576-3 입력 t 종류:낱말
+576-4 입력 op 종류:글자
+576-5 출력 결과<식상태,낱말오류>
+576-6 변수 s 종류:식상태 값:state
+576-7 상수 base 값:현재식(s)
+576-8 조건 값:op="."
+576-8-1 참일때
+576-8-1-1 상수 mark 값:s.pos+1
+576-8-1-2 조건 값:mark>목록.길이(tokens)
+576-8-1-2-1 참일때
+576-8-1-2-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+576-8-1-2-2 거짓일때
+576-8-1-3 상수 field 값:전파(식이름(tokens:tokens,first:mark,mark:mark,after:mark+1,kind:"member"))
+576-8-1-4 상수 saved 값:식추가(s:s,n:field,next:field.last+1)
+576-8-1-5 상수 node 값:식노드(kind:"field",op:"",first:base.first,last:field.last,mark:s.pos,idToken:0,children:[s.current,saved.current])
+576-8-1-6 반환 성공(식추가(s:saved,n:node,next:saved.pos))
+576-8-2 거짓일때
+576-9 조건 값:op="["
+576-9-1 참일때
+576-9-1-1 반환 성공(틀추가(s:s,f:식틀(kind:"index",op:"",level:0,first:base.first,mark:s.pos,outer:s.top,items:[s.current]),next:s.pos+1))
+576-9-2 거짓일때
+576-10 상수 prec 값:우선순위(op)
+576-11 조건 값:prec=0
+576-11-1 참일때
+576-11-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+576-11-2 거짓일때
+576-12 변수 threshold 종류:정수 값:prec
+576-13 조건 값:prec=70
+576-13-1 참일때
+576-13-1-1 바꾸기 대상:threshold 값:prec+1
+576-13-2 거짓일때
+576-14 바꾸기 대상:s 값:전파(식접기(state:s,threshold:threshold,tokens:tokens))
+576-15 상수 left 값:현재식(s)
+576-16 상수 f 값:식틀(kind:"binary",op:op,level:prec,first:left.first,mark:s.pos,outer:s.top,items:[s.current])
+576-17 반환 성공(틀추가(s:s,f:f,next:병기다음(tokens:tokens,pos:s.pos,op:op)))
+
+577 함수 식읽기 모듈:글자분석 범위:공개
+577-1 입력 tokens 종류:목록<낱말>
+577-2 입력 endToken 종류:낱말
+577-3 출력 결과<식트리,낱말오류>
+577-4 변수 s 종류:식상태 값:식상태(pos:1,current:0,top:0,nodes:[],frames:[],depth:0)
+577-5 반복 방식:동안 조건값:s.pos<=목록.길이(tokens)
+577-5-1 상수 t 값:식낱말(tokens:tokens,pos:s.pos)
+577-5-2 상수 op 값:식기호(t)
+577-5-3 조건 값:op="," 또는 op=")" 또는 op="]"
+577-5-3-1 참일때
+577-5-3-1-1 바꾸기 대상:s 값:전파(경계읽기(state:s,tokens:tokens,t:t,op:op))
+577-5-3-2 거짓일때
+577-5-3-2-1 조건 값:s.current=0
+577-5-3-2-1-1 참일때
+577-5-3-2-1-1-1 바꾸기 대상:s 값:전파(항읽기(s:s,tokens:tokens,t:t,op:op))
+577-5-3-2-1-2 거짓일때
+577-5-3-2-1-2-1 바꾸기 대상:s 값:전파(뒤읽기(state:s,tokens:tokens,t:t,op:op))
+577-6 조건 값:s.current=0
+577-6-1 참일때
+577-6-1-1 반환 실패(식오류(t:endToken,code:"E_SYNTAX"))
+577-6-2 거짓일때
+577-7 바꾸기 대상:s 값:전파(식접기(state:s,threshold:1,tokens:tokens))
+577-8 조건 값:s.top!=0
+577-8-1 참일때
+577-8-1-1 반환 실패(식오류(t:endToken,code:"E_SYNTAX"))
+577-8-2 거짓일때
+577-9 반환 성공(식트리(root:s.current,nodes:s.nodes,tokens:tokens))
+
+578 함수 식끝낱말 모듈:글자분석
+578-1 입력 state 종류:읽는중
+578-2 출력 낱말
+578-3 상수 end 값:state.offset+목록.길이(state.pending)
+578-4 반환 낱말(kind:"end",begin:end,end:end,line:state.nextLine,spelling:[])
+
+579 함수 식입력낱말 모듈:글자분석
+579-1 입력 state 종류:읽는중
+579-2 출력 결과<목록<낱말>,낱말오류>
+579-3 상수 parts 값:전파(나누기(bytes:state.pending,offset:state.offset,firstLine:state.firstLine))
+579-4 반환 낱말추가(tokens:state.tokens,parts:parts)
+
+580 함수 식완료 모듈:글자분석 범위:공개
+580-1 입력 state 종류:읽는중
+580-2 출력 결과<식트리,낱말오류>
+580-3 반환 식읽기(tokens:전파(식입력낱말(state)),endToken:식끝낱말(state))
+
+581 함수 주소표기인가 모듈:글자분석
+581-1 입력 tokens 종류:목록<낱말>
+581-2 입력 pos 종류:정수
+581-3 출력 판정
+581-4 상수 name 값:식낱말(tokens:tokens,pos:pos+1)
+581-5 반환 기호인가(tokens:tokens,i:pos,symbol:64) 그리고 name.kind="name" 그리고 name.spelling=[105,100] 그리고 기호인가(tokens:tokens,i:pos+2,symbol:58)
+
+582 함수 문장식완료 모듈:글자분석 범위:공개
+582-1 입력 state 종류:읽는중
+582-2 출력 결과<식트리,낱말오류>
+582-3 상수 tokens 값:전파(식입력낱말(state))
+582-4 상수 first 값:식낱말(tokens:tokens,pos:1)
+582-5 상수 kind 값:식기호(first)
+582-6 조건 값:kind!="return" 그리고 kind!="call" 그리고 kind!="match" 그리고 kind!="if" 그리고 kind!="const" 그리고 kind!="var" 그리고 kind!="set" 그리고 kind!="loop"
+582-6-1 참일때
+582-6-1-1 반환 실패(식오류(t:first,code:"E_EXPR_PROFILE"))
+582-6-2 거짓일때
+582-7 반환 자리식읽기(tokens:tokens,endToken:식끝낱말(state),kind:kind)

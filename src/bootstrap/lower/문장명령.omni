@@ -1,0 +1,118 @@
+1 묶음 동작 모듈:문장생성 범위:공개
+1-1 칸 op 종류:글자
+1-2 칸 args 종류:목록<정수>
+
+2 함수 명령 모듈:문장생성
+2-1 입력 word 종류:글자
+2-2 출력 동작
+2-3 반환 동작(op:word,args:[])
+
+3 함수 인수명령 모듈:문장생성
+3-1 입력 word 종류:글자
+3-2 입력 data 종류:목록<정수>
+3-3 출력 동작
+3-4 반환 동작(op:word,args:data)
+
+4 함수 조건명령 모듈:문장생성
+4-1 입력 arms 종류:목록<정수>
+4-2 출력 목록<동작>
+4-3 변수 no 종류:정수 값:0
+4-4 변수 yes 종류:정수 값:0
+4-5 변수 unknownArm 종류:정수 값:0
+4-6 반복 방식:각각 이름:arm 모음:arms
+4-6-1 조건 값:arm=1
+4-6-1-1 참일때
+4-6-1-1-1 바꾸기 대상:no 값:arm
+4-6-1-2 거짓일때
+4-6-1-2-1 조건 값:arm=2
+4-6-1-2-1-1 참일때
+4-6-1-2-1-1-1 바꾸기 대상:yes 값:arm
+4-6-1-2-1-2 거짓일때
+4-6-1-2-1-2-1 바꾸기 대상:unknownArm 값:arm
+4-7 변수 code 종류:목록<동작> 값:[명령("tick"),명령("expr"),인수명령(word:"branch",data:[no,yes,unknownArm])]
+4-8 반복 방식:각각 이름:arm 모음:arms
+4-8-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"mark",data:[arm]))
+4-8-2 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"arm.body",data:[arm]))
+4-8-3 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"jump",data:[0]))
+4-9 반환 목록.추가(code,인수명령(word:"mark",data:[0]))
+
+5 함수 반복명령 모듈:문장생성
+5-1 입력 form 종류:글자
+5-2 출력 목록<동작>
+5-3 변수 code 종류:목록<동작> 값:[명령("tick")]
+5-4 상수 counted 값:form="each" 또는 form="times"
+5-5 조건 값:counted
+5-5-1 참일때
+5-5-1-1 바꾸기 대상:code 값:목록.추가(code,명령("expr"))
+5-5-1-2 바꾸기 대상:code 값:목록.추가(code,명령("iter.init"))
+5-5-2 거짓일때
+5-6 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"mark",data:[1]))
+5-7 바꾸기 대상:code 값:목록.추가(code,명령("tick"))
+5-8 조건 값:counted
+5-8-1 참일때
+5-8-1-1 조건 값:form="each"
+5-8-1-1-1 참일때
+5-8-1-1-1-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"iter.bind",data:[0]))
+5-8-1-1-2 거짓일때
+5-8-1-1-2-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"iter.next",data:[0]))
+5-8-2 거짓일때
+5-8-2-1 조건 값:form="while"
+5-8-2-1-1 참일때
+5-8-2-1-1-1 바꾸기 대상:code 값:목록.추가(code,명령("expr"))
+5-8-2-1-1-2 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"branch",data:[0,2,0]))
+5-8-2-1-1-3 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"mark",data:[2]))
+5-8-2-1-2 거짓일때
+5-9 바꾸기 대상:code 값:목록.추가(code,명령("body"))
+5-10 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"jump",data:[1]))
+5-11 반환 목록.추가(code,인수명령(word:"mark",data:[0]))
+
+6 함수 대조명령 모듈:문장생성
+6-1 입력 tree 종류:목록<정수>
+6-2 출력 목록<동작>
+6-3 변수 code 종류:목록<동작> 값:[명령("tick"),명령("expr")]
+6-4 변수 pos 종류:정수 값:0
+6-5 반복 방식:각각 이름:rightChild 모음:tree
+6-5-1 바꾸기 대상:pos 값:pos+1
+6-5-2 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"mark",data:[pos]))
+6-5-3 조건 값:rightChild>0
+6-5-3-1 참일때
+6-5-3-1-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"tag.branch",data:[pos,pos+1,rightChild]))
+6-5-3-2 거짓일때
+6-5-3-2-1 조건 값:rightChild<0
+6-5-3-2-1-1 참일때
+6-5-3-2-1-1-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"case.store",data:[pos]))
+6-5-3-2-1-2 거짓일때
+6-5-3-2-1-2-1 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"case.drop",data:[pos]))
+6-5-3-2-2 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"case.body",data:[pos]))
+6-5-3-2-3 바꾸기 대상:code 값:목록.추가(code,인수명령(word:"jump",data:[0]))
+6-6 반환 목록.추가(code,인수명령(word:"mark",data:[0]))
+
+7 함수 생성 모듈:문장생성 범위:공개
+7-1 입력 form 종류:글자
+7-2 입력 shape 종류:목록<정수>
+7-3 출력 결과<목록<동작>,글자>
+7-4 조건 값:form="store" 또는 form="drop" 또는 form="return"
+7-4-1 참일때
+7-4-1-1 반환 성공([명령("tick"),명령("expr"),명령(form)])
+7-4-2 거짓일때
+7-5 조건 값:form="if"
+7-5-1 참일때
+7-5-1-1 반환 성공(조건명령(shape))
+7-5-2 거짓일때
+7-6 조건 값:form="match"
+7-6-1 참일때
+7-6-1-1 반환 성공(대조명령(shape))
+7-6-2 거짓일때
+7-7 조건 값:form="each" 또는 form="times" 또는 form="while" 또는 form="forever"
+7-7-1 참일때
+7-7-1-1 반환 성공(반복명령(form))
+7-7-2 거짓일때
+7-8 조건 값:form="break" 또는 form="continue"
+7-8-1 참일때
+7-8-1-1 조건 값:form="break"
+7-8-1-1-1 참일때
+7-8-1-1-1-1 반환 성공([명령("tick"),인수명령(word:"outer.jump",data:[0])])
+7-8-1-1-2 거짓일때
+7-8-1-1-2-1 반환 성공([명령("tick"),인수명령(word:"outer.jump",data:[1])])
+7-8-2 거짓일때
+7-9 반환 실패("E_LOWER_PROFILE")

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>옴니스 · AI 편집 실험</title>
+<style>
+:root{--ink:#17283a;--muted:#516172;--line:#d8e0e5;--blue:#264d88;--teal:#006a60;--paper:#f4f6f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:#152c43;color:white}header>div,main{max-width:1010px;margin:auto;padding:25px 28px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1.5px;margin:9px 0}
+header p{color:#d8e5f1}header small{letter-spacing:2px;color:#9be6d9;font-weight:bold}
+nav,.tabs,.switch{display:flex;flex-wrap:wrap;gap:6px}nav{margin-top:20px}button{background:white;color:inherit;font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:8px 14px;border:1px solid var(--line);border-radius:7px}
+button:hover{border-color:#148476}button:focus-visible{outline:3px solid #de9c30;outline-offset:1px}
+nav button{background:transparent;border-color:#7290a8}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+nav button[aria-pressed=true]{background:#b7f3df;color:#153842;border-color:#b7f3df}
+section{background:white;border:1px solid var(--line);border-radius:13px;margin:14px 0;padding:22px}
+.dual{display:grid;grid-template-columns:1fr 1fr;gap:14px}article{border:1px solid var(--line);padding:17px 20px;border-radius:11px;background:white;border-top:4px solid var(--blue);min-width:0}
+article+article{border-top-color:var(--teal)}article h3{font-size:16px;color:var(--blue)}article+article h3{color:var(--teal)}
+#cards{margin-top:16px}strong{font-size:32px;letter-spacing:-.8px;margin-right:12px}
+h2{font-size:19px;letter-spacing:-.5px}article p,.note,footer{font-size:14px;color:var(--muted)}
+.track{height:9px;background:#e7edf2;border-radius:4px;margin:9px 0 12px;overflow:hidden}
+.fill{background:var(--blue);height:100%}article+article .fill{background:var(--teal)}
+.row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:15px;font-variant-numeric:tabular-nums}
+td,th{text-align:right;width:31%;padding:8px 3px;border-bottom:1px solid #e5eaee}
+th:first-child{text-align:left;width:38%}td:last-child{color:var(--teal);font-weight:700}
+#list{display:flex;gap:5px;flex-wrap:wrap;margin:14px 0}#list button{min-width:40px;padding:7px 8px}
+#request{font-size:19px;font-weight:bold}#details{margin-top:17px}#details h3{margin-bottom:9px}
+#details b{display:block;margin-bottom:5px}#details p{margin-top:6px}
+#goal{font-size:14px;color:var(--muted);margin-top:7px}
+#why{margin-top:14px;color:#1b4c55;background:#e2f3ef;padding:12px 14px;border-radius:8px;font-size:15px}
+footer{padding:5px 0 28px}
+@media(max-width:650px){header>div,main{padding:16px 13px}.dual{gap:8px}article,section{padding:13px 11px}#details{grid-template-columns:1fr}
+strong{font-size:25px;margin-right:7px}.note,article p,footer{font-size:13px}button{padding:7px 9px;font-size:13px}table{font-size:13px}h2{font-size:17px}article h3{font-size:14px}#cards span{font-size:13px}#request{font-size:17px}#why{font-size:14px}}
+</style></head>
+<body>
+<header><div><small>OMNIS &nbsp; / &nbsp; AI 편집 실험</small>
+<h1>부탁한 변경을 끝냈을까?</h1>
+<p>원하는 동작, 유지할 동작, 바꿔도 되는 범위를 모두 검사했습니다.</p>
+<nav aria-label="독립 실험 선택"><button id="study0">109 · 사용처 이름 인식</button><button id="study1">108 · 해석이 다를 때 재확인</button></nav>
+</div></header>
+<main>
+<div class="tabs" aria-label="요청의 종류"><button id="single">위치 미지정</button><button id="located">위치 지정</button><button id="ask">질문 필요</button></div>
+<div id="cards" class="dual" aria-live="polite"></div>
+<p id="why"></p>
+<section>
+<div class="row"><h2>얼마나 들었나</h2><div class="switch"><button id="unit">정확한 완료 한 건당</button><button id="total">전체 합계</button></div></div>
+<table id="cost"></table>
+<p id="budget" class="note"></p>
+</section>
+<section>
+<h2>요청 하나씩 확인하기</h2>
+<div id="list" aria-label="요청 번호"></div>
+<p id="request"></p><p id="goal"></p>
+<div id="details" class="dual"></div>
+</section>
+<footer>Qwen 2.5 Coder 7B · 로컬 실행 · 요청별 독립 대화 · 최대 3응답 · 재선택 1회까지<br>
+🔴 T3 [AI 생성] 새 합성 과제를 사용했습니다. 비용은 실행 기록에서 읽었으며 실제 금액은 확인할 수 없습니다. 두 실험의 과제와 비교 조건이 달라 합산하지 않습니다.</footer>
+</main>
+<script>
+const data=__PAYLOAD__;
+const el=id=>document.getElementById(id), html=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+let idx=0,group='single',totals=false,items,stats,names;
+const num=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:2});
+const sec=n=>(n/1000).toFixed(2)+'초';
+function select(id,x){el(id).setAttribute('aria-pressed',String(x))}
+function view(n,g){
+ idx=n;group=g;
+ [0,1].forEach(i=>select('study'+i,i===idx));
+ ['single','located','ask'].forEach(k=>select(k,k===g));
+ const study=data[n],ask=g==='ask';
+ items=study.tasks.filter(t=>t.group===g);
+ stats=study.arms.map(a=>study.groups[g][a]);
+ names=n===0?['기존 이름 인식','짧은 이름 허용']:['이름만 재확인','계산 예시 추가'];
+ el('cards').innerHTML=stats.map((s,i)=>{
+ const v=ask?s.asked:s.success;
+ return '<article><h3>'+names[i]+'</h3><strong id="'+study.arms[i]+'">'+v+' / '+s.tasks+'</strong><span>'+num(100*v/s.tasks)+'%</span><div class="track"><div class="fill" style="width:'+(100*v/s.tasks)+'%"></div></div><p>'+(ask?'적절한 질문':'정확한 변경')+' · 잘못 저장 '+s.wrong+'건</p><p>재선택 '+s.totals.retries+'회'+(ask?'':' · 이 중 완료 '+s.recovered+'건')+'</p></article>'
+ }).join('');
+ el('why').textContent=ask?'어느 사용처인지, 어떤 기준인지 등 빠진 정보를 제대로 물었는지 확인합니다. 변경 완료 수에는 포함하지 않습니다.':
+ g==='located'?'사용자가 직접 위치를 지정한 요청입니다. 스스로 위치를 찾는 과제와 분리했습니다.':
+ n===0?'새 요청 8건 중 6건은 ‘견적’으로 끝나는 사용처를 짧게 불렀고, 2건은 기존 방식이 아는 표현을 썼습니다. 이 결과는 이름 인식에 집중한 표본입니다.':
+ '두 방식 모두 편집기가 사용처를 다시 물었습니다. 계산 기준을 재확인할 기회가 없어 추가 설명의 효과는 확인할 수 없습니다.';
+ el('unit').hidden=ask; cost(ask||stats.every(s=>!s.perSuccess));
+ el('list').replaceChildren();
+ items.forEach((t,j)=>{const b=document.createElement('button');b.dataset.id=t.id;b.textContent=String(t.id).padStart(2,'0');b.onclick=()=>detail(j);el('list').append(b)});
+ detail(0)
+}
+function cost(total){
+ totals=total;select('unit',!total);select('total',total);
+ const fields=[['모델 입력 토큰','inputTokens'],['모델 출력 토큰','outputTokens'],['모델 호출','modelCalls'],['사용처·관계 조회','lookups'],['재선택','retries'],['실행기 호출','includingSetupCalls'],['걸린 시간','includingSetupMs']];
+ el('cost').innerHTML='<thead><tr><th>측정 항목</th>'+names.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+fields.map(([label,k])=>'<tr'+(k==='includingSetupMs'?' id="duration"':'')+'><th>'+label+'</th>'+stats.map(s=>{const v=total?s.totals:s.perSuccess;return '<td>'+(v?(k==='includingSetupMs'?sec(v[k]):num(v[k])):'산출 불가')+'</td>'}).join('')+'</tr>').join('')+'</tbody>';
+ el('budget').textContent='등록, 조회, 오선택, 재시도, 빌드, 최종 검사까지 포함합니다. 모델 예열과 사후 재현은 별도입니다. '+(group==='ask'?'질문 과제는 전체 비용만 표시합니다.':stats.some(s=>!s.perSuccess)?'정확한 완료가 0건인 경우 성공당 비용은 산출 불가입니다.':'성공당 비용은 실패를 포함한 전체 비용을 정확한 완료 건수로 나눈 값입니다.')
+}
+function detail(j){
+ const t=items[j];
+ [...el('list').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(j===i)));
+ el('request').textContent=t.text;el('goal').textContent='채점 기준 · '+t.expected+'  (모델에 미리 제공하지 않음)';
+ el('details').innerHTML=t.pair.map((r,i)=>{
+ const reason={'ask-target':'사용처를 다시 물음','ask-basis':'계산 기준을 다시 물음',disagreement:'두 해석이 달라 중단',conflict:'근거가 충돌해 중단'};
+ const result=r.ok?'완료 · 실행 결과 '+r.checks+'개와 범위 확인':r.saved?'실패 · 잘못 저장':(r.asked?'적절한 질문 · ':'실패 · ')+(reason[r.reason]||r.reason||'보류');
+ const ex=r.notice?.['계산 예시'];
+ return '<article><h3>'+names[i]+'</h3><b>'+html(result)+'</b><p>첫 선택 · '+html(r.first)+'</p>'+(r.notice?'<p>재선택 · '+html(r.last)+'</p>':'')+(ex?'<p class="example">'+html(JSON.stringify(ex))+'</p>':'')+'<p>입력 '+num(r.input)+' · 출력 '+num(r.output)+' 토큰<br>모델 '+r.models+'회 · 실행기 '+r.calls+'회 · '+sec(r.ms)+'</p></article>'
+ }).join('')
+}
+[0,1].forEach(n=>el('study'+n).onclick=()=>view(n,'single'));
+['single','located','ask'].forEach(k=>el(k).onclick=()=>view(idx,k));
+el('unit').onclick=()=>cost(false);el('total').onclick=()=>cost(true);
+view(0,'single');
+</script></body></html>

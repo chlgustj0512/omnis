@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 112 · 어떤 말이 수정의 근거가 됐을까?</title>
+<style>
+:root{--ink:#142d35;--navy:#203e52;--mint:#086655;--sub:#4b616b;--paper:#f3f6f5;--line:#d3dfde;--warm:#974516}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.62 "Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+header{background:#122f39;color:white}
+main,header>div{max-width:1000px;margin:auto;padding:26px 30px}
+header small{font-weight:bold;letter-spacing:2px;color:#9ae8d3}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1.3px;margin:7px 0}
+header p{color:#d7e5e6}
+h2{font-size:21px;letter-spacing:-.7px}
+h3{font-size:16px}
+nav,.row,.switch,#list{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+button{cursor:pointer;border:1px solid #b4c6c6;border-radius:8px;background:white;color:var(--ink);font:inherit;font-weight:bold;font-size:14px;padding:8px 13px}
+button:hover{border-color:var(--mint)}
+button:focus-visible{outline:3px solid #cc7b16;outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+.row{justify-content:space-between}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:16px 0}
+article,section{background:white;border:1px solid var(--line);border-radius:14px;padding:19px 22px}
+article{border-top:4px solid var(--navy)}
+article+article{border-top-color:var(--mint)}
+article h3{color:var(--navy)}
+article+article h3{color:var(--mint)}
+strong{font-size:32px;letter-spacing:-1px;margin-right:10px}
+article p,.hint,footer{color:var(--sub);font-size:14px}
+article p{margin-top:6px}
+.rail{height:8px;background:#e2ebea;border-radius:5px;overflow:hidden;margin:6px 0 12px}
+.rail div{height:100%;background:var(--navy)}
+article+article .rail div{background:var(--mint)}
+#verdict{margin:12px 0 18px;background:#e0efeb;border-radius:9px;padding:14px 17px;color:#144c41}
+section{margin-top:16px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:15px}
+th,td{text-align:right;width:30%;padding:8px 4px;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left;width:40%}
+td:last-child{color:var(--mint);font-weight:bold}
+#time{background:#eef8f5}
+#list{margin:12px 0}
+#list button{min-width:45px;padding:7px 9px}
+#list button[data-gain=true]:not([aria-pressed=true]){border-color:#64a99a;background:#e0f3ec;color:#06493f}
+#request{font-size:19px;font-weight:bold;margin:12px 0 5px}
+#detail{margin-bottom:0}
+#detail article{background:#f7faf9;padding:14px 16px}
+#detail b{display:block;margin:7px 0}
+.ok{color:var(--mint)}.stop{color:var(--warm)}
+footer{padding:18px 0 24px}
+@media(max-width:670px){main,header>div{padding:17px 12px}section,article{padding:13px 10px}.pair{gap:7px}
+#detail{grid-template-columns:1fr}button{padding:7px 8px;font-size:13px}body,h3{font-size:14px}table,article p,.hint,footer{font-size:13px}strong{font-size:25px;margin-right:6px}h2,#request{font-size:17px}}
+mark{color:#075441;background:#d5f3e8;border-bottom:2px solid #117159;border-radius:3px;padding:0 2px}
+details{font-size:14px;margin:10px 0}summary{cursor:pointer;font-weight:bold;color:#28546a}code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;background:white;padding:9px;border-radius:6px;margin-top:6px}
+</style>
+</head>
+<body>
+<header><div>
+<small>OMNIS　/　AI 편집 112</small>
+<h1>어떤 말이 수정의 근거가 됐을까?</h1>
+<p>계산 기준이 엇갈릴 때 이름을 다시 고르거나, 원문에서 수량을 직접 짚게 했습니다.</p>
+</div></header>
+<main>
+<nav aria-label="요청 종류"><button id="single">위치 미지정</button><button id="located">위치 지정</button><button id="ask">질문 필요</button></nav>
+<div id="cards" class="pair" aria-live="polite"></div>
+<p id="verdict"></p>
+<section>
+<div class="row"><h2>얼마나 들었나</h2><div class="switch"><button id="per">성공 한 건당</button><button id="total">전체 합계</button></div></div>
+<table id="cost"></table>
+<p class="hint" id="share"></p>
+</section>
+<section>
+<h2>요청 하나씩 따라가기</h2>
+<p class="hint" id="legend"></p>
+<div id="list" aria-label="시험 요청 번호"></div>
+<div aria-live="polite">
+<p id="request"></p><p id="answer" class="hint"></p><p id="scope" class="hint"></p>
+<div class="pair" id="detail"></div></div>
+</section>
+<footer>로컬 Qwen 2.5 Coder 7B · 최대 3응답 · 다시 고르기 1회 · 사본 1개<br>
+🔴 T3 [AI 생성] 합성 프로젝트와 요청 16건의 실행 기록입니다. 실제 지불 금액은 확인할 수 없습니다. 다른 프로그램과 사용자의 결과를 예측하지 않습니다.</footer>
+</main>
+<script>
+const data=__PAYLOAD__;
+const $=id=>document.getElementById(id);
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const num=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:2});
+const seconds=n=>(n/1000).toFixed(2)+'초';
+const names=['이름 재선택','원문 인용'];
+const press=(id,flag)=>$(id).setAttribute('aria-pressed',String(flag));
+const groups=['single','located','ask'];
+let items,rows,question;
+function show(g){
+ groups.forEach(k=>press(k,k===g));question=g==='ask';
+ items=data.tasks.filter(t=>t.group===g);
+ rows=data.arms.map(a=>data.groups[g][a]);
+ $('cards').innerHTML=rows.map((r,i)=>{
+   const n=question?r.asked:r.success,p=100*n/r.tasks;
+   return '<article><h3>'+names[i]+'</h3><strong id="'+data.arms[i]+'">'+n+' / '+r.tasks+'</strong>'+num(p)+'%<div class="rail"><div style="width:'+p+'%"></div></div><p>'+(question?'필요한 질문':'정확한 변경')+' · 잘못 저장 '+r.wrong+'건</p><p>재선택 '+r.totals.retries+'회'+(question?'':' · 이 중 완료 '+r.recovered+'건')+'</p></article>'
+ }).join('');
+ let counts=[0,0,0,0];items.forEach(t=>counts[2*Number(t.pair[0].ok)+Number(t.pair[1].ok)]++);
+ $('verdict').textContent=question?'사용처나 계산 기준이 빠진 요청입니다. 빠진 정보에 맞는 질문을 해야 통과합니다. 이 점수는 변경 완료율에 합치지 않습니다.':
+ (g==='located'?'사용자가 위치를 지정한 별도 집단입니다. ':'모델에게 수정 위치를 알려 주지 않았습니다. ')+'두 방식 모두 완료 '+counts[3]+'건, 인용만 완료 '+counts[1]+'건, 이름만 완료 '+counts[2]+'건, 둘 다 실패 '+counts[0]+'건입니다.';
+ $('per').hidden=question;cost(question);
+ $('legend').textContent=question?'질문이 적절했는지 번호를 눌러 확인하세요.':'번호를 눌러 두 방식을 비교하세요. 연녹색 번호는 원문 인용만 성공한 요청입니다. 밑줄은 검사를 통과한 실제 인용입니다.';
+ $('list').replaceChildren();
+ items.forEach((t,i)=>{
+    const b=document.createElement('button');b.id='case'+t.id;b.dataset.gain=String(!t.pair[0].ok&&t.pair[1].ok);
+    b.textContent=String(t.id).padStart(2,'0');b.onclick=()=>detail(i);$('list').append(b)
+ });
+ const j=items.findIndex(t=>!t.pair[0].ok&&t.pair[1].ok);detail(Math.max(0,j))
+}
+function cost(total){
+ press('per',!total);press('total',total);
+ const fields=[['모델 입력 토큰','inputTokens'],['모델 출력 토큰','outputTokens'],['모델 호출','modelCalls'],['실행기 호출','includingSetupCalls'],['그중 목록 조회','lookups'],['수량 판독','extra'],['인용 검사','proof'],['요청 본문 바이트','bytes'],['다시 고르기','retries'],['걸린 시간','includingSetupMs']];
+ $('cost').innerHTML='<thead><tr><th>측정 항목</th>'+names.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+fields.map(([name,k])=>'<tr id="'+(k==='includingSetupMs'?'time':k)+'"><th>'+name+'</th>'+rows.map((r,i)=>{
+ if(!total&&!r.success)return '<td>산출 불가</td>';
+ const v=k==='extra'?items.reduce((a,t)=>a+t.pair[i].reads.length,0):k==='proof'?items.filter(t=>t.pair[i].quote?.answer).length:k==='bytes'?items.reduce((a,t)=>a+t.pair[i].bytes,0):r.totals[k],x=v/(total?1:r.success);
+ return '<td>'+(k==='includingSetupMs'?seconds(x):num(x))+'</td>'
+ }).join('')+'</tr>').join('')+'</tbody>';
+ $('share').textContent=(question?'질문 과제는 전체 비용만 표시합니다.':'등록부터 최종 검사까지 실패한 요청에 든 비용도 더하고, 정확히 완료한 수로 나눕니다. '+
+ '실패에 쓴 시간은 이름 '+seconds(rows[0].failureMs)+', 인용 '+seconds(rows[1].failureMs)+'입니다. ')+
+ '목록 조회, 수량 판독과 인용 검사는 실행기 호출에 포함됩니다. 요청 본문은 모델에 보낸 데이터의 크기입니다. 공용 모델 예열 '+seconds(data.warm)+'와 사후 재현은 별도입니다.'
+}
+function detail(j){
+ const t=items[j];items.forEach((x,k)=>press('case'+x.id,k===j));
+ const req=$('request');req.replaceChildren();let pos=0;
+ for(const [a,b] of t.pair[1].marks||[]){
+   req.append(t.text.slice(pos,a));const m=document.createElement("mark");m.textContent=t.text.slice(a,b);
+   req.append(m);pos=b
+ }
+ req.append(t.text.slice(pos));$('answer').textContent='채점 기준 · '+t.expected+' (정답은 미리 주지 않음)';
+ $('scope').textContent=question?'':'수정 허용 · '+t.target+'의 '+t.allowed.join('번 또는 ')+'번 숫자. '+t.other+'에도 같은 값이 있지만 바꾸면 안 됩니다.';
+ $('detail').innerHTML=t.pair.map((p,i)=>{
+   const reasons={'ask-target':'사용처를 다시 물음','ask-basis':'계산 기준을 다시 물음',shape:p.quote?.status==='mismatch'?'인용과 적용 관계가 일치하지 않음':'응답 근거를 확인하지 못함',disagreement:'모델과 판독기가 다른 기준을 선택',conflict:'근거가 서로 다름'};
+   const ok=question?p.asked:p.ok, outcome=ok?(question?'적절한 질문':'완료 · 동작 '+p.checks+'개와 범위 확인'):p.saved?'실패 · 잘못된 저장':'실패 · '+(reasons[p.reason]||p.reason||'보류');
+   const rule=['미확정','한 번만','첫째 수량','둘째 수량','두 수량의 곱','두 수량의 곱과 한쪽 단서 일치'];
+
+   return '<article><h3>'+names[i]+'</h3><b class="'+(ok?'ok':'stop')+'">'+safe(outcome)+'</b>'+(p.change?'<p class="change">'+safe(p.change.name)+' · '+p.change.pos+'번 숫자 · '+safe(p.change.old)+' → '+safe(p.change.new)+'</p>':'')+'<p>첫 선택 · '+safe(p.first)+'</p>'+(p.notice?'<p>다시 선택 · '+safe(p.last)+'</p>':'')+(p.quote?.rule?'<p>인용 확인 · '+rule[p.quote.rule]+'</p>':'')+(p.retryAnswer?'<details><summary>모델이 다시 답한 원문</summary><code>'+safe(p.retryAnswer)+'</code></details>':'')+'<p>입력 '+num(p.input)+' · 출력 '+num(p.output)+' 토큰<br>모델 '+p.models+'회 · 실행기 '+p.calls+'회 · '+seconds(p.ms)+'</p></article>'
+ }).join('')
+}
+groups.forEach(k=>$(k).onclick=()=>show(k));
+$('total').onclick=()=>cost(true);$('per').onclick=()=>cost(false);
+show('single');
+</script></body></html>

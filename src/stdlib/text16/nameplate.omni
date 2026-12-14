@@ -1,0 +1,21 @@
+1 function shorten
+1-1 input nickname type:text
+1-2 input limit type:integer
+1-3 output result<text,text>
+1-4 if value:limit<1
+1-4-1 then
+1-4-1-1 return err("E_NAME_LIMIT")
+1-4-2 else
+1-5 if value:graphemes::length(nickname)<=limit
+1-5-1 then
+1-5-1-1 return ok(nickname)
+1-5-2 else
+1-6 match value:propagate(graphemes::slice(source:nickname,startIndex:1,count:limit-1))
+1-6-1 case pattern:some(prefix)
+1-6-1-1 return ok(text.join([prefix,"…"]))
+1-6-2 case pattern:none
+1-6-2-1 return err("E_RANGE")
+
+2 function main
+2-1 output result<text,text>
+2-2 return shorten(nickname:"한👨‍👩‍👧‍👦🇰🇷é별",limit:4)

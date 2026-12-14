@@ -1,0 +1,514 @@
+1 묶음 원문오류 모듈:원문 범위:공개
+1-1 칸 code 종류:글자
+1-2 칸 byteOffset 종류:정수
+1-3 칸 line 종류:정수
+
+2 묶음 바이트구간 모듈:원문 범위:공개
+2-1 칸 begin 종류:정수
+2-2 칸 end 종류:정수
+
+3 묶음 문장위치 모듈:원문 범위:공개
+3-1 칸 path 종류:목록<정수>
+3-2 칸 begin 종류:정수
+3-3 칸 numberAt 종류:정수
+3-4 칸 end 종류:정수
+3-5 칸 line 종류:정수
+
+4 묶음 구조문장 모듈:원문 범위:공개
+4-1 칸 position 종류:문장위치
+4-2 칸 parentAt 종류:선택<정수>
+
+5 묶음 경계상태 모듈:원문 범위:공개
+5-1 칸 header 종류:선택<바이트구간>
+5-2 칸 rows 종류:목록<대기문장>
+5-3 칸 begin 종류:정수
+5-4 칸 numberAt 종류:정수
+5-5 칸 firstLine 종류:정수
+5-6 칸 phase 종류:글자
+5-7 칸 path 종류:목록<정수>
+5-8 칸 part 종류:정수
+5-9 칸 quote 종류:정수
+5-10 칸 escaped 종류:판정
+5-11 칸 depth 종류:정수
+5-12 칸 openings 종류:목록<정수>
+5-13 칸 registry 종류:번호색인
+
+6 묶음 판독상태 모듈:원문 범위:공개
+6-1 칸 layout 종류:경계상태
+6-2 칸 bytes 종류:정수
+6-3 칸 line 종류:정수
+6-4 칸 remaining 종류:정수
+6-5 칸 low 종류:정수
+6-6 칸 high 종류:정수
+6-7 칸 scalar 종류:정수
+6-8 칸 scalarAt 종류:정수
+
+7 함수 시작 모듈:원문 범위:공개
+7-1 출력 판독상태
+7-2 상수 layout 종류:경계상태 값:경계상태(header:선택<바이트구간>.없음(),rows:[],begin:0,numberAt:0,firstLine:1,phase:"공백",path:[],part:0,quote:0,escaped:거짓,depth:0,openings:[],registry:번호색인(positions:[]))
+7-3 반환 판독상태(layout:layout,bytes:0,line:1,remaining:0,low:128,high:191,scalar:0,scalarAt:0)
+
+8 함수 문장닫기 모듈:원문
+8-1 입력 layout 종류:경계상태
+8-2 입력 atByte 종류:정수
+8-3 입력 line 종류:정수
+8-4 출력 결과<경계상태,원문오류>
+8-5 조건 값:목록.길이(layout.rows)>=4096
+8-5-1 참일때
+8-5-1-1 반환 실패(원문오류(code:"E_RESOURCE",byteOffset:atByte,line:line))
+8-5-2 거짓일때
+8-6 상수 row 값:문장위치(path:layout.path,begin:layout.begin,numberAt:layout.numberAt,end:atByte,line:layout.firstLine)
+8-7 상수 depth 값:목록.길이(row.path)
+8-8 상수 parentKey 값:경로키(path:row.path,count:depth-1)
+8-9 변수 registry 종류:번호색인 값:layout.registry
+8-10 변수 parentSlot 종류:선택<정수> 값:선택<정수>.없음()
+8-11 조건 값:depth>1
+8-11-1 참일때
+8-11-1-1 상수 parent 값:전파(자리등록(registry:registry,key:parentKey,position:선택<정수>.없음(),row:row))
+8-11-1-2 바꾸기 대상:registry 값:parent.registry
+8-11-1-3 바꾸기 대상:parentSlot 값:있음(parent.slot)
+8-11-2 거짓일때
+8-12 상수 own 값:전파(자리등록(registry:registry,key:parentKey*1000001+layout.part,position:있음(row.numberAt),row:row))
+8-13 상수 pending 값:대기문장(position:row,parentSlot:parentSlot)
+8-14 반환 성공(묶음.복사(layout,registry:own.registry,rows:목록.추가(layout.rows,pending),begin:atByte+1,phase:"공백",path:목록<정수>.만들기(),part:0))
+
+9 함수 다음문자 모듈:원문
+9-1 입력 layout 종류:경계상태
+9-2 입력 scalar 종류:정수
+9-3 입력 atByte 종류:정수
+9-4 입력 line 종류:정수
+9-5 출력 결과<경계상태,원문오류>
+9-6 조건 값:layout.phase="본문"
+9-6-1 참일때
+9-6-1-1 조건 값:layout.quote!=0
+9-6-1-1-1 참일때
+9-6-1-1-1-1 조건 값:layout.escaped
+9-6-1-1-1-1-1 참일때
+9-6-1-1-1-1-1-1 반환 성공(묶음.복사(layout,escaped:거짓))
+9-6-1-1-1-1-2 거짓일때
+9-6-1-1-1-2 조건 값:scalar=92
+9-6-1-1-1-2-1 참일때
+9-6-1-1-1-2-1-1 반환 성공(묶음.복사(layout,escaped:참))
+9-6-1-1-1-2-2 거짓일때
+9-6-1-1-1-3 조건 값:scalar=layout.quote
+9-6-1-1-1-3-1 참일때
+9-6-1-1-1-3-1-1 반환 성공(묶음.복사(layout,quote:0))
+9-6-1-1-1-3-2 거짓일때
+9-6-1-1-1-4 반환 성공(layout)
+9-6-1-1-2 거짓일때
+9-6-1-2 조건 값:scalar=34 또는 scalar=96
+9-6-1-2-1 참일때
+9-6-1-2-1-1 반환 성공(묶음.복사(layout,quote:scalar))
+9-6-1-2-2 거짓일때
+9-6-1-3 조건 값:scalar=40 또는 scalar=91
+9-6-1-3-1 참일때
+9-6-1-3-1-1 조건 값:layout.depth>=128
+9-6-1-3-1-1-1 참일때
+9-6-1-3-1-1-1-1 반환 실패(원문오류(code:"E_RESOURCE",byteOffset:atByte,line:line))
+9-6-1-3-1-1-2 거짓일때
+9-6-1-3-1-2 상수 level 값:layout.depth+1
+9-6-1-3-1-3 조건 값:목록.길이(layout.openings)<level
+9-6-1-3-1-3-1 참일때
+9-6-1-3-1-3-1-1 반환 성공(묶음.복사(layout,depth:level,openings:목록.추가(layout.openings,scalar)))
+9-6-1-3-1-3-2 거짓일때
+9-6-1-3-1-4 대조 값:목록.교체(layout.openings,level,scalar)
+9-6-1-3-1-4-1 경우 패턴:있음(updated)
+9-6-1-3-1-4-1-1 반환 성공(묶음.복사(layout,depth:level,openings:updated))
+9-6-1-3-1-4-2 경우 패턴:없음
+9-6-1-3-1-4-2-1 반환 실패(원문오류(code:"E_LAYOUT_STACK",byteOffset:atByte,line:line))
+9-6-1-3-2 거짓일때
+9-6-1-4 조건 값:scalar=41 또는 scalar=93
+9-6-1-4-1 참일때
+9-6-1-4-1-1 조건 값:layout.depth=0 또는 (scalar=41 그리고 목록.조회(layout.openings,layout.depth)!=있음(40)) 또는 (scalar=93 그리고 목록.조회(layout.openings,layout.depth)!=있음(91))
+9-6-1-4-1-1-1 참일때
+9-6-1-4-1-1-1-1 반환 실패(원문오류(code:"E_SYNTAX",byteOffset:atByte,line:line))
+9-6-1-4-1-1-2 거짓일때
+9-6-1-4-1-2 반환 성공(묶음.복사(layout,depth:layout.depth-1))
+9-6-1-4-2 거짓일때
+9-6-1-5 조건 값:scalar=10 그리고 layout.depth=0
+9-6-1-5-1 참일때
+9-6-1-5-1-1 반환 문장닫기(layout:layout,atByte:atByte,line:line)
+9-6-1-5-2 거짓일때
+9-6-1-6 반환 성공(layout)
+9-6-2 거짓일때
+9-7 조건 값:layout.phase="머리본문"
+9-7-1 참일때
+9-7-1-1 조건 값:scalar=10
+9-7-1-1-1 참일때
+9-7-1-1-1-1 반환 성공(묶음.복사(layout,header:있음(바이트구간(begin:layout.begin,end:atByte)),begin:atByte+1,phase:"공백"))
+9-7-1-1-2 거짓일때
+9-7-1-2 반환 성공(layout)
+9-7-2 거짓일때
+9-8 조건 값:layout.phase="머리표식"
+9-8-1 참일때
+9-8-1-1 상수 prefix 종류:목록<정수> 값:[64,112,97,99,107,97,103,101,32]
+9-8-1-2 상수 index 값:atByte-layout.begin+1
+9-8-1-3 조건 값:목록.조회(prefix,index)!=있음(scalar)
+9-8-1-3-1 참일때
+9-8-1-3-1-1 반환 실패(원문오류(code:"E_PATH",byteOffset:atByte,line:line))
+9-8-1-3-2 거짓일때
+9-8-1-4 조건 값:index=9
+9-8-1-4-1 참일때
+9-8-1-4-1-1 반환 성공(묶음.복사(layout,phase:"머리본문"))
+9-8-1-4-2 거짓일때
+9-8-1-5 반환 성공(layout)
+9-8-2 거짓일때
+9-9 조건 값:layout.phase="번호"
+9-9-1 참일때
+9-9-1-1 조건 값:scalar>=48 그리고 scalar<=57
+9-9-1-1-1 참일때
+9-9-1-1-1-1 상수 part 값:layout.part*10+scalar-48
+9-9-1-1-1-2 조건 값:part>1000000
+9-9-1-1-1-2-1 참일때
+9-9-1-1-1-2-1-1 반환 실패(원문오류(code:"E_PATH",byteOffset:atByte,line:line))
+9-9-1-1-1-2-2 거짓일때
+9-9-1-1-1-3 반환 성공(묶음.복사(layout,part:part))
+9-9-1-1-2 거짓일때
+9-9-1-2 상수 parts 값:목록.추가(layout.path,layout.part)
+9-9-1-3 조건 값:scalar=45
+9-9-1-3-1 참일때
+9-9-1-3-1-1 조건 값:목록.길이(parts)>=16
+9-9-1-3-1-1-1 참일때
+9-9-1-3-1-1-1-1 반환 실패(원문오류(code:"E_RESOURCE",byteOffset:atByte,line:line))
+9-9-1-3-1-1-2 거짓일때
+9-9-1-3-1-2 반환 성공(묶음.복사(layout,path:parts,phase:"다음번호"))
+9-9-1-3-2 거짓일때
+9-9-1-4 조건 값:scalar=32 또는 scalar=9 또는 scalar=13
+9-9-1-4-1 참일때
+9-9-1-4-1-1 반환 성공(묶음.복사(layout,path:parts,phase:"본문"))
+9-9-1-4-2 거짓일때
+9-9-1-5 반환 실패(원문오류(code:"E_PATH",byteOffset:atByte,line:line))
+9-9-2 거짓일때
+9-10 조건 값:layout.phase="공백"
+9-10-1 참일때
+9-10-1-1 조건 값:scalar=65279 그리고 atByte=0
+9-10-1-1-1 참일때
+9-10-1-1-1-1 반환 성공(묶음.복사(layout,begin:3))
+9-10-1-1-2 거짓일때
+9-10-1-2 조건 값:scalar=10
+9-10-1-2-1 참일때
+9-10-1-2-1-1 반환 성공(묶음.복사(layout,begin:atByte+1))
+9-10-1-2-2 거짓일때
+9-10-1-3 조건 값:scalar=13 또는 scalar=9 또는 scalar=32
+9-10-1-3-1 참일때
+9-10-1-3-1-1 반환 성공(layout)
+9-10-1-3-2 거짓일때
+9-10-1-4 조건 값:scalar=64 그리고 atByte=layout.begin 그리고 line=1
+9-10-1-4-1 참일때
+9-10-1-4-1-1 반환 성공(묶음.복사(layout,phase:"머리표식"))
+9-10-1-4-2 거짓일때
+9-10-2 거짓일때
+9-11 조건 값:scalar<49 또는 scalar>57
+9-11-1 참일때
+9-11-1-1 반환 실패(원문오류(code:"E_PATH",byteOffset:atByte,line:line))
+9-11-2 거짓일때
+9-12 조건 값:layout.phase="공백"
+9-12-1 참일때
+9-12-1-1 반환 성공(묶음.복사(layout,numberAt:atByte,firstLine:line,phase:"번호",part:scalar-48))
+9-12-2 거짓일때
+9-13 반환 성공(묶음.복사(layout,phase:"번호",part:scalar-48))
+
+10 함수 읽기 모듈:원문 범위:공개
+10-1 입력 state 종류:판독상태
+10-2 입력 part 종류:파일.바이트조각
+10-3 출력 결과<판독상태,원문오류>
+10-4 변수 layout 종류:경계상태 값:state.layout
+10-5 변수 line 종류:정수 값:state.line
+10-6 변수 remaining 종류:정수 값:state.remaining
+10-7 변수 low 종류:정수 값:state.low
+10-8 변수 high 종류:정수 값:state.high
+10-9 변수 scalar 종류:정수 값:state.scalar
+10-10 변수 scalarAt 종류:정수 값:state.scalarAt
+10-11 변수 index 종류:정수 값:0
+10-12 반복 방식:정해진횟수 횟수:파일.조각길이(part)
+10-12-1 상수 atByte 값:state.bytes+index
+10-12-2 대조 값:파일.조각바이트(part,index)
+10-12-2-1 경우 패턴:없음
+10-12-2-1-1 반환 실패(원문오류(code:"E_CHUNK_INDEX",byteOffset:atByte,line:line))
+10-12-2-2 경우 패턴:있음(octet)
+10-12-2-2-1 조건 값:remaining>0
+10-12-2-2-1-1 참일때
+10-12-2-2-1-1-1 조건 값:octet<low 또는 octet>high
+10-12-2-2-1-1-1-1 참일때
+10-12-2-2-1-1-1-1-1 반환 실패(원문오류(code:"E_UTF8",byteOffset:atByte,line:line))
+10-12-2-2-1-1-1-2 거짓일때
+10-12-2-2-1-1-2 바꾸기 대상:remaining 값:remaining-1
+10-12-2-2-1-1-3 바꾸기 대상:scalar 값:scalar*64+octet-128
+10-12-2-2-1-1-4 바꾸기 대상:low 값:128
+10-12-2-2-1-1-5 바꾸기 대상:high 값:191
+10-12-2-2-1-2 거짓일때
+10-12-2-2-1-2-1 바꾸기 대상:scalarAt 값:atByte
+10-12-2-2-1-2-2 조건 값:octet<128
+10-12-2-2-1-2-2-1 참일때
+10-12-2-2-1-2-2-1-1 바꾸기 대상:scalar 값:octet
+10-12-2-2-1-2-2-2 거짓일때
+10-12-2-2-1-2-2-2-1 조건 값:octet<194 또는 octet>244
+10-12-2-2-1-2-2-2-1-1 참일때
+10-12-2-2-1-2-2-2-1-1-1 반환 실패(원문오류(code:"E_UTF8",byteOffset:atByte,line:line))
+10-12-2-2-1-2-2-2-1-2 거짓일때
+10-12-2-2-1-2-2-2-2 조건 값:octet<224
+10-12-2-2-1-2-2-2-2-1 참일때
+10-12-2-2-1-2-2-2-2-1-1 바꾸기 대상:remaining 값:1
+10-12-2-2-1-2-2-2-2-1-2 바꾸기 대상:scalar 값:octet-192
+10-12-2-2-1-2-2-2-2-2 거짓일때
+10-12-2-2-1-2-2-2-2-2-1 조건 값:octet<240
+10-12-2-2-1-2-2-2-2-2-1-1 참일때
+10-12-2-2-1-2-2-2-2-2-1-1-1 바꾸기 대상:remaining 값:2
+10-12-2-2-1-2-2-2-2-2-1-1-2 바꾸기 대상:scalar 값:octet-224
+10-12-2-2-1-2-2-2-2-2-1-2 거짓일때
+10-12-2-2-1-2-2-2-2-2-1-2-1 바꾸기 대상:remaining 값:3
+10-12-2-2-1-2-2-2-2-2-1-2-2 바꾸기 대상:scalar 값:octet-240
+10-12-2-2-1-2-2-2-3 조건 값:octet=224
+10-12-2-2-1-2-2-2-3-1 참일때
+10-12-2-2-1-2-2-2-3-1-1 바꾸기 대상:low 값:160
+10-12-2-2-1-2-2-2-3-2 거짓일때
+10-12-2-2-1-2-2-2-4 조건 값:octet=237
+10-12-2-2-1-2-2-2-4-1 참일때
+10-12-2-2-1-2-2-2-4-1-1 바꾸기 대상:high 값:159
+10-12-2-2-1-2-2-2-4-2 거짓일때
+10-12-2-2-1-2-2-2-5 조건 값:octet=240
+10-12-2-2-1-2-2-2-5-1 참일때
+10-12-2-2-1-2-2-2-5-1-1 바꾸기 대상:low 값:144
+10-12-2-2-1-2-2-2-5-2 거짓일때
+10-12-2-2-1-2-2-2-6 조건 값:octet=244
+10-12-2-2-1-2-2-2-6-1 참일때
+10-12-2-2-1-2-2-2-6-1-1 바꾸기 대상:high 값:143
+10-12-2-2-1-2-2-2-6-2 거짓일때
+10-12-2-2-2 조건 값:remaining=0
+10-12-2-2-2-1 참일때
+10-12-2-2-2-1-1 조건 값:scalar=0
+10-12-2-2-2-1-1-1 참일때
+10-12-2-2-2-1-1-1-1 반환 실패(원문오류(code:"E_UTF8",byteOffset:atByte,line:line))
+10-12-2-2-2-1-1-2 거짓일때
+10-12-2-2-2-1-2 바꾸기 대상:layout 값:전파(다음문자(layout:layout,scalar:scalar,atByte:scalarAt,line:line))
+10-12-2-2-2-1-3 조건 값:scalar=10
+10-12-2-2-2-1-3-1 참일때
+10-12-2-2-2-1-3-1-1 바꾸기 대상:line 값:line+1
+10-12-2-2-2-1-3-2 거짓일때
+10-12-2-2-2-2 거짓일때
+10-12-3 바꾸기 대상:index 값:index+1
+10-13 반환 성공(판독상태(layout:layout,bytes:state.bytes+index,line:line,remaining:remaining,low:low,high:high,scalar:scalar,scalarAt:scalarAt))
+
+11 함수 마감 모듈:원문
+11-1 입력 state 종류:판독상태
+11-2 출력 결과<경계상태,원문오류>
+11-3 변수 layout 종류:경계상태 값:state.layout
+11-4 조건 값:state.remaining!=0
+11-4-1 참일때
+11-4-1-1 반환 실패(원문오류(code:"E_UTF8",byteOffset:state.bytes,line:state.line))
+11-4-2 거짓일때
+11-5 조건 값:layout.quote!=0 또는 layout.depth!=0
+11-5-1 참일때
+11-5-1-1 반환 실패(원문오류(code:"E_SYNTAX",byteOffset:state.bytes,line:state.line))
+11-5-2 거짓일때
+11-6 조건 값:layout.phase="머리본문"
+11-6-1 참일때
+11-6-1-1 반환 실패(원문오류(code:"E_PACKAGE",byteOffset:state.bytes,line:state.line))
+11-6-2 거짓일때
+11-7 조건 값:layout.phase="본문"
+11-7-1 참일때
+11-7-1-1 바꾸기 대상:layout 값:전파(문장닫기(layout:layout,atByte:state.bytes,line:state.line))
+11-7-2 거짓일때
+11-7-2-1 조건 값:layout.phase!="공백"
+11-7-2-1-1 참일때
+11-7-2-1-1-1 반환 실패(원문오류(code:"E_PATH",byteOffset:state.bytes,line:state.line))
+11-7-2-1-2 거짓일때
+11-8 반환 성공(layout)
+
+12 묶음 구조표 모듈:원문 범위:공개
+12-1 칸 header 종류:선택<바이트구간>
+12-2 칸 rows 종류:목록<구조문장>
+12-3 칸 bytes 종류:정수
+
+13 묶음 색인가지 모듈:원문 범위:공개
+13-1 칸 key 종류:정수
+13-2 칸 slot 종류:정수
+13-3 칸 height 종류:정수
+13-4 칸 left 종류:선택<색인가지>
+13-5 칸 right 종류:선택<색인가지>
+
+14 함수 경로키 모듈:원문
+14-1 입력 path 종류:목록<정수>
+14-2 입력 count 종류:정수
+14-3 출력 정수
+14-4 변수 key 종류:정수 값:0
+14-5 변수 index 종류:정수 값:0
+14-6 반복 방식:각각 모음:path 이름:component
+14-6-1 조건 값:index=count
+14-6-1-1 참일때
+14-6-1-1-1 반환 key
+14-6-1-2 거짓일때
+14-6-2 바꾸기 대상:key 값:key*1000001+component
+14-6-3 바꾸기 대상:index 값:index+1
+14-7 반환 key
+
+15 함수 높이 모듈:원문
+15-1 입력 tree 종류:선택<색인가지>
+15-2 출력 정수
+15-3 대조 값:tree
+15-3-1 경우 패턴:없음
+15-3-1-1 반환 0
+15-3-2 경우 패턴:있음(node)
+15-3-2-1 반환 node.height
+
+16 함수 가지 모듈:원문
+16-1 입력 key 종류:정수
+16-2 입력 slot 종류:정수
+16-3 입력 left 종류:선택<색인가지>
+16-4 입력 right 종류:선택<색인가지>
+16-5 출력 색인가지
+16-6 상수 leftHeight 값:높이(left)
+16-7 상수 rightHeight 값:높이(right)
+16-8 변수 height 종류:정수 값:leftHeight+1
+16-9 조건 값:rightHeight>leftHeight
+16-9-1 참일때
+16-9-1-1 바꾸기 대상:height 값:rightHeight+1
+16-9-2 거짓일때
+16-10 반환 색인가지(key:key,slot:slot,height:height,left:left,right:right)
+
+17 함수 오른회전 모듈:원문
+17-1 입력 root 종류:색인가지
+17-2 입력 child 종류:색인가지
+17-3 출력 색인가지
+17-4 상수 down 값:가지(key:root.key,slot:root.slot,left:child.right,right:root.right)
+17-5 반환 가지(key:child.key,slot:child.slot,left:child.left,right:있음(down))
+
+18 함수 왼회전 모듈:원문
+18-1 입력 root 종류:색인가지
+18-2 입력 child 종류:색인가지
+18-3 출력 색인가지
+18-4 상수 down 값:가지(key:root.key,slot:root.slot,left:root.left,right:child.left)
+18-5 반환 가지(key:child.key,slot:child.slot,left:있음(down),right:child.right)
+
+19 함수 균형 모듈:원문
+19-1 입력 root 종류:색인가지
+19-2 출력 색인가지
+19-3 상수 difference 값:높이(root.left)-높이(root.right)
+19-4 조건 값:difference>1
+19-4-1 참일때
+19-4-1-1 대조 값:root.left
+19-4-1-1-1 경우 패턴:있음(child)
+19-4-1-1-1-1 조건 값:높이(child.right)>높이(child.left)
+19-4-1-1-1-1-1 참일때
+19-4-1-1-1-1-1-1 대조 값:child.right
+19-4-1-1-1-1-1-1-1 경우 패턴:있음(pivot)
+19-4-1-1-1-1-1-1-1-1 반환 오른회전(root:root,child:왼회전(root:child,child:pivot))
+19-4-1-1-1-1-1-1-2 경우 패턴:없음
+19-4-1-1-1-1-2 거짓일때
+19-4-1-1-1-2 반환 오른회전(root:root,child:child)
+19-4-1-1-2 경우 패턴:없음
+19-4-2 거짓일때
+19-5 조건 값:difference< -1
+19-5-1 참일때
+19-5-1-1 대조 값:root.right
+19-5-1-1-1 경우 패턴:있음(child)
+19-5-1-1-1-1 조건 값:높이(child.left)>높이(child.right)
+19-5-1-1-1-1-1 참일때
+19-5-1-1-1-1-1-1 대조 값:child.left
+19-5-1-1-1-1-1-1-1 경우 패턴:있음(pivot)
+19-5-1-1-1-1-1-1-1-1 반환 왼회전(root:root,child:오른회전(root:child,child:pivot))
+19-5-1-1-1-1-1-1-2 경우 패턴:없음
+19-5-1-1-1-1-2 거짓일때
+19-5-1-1-1-2 반환 왼회전(root:root,child:child)
+19-5-1-1-2 경우 패턴:없음
+19-5-2 거짓일때
+19-6 반환 root
+
+20 함수 색인추가 모듈:원문
+20-1 입력 tree 종류:선택<색인가지>
+20-2 입력 key 종류:정수
+20-3 입력 slot 종류:정수
+20-4 출력 색인가지
+20-5 대조 값:tree
+20-5-1 경우 패턴:없음
+20-5-1-1 반환 색인가지(key:key,slot:slot,height:1)
+20-5-2 경우 패턴:있음(node)
+20-5-2-1 조건 값:node.key=key
+20-5-2-1-1 참일때
+20-5-2-1-1-1 반환 node
+20-5-2-1-2 거짓일때
+20-5-2-2 변수 left 종류:선택<색인가지> 값:node.left
+20-5-2-3 변수 right 종류:선택<색인가지> 값:node.right
+20-5-2-4 조건 값:key<node.key
+20-5-2-4-1 참일때
+20-5-2-4-1-1 바꾸기 대상:left 값:있음(색인추가(tree:left,key:key,slot:slot))
+20-5-2-4-2 거짓일때
+20-5-2-4-2-1 바꾸기 대상:right 값:있음(색인추가(tree:right,key:key,slot:slot))
+20-5-2-5 반환 균형(가지(key:node.key,slot:node.slot,left:left,right:right))
+
+21 함수 색인조회 모듈:원문
+21-1 입력 tree 종류:선택<색인가지>
+21-2 입력 key 종류:정수
+21-3 출력 선택<정수>
+21-4 대조 값:tree
+21-4-1 경우 패턴:없음
+21-4-1-1 반환 선택<정수>.없음()
+21-4-2 경우 패턴:있음(node)
+21-4-2-1 조건 값:node.key=key
+21-4-2-1-1 참일때
+21-4-2-1-1-1 반환 있음(node.slot)
+21-4-2-1-2 거짓일때
+21-4-2-2 조건 값:key<node.key
+21-4-2-2-1 참일때
+21-4-2-2-1-1 반환 색인조회(tree:node.left,key:key)
+21-4-2-2-2 거짓일때
+21-4-2-2-2-1 반환 색인조회(tree:node.right,key:key)
+
+22 묶음 대기문장 모듈:원문 범위:공개
+22-1 칸 position 종류:문장위치
+22-2 칸 parentSlot 종류:선택<정수>
+
+23 묶음 번호색인 모듈:원문 범위:공개
+23-1 칸 tree 종류:선택<색인가지>
+23-2 칸 positions 종류:목록<선택<정수>>
+
+24 함수 완료 모듈:원문 범위:공개
+24-1 입력 state 종류:판독상태
+24-2 출력 결과<구조표,원문오류>
+24-3 상수 layout 값:전파(마감(state))
+24-4 변수 rows 종류:목록<구조문장> 값:[]
+24-5 반복 방식:각각 모음:layout.rows 이름:pending
+24-5-1 변수 parentAt 종류:선택<정수> 값:선택<정수>.없음()
+24-5-2 대조 값:pending.parentSlot
+24-5-2-1 경우 패턴:있음(slot)
+24-5-2-1-1 대조 값:목록.조회(layout.registry.positions,slot)
+24-5-2-1-1-1 경우 패턴:있음(있음(offset))
+24-5-2-1-1-1-1 바꾸기 대상:parentAt 값:있음(offset)
+24-5-2-1-1-2 경우 패턴:있음(없음)
+24-5-2-1-1-2-1 반환 실패(원문오류(code:"E_PATH",byteOffset:pending.position.numberAt,line:pending.position.line))
+24-5-2-1-1-3 경우 패턴:없음
+24-5-2-1-1-3-1 반환 실패(원문오류(code:"E_LAYOUT_INDEX",byteOffset:pending.position.numberAt,line:pending.position.line))
+24-5-2-2 경우 패턴:없음
+24-5-3 바꾸기 대상:rows 값:목록.추가(rows,구조문장(position:pending.position,parentAt:parentAt))
+24-6 반환 성공(구조표(header:layout.header,rows:rows,bytes:state.bytes))
+
+25 묶음 등록결과 모듈:원문
+25-1 칸 registry 종류:번호색인
+25-2 칸 slot 종류:정수
+
+26 함수 자리등록 모듈:원문
+26-1 입력 registry 종류:번호색인
+26-2 입력 key 종류:정수
+26-3 입력 position 종류:선택<정수>
+26-4 입력 row 종류:문장위치
+26-5 출력 결과<등록결과,원문오류>
+26-6 대조 값:색인조회(tree:registry.tree,key:key)
+26-6-1 경우 패턴:없음
+26-6-1-1 상수 slot 값:목록.길이(registry.positions)+1
+26-6-1-2 상수 tree 값:색인추가(tree:registry.tree,key:key,slot:slot)
+26-6-1-3 상수 updated 값:번호색인(tree:있음(tree),positions:목록.추가(registry.positions,position))
+26-6-1-4 반환 성공(등록결과(registry:updated,slot:slot))
+26-6-2 경우 패턴:있음(slot)
+26-6-2-1 조건 값:position=선택<정수>.없음()
+26-6-2-1-1 참일때
+26-6-2-1-1-1 반환 성공(등록결과(registry:registry,slot:slot))
+26-6-2-1-2 거짓일때
+26-6-2-2 조건 값:목록.조회(registry.positions,slot)!=있음(선택<정수>.없음())
+26-6-2-2-1 참일때
+26-6-2-2-1-1 반환 실패(원문오류(code:"E_PATH",byteOffset:row.numberAt,line:row.line))
+26-6-2-2-2 거짓일때
+26-6-2-3 대조 값:목록.교체(registry.positions,slot,position)
+26-6-2-3-1 경우 패턴:있음(updated)
+26-6-2-3-1-1 반환 성공(등록결과(registry:묶음.복사(registry,positions:updated),slot:slot))
+26-6-2-3-2 경우 패턴:없음
+26-6-2-3-2-1 반환 실패(원문오류(code:"E_LAYOUT_INDEX",byteOffset:row.numberAt,line:row.line))

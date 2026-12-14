@@ -1,0 +1,90 @@
+920 묶음 명령꼴 모듈:명령배치 범위:공개
+920-1 칸 operation 종류:글자
+920-2 칸 operands 종류:목록<글자>
+
+921 함수 기록순서 모듈:명령배치 범위:공개
+921-1 출력 목록<명령꼴>
+921-2 반환 [
+    명령꼴(operation:"step",operands:[]),
+    명령꼴(operation:"constant",operands:["literal"]),
+    명령꼴(operation:"load",operands:["a"]),
+    명령꼴(operation:"store",operands:["a"]),
+    명령꼴(operation:"drop",operands:[]),
+    명령꼴(operation:"unary",operands:["primitive","a"]),
+    명령꼴(operation:"binary",operands:["primitive","a","b"]),
+    명령꼴(operation:"short",operands:["a","b"]),
+    명령꼴(operation:"call",operands:["function","args"]),
+    명령꼴(operation:"return",operands:[]),
+    명령꼴(operation:"jump",operands:["a"]),
+    명령꼴(operation:"branch",operands:["a","b","c"]),
+    명령꼴(operation:"tag.branch",operands:["a","b"]),
+    명령꼴(operation:"propagate",operands:[]),
+    명령꼴(operation:"field.get",operands:["a","b"]),
+    명령꼴(operation:"iter.init",operands:["a"]),
+    명령꼴(operation:"iter.next",operands:["a","iterator","c"]),
+    명령꼴(operation:"end",operands:[]),
+    명령꼴(operation:"make.list",operands:["a"]),
+    명령꼴(operation:"make.record",operands:["args"]),
+    명령꼴(operation:"make.copy",operands:["args"]),
+    명령꼴(operation:"make.variant",operands:["a"]),
+    명령꼴(operation:"task.start",operands:["function","args","c"]),
+    명령꼴(operation:"task.wait",operands:["a"]),
+    명령꼴(operation:"task.cancel",operands:["a"]),
+    명령꼴(operation:"task.cancelled",operands:["a"]),
+    명령꼴(operation:"task.scope",operands:["function","args","c"]),
+    명령꼴(operation:"task.issues",operands:["a"]),
+    명령꼴(operation:"task.reason",operands:["a"]),
+    명령꼴(operation:"task.issue_id",operands:["a"]),
+    명령꼴(operation:"task.child_failed",operands:["a"]),
+    명령꼴(operation:"task.cleanup",operands:["function","args","c"]),
+    명령꼴(operation:"task.is_cleanup",operands:["a"]),
+    명령꼴(operation:"file.open_read",operands:["a"]),
+    명령꼴(operation:"file.byte_at",operands:["a"]),
+    명령꼴(operation:"file.error_code",operands:["a"]),
+    명령꼴(operation:"file.os_code",operands:["a"]),
+    명령꼴(operation:"file.receive_here",operands:[]),
+    명령꼴(operation:"file.move_read",operands:["a","b"]),
+    명령꼴(operation:"channel",operands:["a","c"]),
+    명령꼴(operation:"file.read_chunk",operands:["a"]),
+    명령꼴(operation:"file.chunk_length",operands:["a"]),
+    명령꼴(operation:"file.chunk_at",operands:["a"]),
+    명령꼴(operation:"list.replace",operands:[]),
+    명령꼴(operation:"array",operands:["a","b","offset"])
+]
+
+922 묶음 호출후보 모듈:명령배치 범위:공개
+922-1 칸 target 종류:정수
+922-2 칸 queued 종류:판정
+
+923 함수 다음호출 모듈:명령배치 범위:공개
+923-1 입력 size 종류:정수
+923-2 입력 rows 종류:목록<호출후보>
+923-3 출력 결과<목록<정수>,글자>
+923-4 조건 값:size<1 또는 목록.길이(rows)>64
+923-4-1 참일때
+923-4-1-1 반환 실패("E_EDGE_LIMIT")
+923-4-2 거짓일때
+923-5 변수 targets 종류:목록<정수> 값:[]
+923-6 변수 selected 종류:목록<정수> 값:[]
+923-7 변수 ordinal 종류:정수 값:0
+923-8 반복 방식:각각 모음:rows 이름:item
+923-8-1 바꾸기 대상:ordinal 값:ordinal+1
+923-8-2 조건 값:item.target<1 또는 item.target>size
+923-8-2-1 참일때
+923-8-2-1-1 반환 실패("E_EDGE_TARGET")
+923-8-2-2 거짓일때
+923-8-3 조건 값:item.queued=거짓
+923-8-3-1 참일때
+923-8-3-1-1 변수 duplicate 종류:판정 값:거짓
+923-8-3-1-2 반복 방식:각각 모음:targets 이름:prior
+923-8-3-1-2-1 조건 값:prior=item.target
+923-8-3-1-2-1-1 참일때
+923-8-3-1-2-1-1-1 바꾸기 대상:duplicate 값:참
+923-8-3-1-2-1-2 거짓일때
+923-8-3-1-3 조건 값:duplicate=거짓
+923-8-3-1-3-1 참일때
+923-8-3-1-3-1-1 바꾸기 대상:targets 값:목록.추가(targets,item.target)
+923-8-3-1-3-1-2 바꾸기 대상:selected 값:목록.추가(selected,ordinal)
+923-8-3-1-3-2 거짓일때
+923-8-3-2 거짓일때
+923-9 반환 성공(selected)

@@ -1,0 +1,11 @@
+1-2 반환 value:(
+    더하기(left:20,right:22)
+)
+1 함수(function) 주함수
+1-1 출력(output) 종류:정수
+
+2-4 return left+right
+2 함수 더하기
+2-1 입력 left 종류:정수
+2-2 input right type:integer
+2-3 output 정수

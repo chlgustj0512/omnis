@@ -1,0 +1,48 @@
+33 묶음 분리 모듈:묶음결과 범위:공개
+33-1 칸 passed 종류:비트열<64>
+33-2 칸 kept 종류:비트열<64>
+33-3 칸 lost 종류:비트열<64>
+
+34 함수 칸범위 모듈:묶음결과 범위:공개
+34-1 입력 start 종류:정수
+34-2 입력 width 종류:정수
+34-3 출력 결과<비트열<64>,글자>
+34-4 상수 zero 값:0b0000000000000000000000000000000000000000000000000000000000000000
+34-5 조건 값:start<0 또는 width<0 또는 start+width>64
+34-5-1 참일때
+34-5-1-1 반환 실패("range")
+34-5-2 거짓일때
+34-6 조건 값:width=0
+34-6-1 참일때
+34-6-1-1 반환 성공(zero)
+34-6-2 거짓일때
+34-7 상수 low 값:전파(bits.shift_right(bits.bit_not(zero),64-width))
+34-8 반환 bits.shift_left(low,start)
+
+35 함수 결과분리 모듈:묶음결과 범위:공개
+35-1 입력 mode 종류:글자
+35-2 입력 pending 종류:비트열<64>
+35-3 입력 start 종류:정수
+35-4 입력 width 종류:정수
+35-5 출력 결과<분리,글자>
+35-6 상수 mask 값:전파(칸범위(start:start,width:width))
+35-7 상수 inside 값:bits.bit_and(pending,mask)
+35-8 상수 outside 값:bits.bit_and(pending,bits.bit_not(mask))
+35-9 상수 zero 값:0b0000000000000000000000000000000000000000000000000000000000000000
+35-10 조건 값:mode="move"
+35-10-1 참일때
+35-10-1-1 반환 성공(분리(passed:inside,kept:outside,lost:zero))
+35-10-2 거짓일때
+35-11 조건 값:mode="peek"
+35-11-1 참일때
+35-11-1-1 반환 성공(분리(passed:inside,kept:pending,lost:zero))
+35-11-2 거짓일때
+35-12 조건 값:mode="extract"
+35-12-1 참일때
+35-12-1-1 반환 성공(분리(passed:inside,kept:zero,lost:outside))
+35-12-2 거짓일때
+35-13 조건 값:mode="overwrite"
+35-13-1 참일때
+35-13-1-1 반환 성공(분리(passed:zero,kept:outside,lost:inside))
+35-13-2 거짓일때
+35-14 반환 실패("mode")

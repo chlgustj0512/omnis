@@ -1,0 +1,179 @@
+910 묶음 진입선언 모듈:실행배치 범위:공개
+910-1 칸 unit 종류:정수
+910-2 칸 imported 종류:판정
+910-3 칸 exposed 종류:판정
+
+911 함수 시작순서 모듈:실행배치 범위:공개
+911-1 입력 declarations 종류:목록<진입선언>
+911-2 출력 목록<정수>
+911-3 변수 order 종류:목록<정수> 값:[]
+911-4 변수 index 종류:정수 값:0
+911-5 반복 방식:각각 모음:declarations 이름:item
+911-5-1 바꾸기 대상:index 값:index+1
+911-5-2 조건 값:item.unit=0 또는 (item.imported 그리고 item.exposed)
+911-5-2-1 참일때
+911-5-2-1-1 바꾸기 대상:order 값:목록.추가(order,index)
+911-5-2-2 거짓일때
+911-6 반환 order
+
+912 묶음 원본칸 모듈:실행배치 범위:공개
+912-1 칸 original 종류:정수
+912-2 칸 owner 종류:정수
+
+913 묶음 배치표 모듈:실행배치 범위:공개
+913-1 칸 calls 종류:목록<정수>
+913-2 칸 origins 종류:목록<정수>
+
+914 함수 새배치 모듈:실행배치 범위:공개
+914-1 입력 kept 종류:목록<판정>
+914-2 입력 statements 종류:목록<원본칸>
+914-3 출력 결과<배치표,글자>
+914-4 변수 calls 종류:목록<정수> 값:[]
+914-5 변수 live 종류:정수 값:0
+914-6 반복 방식:각각 모음:kept 이름:used
+914-6-1 조건 값:used
+914-6-1-1 참일때
+914-6-1-1-1 바꾸기 대상:live 값:live+1
+914-6-1-1-2 바꾸기 대상:calls 값:목록.추가(calls,live)
+914-6-1-2 거짓일때
+914-6-1-2-1 바꾸기 대상:calls 값:목록.추가(calls,0)
+914-7 상수 shortened 값:live!=목록.길이(kept)
+914-8 변수 origins 종류:목록<정수> 값:[]
+914-9 변수 cursor 종류:정수 값:0
+914-10 반복 방식:각각 모음:statements 이름:site
+914-10-1 조건 값:site.original<1 또는 site.original>목록.길이(statements)
+914-10-1-1 참일때
+914-10-1-1-1 반환 실패("E_LAYOUT_ORIGIN")
+914-10-1-2 거짓일때
+914-10-2 변수 keep 종류:판정 값:참
+914-10-3 조건 값:site.owner!=0
+914-10-3-1 참일때
+914-10-3-1-1 대조 값:목록.조회(kept,site.owner)
+914-10-3-1-1-1 경우 패턴:없음
+914-10-3-1-1-1-1 반환 실패("E_LAYOUT_OWNER")
+914-10-3-1-1-2 경우 패턴:있음(used)
+914-10-3-1-1-2-1 바꾸기 대상:keep 값:used
+914-10-3-2 거짓일때
+914-10-4 변수 slot 종류:정수 값:0
+914-10-5 조건 값:keep
+914-10-5-1 참일때
+914-10-5-1-1 바꾸기 대상:cursor 값:cursor+1
+914-10-5-1-2 조건 값:shortened
+914-10-5-1-2-1 참일때
+914-10-5-1-2-1-1 바꾸기 대상:slot 값:cursor
+914-10-5-1-2-2 거짓일때
+914-10-5-1-2-2-1 바꾸기 대상:slot 값:site.original
+914-10-5-2 거짓일때
+914-10-6 바꾸기 대상:origins 값:목록.추가(origins,slot)
+914-11 반환 성공(배치표(calls:calls,origins:origins))
+
+915 묶음 선언행 모듈:실행배치 범위:공개
+915-1 칸 shape 종류:글자
+915-2 칸 family 종류:정수
+915-3 칸 first 종류:정수
+915-4 칸 second 종류:정수
+915-5 칸 origin 종류:정수
+915-6 칸 scoped 종류:판정
+915-7 칸 visibility 종류:정수
+915-8 칸 locals 종류:목록<정수>
+915-9 칸 iterators 종류:정수
+915-10 칸 commands 종류:정수
+
+916 함수 선언한줄 모듈:실행배치
+916-1 입력 version 종류:정수
+916-2 입력 row 종류:선언행
+916-3 출력 결과<목록<정수>,글자>
+916-4 상수 nameRef 값:-1
+916-5 상수 extraRef 값:-2
+916-6 조건 값:row.shape="source"
+916-6-1 참일때
+916-6-1-1 조건 값:version=3
+916-6-1-1-1 참일때
+916-6-1-1-1-1 반환 성공([row.first,extraRef,nameRef,row.second])
+916-6-1-1-2 거짓일때
+916-6-1-1-2-1 반환 성공([row.first,nameRef,row.second])
+916-6-2 거짓일때
+916-7 조건 값:row.shape="location"
+916-7-1 참일때
+916-7-1-1 조건 값:version=3
+916-7-1-1-1 참일때
+916-7-1-1-1-1 반환 성공([nameRef,extraRef,row.first,row.second])
+916-7-1-1-2 거짓일때
+916-7-1-1-2-1 반환 성공([nameRef,extraRef,row.first])
+916-7-2 거짓일때
+916-8 조건 값:row.shape="count"
+916-8-1 참일때
+916-8-1-1 반환 성공([row.first])
+916-8-2 거짓일때
+916-9 조건 값:row.shape="pair" 또는 row.shape="array"
+916-9-1 참일때
+916-9-1-1 반환 성공([row.family,row.first,row.second])
+916-9-2 거짓일때
+916-10 조건 값:row.shape="bits" 또는 row.shape="fixed"
+916-10-1 참일때
+916-10-1-1 조건 값:row.first<1 또는 row.first>64 또는 row.second>1
+916-10-1-1-1 참일때
+916-10-1-1-1-1 반환 실패("E_LAYOUT_WIDTH")
+916-10-1-1-2 거짓일때
+916-10-1-2 조건 값:row.shape="bits"
+916-10-1-2-1 참일때
+916-10-1-2-1-1 반환 성공([row.family,127+row.first])
+916-10-1-2-2 거짓일때
+916-10-1-2-2-1 반환 성공([row.family,2*(row.first-1)+row.second])
+916-10-2 거짓일때
+916-11 조건 값:row.shape="field"
+916-11-1 참일때
+916-11-1-1 반환 성공([nameRef,row.first])
+916-11-2 거짓일때
+916-12 변수 data 종류:목록<정수> 값:[]
+916-13 조건 값:row.shape="record"
+916-13-1 참일때
+916-13-1-1 바꾸기 대상:data 값:[row.family,nameRef]
+916-13-1-2 조건 값:version=3
+916-13-1-2-1 참일때
+916-13-1-2-1-1 바꾸기 대상:data 값:목록.추가(data,row.origin)
+916-13-1-2-2 거짓일때
+916-13-2 거짓일때
+916-13-2-1 조건 값:row.shape!="function"
+916-13-2-1-1 참일때
+916-13-2-1-1-1 반환 실패("E_LAYOUT_SHAPE")
+916-13-2-1-2 거짓일때
+916-13-2-2 바꾸기 대상:data 값:[nameRef,row.origin]
+916-14 조건 값:version>=2
+916-14-1 참일때
+916-14-1-1 조건 값:row.scoped
+916-14-1-1-1 참일때
+916-14-1-1-1-1 바꾸기 대상:data 값:목록.추가(data,row.visibility+1)
+916-14-1-1-1-2 바꾸기 대상:data 값:목록.추가(data,extraRef)
+916-14-1-1-2 거짓일때
+916-14-1-1-2-1 바꾸기 대상:data 값:목록.추가(data,0)
+916-14-2 거짓일때
+916-15 바꾸기 대상:data 값:목록.추가(data,row.first)
+916-16 조건 값:row.shape="record"
+916-16-1 참일때
+916-16-1-1 반환 성공(data)
+916-16-2 거짓일때
+916-17 조건 값:row.second>목록.길이(row.locals) 또는 row.commands<1
+916-17-1 참일때
+916-17-1-1 반환 실패("E_LAYOUT_SLOTS")
+916-17-2 거짓일때
+916-18 바꾸기 대상:data 값:목록.추가(data,row.second)
+916-19 바꾸기 대상:data 값:목록.추가(data,목록.길이(row.locals))
+916-20 반복 방식:각각 모음:row.locals 이름:localType
+916-20-1 바꾸기 대상:data 값:목록.추가(data,localType)
+916-21 바꾸기 대상:data 값:목록.추가(data,row.iterators)
+916-22 바꾸기 대상:data 값:목록.추가(data,row.commands)
+916-23 반환 성공(data)
+
+917 함수 선언배열 모듈:실행배치 범위:공개
+917-1 입력 version 종류:정수
+917-2 입력 rows 종류:목록<선언행>
+917-3 출력 결과<목록<목록<정수>>,글자>
+917-4 조건 값:version<1 또는 version>3
+917-4-1 참일때
+917-4-1-1 반환 실패("E_LAYOUT_VERSION")
+917-4-2 거짓일때
+917-5 변수 resultRows 종류:목록<목록<정수>> 값:[]
+917-6 반복 방식:각각 모음:rows 이름:row
+917-6-1 바꾸기 대상:resultRows 값:목록.추가(resultRows,전파(선언한줄(version:version,row:row)))
+917-7 반환 성공(resultRows)

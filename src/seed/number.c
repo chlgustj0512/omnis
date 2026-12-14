@@ -1,0 +1,343 @@
+#include "number.h"
+#include <stdio.h>
+#include <string.h>
+#include <inttypes.h>
+
+#define BASE 10000u
+#define MAX_LIMBS 1024u
+/* 4096 decimal digits per intermediate magnitude is a seed resource budget,
+   not an integer wraparound boundary or a permanent language restriction. */
+static void check_length(size_t n) {
+    if (n > MAX_LIMBS) om_fail("E_RESOURCE", "정확한 수의 임시 저장 한도(4096자리)를 넘었습니다.");
+}
+static Big fresh(size_t n) {
+    check_length(n);
+    Big x = {n, om_alloc((n ? n : 1) * sizeof(uint32_t))};
+    return x;
+}
+/* Reserve a guard for a possible carry, not an extra significant digit.
+   Trial products never escape. Check each published magnitude after trimming. */
+static Big guarded(size_t n) {
+    check_length(n);
+    Big x = {n+1, om_alloc((n+1)*sizeof(uint32_t))};
+    return x;
+}
+static Big trim(Big a) { while (a.n && !a.d[a.n-1]) --a.n; return a; }
+static Big finished(Big a) { a=trim(a); check_length(a.n); return a; }
+static Big small(uint32_t x) {
+    Big a = fresh(x >= BASE ? 2 : 1);
+    a.d[0] = x % BASE;
+    if (a.n == 2) a.d[1] = x / BASE;
+    return trim(a);
+}
+static int cmp(Big a, Big b) {
+    if (a.n != b.n) return a.n > b.n ? 1 : -1;
+    for (size_t i = a.n; i--;) if (a.d[i] != b.d[i]) return a.d[i] > b.d[i] ? 1 : -1;
+    return 0;
+}
+static Big add(Big a, Big b) {
+    size_t n = a.n > b.n ? a.n : b.n;
+    Big c = guarded(n); uint32_t carry = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t t = carry + (i < a.n ? a.d[i] : 0) + (i < b.n ? b.d[i] : 0);
+        c.d[i] = t % BASE; carry = t / BASE;
+    }
+    c.d[n] = carry; return finished(c);
+}
+static Big sub(Big a, Big b) {
+    Big c = fresh(a.n); int64_t borrow = 0;
+    for (size_t i = 0; i < a.n; ++i) {
+        int64_t t = (int64_t)a.d[i] - (i < b.n ? b.d[i] : 0) - borrow;
+        borrow = t < 0; if (borrow) t += BASE;
+        c.d[i] = (uint32_t)t;
+    }
+    return trim(c);
+}
+static Big mul(Big a, Big b) {
+    if (!a.n || !b.n) return small(0);
+    Big c = guarded(a.n + b.n - 1);
+    for (size_t i = 0; i < a.n; ++i) {
+        om_tick(); uint64_t carry = 0;
+        for (size_t j = 0; j < b.n; ++j) {
+            uint64_t t = c.d[i+j] + (uint64_t)a.d[i] * b.d[j] + carry;
+            c.d[i+j] = (uint32_t)(t % BASE); carry = t / BASE;
+        }
+        c.d[i+b.n] = (uint32_t)carry;
+    }
+    return finished(c);
+}
+/* Long division with a bounded binary search for each base-10000 digit.
+   Scratch arrays are reused so trial quotients don't consume the arena. */
+static void divmod(Big a, Big b, Big *qout, Big *rout) {
+    if (!b.n) om_fail("E_ZERO_DIVIDE", "0으로 나눌 수 없습니다.");
+    Big q = fresh(a.n), r = guarded(b.n), trial = guarded(b.n);
+    r.n = 0;
+    for (size_t pos = a.n; pos--;) {
+        om_tick();
+        memmove(r.d + 1, r.d, r.n * sizeof(uint32_t));
+        r.d[0] = a.d[pos]; ++r.n; r = trim(r);
+        uint32_t lo = 0, hi = BASE - 1, best = 0;
+        while (lo <= hi) {
+            uint32_t mid = lo + (hi-lo)/2; uint64_t carry = 0;
+            for (size_t j = 0; j < b.n; ++j) {
+                uint64_t t = (uint64_t)b.d[j] * mid + carry;
+                trial.d[j] = (uint32_t)(t % BASE); carry = t / BASE;
+            }
+            trial.d[b.n] = (uint32_t)carry; trial.n = b.n + 1; trial = trim(trial);
+            if (cmp(trial, r) <= 0) { best = mid; lo = mid + 1; }
+            else { if (!mid) break; hi = mid - 1; }
+        }
+        q.d[pos] = best;
+        uint64_t carry = 0; int64_t borrow = 0;
+        for (size_t j = 0; j < r.n; ++j) {
+            uint64_t t = (j < b.n ? (uint64_t)b.d[j] * best : 0) + carry;
+            carry = t / BASE;
+            int64_t v = (int64_t)r.d[j] - (int64_t)(t % BASE) - borrow;
+            borrow = v < 0; if (borrow) v += BASE; r.d[j] = (uint32_t)v;
+        }
+        r = trim(r);
+    }
+    *qout = trim(q); *rout = finished(r);
+}
+static Big quotient(Big a, Big b) { Big q,r; divmod(a,b,&q,&r); return q; }
+static Big gcd(Big a, Big b) {
+    while (b.n) { Big q,r; divmod(a,b,&q,&r); a=b; b=r; }
+    return a;
+}
+static int is_one(Big a) { return a.n == 1 && a.d[0] == 1; }
+static Number pair(int sign, uint64_t n, uint64_t d) {
+    return (Number){.sign=n?sign:0,.word=1,.n=n,.d=n?d:1};
+}
+static int fits(Big a, uint64_t *p) {
+    if(a.n>5) return 0;
+    uint64_t r=0;
+    for(size_t i=a.n;i--;) {
+        if(r>(UINT64_MAX-a.d[i])/BASE) return 0;
+        r=r*BASE+a.d[i];
+    }
+    *p=r; return 1;
+}
+typedef struct { uint32_t n[5],d[5]; } Scratch;
+static Big widen(uint64_t x, uint32_t *digits) {
+    size_t k=0;
+    while(x) { digits[k++]=(uint32_t)(x%BASE); x/=BASE; }
+    return (Big){k,digits};
+}
+static Number expanded(Number a, Scratch *s) {
+    if(!a.word) return a;
+    return (Number){.sign=a.sign,.num=widen(a.n,s->n),.den=widen(a.d,s->d)};
+}
+/* A word needs at most five base-10000 digits. Debit the same steps
+   as long division (dividend) or multiplication (left operand). */
+static void charge(uint64_t x) {
+    while(x) { om_tick(); x/=BASE; }
+}
+static Number reduced(int sign, uint64_t n, uint64_t d) {
+    if(!d) om_fail("E_ZERO_DIVIDE","0으로 나눌 수 없습니다.");
+    if(n && d!=1) {
+        uint64_t x=n,y=d;
+        while(y) { charge(x); uint64_t r=x%y; x=y; y=r; }
+        if(x!=1) { charge(n); charge(d); n/=x; d/=x; }
+    }
+    return pair(sign,n,d);
+}
+static int product(uint64_t x,uint64_t y,uint64_t *out) {
+    if(y && x>UINT64_MAX/y) return 0;
+    *out=x*y; return 1;
+}
+/* A failed width check must have no effects, including on the budget.
+   Retry the original operands in the existing multi-limb implementation. */
+static int word_binary(char op,Number a,Number b,Number *out) {
+    uint64_t x=a.n,y=b.n,d=a.d;
+    if(op=='+') {
+        if(a.d!=b.d && (!product(x,b.d,&x) || !product(y,a.d,&y) ||
+                        !product(a.d,b.d,&d))) return 0;
+        if(a.sign==b.sign && x>UINT64_MAX-y) return 0;
+        if(a.d!=b.d) { charge(a.n); charge(b.n); charge(a.d); }
+        if(a.sign==b.sign) *out=reduced(a.sign,x+y,d);
+        else if(x>=y) *out=reduced(a.sign,x-y,d);
+        else *out=reduced(b.sign,y-x,d);
+    } else if(op=='*'||op=='/') {
+        uint64_t u=op=='*'?b.n:b.d,v=op=='*'?b.d:b.n;
+        if(!product(x,u,&x) || !product(d,v,&d)) return 0;
+        if(u) charge(a.n);
+        if(v) charge(a.d);
+        *out=reduced(a.sign*b.sign,x,d);
+    } else if(op=='%' && a.d==1 && b.d==1) {
+        if(!y) om_fail("E_ZERO_DIVIDE","0으로 나눌 수 없습니다.");
+        charge(x);
+        *out=pair(a.sign,x%y,1);
+    } else return 0;
+    return 1;
+}
+int num_nonnegative_i64(Number a,uint64_t *out) {
+    if(a.sign<0||!num_is_integer(a)) return 0;
+    if(a.word) *out=a.n;
+    else if(!fits(a.num,out)) return 0;
+    return *out<=INT64_MAX;
+}
+int num_bounded_unsigned(Number a,unsigned limit,unsigned *out) {
+    if(a.word) {
+        if(a.sign<0 || a.d!=1 || a.n>limit) return 0;
+        *out=(unsigned)a.n; return 1;
+    }
+    if(a.sign<0||!is_one(a.den)) return 0;
+    unsigned value=0;
+    for(size_t i=a.num.n;i--;) {
+        unsigned digit=a.num.d[i];
+        if(digit>limit || value>(limit-digit)/BASE) return 0;
+        value=value*BASE+digit;
+    }
+    *out=value; return 1;
+}
+static Number normalized(int sign, Big n, Big d) {
+    if (!d.n) om_fail("E_ZERO_DIVIDE", "0으로 나눌 수 없습니다.");
+    if (!n.n) return pair(0,0,1);
+    uint64_t x,y;
+    if(fits(n,&x) && fits(d,&y)) return reduced(sign,x,y);
+    if (!is_one(d)) {
+        Big g = gcd(n,d);
+        if (!is_one(g)) {
+            n=quotient(n,g); d=quotient(d,g);
+            if(fits(n,&x) && fits(d,&y)) return pair(sign,x,y);
+        }
+    }
+    return (Number){.sign=sign,.num=n,.den=d};
+}
+static Big digits(const char *s, size_t n) {
+    Big a=fresh((n+3)/4); size_t pos=n;
+    for (size_t i=0; pos; ++i) {
+        size_t begin=pos>4 ? pos-4 : 0; uint32_t v=0;
+        for (size_t j=begin;j<pos;++j) v=v*10+(uint32_t)(s[j]-'0');
+        a.d[i]=v; pos=begin;
+    }
+    return trim(a);
+}
+static Big power10(size_t n) {
+    Big a=fresh(n/4+1); uint32_t v=1;
+    for(size_t i=0;i<n%4;++i) v*=10;
+    a.d[n/4]=v; return a;
+}
+Number num_literal(const char *s) {
+    size_t length=strlen(s), count=0, decimals=0; int dot=0, exponent=0, esign=1;
+    if(length && length<=20) {
+        uint64_t x=0;
+        size_t j=0;
+        for(;j<length;++j) {
+            unsigned digit=(unsigned)(s[j]-'0');
+            if(digit>9 || x>(UINT64_MAX-digit)/10) break;
+            x=x*10+digit;
+        }
+        if(j==length) return pair(1,x,1);
+    }
+    char *buf=om_alloc(length+1); size_t i=0;
+    for(;s[i] && s[i]!='e' && s[i]!='E';++i) {
+        if(s[i]=='.') { if(dot) om_fail("E_NUMBER","잘못된 수 표기입니다."); dot=1; continue; }
+        if(s[i]<'0'||s[i]>'9') om_fail("E_NUMBER","잘못된 수 표기입니다.");
+        buf[count++]=s[i]; if(dot) ++decimals;
+    }
+    if(s[i]) {
+        ++i; if(s[i]=='+'||s[i]=='-') { if(s[i]=='-') esign=-1; ++i; }
+        if(!s[i]) om_fail("E_NUMBER","지수에 정수가 필요합니다.");
+        for(;s[i];++i) {
+            if(s[i]<'0'||s[i]>'9') om_fail("E_NUMBER","지수 표기가 잘못됐습니다.");
+            if(exponent>4096) om_fail("E_RESOURCE","지수 표기의 자원 한도를 넘었습니다.");
+            exponent=exponent*10+(s[i]-'0');
+        }
+    }
+    if(!count) om_fail("E_NUMBER","수에 숫자가 필요합니다.");
+    int scale=(int)decimals-esign*exponent;
+    if(scale>4095||scale< -4095) om_fail("E_RESOURCE","소수 자릿수의 자원 한도를 넘었습니다.");
+    Big n=digits(buf,count), d=small(1);
+    if(scale>0) d=power10((size_t)scale);
+    else if(scale<0) n=mul(n,power10((size_t)-scale));
+    return normalized(1,n,d);
+}
+Number num_neg(Number a) { a.sign=-a.sign; return a; }
+int num_is_integer(Number a) { return a.word?a.d==1:is_one(a.den); }
+int num_compare(Number a, Number b) {
+    if(a.sign!=b.sign) return a.sign>b.sign?1:-1;
+    if(a.word && b.word) {
+        uint64_t x=a.n,y=b.n;
+        if(a.d==b.d) return a.sign*((x>y)-(x<y));
+        if(product(a.n,b.d,&x) && product(b.n,a.d,&y)) {
+            charge(a.n); charge(b.n);
+            return a.sign*((x>y)-(x<y));
+        }
+    }
+    Scratch left,right;
+    a=expanded(a,&left); b=expanded(b,&right);
+    if(cmp(a.den,b.den)==0) return a.sign*cmp(a.num,b.num);
+    return a.sign*cmp(mul(a.num,b.den),mul(b.num,a.den));
+}
+Number num_binary(const char *op, Number a, Number b) {
+    if(!strcmp(op,"-")) { b=num_neg(b); op="+"; }
+    if(!strcmp(op,"^")) {
+        if(!num_is_integer(b)) om_fail("E_TYPE","씨앗 실행기의 지수는 정수여야 합니다.");
+        unsigned e;
+        if(!num_bounded_unsigned(b.sign<0?num_neg(b):b,100000,&e))
+            om_fail("E_RESOURCE","지수 계산의 자원 한도를 넘었습니다.");
+        Number r=pair(1,1,1);
+        if(!a.sign && !b.sign) om_fail("E_DOMAIN","0의 0제곱은 씨앗 실행기에서 정의하지 않습니다.");
+        if(b.sign<0) {
+            if(!a.sign) om_fail("E_ZERO_DIVIDE","0의 음수 제곱은 계산할 수 없습니다.");
+            if(a.word) a=pair(a.sign,a.d,a.n);
+            else { Big t=a.num; a.num=a.den; a.den=t; }
+        }
+        while(e) { om_tick(); if(e&1) r=num_binary("*",r,a); e>>=1; if(e) a=num_binary("*",a,a); }
+        return r;
+    }
+    if(!strcmp(op,"+")) { if(!a.sign) return b; if(!b.sign) return a; }
+    Number w;
+    if(a.word && b.word && *op && !op[1] && word_binary(*op,a,b,&w)) return w;
+    Scratch left,right;
+    a=expanded(a,&left); b=expanded(b,&right);
+    if(!strcmp(op,"+")) {
+        Big an=a.num,bn=b.num,d=a.den;
+        if(cmp(a.den,b.den)!=0) {
+            an=mul(a.num,b.den); bn=mul(b.num,a.den); d=mul(a.den,b.den);
+        } else if(d.d==left.d) {
+            /* A shared denominator is the only operand that can escape
+               this call. Reuse the arena operand, or make a lasting copy. */
+            d=b.den;
+            if(is_one(d)) {
+                /* All input Bigs are read-only; only fresh results are
+                   mutated. One denominator suffices for every integer. */
+                static uint32_t one=1;
+                d=(Big){1,&one};
+            } else if(d.d==right.d) {
+                d=fresh(b.den.n);
+                memcpy(d.d,b.den.d,d.n*sizeof(*d.d));
+            }
+        }
+        if(a.sign==b.sign) return normalized(a.sign,add(an,bn),d);
+        int c=cmp(an,bn);
+        return c>=0 ? normalized(a.sign,sub(an,bn),d) : normalized(b.sign,sub(bn,an),d);
+    }
+    if(!strcmp(op,"*")) return normalized(a.sign*b.sign,mul(a.num,b.num),mul(a.den,b.den));
+    if(!strcmp(op,"/")) return normalized(a.sign*b.sign,mul(a.num,b.den),mul(a.den,b.num));
+    if(!strcmp(op,"%")) {
+        if(!num_is_integer(a)||!num_is_integer(b)) om_fail("E_TYPE","나머지는 정수끼리 계산합니다.");
+        Big q,r; divmod(a.num,b.num,&q,&r); return normalized(a.sign,r,small(1));
+    }
+    om_fail("E_INTERNAL","알 수 없는 수 연산입니다.");
+}
+static char *big_text(Big a) {
+    char *s=om_alloc(a.n*4+2); if(!a.n) { strcpy(s,"0"); return s; }
+    size_t p=(size_t)sprintf(s,"%u",a.d[a.n-1]);
+    for(size_t i=a.n-1;i--;) p+=(size_t)sprintf(s+p,"%04u",a.d[i]);
+    return s;
+}
+char *num_text(Number a) {
+    if(a.word) {
+        char buf[44];
+        int p=sprintf(buf,"%s%" PRIu64,a.sign<0?"-":"",a.n);
+        if(a.d!=1) p+=sprintf(buf+p,"/%" PRIu64,a.d);
+        return om_copy(buf,(size_t)p);
+    }
+    char *n=big_text(a.num), *d=big_text(a.den);
+    char *s=om_alloc(strlen(n)+strlen(d)+3);
+    if(is_one(a.den)) sprintf(s,"%s%s",a.sign<0?"-":"",n);
+    else sprintf(s,"%s%s/%s",a.sign<0?"-":"",n,d);
+    return s;
+}

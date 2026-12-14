@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · AI는 어느 함수를 골랐을까?</title>
+<style>
+:root{color:#172e35;background:#f8f6f1;font:16px/1.65 'Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+body{margin:0 auto 56px;width:min(970px,92%)}header,.controls,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{color:#06675d;justify-content:space-between;padding:21px 0;border-bottom:1px solid #b7cbc5;font-size:14px}
+h1{font-size:clamp(26px,4vw,39px);margin:26px 0 6px;line-height:1.32;letter-spacing:-.04em}
+h2{font-size:22px;margin:31px 0 14px}h3{font-size:17px;color:#03594d;margin:0 0 10px}
+p{margin:0 0 14px}select,.panel,article{background:white;border:1px solid #cfddd7;border-radius:13px;padding:18px}
+select{color:inherit;font:inherit;font-size:15px;max-width:100%;border-radius:8px;padding:6px}
+label{font-size:14px}label select{margin-left:6px}#q{width:125px}
+#question{font-size:20px;font-weight:700;margin:16px 0 8px}#answer{font-weight:bold;color:#075c52}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+b{color:#0b6055}small{color:#506569;font-size:14px}.box{padding:10px 12px;background:#ecf6f0;border-radius:9px;line-height:1.6;margin:5px 0 11px}
+.no{background:#fbece6;color:#963c1e}code{font-size:14px;white-space:pre-wrap;word-break:break-all}
+details{margin-top:8px}summary{cursor:pointer;color:#125c54;font-size:14px}.row{display:grid;grid-template-columns:128px 1fr 136px;margin:14px 0;gap:13px}
+.row strong{text-align:right;font-variant-numeric:tabular-nums}.rail{border-radius:6px;height:15px;background:#f0f1ec}.bar{background:#13836e;border-radius:6px;height:100%}
+#notes{border-top:1px solid #cadad4;margin-top:16px;padding-top:14px;color:#475f62;font-size:14px}
+@media(max-width:700px){#cards{grid-template-columns:1fr}.row{grid-template-columns:104px 1fr;gap:5px;font-size:14px}.rail{grid-row:2;grid-column:1 / 3}article,.panel{padding:14px}.controls{gap:8px}label select{margin:2px}#question{font-size:18px}}
+</style>
+<header><strong>OMNIS　 /　 2-3-1-78</strong><span>함수 찾기 · 로컬 응답 144건</span></header>
+<main><h1>AI는 어느 함수를 골랐을까?</h1>
+<p>같은 요청을 읽어도 모델이 서로 다른 보너스를 고른 경우가 있습니다. 아래에서 질문이나 모델을 바꿔 보세요.</p>
+<section class="panel"><div class="controls">
+<label>질문<select id="q"></select></label>
+<label>모델<select id="model"><option value="0">Qwen 2.5 Coder 7B</option><option value="1">Llama 3.1 8B</option></select></label>
+<label>반복<select id="seed"><option>17</option><option>29</option></select></label>
+</div><p id="question"></p><span id="answer"></span><div id="cards"></div>
+<details><summary>어떻게 판정했나요?</summary>표의 번호나 답에 적힌 이름으로 원래 함수의 고정 번호를 찾고, 정답 번호와 포함 경로를 대조했습니다. 실제로 빠진 함수를 찾아 제외 상태를 돌려줘도 성공입니다. 대상이 여러 개거나 없으면 보류가 정답입니다. 모델이 어떤 이유로 보류했는지는 확인할 수 없습니다. 반복의 두 숫자는 난수 시작값입니다.</details></section>
+<h2>같은 48번을 한 방식씩 모아 보면</h2>
+<div class="panel"><p>함수를 찾아야 하는 36건과 보류해야 하는 12건입니다. 위 질문 선택과 별개로 두 모델의 전체 기록을 합산합니다.</p>
+<div class="controls">
+<label>기록 범위<select id="scope"><option value="warm">목록이 있을 때</option><option value="cold">목록 생성도 포함</option></select></label>
+<label>성공 기준<select id="divisor"><option value="perFound">찾기만</option><option value="perCorrect">올바른 보류도 포함</option></select></label>
+<label>계수 규칙<select id="unit"><option>o200k_base</option><option>cl100k_base</option><option>qwen</option></select></label></div>
+<div id="bars"></div><div id="notes"></div>
+</div>
+<p style="margin-top:15px"><small>0.23-dev　·　저장된 실험 결과를 읽습니다. 소속별 번호표는 첫 실험 뒤 같은 질문으로 추가 시험했습니다. 이 화면에서 모델을 호출하거나 파일을 변경하지 않습니다.</small></p></main>
+<script>
+const data=__LOOKUP__, $=id=>document.getElementById(id), labels=["번호표","요청만","소속별 번호표"];
+const make=(tag,value,css="")=>{const node=document.createElement(tag);node.className=css;node.textContent=value;return node};
+data.questions.forEach((q,i)=>{const x=make("option",(i+1)+" · "+(q[0]?q[0]+"개":"점수"));x.value=i;$("q").append(x)});
+$("q").value="2";
+function show(){
+ const n=+$("q").value,m=+$("model").value,s=+$("seed").value;
+ $("question").textContent=data.questions[n][1];$("answer").textContent="정답　"+data.gold[n];$("cards").replaceChildren();
+ data.arms.forEach((arm,i)=>{
+ const r=arm.rows.find(x=>x.i===n&&x.m===m&&x.s===s),card=make("article",""),info=make("details","");
+ card.append(make("h3",labels[i]),make("div",r.chosen+" · "+r.result,"box"+(r.ok?"":" no")),make("small","모델 입력 "+r.input+" / 출력 "+r.output+" 토큰"));
+ info.append(make("summary","모델 원답"),make("code",r.raw));card.append(info);$("cards").append(card);
+ });
+}
+function totals(){
+ const k=$("divisor").value,scope=$("scope").value,u=$("unit").value,items=data.arms.map(a=>a.stats[scope][u][k]),max=Math.max(...items);
+ $("bars").replaceChildren();
+ data.arms.forEach((a,i)=>{
+ const row=make("div","","row"),rail=make("div","","rail"),bar=make("div","","bar");
+ bar.style.width=(items[i]/max*100)+"%";rail.append(bar);
+ row.append(make("span",labels[i]),rail,make("strong",items[i].toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" 토큰"));
+ const r=a.stats;
+ $("bars").append(row,make("small","찾기 "+r.found+"/36　보류 정답 "+r.hold+"/12　잘못 선택 "+r.wrong+"　놓침 "+r.missed));
+ });
+ $("notes").textContent="질문과 답변 규칙, 답, 도구 호출과 결과를 다시 센 전체 기록입니다. "+(scope==="cold"?"매번 도구가 전체 목록을 만드는 기록도 포함했습니다. ":"이미 검사해 둔 목록을 사용했습니다. ")+(k==="perFound"?"실패와 보류 비용도 합쳐 정확히 찾은 횟수로 나눴습니다.":"정확히 찾은 횟수와 올바르게 보류한 횟수를 더해 나눴습니다. 보류만 많이 하는 방식도 낮은 비용으로 보일 수 있습니다.")+" 모델이 보고한 입력·출력과 따로 계산한 값입니다.";
+}
+for(const id of ["q","model","seed"])$(id).onchange=show;
+for(const id of ["scope","unit","divisor"])$(id).onchange=totals;
+show();totals();
+</script></html>

@@ -1,0 +1,58 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 실행 파일의 근거 찾기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f0;color:#152f38;font:16px/1.72 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{width:min(920px,92%);margin:38px auto 62px}header{display:flex;justify-content:space-between;align-items:center;font:bold 13px monospace;letter-spacing:.08em;border-bottom:1px solid #bccfca;padding-bottom:12px;color:#0b6458}h1{margin:24px 0 4px;font-size:clamp(26px,4.6vw,39px);letter-spacing:-.06em;line-height:1.32}h2{font-size:clamp(21px,3vw,25px);margin:0 0 10px;letter-spacing:-.04em;line-height:1.4}
+p{margin:0 0 18px}article{background:#fff;border:1px solid #d6ded9;padding:clamp(16px,3.6vw,32px);border-radius:16px}nav,#buttons{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+button,select{font:inherit;font-weight:bold;cursor:pointer;font-size:15px;color:inherit;background:#fff;border:1px solid #a0b5b1;border-radius:10px;padding:9px 16px}button[aria-pressed=true]{background:#075d53;color:white;border-color:#075d53}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #c37125;outline-offset:3px}
+select{max-width:100%;width:100%;margin:6px 0 21px}small,label{color:#096457;font-size:14px;font-weight:bold}#buttons{margin:12px 0 22px}#buttons button{padding:7px 12px;border-radius:25px;font-size:14px}
+.summary{background:#eef5f2;padding:16px 20px;margin:14px 0;border-radius:10px;border-left:4px solid #0b6b5e}strong{color:#095b52;font-size:20px}details{margin-top:18px;padding-top:14px;border-top:1px solid #dae5df}summary{font-weight:bold;cursor:pointer}pre{padding:12px 15px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;background:#eff4f2;border-radius:8px;font:14px/1.6 Consolas,monospace}
+.signature{color:#486261;font-size:14px}footer{margin-top:20px;color:#476062;font-size:14px}#signature{font-size:15px;color:#3f5558}#money{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:17px}
+#money div{background:#15353d;color:#fff;padding:11px 16px;border-radius:8px}#money div:nth-child(2){background:#086759}#money b{display:block;font:600 22px/1.4 monospace}
+@media(max-width:580px){body{font-size:15px}main{margin-top:22px}button{padding:8px 10px}#money div{padding:9px}#money b{font-size:18px}.summary{padding:14px}}
+</style>
+<main><header><span>OMNIS / 0.23-dev</span><span>10-1-3-45</span></header>
+<h1>왜 이 기능이 필요할까요?</h1><p>파일 속 근거를 하나씩 확인하고, 같은 기호가 여럿이면 어떻게 구별하는지도 살펴보세요.</p>
+<nav><button id="a" aria-pressed="true">실행 파일 확인</button><button id="b" aria-pressed="false">한 곳 정확히 찾기</button></nav>
+<article id="body">
+<label for="program">실행용 파일 선택</label><select id="program"></select>
+<div aria-live="polite"><h2 id="title"></h2><p id="caption"></p><small>파일에 표시된 기능</small><div id="buttons"></div>
+<div class="summary"><strong id="cause"></strong><div id="place"></div></div><p class="signature" id="counts"></p></div>
+<details><summary>실제 profile --why 응답 보기</summary><pre id="raw"></pre></details>
+</article>
+<article id="exact" hidden>
+<label for="query">찾을 조건 선택</label><select id="query"></select>
+<div aria-live="polite"><h2 id="outcome"></h2><p id="signature"></p><p id="detail"></p>
+<label for="unit">도구 내부 전달 기록을 세는 기준</label>
+<select id="unit"><option value="o200k_base">o200k_base 토큰</option><option value="cl100k_base">cl100k_base 토큰</option><option value="qwen">Qwen 토큰</option><option value="bytes">UTF-8 바이트</option></select>
+<div id="money"><div>한 줄씩 보내기<b id="before"></b></div><div>공통 부분 묶기<b id="after"></b></div></div>
+<p id="method"></p></div>
+<p class="signature">내부에서 프로그램을 부르고 받는 기록의 길이입니다. 사용자가 찾을 값과 자료형을 이미 지정했습니다. AI는 호출하지 않았습니다.</p>
+<details><summary>결과와 실제 문장 번호 확인</summary><pre id="record"></pre></details>
+</article>
+<footer>이 화면은 검증을 마친 로컬 예제를 사용합니다. 원본을 바꾸거나 외부에 접속하지 않습니다. 위치 번호와 자료형 번호는 해당 파일 안에서만 유효합니다. 먼저읽기.txt 10번에 실행 방법이 있습니다.</footer>
+</main><script>
+const db=__DATA__, el=id=>document.getElementById(id), set=(id,text)=>el(id).textContent=text;
+function tab(b){el("body").hidden=b;el("exact").hidden=!b;el("a").setAttribute('aria-pressed',!b);el("b").setAttribute('aria-pressed',b)}
+el('a').onclick=()=>tab(false);el('b').onclick=()=>tab(true);
+function selectFile(){
+ const o=db.programs[el("program").selectedIndex],r=o.data.report;
+ set("title",o.title);set("caption",o.caption);set('raw',JSON.stringify(r,null,2));
+ set('counts','자료형 '+o.data.types.toLocaleString('ko-KR')+'개와 명령 '+o.data.instructions.toLocaleString('ko-KR')+'개에서 같은 단서를 묶어 '+r.bodyFacts+'개를 대조했습니다.');
+ const area=el("buttons");area.replaceChildren();
+ for(const [k,details] of Object.entries(o.points)){
+  const b=document.createElement("button");b.textContent=details[0];b.onclick=()=>{
+   Array.from(area.children).forEach(x=>x.setAttribute('aria-pressed',x===b));
+   set('cause',details[1]);set('place',details[2])};area.append(b)}
+ area.firstChild.click()}
+function choose(){
+ const e=db.cases[el("query").selectedIndex],unit=el("unit").value;
+ set("outcome",e.title);set("signature",e.signature);set('detail',e.note);set('record',JSON.stringify(e.reply,null,2));
+ for(const [id,k] of [['before','rows'],['after','auto']])set(id,(unit==='bytes'?e[k].bytes:e[k].internal[unit]).toLocaleString('ko-KR'));
+ set('method',e.auto.call==='공통표'?'모든 행의 입력과 결과 자료형이 같아 한 번만 전달했습니다. 명령 번호와 값의 순서, 중복은 그대로 보냅니다.':'공통표를 쓰지 않은 경우입니다. 형식이 서로 다르거나 묶어도 더 짧아지지 않으면 그대로 전달합니다.')}
+db.programs.forEach((e,i)=>el('program').add(new Option(e.name,i)));
+db.cases.forEach((e,i)=>el('query').add(new Option(e.name,i)));
+el('program').onchange=selectFile;el('query').onchange=choose;el("unit").onchange=choose;
+selectFile();choose()
+</script></html>

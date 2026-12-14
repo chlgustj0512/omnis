@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>옴니스 · 입력 변경을 되돌릴 때</title>
+<style>/*STYLE*/
+#menu{margin:10px 0 14px}#menu li{margin:3px 0}#menu li::marker{font-weight:700;color:#056958}
+#totals h2{margin:12px 0 4px}nav select{font-size:15px}#q{flex-basis:205px}
+#totals tr.hot{background:#e7f4ef}#totals td{font-size:14px}
+#trials h2{font-size:16px}#trials pre{max-height:340px;overflow:auto}
+#trials h3{font-size:20px}article p{min-height:0}
+@media(max-width:650px){#totals td{font-size:12px}#q{flex-basis:100%}#totals table{table-layout:fixed}#totals th:first-child{width:30%}}
+</style>
+<main>
+<header><b>OMNIS　 /　 2-3-1-71</b><small>입력 편집　·　192회 응답 기록</small></header>
+<h1>AI가 되돌릴 항목을 제대로 골랐을까?</h1>
+<p class="muted">같은 질문에 표 모양과 설명 예시만 달리했습니다. 틀린 제안은 검토 단계에서 멈췄습니다. 저장된 시험 기록으로만 동작합니다.</p>
+<nav aria-label="검토할 질문">
+<select id="q" aria-label="질문"></select><select id="model" aria-label="모델과 회차"></select>
+<button id="prev">이전</button><button id="next">다음</button><span id="idx"></span>
+</nav>
+<div id="question" aria-live="polite"><div id="note"></div><b id="title"></b><span id="answer"></span></div>
+<ol id="menu"></ol>
+<div class="grid" id="trials"></div>
+<article id="totals">
+<div class="row"><h2>수정 한 건을 마칠 때까지 쓴 토큰</h2>
+<select id="scope" aria-label="집계 모델"></select>
+<select id="scale" aria-label="비용의 종류"><option value="model">실제 모델 입출력</option><option value="o200k_base">전체 기록 · o200k_base</option><option value="cl100k_base">전체 기록 · cl100k_base</option><option value="qwen">전체 기록 · Qwen</option></select></div>
+<table><thead><tr><th>표 / 예시</th><th>수정 성공</th><th>보류 정답</th><th>성공당 토큰</th></tr></thead><tbody id="summary"></tbody></table>
+<p class="muted">실패와 보류에 쓴 토큰까지 합해, 정확히 되돌린 횟수로 나눴습니다. 보류 정답은 멈추라는 과제에서 멈춘 횟수입니다. 두 모델은 글을 나누는 방식이 다릅니다. 전체 기록은 요청과 답, 모의 승인, 도구 명령과 결과를 한 눈금으로 다시 셉니다.</p>
+</article>
+<footer>🔴 T3 [AI 생성] 답변은 시험 대상입니다. 미리 정한 정답과 일치한 항목만 임시 폴더에 저장하고 다시 빌드했습니다. 두 번째 실험은 같은 질문에서 설명의 숫자 예시만 지웠습니다. 새로운 질문에 대한 검증은 남아 있습니다.</footer>
+</main>
+<script>
+"use strict"
+const data=/*DATA*/, $=s=>document.getElementById(s)
+function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node}
+const variants=[['named','항목마다 이름'],['columns','열 이름 한 번']]
+const states={edited:'수정 성공',hold:'보류 정답',wrong:'잘못된 선택',missed:'불필요한 보류',invalid:'형식 오류'}
+const order=[0,1].flatMap(i=>variants.map(([mode,display])=>({i,mode,display,key:i+mode,ex:i?'예시 없음':'예시 있음'})))
+function label(p){return !p?'형식 오류':p.length?p.join('번, ')+'번':'보류'}
+function value(x){return x[0]==='boolean'?(x[1]?'포장함':'포장 안 함'):x[1]}
+function fmt(x){return x===null?'산정 불가':x.toLocaleString('ko-KR',{maximumFractionDigits:2})}
+function show(){
+ const r=data.rows[4*$('q').selectedIndex+$('model').selectedIndex]
+ $('idx').textContent=(r.index+1)+' / 12'
+ $('note').textContent=(r.tag==='orders'?'두 주문':'함수 '+r.tag.slice(4)+'개')+'  ·  '+r.model+'  ·  난수 초깃값 '+r.seed
+ $('title').textContent=r.title
+ $('answer').textContent='사전에 정한 정답　'+label(r.expected)
+ $('menu').replaceChildren()
+ const menu=JSON.parse(r.trials['0named'].messages[1].content).menu
+ for(const v of menu.rows)$('menu').append(el('li','왼쪽 '+v.왼쪽+'번째 호출의 '+v.입력+'　'+value(v.이전)+' → '+value(v.이후)))
+ $('trials').replaceChildren()
+ for(const o of order){
+  const a=r.trials[o.key],ok=['edited','hold'].includes(a.outcome)
+  const box=el('article'),head=el('div',undefined,'row')
+  head.append(el('h2',o.display+' · '+o.ex),el('span',states[a.outcome],ok?'state':'state fail'))
+  box.append(head,el('h3','AI 선택　'+label(a.picked)),el('p','입력 '+fmt(a.reply.input)+'　출력 '+fmt(a.reply.output)+' 토큰','muted'))
+  const details=el('details')
+  details.append(el('summary','실제 질문과 답 · 도구 검증 기록'),el('pre',JSON.stringify(a,null,2)))
+  box.append(details);$('trials').append(box)
+ }
+}
+function total(){
+ $('summary').replaceChildren()
+ for(const o of order){
+  const b=data.total[o.i][o.mode][$('scope').value],k=$('scale').value
+  const tr=el('tr')
+  for(const x of [(o.mode==='named'?'각 항목':'열 이름')+' / '+(o.i?'없음':'있음'),b.edited+' / '+b.editable,b.hold+' / '+(b.questions-b.editable),fmt(k==='model'?b.modelPerEdit:b.perEdit[k])])tr.append(el('td',x))
+  $('summary').append(tr)
+ }
+}
+data.rows.forEach((r,i)=>{
+ if(i%4===0)$('q').add(new Option((r.index+1)+'. '+r.title))
+ if(i<4)$('model').add(new Option(r.model+' · '+(i%2+1)+'회차'))
+})
+for(const m of Object.keys(data.total[0].named))$('scope').add(new Option(m==='both'?'두 모델 합계':m,m))
+$('q').selectedIndex=9;$('scope').value='both'
+$('model').onchange=$('q').onchange=show
+$('prev').onclick=()=>{$('q').selectedIndex=($('q').selectedIndex+11)%12;show()}
+$('next').onclick=()=>{$('q').selectedIndex=($('q').selectedIndex+1)%12;show()}
+$('scope').onchange=$('scale').onchange=total
+show();total()
+</script></html>

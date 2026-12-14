@@ -1,0 +1,3 @@
+1 함수 대상목록
+1-1 출력 목록<글자>
+1-2 반환 ["relocation/주소계산.omni","blocks/도달경로.omni","branches/조건이동.omni","elf/실행머리.omni","profile/원문구간.omni","constants/상수명령.omni","arithmetic/정수연산.omni","widths/고정폭.omni","frames/함수호출.omni","current/정수변환.omni"]

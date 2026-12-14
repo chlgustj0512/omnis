@@ -1,0 +1,5 @@
+47 함수 조합 모듈:조건판정 범위:공개
+47-1 입력 left 종류:논리
+47-2 입력 right 종류:논리
+47-3 출력 목록<논리>
+47-4 반환 [left 그리고 right, left 또는 right, left = right, left != right, 아님 left]

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 어떤 46을 바꿀까?</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163436;background:#f3f5f1;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(960px,94%);margin:auto;padding:24px 0 60px}header,footer,.spread{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{font-size:13px;color:#275e56;padding:14px 0;border-bottom:1px solid #aec3bd}header b{letter-spacing:2px}
+h1{font-size:clamp(28px,4vw,41px);margin:23px 0 6px;line-height:1.3;letter-spacing:-.045em}h2{font-size:22px;letter-spacing:-.04em;margin:0 0 8px}
+p{margin:6px 0 14px}.note,small{font-size:14px;color:#496162}section{margin:22px 0;background:white;border:1px solid #d4ded9;border-radius:18px;padding:clamp(14px,3vw,28px)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}label{display:block;font-size:14px}
+output{font-size:18px;font-weight:bold;float:right}input{width:100%;accent-color:#006951;cursor:pointer}
+button,select{appearance:auto;border-radius:8px;border:1px solid #bbcec7;color:#16473c;font:inherit;font-size:14px;padding:7px 9px;background:white;max-width:100%;cursor:pointer}
+button:hover,summary:hover{color:#007458}.goal{padding:13px 16px;background:#104840;color:#fff;border-radius:10px;margin:13px 0}.goal strong{font-size:23px}
+.row{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;align-items:center;border-bottom:1px solid #e0e7e5;padding:11px 3px}
+.row span:not(:first-child){text-align:right}.ok{color:#00694f;font-weight:bold}.miss{color:#a33a1b}.metric{border-radius:10px;background:#eef4f0;padding:16px}.metric b{display:block;font-size:26px}.metric span{display:block;font-size:14px}
+details{border-top:1px solid #d4ded9;padding:12px 0}summary{cursor:pointer;font-weight:bold}pre{font:13px/1.65 Consolas,"Malgun Gothic",monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f4;padding:10px;border-radius:8px}
+#records .row{grid-template-columns:1.25fr minmax(80px,1fr) minmax(80px,1fr);font-size:14px}.hint{padding:10px 14px;border-left:3px solid #00826b;background:#f3f8f6}
+@media(max-width:540px){.grid{grid-template-columns:1fr;gap:8px}.row{font-size:14px}#records .row{font-size:12px;gap:4px}h2{font-size:19px}body{font-size:15px}}
+</style>
+<main><header><b>OMNIS</b><span>0.23 개발판　/　10-1-3-61</span></header>
+<h1>세 곳의 46 중 어디를 바꿀까?</h1>
+<p>“냉장 보관료를 하루 46원에서 52원으로 올려 줘. 입고비는 그대로 둬.”</p>
+<section>
+<h2>1　기간과 수량을 따로 바꿔 보세요</h2>
+<p class="note">원래는 기본 46원에 상자당 46원, 하루당 46원을 더합니다. 아래는 그 식으로 계산한 설명용 예시입니다.</p>
+<div class="grid"><label>보관 기간 <output id="d"></output><input id="days" type="range" min="0" max="12" value="1"></label>
+<label>상자 수 <output id="n"></output><input id="boxes" type="range" min="0" max="12" value="1"></label></div>
+<div class="spread"><button id="first">하루 · 한 상자</button><button id="second">이틀 · 세 상자</button><button id="zero">입고만 보기</button></div>
+<div class="goal spread"><span id="before"></span><strong id="wanted"></strong></div>
+<div id="examples"></div>
+<p class="hint" id="why" aria-live="polite"></p>
+<details><summary>수정할 수 없는 영역은 어떻게 보호할까요?</summary><p>기본 금액과 상자당 금액은 입고 기능도 사용합니다. 0상자에서는 상자당 금액이 바뀌어도 결과가 같아 보입니다. 보호 기능은 입고 계산이 바꾸려는 코드를 참조하는지 직접 확인합니다.</p></details>
+</section>
+<section><h2>2　AI가 위치를 고를 때와 목표를 고를 때</h2>
+<p class="note">새 프로젝트 12개를 두 모델에 배정했습니다. 목표를 고르면 옴니스가 일치하는 수정 위치를 찾습니다. 모델도 목표를 잘못 고를 수 있습니다.</p>
+<div class="spread"><select id="group" aria-label="요청 종류"><option value="open">위치 미지정</option><option value="located">위치 지정</option><option value="ask">질문 필요</option></select>
+<select id="model" aria-label="모델"><option value="pool">두 모델 합산</option></select></div>
+<div class="grid" id="stats"></div>
+<p class="note" id="basis"></p>
+<div id="records"></div></section>
+<footer>로컬 합성 실험 · 외부 연결 없음<span>2-3-1-99</span></footer></main>
+<script>
+"use strict";
+const data=__DATA__,el=id=>document.getElementById(id);
+const node=(tag,text,cls="")=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
+function row(parent,values,cls=""){const n=node("div","","row "+cls);for(const v of values)n.append(node("span",v));parent.append(n)}
+function demo(){
+ const x=+el("days").value,y=+el("boxes").value,orig=46*(1+x+y),goal=orig+x*6;
+ el("d").textContent=x+"일";el("n").textContent=y+"상자";el("before").textContent="원래 "+orig+"원";el("wanted").textContent="목표 "+goal+"원";
+ const section=el("examples");section.replaceChildren();row(section,["52원으로 올린 항목","계산 결과","목표와 비교"],"note");
+ let count=0;for(const [label,z] of [["기본 금액",1],["상자당 금액",y],["하루당 금액",x]]){
+ const actual=orig+z*6,same=actual===goal;count+=+same;row(section,[label,actual+"원",same?"일치":(actual>goal?"+":"")+(actual-goal)+"원"],same?"ok":"miss")}
+ el("why").textContent=count>1?"이 입력에서는 "+count+"개가 일치합니다. 이틀에 세 상자로 바꿔 보면 차이가 드러납니다.":"이 입력에서는 하루당 금액을 바꾼 경우만 일치합니다. 원래 입고비에도 영향이 없습니다."
+}
+for(const [key,x,y]of [["first",1,1],["second",2,3],["zero",0,0]])el(key).onclick=()=>{el("days").value=x;el("boxes").value=y;demo()};
+for(const k of ["days","boxes"])el(k).oninput=demo;
+for(const model of data.models)el("model").add(new Option(model,model));
+const fmt=x=>x==null?"산출 불가":x.toLocaleString("ko-KR",{maximumFractionDigits:2});
+function render(){
+ const g=el("group").value,m=el("model").value,selected=data.rows.filter(x=>x.group===g&&(m==="pool"||x.model===m));
+ const stats=el("stats"),rec=el("records");stats.replaceChildren();rec.replaceChildren();
+ for(const a of ["slot","goal"]){
+  const s=data.stats[g][m][a],block=node("div",a==="slot"?"위치 선택":"목표 선택","metric");
+  block.append(node("b",s.success+" / "+s.tasks),node("span","성공당 토큰　"+fmt(s.perSuccess.tokens)),node("span","성공당 실행기 호출　"+fmt(s.perSuccess.nativeCalls)),node("span","오저장　"+s.wrongSaved+"건"));stats.append(block)
+ }
+ el("basis").textContent=g==="ask"?"필요한 내용을 정확히 질문하고 저장하지 않았을 때만 성공입니다. 변경 완료율에서 제외합니다.":"실패 비용까지 합산한 뒤 정확한 완료 수로 나눴습니다. 각 요청을 펼치면 선택 결과를 볼 수 있습니다.";
+ for(const i of new Set(selected.map(x=>x.index).sort((a,b)=>a-b))){
+  const item=node("details","");item.append(node("summary",data.requests[i]));
+  row(item,["모델","위치 선택","목표 선택"],"note");
+  for(const model of data.models.filter(v=>m==="pool"||m===v)){
+   const pair=["slot","goal"].map(a=>selected.find(x=>x.index===i&&x.model===model&&x.arm===a));
+   row(item,[model.split(":")[0],...pair.map(x=>x.correct?(g==="ask"?"질문 적중":"완료"):x.outcome==="saved"?"오저장":"미완료")]);
+   item.append(node("pre",pair.map((x,j)=>(j?"목표":"위치")+" · "+x.action+" · "+x.tokens+"토큰 · "+fmt(x.ms)+"ms").join("\n")))
+  }rec.append(item)
+ }
+}
+el("group").onchange=el("model").onchange=render;demo();render();
+</script></html>

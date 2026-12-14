@@ -1,0 +1,56 @@
+/* Checked change contracts are an optional layer on the same portable VM. */
+#define OMNIS_BOOTSTRAP_FLOW 1
+#define OMNIS_BOOTSTRAP_BIND 1
+#define OMNIS_BOOTSTRAP_NATIVE 1
+#include "embedded.h"
+#include "../lower/expr_link.c"
+#undef wmain
+#include "go.inc"
+#define wmain legacy_omnis_main
+#include "renew.inc"
+#undef wmain
+#include "units.inc"
+#include "goals.inc"
+#include "equivalence.inc"
+#include "quantities.inc"
+#include "project_units.inc"
+
+int wmain(int argc,wchar_t **argv) {
+    if(argc>=2) {
+        if(!wcscmp(argv[1],L"project-units")) {
+            SetConsoleOutputCP(CP_UTF8);
+            atexit(cleanup);
+            return portable_project_units(argc,argv);
+        }
+        if(!wcscmp(argv[1],L"quantities")) {
+            SetConsoleOutputCP(CP_UTF8);
+            atexit(cleanup);
+            return portable_quantities(argc,argv);
+        }
+        if(!wcscmp(argv[1],L"compare-literals")) {
+            SetConsoleOutputCP(CP_UTF8);
+            atexit(cleanup);
+            return portable_comparison(argc,argv);
+        }
+        int list=!wcscmp(argv[1],L"goals");
+        int write=!wcscmp(argv[1],L"save-goals");
+        int search=!wcscmp(argv[1],L"find-goals");
+        if(list||search||write||!wcscmp(argv[1],L"preview-goals")||!wcscmp(argv[1],L"units")) {
+            SetConsoleOutputCP(CP_UTF8);
+            atexit(cleanup);
+            if(!wcscmp(argv[1],L"units")) return portable_units(argc,argv);
+            return portable_goals(argc,argv,list||search?PROJECT_LIST:write?PROJECT_WRITE:PROJECT_PLAN,search);
+        }
+    }
+    if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
+        SetConsoleOutputCP(CP_UTF8);
+        puts("omnis project-units 앱 --lock 잠금 --library 꾸러미 ... (--template 새앱단위표 | --app 앱단위표 --check 꾸러미단위표 ...)\n"
+             "omnis quantities 꾸러미.ons --check 단위표 --words 이름표 --basis 적용구절 [--expect 이름표지문]\n"
+             "omnis compare-literals 원본 --lock 잠금 --library 꾸러미 ... --session 지문 (--set 문장 기존정수 새정수 --at 순번) ...  [각각의 대안을 비교]\n"
+             "omnis goals 원본 [--lock 잠금 --library 꾸러미 ...] --case 함수 [--arg 값 ...] (--by 목표함수 [--with 값 ...] | --keep | --protect) ...\n"
+             "omnis find-goals 원본 --basis 목표지문 --replace 이전값 새값 --lock 잠금 --library 꾸러미 ... --case ...\n"
+             "omnis preview-goals | save-goals 원본 --basis 목표지문 <정수 변경 옵션> --case ...\n"
+             "omnis units 원본.ons --template 새단위표 | --check 단위표 [--expect-unit 문장ID 식경로 단위] [--out 새파일.obc]");
+    }
+    return legacy_omnis_main(argc,argv);
+}

@@ -1,0 +1,7 @@
+13 함수 지역선택 모듈:이름연결 범위:공개
+13-1 입력 use 종류:사용
+13-2 입력 candidates 종류:목록<선언>
+13-3 출력 연결답
+13-4 상수 empty 값:연결답(state:"skip",node:0)
+13-5 상수 answer 값:후보묶음(use:use,declarations:candidates,owner:empty,prior:empty)
+13-6 반환 마무리(use:use,owner:empty,answer:answer)

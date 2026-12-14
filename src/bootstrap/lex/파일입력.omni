@@ -1,0 +1,192 @@
+29 묶음 읽는중 모듈:글자분석 범위:공개
+29-1 칸 tokens 종류:목록<낱말>
+29-2 칸 pending 종류:목록<정수>
+29-3 칸 offset 종류:정수
+29-4 칸 firstLine 종류:정수
+29-5 칸 nextLine 종류:정수
+29-6 칸 quote 종류:정수
+29-7 칸 escaped 종류:판정
+29-8 칸 prefix 종류:선택<낱말>
+29-9 칸 checkedExpression 종류:선택<목록<낱말>>
+
+30 함수 시작 모듈:글자분석 범위:공개
+30-1 출력 읽는중
+30-2 반환 읽는중(tokens:[],pending:[],offset:0,firstLine:1,nextLine:1,quote:0,escaped:거짓)
+
+31 함수 읽기 모듈:글자분석 범위:공개
+31-1 입력 state 종류:읽는중
+31-2 입력 part 종류:파일.바이트조각
+31-3 출력 결과<읽는중,낱말오류>
+31-4 변수 bytes 종류:목록<정수> 값:state.pending
+31-5 변수 i 종류:정수 값:0
+31-6 변수 quote 종류:정수 값:state.quote
+31-7 변수 escaped 종류:판정 값:state.escaped
+31-8 변수 cut 종류:정수 값:0
+31-9 변수 nextLine 종류:정수 값:state.nextLine
+31-10 변수 lineAtCut 종류:정수 값:state.firstLine
+31-11 반복 방식:정해진횟수 횟수:파일.조각길이(part)
+31-11-1 대조 값:파일.조각바이트(part,i)
+31-11-1-1 경우 패턴:없음
+31-11-1-1-1 반환 실패(낱말오류(code:"E_CHUNK_INDEX",byteOffset:state.offset+목록.길이(bytes),line:nextLine))
+31-11-1-2 경우 패턴:있음(byte)
+31-11-1-2-1 바꾸기 대상:bytes 값:목록.추가(bytes,byte)
+31-11-1-2-2 조건 값:byte=10
+31-11-1-2-2-1 참일때
+31-11-1-2-2-1-1 바꾸기 대상:nextLine 값:nextLine+1
+31-11-1-2-2-2 거짓일때
+31-11-1-2-3 변수 boundary 종류:판정 값:거짓
+31-11-1-2-4 조건 값:quote!=0
+31-11-1-2-4-1 참일때
+31-11-1-2-4-1-1 조건 값:escaped
+31-11-1-2-4-1-1-1 참일때
+31-11-1-2-4-1-1-1-1 바꾸기 대상:escaped 값:거짓
+31-11-1-2-4-1-1-2 거짓일때
+31-11-1-2-4-1-1-2-1 조건 값:byte=92
+31-11-1-2-4-1-1-2-1-1 참일때
+31-11-1-2-4-1-1-2-1-1-1 바꾸기 대상:escaped 값:참
+31-11-1-2-4-1-1-2-1-2 거짓일때
+31-11-1-2-4-1-1-2-1-2-1 조건 값:byte=quote
+31-11-1-2-4-1-1-2-1-2-1-1 참일때
+31-11-1-2-4-1-1-2-1-2-1-1-1 바꾸기 대상:quote 값:0
+31-11-1-2-4-1-1-2-1-2-1-1-2 바꾸기 대상:boundary 값:참
+31-11-1-2-4-1-1-2-1-2-1-2 거짓일때
+31-11-1-2-4-2 거짓일때
+31-11-1-2-4-2-1 조건 값:byte=34 또는 byte=96
+31-11-1-2-4-2-1-1 참일때
+31-11-1-2-4-2-1-1-1 바꾸기 대상:quote 값:byte
+31-11-1-2-4-2-1-1-2 조건 값:byte=34
+31-11-1-2-4-2-1-1-2-1 참일때
+31-11-1-2-4-2-1-1-2-1-1 바꾸기 대상:cut 값:목록.길이(bytes)-1
+31-11-1-2-4-2-1-1-2-1-2 바꾸기 대상:lineAtCut 값:nextLine
+31-11-1-2-4-2-1-1-2-2 거짓일때
+31-11-1-2-4-2-1-2 거짓일때
+31-11-1-2-4-2-1-2-1 바꾸기 대상:boundary 값:byte=32 또는 byte=9 또는 byte=13 또는 byte=10 또는 byte=40 또는 byte=41 또는 byte=91 또는 byte=93 또는 byte=44 또는 byte=42 또는 byte=47 또는 byte=37 또는 byte=94 또는 byte=64
+31-11-1-2-5 조건 값:boundary
+31-11-1-2-5-1 참일때
+31-11-1-2-5-1-1 바꾸기 대상:cut 값:목록.길이(bytes)
+31-11-1-2-5-1-2 바꾸기 대상:lineAtCut 값:nextLine
+31-11-1-2-5-2 거짓일때
+31-11-2 바꾸기 대상:i 값:i+1
+31-12 변수 tokens 종류:목록<낱말> 값:state.tokens
+31-13 변수 prefix 종류:선택<낱말> 값:state.prefix
+31-14 조건 값:cut>0
+31-14-1 참일때
+31-14-1-1 상수 ready 값:부분목록(data:bytes,first:1,last:cut)
+31-14-1-2 상수 parts 값:전파(나누기(bytes:ready,offset:state.offset,firstLine:state.firstLine))
+31-14-1-3 바꾸기 대상:tokens 값:전파(낱말추가(tokens:tokens,parts:전파(앞글잇기(parts:parts,prefix:prefix))))
+31-14-1-4 바꾸기 대상:bytes 값:부분목록(data:bytes,first:cut+1,last:목록.길이(bytes))
+31-14-1-5 바꾸기 대상:prefix 값:선택<낱말>.없음()
+31-14-2 거짓일때
+31-15 상수 next 값:읽는중(tokens:tokens,pending:bytes,offset:state.offset+cut,firstLine:lineAtCut,nextLine:nextLine,quote:quote,escaped:escaped,prefix:prefix)
+31-16 조건 값:quote=34 그리고 목록.길이(bytes)>=512
+31-16-1 참일때
+31-16-1-1 반환 긴글나누기(next)
+31-16-2 거짓일때
+31-17 반환 성공(next)
+
+32 함수 완료 모듈:글자분석 범위:공개
+32-1 입력 state 종류:읽는중
+32-2 출력 결과<문장첫말,낱말오류>
+32-3 상수 parts 값:전파(나누기(bytes:state.pending,offset:state.offset,firstLine:state.firstLine))
+32-4 상수 tokens 값:전파(낱말추가(tokens:state.tokens,parts:parts))
+32-5 반환 제목읽기(tokens:tokens,offset:0,firstLine:1)
+
+33 함수 부분목록 모듈:글자분석
+33-1 입력 data 종류:목록<정수>
+33-2 입력 first 종류:정수
+33-3 입력 last 종류:정수
+33-4 출력 목록<정수>
+33-5 조건 값:first=1 그리고 last=목록.길이(data)
+33-5-1 참일때
+33-5-1-1 반환 data
+33-5-2 거짓일때
+33-6 변수 result 종류:목록<정수> 값:[]
+33-7 반복 방식:정해진횟수 횟수:last-first+1
+33-7-1 바꾸기 대상:result 값:목록.추가(result,항목(data:data,index:first+목록.길이(result)))
+33-8 반환 result
+
+34 함수 낱말추가 모듈:글자분석
+34-1 입력 tokens 종류:목록<낱말>
+34-2 입력 parts 종류:목록<낱말>
+34-3 출력 결과<목록<낱말>,낱말오류>
+34-4 변수 result 종류:목록<낱말> 값:tokens
+34-5 반복 방식:각각 모음:parts 이름:t
+34-5-1 조건 값:목록.길이(result)>=8191
+34-5-1-1 참일때
+34-5-1-1-1 반환 실패(낱말오류(code:"E_RESOURCE",byteOffset:t.begin,line:t.line))
+34-5-1-2 거짓일때
+34-5-2 바꾸기 대상:result 값:목록.추가(result,t)
+34-6 반환 성공(result)
+
+35 함수 앞글잇기 모듈:글자분석
+35-1 입력 parts 종류:목록<낱말>
+35-2 입력 prefix 종류:선택<낱말>
+35-3 출력 결과<목록<낱말>,낱말오류>
+35-4 대조 값:prefix
+35-4-1 경우 패턴:없음
+35-4-1-1 반환 성공(parts)
+35-4-2 경우 패턴:있음(head)
+35-4-2-1 대조 값:목록.조회(parts,1)
+35-4-2-1-1 경우 패턴:없음
+35-4-2-1-1-1 반환 실패(낱말오류(code:"E_INTERNAL",byteOffset:head.begin,line:head.line))
+35-4-2-1-2 경우 패턴:있음(tail)
+35-4-2-1-2-1 조건 값:tail.kind!="string" 또는 head.end!=tail.begin+1
+35-4-2-1-2-1-1 참일때
+35-4-2-1-2-1-1-1 반환 실패(낱말오류(code:"E_INTERNAL",byteOffset:head.begin,line:head.line))
+35-4-2-1-2-1-2 거짓일때
+35-4-2-1-2-2 변수 data 종류:목록<정수> 값:head.spelling
+35-4-2-1-2-3 반복 방식:각각 모음:tail.spelling 이름:c
+35-4-2-1-2-3-1 바꾸기 대상:data 값:목록.추가(data,c)
+35-4-2-1-2-4 대조 값:목록.교체(parts,1,묶음.복사(head,end:tail.end,spelling:data))
+35-4-2-1-2-4-1 경우 패턴:있음(joined)
+35-4-2-1-2-4-1-1 반환 성공(joined)
+35-4-2-1-2-4-2 경우 패턴:없음
+35-4-2-1-2-4-2-1 반환 실패(낱말오류(code:"E_INTERNAL",byteOffset:head.begin,line:head.line))
+
+36 함수 긴글나누기 모듈:글자분석
+36-1 입력 state 종류:읽는중
+36-2 출력 결과<읽는중,낱말오류>
+36-3 상수 data 값:state.pending
+36-4 상수 size 값:목록.길이(data)
+36-5 변수 i 종류:정수 값:2
+36-6 반복 방식:동안 조건값:i<=size
+36-6-1 상수 c 값:항목(data:data,index:i)
+36-6-2 변수 length 종류:정수 값:1
+36-6-3 조건 값:c=92
+36-6-3-1 참일때
+36-6-3-1-1 바꾸기 대상:length 값:2
+36-6-3-1-2 조건 값:항목(data:data,index:i+1)=117
+36-6-3-1-2-1 참일때
+36-6-3-1-2-1-1 바꾸기 대상:length 값:6
+36-6-3-1-2-2 거짓일때
+36-6-3-2 거짓일때
+36-6-3-2-1 조건 값:c>=192
+36-6-3-2-1-1 참일때
+36-6-3-2-1-1-1 바꾸기 대상:length 값:2
+36-6-3-2-1-1-2 조건 값:c>=224
+36-6-3-2-1-1-2-1 참일때
+36-6-3-2-1-1-2-1-1 바꾸기 대상:length 값:3
+36-6-3-2-1-1-2-2 거짓일때
+36-6-3-2-1-1-3 조건 값:c>=240
+36-6-3-2-1-1-3-1 참일때
+36-6-3-2-1-1-3-1-1 바꾸기 대상:length 값:4
+36-6-3-2-1-1-3-2 거짓일때
+36-6-3-2-1-2 거짓일때
+36-6-4 조건 값:i+length>size+1
+36-6-4-1 참일때
+36-6-4-1-1 중단
+36-6-4-2 거짓일때
+36-6-5 바꾸기 대상:i 값:i+length
+36-7 상수 ready 값:목록.추가(부분목록(data:data,first:1,last:i-1),34)
+36-8 상수 parts 값:전파(나누기(bytes:ready,offset:state.offset,firstLine:state.firstLine))
+36-9 상수 joined 값:전파(앞글잇기(parts:parts,prefix:state.prefix))
+36-10 대조 값:목록.조회(joined,1)
+36-10-1 경우 패턴:없음
+36-10-1-1 반환 실패(낱말오류(code:"E_INTERNAL",byteOffset:state.offset,line:state.firstLine))
+36-10-2 경우 패턴:있음(head)
+36-10-2-1 변수 rest 종류:목록<정수> 값:[34]
+36-10-2-2 반복 방식:동안 조건값:i<=size
+36-10-2-2-1 바꾸기 대상:rest 값:목록.추가(rest,항목(data:data,index:i))
+36-10-2-2-2 바꾸기 대상:i 값:i+1
+36-10-2-3 상수 prefix 값:묶음.복사(head,end:head.end-1)
+36-10-2-4 반환 성공(묶음.복사(state,pending:rest,offset:prefix.end-1,firstLine:state.nextLine,prefix:있음(prefix)))

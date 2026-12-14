@@ -1,0 +1,61 @@
+/* Single-process edit/run path. Generate the same checked portable code as
+   build, then decode the actual bytes in memory. No temporary output file,
+   shell, or separately implemented expression interpreter. */
+static int portable_go(int argc,wchar_t **argv) {
+    atexit(cleanup);
+    if(argc<3) om_fail("E_ARGUMENT","omnis go 원본 [함수] [--lock 잠금 --library 패키지] [--arg 값 | --read-file 파일 ...]");
+    const char *path=utf8(argv[2]);
+    int at=3;
+    const char *entry=at<argc && wcsncmp(argv[at],L"--",2)?utf8(argv[at++]):NULL;
+    if((argc-at)%2) om_fail("E_ENTRY","함수 입력의 수와 값을 확인하세요.");
+    int offsets[MAX_PARAMS],count=0,grants=0,lib_count=0;
+    char **libs=om_alloc((size_t)argc*sizeof(*libs));
+    const char *lock_path=NULL;
+    for(int i=at;i<argc;i+=2) {
+        if(!wcscmp(argv[i],L"--lock")&&!lock_path) { lock_path=utf8(argv[i+1]);continue; }
+        if(!wcscmp(argv[i],L"--library")) { libs[lib_count++]=utf8(argv[i+1]);continue; }
+        if(!wcscmp(argv[i],L"--read-file")) ++grants;
+        else if(wcscmp(argv[i],L"--arg")) om_fail("E_ARGUMENT","--lock, --library, --arg, --read-file 옵션을 확인하세요.");
+        if(count==MAX_PARAMS) om_fail("E_ENTRY","함수 입력의 수와 값을 확인하세요.");
+        offsets[count++]=i;
+    }
+
+    open_standalone_checker(NULL,NULL);
+    prepare_commands=keep_expression;
+    int packed=0,sites=0;
+    char *source=standalone_source(path,&packed,lock_path,lib_count,libs);
+    (void)generate_program(source,&sites);
+    Buffer image=encode_obc(path);
+
+    /* Type numbers for the source declarations belong to the compiler.
+       Re-enter via the ordinary verifier and its independent proof budget.
+       Leave the compiler arena alive for any borrowed diagnostic strings. */
+    reset_document();
+    prepare_commands=NULL;
+    core_function_count=0;
+    obc_proof_work=0;steps=0;
+    tool_document_location(path);
+    load_obc(image.data,image.length);
+    tool_document_location(path);
+    int fn=count?find_callable(entry):find_entry(entry);
+    if(functions[fn].params!=count) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
+    Expr *literals[MAX_PARAMS]={0};
+    int slots[MAX_PARAMS];Value args[MAX_PARAMS]={0};
+    for(int i=0;i<count;i++) {
+        int offset=offsets[i];
+        Type t=functions[fn].inputs[i]->declared;
+        slots[i]=i;
+        if(!wcscmp(argv[offset],L"--arg")) literals[i]=entry_data(utf8(argv[offset+1]),t);
+        else if(types[t].family!=F_FILE_SOURCE)
+            om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
+    }
+    if(grants && atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 권한의 종료 처리를 준비할 수 없습니다.");
+    for(int i=0;i<count;i++) if(!literals[i])
+        args[i]=file_grant(functions[fn].inputs[i]->declared,i,argv[offsets[i]+1]);
+    (void)prepare_entry(fn,1,args,literals);
+    Value result=run_prepared_entry(fn,1,count?args:NULL,count?slots:NULL);
+    if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다.");
+    Buffer out={0};render_value(&out,result,0);
+    if(puts(out.data?out.data:"")==EOF||fflush(stdout)) om_fail("E_IO","실행 결과를 출력할 수 없습니다.");
+    return 0;
+}

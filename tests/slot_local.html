@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>옴니스 · AI가 같은 조건을 읽었을까?</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#172f40;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{margin:auto;max-width:1050px;padding:30px 32px 44px}header,.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #cfd9df;padding-bottom:12px}header b{letter-spacing:.1em;font-size:14px}
+h1{font-size:clamp(23px,3vw,34px);margin:24px 0 6px;letter-spacing:-.045em;line-height:1.35}p{margin:6px 0}
+small,.muted,footer{color:#486071;font-size:14px}button,select{font:inherit;cursor:pointer;padding:7px 11px;border-radius:7px;border:1px solid #c9d4db;color:#183344;background:white;max-width:100%;min-width:0}
+button:hover,select:hover{border-color:#1f7782}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #287eb6;outline-offset:2px}
+nav{margin-top:20px}#q{flex:1 1 280px}#idx{font-variant-numeric:tabular-nums;font-size:14px}
+#question{margin:14px 0;padding:18px 22px;border-radius:13px;color:white;background:#19384d}
+#question div{color:#c1dfeb;font-size:14px}#question b{display:block;font-size:20px;margin:5px 0 9px}#question span{color:#89efce;font-size:15px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}article{background:white;min-width:0;padding:18px 21px;border-radius:12px;border:1px solid #d9e1e6}
+h2,h3{margin:0;font-size:17px}h3{font-size:21px;margin:12px 0 4px}.state{margin-left:auto;border-radius:4px;padding:3px 8px;font-size:14px;font-weight:bold;background:#dbf5ec;color:#046151}
+.fail{color:#91381f;background:#ffede5}article p{font-size:15px;min-height:49px}.measure{border-top:1px solid #dae1e5;margin:14px 0 0;padding-top:10px}
+.line{display:flex;justify-content:space-between;gap:6px;align-items:baseline;font-size:14px;flex-wrap:wrap}strong{font-variant-numeric:tabular-nums}
+summary{cursor:pointer;padding:8px 0;color:#225871;font-weight:600;font-size:14px}pre{padding:12px;border-radius:7px;background:#f3f6f8;font:13px/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#totals{margin:16px 0 8px}#totals .row{justify-content:space-between}#totals select{font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:8px 3px;border-bottom:1px solid #dce4e9}th:first-child,td:first-child{text-align:left}th{color:#526674;font-size:14px}
+footer{margin:14px 0}
+@media(max-width:650px){main{padding:16px 13px}.grid{grid-template-columns:1fr;gap:9px}article,#question{padding:14px}nav{gap:6px}#q{flex:1 1 100%}#idx{margin-left:auto}#question b{font-size:18px}th,td{font-size:13px}article p{min-height:0}#totals .row{gap:4px}}
+</style>
+<main>
+<header><b>OMNIS　 /　 2-3-1-70</b><small>조건 비교 · 읽기 전용</small></header>
+<h1>AI가 같은 조건을 읽었을까?</h1>
+<p class="muted">질문 12개를 두 모델에 각각 두 번씩 물었습니다. 같은 질문에 대한 두 답을 나란히 보세요.</p>
+<nav aria-label="실험 선택"><select aria-label="질문과 모델" id="q"></select>
+<button id="prev">‹ 이전</button><span id="idx"></span><button id="next">다음 ›</button>
+<select aria-label="토큰 계산 방식" id="enc"><option>o200k_base</option><option>cl100k_base</option><option>qwen</option></select></nav>
+<div id="question" aria-live="polite"><div id="meta"></div><b id="title"></b><span id="gold"></span></div>
+<section class="grid" id="pair" aria-label="두 답의 차이"></section>
+<article id="totals"><div class="row"><h2>전체 기록 · 정확한 수정 1건당 비용</h2>
+<select id="scope" aria-label="집계할 모델"><option value="both">두 모델 합계</option><option>qwen2.5-coder:7b</option><option>llama3.1:8b</option></select></div>
+<table><thead><tr><th>설명</th><th>수정 성공</th><th>보류 성공</th><th>표 전송</th><th>로컬 복원</th></tr></thead><tbody id="summary"></tbody></table>
+<p class="muted" id="totalNote"></p></article>
+<footer>모델 토큰은 각 로컬 모델이 보고한 입력과 출력입니다. 전체 기록은 선택한 분할 방식으로 요청, 응답, 확인과 검증을 포함한 기록을 다시 센 값입니다. 두 숫자를 더하지 않습니다. 검토표 복원은 모델 응답 이후에 이루어집니다. AI 생성 답변은 시험 입력이며, 정답표로 승인을 모의했습니다. 실제 파일은 바뀌지 않습니다.</footer>
+</main>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id), rows=data.rows, names={standard:"기존 설명",brief:"짧은 설명"};
+let pos=rows.findIndex(r=>r.question===7&&r.model.startsWith("qwen"));
+const el=(tag,txt,cls="")=>{let node=document.createElement(tag);node.className=cls;node.textContent=txt;return node};
+const fmt=x=>x.toLocaleString("ko-KR",{maximumFractionDigits:2});
+const label=(b,n)=>b==="보류"?b:["왼쪽","오른쪽"].includes(b)?b+"에서 "+n+"번째":b+" "+n+(b==="명령"?"번":"회");
+rows.forEach((r,i)=>$("q").add(new Option("질문 "+r.question+" · "+r.model+" · "+(r.seed===17?"1":"2")+"회차",i)));
+function totals(){
+ let enc=$("enc").value,scope=$("scope").value;$("summary").replaceChildren();
+ for(let k in names){
+ let r=data.summary[k][scope],tr=el("tr","");
+ for(let s of [names[k],r.edits+"/"+r.editTasks,r.holds+"/"+r.holdTasks,fmt(r.expanded.perEdit[enc]),fmt(r.perEdit[enc])])tr.append(el("td",s));
+ $("summary").append(tr)}
+ let r=data.summary.standard[scope],b=data.summary.brief[scope];
+ $("totalNote").textContent="실패와 보류 비용도 모두 포함했습니다. 보류 성공 중 다른 조건으로 우연히 멈춘 경우는 기존 "+r.accidentalHolds+"건, 짧은 설명 "+b.accidentalHolds+"건입니다.";
+}
+function show(i){
+ pos=(i+rows.length)%rows.length;let r=rows[pos],enc=$("enc").value;$("q").value=pos;$("idx").textContent=(pos+1)+" / "+rows.length;
+ $("meta").textContent="질문 "+r.question+"　·　함수 "+r.size+"개　·　"+r.model+"　·　시드 "+r.seed;
+ $("title").textContent=r.title;$("gold").textContent="요청 조건　"+label(...r.gold)+"　 →　"+(r.expected?"호출 "+r.expected:"보류");
+ $("pair").replaceChildren();
+ for(let key in names){
+ let v=r[key],c=v.card,ok=v.outcome==="edited",hold=v.outcome==="correctHold",same=v.match;
+ let status=ok?"수정 성공":hold?(same?"보류 성공":"우연한 보류"):v.outcome==="denied"?"승인 거절":"수정 누락";
+ let a=el("article",""),bar=el("div","","row");
+ bar.append(el("h2",names[key]),el("span",status,"state"+(same?"":" fail")));a.append(bar);
+ a.append(el("h3",label(c.by,c.n)+"　→　"+(v.chosen?"호출 "+v.chosen:"보류")));
+ let why=ok?"요청 조건과 위치가 모두 맞았습니다. 입력 a를 3에서 7로 바꾼 후보가 정답 파일과 일치했습니다.":same?"위치를 한 곳으로 정할 수 없습니다. "+c.reason+"입니다.":v.chosen===r.expected?(v.chosen?"같은 호출을 골랐지만 조건이 다릅니다. 위치만 확인하면 놓치는 오류입니다.":"다른 조건을 적용해도 보류가 나왔습니다. 요청을 올바르게 읽은 경우와 구분합니다."):"요청한 조건과 실제 제안이 다릅니다. 수정 후보를 만들지 않았습니다.";
+ a.append(el("p",why));let metrics=el("div","","measure");
+ for(let [t,x] of [["모델 토큰 · 입력 + 출력",v.model.input+" + "+v.model.output],["기록 · 표 전송 → 로컬 복원",fmt(v.expanded[enc])+" → "+fmt(v.tokens[enc])]]){
+ let l=el("div","","line");l.append(el("span",t,"muted"),el("strong",x));metrics.append(l)}a.append(metrics);
+ let d=el("details","");d.append(el("summary","설명 문구와 검토표 보기"),el("pre",v.rule+"\n\nAI 응답\n"+v.model.answer+"\n\n전송 기록\n"+JSON.stringify(v.receipt,null,2)+"\n\n검토표\n"+JSON.stringify(c,null,2)));a.append(d);$("pair").append(a)
+ }
+ totals()
+}
+$("prev").onclick=()=>show(pos-1);$("next").onclick=()=>show(pos+1);$("q").onchange=()=>show(+$("q").value);
+$("enc").onchange=()=>show(pos);$("scope").onchange=totals;show(pos);
+</script></html>

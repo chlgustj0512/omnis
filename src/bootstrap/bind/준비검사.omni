@@ -1,0 +1,53 @@
+36 함수 준비결정 모듈:준비검사 범위:공개
+36-1 입력 mode 종류:글자
+36-2 입력 waiting 종류:판정
+36-3 입력 pending 종류:판정
+36-4 입력 stored 종류:판정
+36-5 출력 글자
+36-6 조건 값:mode="admission"
+36-6-1 참일때
+36-6-1-1 조건 값:pending 그리고 stored=거짓
+36-6-1-1-1 참일때
+36-6-1-1-1-1 반환 "reject"
+36-6-1-1-2 거짓일때
+36-6-2 거짓일때
+36-6-2-1 조건 값:mode!="call" 그리고 mode!="assemble" 그리고 mode!="element" 그리고 mode!="borrow"
+36-6-2-1-1 참일때
+36-6-2-1-1-1 반환 "invalid"
+36-6-2-1-2 거짓일때
+36-7 조건 값:waiting
+36-7-1 참일때
+36-7-1-1 반환 "earlier"
+36-7-2 거짓일때
+36-8 조건 값:pending 그리고 mode!="admission" 그리고 mode!="borrow"
+36-8-1 참일때
+36-8-1-1 반환 "current"
+36-8-2 거짓일때
+36-8-2-1 반환 "empty"
+
+37 함수 칸전달 모듈:준비검사 범위:공개
+37-1 입력 outer 종류:글자
+37-2 입력 link 종류:글자
+37-3 입력 selected 종류:판정
+37-4 출력 글자
+37-5 조건 값:outer!="carry" 그리고 outer!="read" 그리고 outer!="replaced" 그리고 outer!="other"
+37-5-1 참일때
+37-5-1-1 반환 "invalid"
+37-5-2 거짓일때
+37-6 조건 값:link="compute" 또는 (link="assign" 그리고 selected=거짓)
+37-6-1 참일때
+37-6-1-1 반환 "read"
+37-6-2 거짓일때
+37-7 조건 값:link="field" 그리고 selected=거짓
+37-7-1 참일때
+37-7-1-1 반환 "other"
+37-7-2 거짓일때
+37-8 조건 값:link="base" 그리고 selected
+37-8-1 참일때
+37-8-1-1 반환 "replaced"
+37-8-2 거짓일때
+37-9 조건 값:link="same" 또는 link="base" 또는 link="field" 또는 link="assign"
+37-9-1 참일때
+37-9-1-1 반환 outer
+37-9-2 거짓일때
+37-9-2-1 반환 "invalid"

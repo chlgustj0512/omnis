@@ -1,0 +1,62 @@
+4 함수 후보 모듈:호출계약 범위:공개
+4-1 입력 pinned 종류:판정
+4-2 입력 fromUnit 종류:정수
+4-3 입력 toUnit 종류:정수
+4-4 입력 scope 종류:글자
+4-5 입력 moduleName 종류:글자
+4-6 입력 aliasName 종류:글자
+4-7 출력 판정
+4-8 조건 값:pinned 또는 fromUnit=toUnit
+4-8-1 참일때
+4-8-1-1 반환 pinned 또는 scope=moduleName
+4-8-2 거짓일때
+4-8-2-1 반환 직접가져옴(aliasName:aliasName,fromUnit:fromUnit) 그리고 scope=aliasName
+
+5 함수 접근 모듈:호출계약 범위:공개
+5-1 입력 fromUnit 종류:정수
+5-2 입력 toUnit 종류:정수
+5-3 입력 scope 종류:글자
+5-4 입력 moduleName 종류:글자
+5-5 입력 aliasName 종류:글자
+5-6 입력 visibility 종류:글자
+5-7 출력 글자
+5-8 조건 값:fromUnit!=toUnit
+5-8-1 참일때
+5-8-1-1 조건 값:아님 직접가져옴(fromUnit:fromUnit,aliasName:aliasName) 또는 visibility!="public"
+5-8-1-1-1 참일때
+5-8-1-1-1-1 반환 "import"
+5-8-1-1-2 거짓일때
+5-8-2 거짓일때
+5-8-2-1 조건 값:scope!=moduleName 그리고 visibility="module"
+5-8-2-1-1 참일때
+5-8-2-1-1-1 반환 "module"
+5-8-2-1-2 거짓일때
+5-9 반환 "allowed"
+
+6 함수 자리 모듈:호출계약 범위:공개
+6-1 입력 keys 종류:목록<글자>
+6-2 입력 key 종류:글자
+6-3 출력 선택<정수>
+6-4 조건 값:key=""
+6-4-1 참일때
+6-4-1-1 조건 값:목록.길이(keys)=1
+6-4-1-1-1 참일때
+6-4-1-1-1-1 반환 있음(1)
+6-4-1-1-2 거짓일때
+6-4-1-1-2-1 반환 없음
+6-4-2 거짓일때
+6-5 변수 index 종류:정수 값:0
+6-6 변수 found 종류:선택<정수> 값:없음
+6-7 반복 방식:각각 이름:item 모음:keys
+6-7-1 바꾸기 대상:index 값:index+1
+6-7-2 조건 값:item=key
+6-7-2-1 참일때
+6-7-2-1-1 바꾸기 대상:found 값:있음(index)
+6-7-2-2 거짓일때
+6-8 반환 found
+
+7 함수 직접가져옴 모듈:호출계약
+7-1 입력 fromUnit 종류:정수
+7-2 입력 aliasName 종류:글자
+7-3 출력 판정
+7-4 반환 fromUnit=0 그리고 aliasName!=""

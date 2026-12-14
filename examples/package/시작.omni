@@ -1,0 +1,4 @@
+@package "ec53e7e2-0eb0-4ff5-bcbd-1ca329dc2fe9" {}
+1 function @id:"99a7e6a6-fbd2-413a-8168-613abd56786a" 이름:주함수
+1-1 output @id:"1331ca03-69ae-4f83-be59-5f00bf3be675" 종류:정수
+1-2 return @id:"c5678125-6eb3-4b21-82a7-41dea3507ddc" 값:점수더하기(획득:3, 기존:2)

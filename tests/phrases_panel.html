@@ -1,0 +1,64 @@
+<!doctype html><html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · AI가 추가로 해결한 요청</title>
+<style>__STYLE__
+main{max-width:1070px}.filters{align-items:end}.check{display:flex;gap:7px;align-items:center;padding:.6em 0}
+.grid{grid-template-columns:1fr 1fr 1fr}.label{font-weight:bold;font-size:.88rem;color:#42615c}
+button{cursor:pointer;background:white;border:1px solid #9bb2af;border-radius:7px;color:#143e38;padding:5px 12px}
+button[aria-pressed=true]{color:white;background:#195b51;border-color:#195b51}
+.switch{display:flex;gap:5px;flex-wrap:wrap}.go{margin-top:24px}
+strong{color:#15574c}details p{margin-top:10px}summary::marker{color:#447f70}
+table{font-variant-numeric:tabular-nums}th{width:auto}thead th{background:#e2eeea}
+code{background:#f6f7f5;padding:10px;border-radius:7px}.ok,.held,.bad{font-size:.85rem}
+#interpret{margin-top:16px}.card{padding:7px 0}summary .held,summary .ok{margin-right:6px}
+@media(max-width:830px){.grid{grid-template-columns:1fr}thead{display:none}td{display:flex;justify-content:space-between;gap:10px}td:before{content:attr(data-label);font-weight:bold}tr{display:block;margin:10px 0;background:white;border:1px solid #dbe2df;border-radius:12px;padding:10px}.filters{gap:15px}}
+</style></head>
+<body><main><div id="brand">OMNIS　/　0.23 DEV　　 2-3-1-105</div>
+<h1>AI에 맡겨서 더 끝낸 요청은 몇 건일까?</h1>
+<p>파일이나 줄 번호를 알려 주지 않고 요청했습니다. 규칙과 모델 모두 같은 단위표를 읽고 같은 저장 검사를 통과해야 합니다.</p>
+<div class="filters"><label>과제<select id="group"><option value="single">처음 보는 코드</option><option value="chain">사본에 이어서 수정</option><option value="located">위치 지정</option><option value="ask">질문 필요</option></select></label>
+<label>사용한 모델<select id="model"><option value="0">Qwen2.5-Coder 7B</option><option value="1">Llama 3.1 8B</option></select></label>
+<label class="check"><input type="checkbox" id="setup" checked>단위 등록 비용 포함</label></div>
+<section id="stats" aria-live="polite"></section>
+<p class="sub">각 변경의 최종 동작과 수정 범위를 대조했습니다. 완료당 비용은 실패와 보류까지 합한 총비용을 정확히 끝낸 변경 수로 나눴습니다. 모델을 미리 불러오는 시간은 별도입니다.</p>
+<h2>문장을 펼쳐 원문과 대조하기</h2><div class="switch" id="tabs"></div>
+<div class="sub" id="interpret"></div><div id="items"></div>
+<p class="sub">기록된 응답은 🔴T3 [AI 생성] 시험 자료입니다. 원문 인용과 실제 실행 결과를 별도로 검산했습니다. 단일 PC에서 각 조건을 한 번 실행한 합성 과제입니다. 금전 비용은 확인할 수 없습니다.</p>
+</main><script>
+const data=__DATA__, el=id=>document.getElementById(id);
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+let selected=3;
+const names=['기존 규칙','확장 규칙','매번 AI 인용','필요 시 AI 인용'];
+const reason={'ask-target':'사용처 질문','ask-basis':'적용 기준 질문','quote':'인용 불일치','shape':'응답 형식 오류','conflict':'근거 충돌','units':'단위 충돌','blocked':'앞 단계 실패'};
+const tabs=el('tabs');
+names.forEach((name,j)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>{selected=j;render()};tabs.append(b)});
+function render(){
+const g=el('group').value,m=Number(el('model').value),prep=el('setup').checked;
+const ids=[0,1,2+2*m,3+2*m].map(i=>data.routes[i]), stats=ids.map(a=>data.stats[g][a]);
+const ask=g==='ask', pair=data.pairs[g], n=stats[0].tasks;
+const headers=['경로',ask?'적절한 질문':'완료','입력 / 출력 토큰','모델 호출','실행기 호출','시간'];
+const table=stats.map((s,j)=>{
+ const p=s.perSuccess,t=s.totals, num=x=>x.toFixed(2);
+ const record=[names[j],(ask?s.asked:s.success)+' / '+n,
+ p?num(p.inputTokens)+' / '+num(p.outputTokens):'산출 불가',p?num(p.modelCalls):'산출 불가',p?num(prep?p.includingSetupCalls:p.calls):'산출 불가',
+ p?num((prep?p.includingSetupMs:p.ms)/1000)+'초':'산출 불가'];
+ return '<tr>'+record.map((s,i)=>'<td data-label="'+headers[i]+'">'+s+'</td>').join('')+'</tr>'}).join('');
+let headline='';
+if(pair){
+ const p=pair[ids[3]], sum=stats[3];
+ headline='<div class="grid">'+[['필요 시 AI 경로의 완료',sum.success+' / '+n],['기존 규칙보다 추가 성공',p.gain.length+'건'],['두 규칙 모두 못 푼 요청 중 AI 호출 후 성공',p.onlyWithModel.length+'건']].map(r=>'<div class="panel"><div class="label">'+r[0]+'</div><b>'+r[1]+'</b></div>').join('')+'</div>';
+}
+el('stats').innerHTML=headline+'<h2>'+(ask?'질문은 수정 성공률에서 분리합니다':'정확히 끝낸 한 건당 비용')+'</h2><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+table+'</tbody></table>';
+[...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(selected===i)));
+const id=ids[selected], info=stats[selected], totals=info.totals;
+el('interpret').textContent='이 경로의 총비용　모델 '+totals.modelCalls+'회 · 입력 '+totals.inputTokens+' / 출력 '+totals.outputTokens+'토큰 · 실행기 '+(totals.calls+(prep?totals.setupCalls:0))+'회 · '+((totals.ms+(prep?totals.setupMs:0))/1000).toFixed(2)+'초';
+el('items').innerHTML=data.rows.filter(r=>r.group===g&&r.route===id).map(r=>{
+ const ok=r.complete||r.answered;
+ const status=ok?(ask?'질문 적합':'완료'):r.saved?'오저장':reason[r.reason||r.status]||r.reason||r.status;
+ return '<details><summary><span class="'+(ok?'ok':r.saved?'bad':'held')+'">'+safe(status)+'</span>'+safe(r.q)+'</summary><p><strong>채점 기준</strong>　'+safe(r.goal)+'</p>'+
+ (r.reply!==null?'<div class="label">실제 모델 응답 · [AI 생성]</div><code>'+safe(r.reply)+'</code>':'<p>이 요청에서는 모델을 호출하지 않았습니다.</p>')+
+ (r.saved?'<div class="data">적용 근거　'+safe(r.basis)+'<br>변경 범위 '+(r.scope?'일치':'불일치')+' · 입력별 결과 '+(r.behavior?'14개 일치':'불일치')+'</div>':'')+
+ '<p class="sub">입력 '+r.inputTokens+' / 출력 '+r.outputTokens+'토큰 · 실행기 '+r.calls+'회 · '+(r.ms/1000).toFixed(2)+'초</p></details>'}).join('')
+}
+for(const id of ['group','model','setup'])el(id).onchange=render;render()
+</script></body></html>

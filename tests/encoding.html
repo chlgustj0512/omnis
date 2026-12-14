@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 연속 득점의 실행 순서</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Malgun Gothic",sans-serif;color:#152f36;background:#f2f5f4;line-height:1.58;word-break:keep-all}
+main,header>div{max-width:1020px;margin:auto;padding:20px 28px}header{color:#fff;background:#102f38}header small{color:#89e0ca;letter-spacing:.12em;font-weight:bold}
+h1{font-size:clamp(23px,4vw,33px);line-height:1.34;margin:8px 0}h2{font-size:18px;margin:0 0 12px}p{margin:5px 0}header p{color:#c5dbdb}
+section{border:1px solid #d6e0dc;background:white;border-radius:15px;padding:18px 20px;margin-bottom:16px;min-width:0}
+nav,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.row{justify-content:space-between}
+button,select{font:inherit;font-size:14px;background:#fff;border:1px solid #b6c9c7;color:#173c42;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:bold}
+button:hover{border-color:#087260;background:#eefaf7}button:disabled{opacity:.43;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #f2a83d}
+#nextline{background:#076a5a;color:white;border-color:transparent}input{width:100%;accent-color:#087260;display:block;margin:14px 0 17px;cursor:pointer}
+strong{font-size:21px}small,.hint,footer{color:#4a626b;font-size:13px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+code,.num,.bits,.field{font-family:Consolas,"Malgun Gothic",monospace}code{display:block;border-radius:9px;padding:9px 12px;color:#34525b;min-height:41px;overflow-wrap:anywhere}
+code.active{background:#e0f4ec;color:#075644;font-weight:bold;border-left:4px solid #178269}
+#origin{color:#075b51;font-size:16px;font-weight:bold;margin:8px 0}
+#word{letter-spacing:.06em;font-size:24px}#effect{background:#edf4f7;border-radius:9px;padding:12px;margin:14px 0 8px;overflow-wrap:anywhere}
+.bits{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;margin:15px 0 10px}
+.bit{text-align:center;font-size:18px;padding:10px 0;border-radius:4px}
+.field{display:inline-block;font-weight:bold;border-radius:4px;padding:2px 6px;margin:3px 4px 3px 0;font-size:14px}
+.c1{color:#61451a;background:#ffebc2}.c2{color:#0a564b;background:#cef0e6}.c3{color:#6a3760;background:#f3def0}.c4{color:#244d80;background:#dbeafe}.c5{color:#453f87;background:#e6e4fe}.c6{color:#693720;background:#f7dfd0}
+#path{font-size:14px;color:#206559}footer{padding:0 6px 22px} summary{cursor:pointer;font-weight:bold;margin:10px 0}
+@media(max-width:700px){.grid{grid-template-columns:1fr;gap:0}main,header>div{padding:15px 11px}section{padding:14px 12px;margin-bottom:12px}button,select{font-size:13px;padding:8px}code{font-size:13px}.bits{gap:1px;grid-template-columns:repeat(16,minmax(0,1fr))}.bit{padding:5px 0;font-size:16px}.field{font-size:12px}.num{font-size:15px}strong{font-size:18px}}
+</style></head>
+<body>
+<header><div><small>OMNIS　/　RV64　·　실행 기록</small><h1>다섯 번 연속 득점하면 왜 140점일까?</h1>
+<p>처음 두 번은 10점씩, 세 번째부터는 연속 횟수의 열 배를 더합니다.</p>
+<p>10 + 10 + 30 + 40 + 50 = 140</p></div></header>
+<main>
+<section>
+<div class="row"><strong id="at"></strong><select id="jump" aria-label="실행 구간 선택"></select></div>
+<input id="slider" type="range" min="1" value="1" aria-label="실행한 명령 순서">
+<nav><button id="home">처음</button><button id="prev">이전 명령</button><button id="next">다음 명령</button><button id="nextline">다음 문장</button><button id="end">마지막</button></nav>
+<p id="summary" class="hint"></p>
+</section>
+<div class="grid">
+<section><h2>① 실행 중인 옴니스 문장</h2><p id="origin"></p><div id="source"></div><p class="hint">원문 위치가 같은 명령은 한 문장으로 묶어 표시합니다. 함수 시작과 끝에는 준비나 복귀를 위한 명령도 있습니다.</p></section>
+<section><h2>② 프로세서가 읽은 명령</h2>
+<div class="row"><span class="num" id="addr"></span><span class="num" id="word"></span></div><p id="explain"></p><div id="effect"></div><div id="path"></div>
+<p class="hint">레지스터는 계산할 값을 잠시 담는 칸입니다. 숫자가 바뀐 칸만 표시합니다. 메모리 변경과 실행 위치는 별개입니다.</p></section></div>
+<section><div class="row"><h2>③ 한 명령 안의 32비트</h2><small>왼쪽이 높은 자리입니다.</small></div>
+<div class="bits" id="bits"></div><div id="legend"></div>
+<p class="hint">같은 색은 한 입력에서 온 비트입니다. 띄엄띄엄 들어간 조각도 같은 색입니다. 좁은 화면은 높은 자리 16개를 먼저 표시합니다.</p>
+<details><summary>이 기록을 읽는 방법</summary>
+<p>위치는 명령이 놓인 메모리 주소이고 오른쪽 여덟 자리는 그 명령의 16진수입니다. 1비트는 0과 1 중 하나를 담습니다. 32비트를 모으면 여기서 사용하는 명령 하나가 됩니다.</p>
+<p>옴니스가 만든 프로그램을 Unicorn(프로세서 모의 실행기)에서 실행하며 각 명령 직전의 값을 읽었습니다. 다음 명령 직전의 값과 비교해 변경된 칸을 표시합니다. 마지막 명령에서 시험을 끝냅니다.</p></details>
+</section>
+<footer>🔴T3 [AI 생성] 연속 득점 예제 · 이 페이지는 로컬 시험에서 얻은 실행 기록을 재생합니다. 실제 반도체 측정값은 없습니다.</footer>
+</main>
+<script>
+const data=__PAYLOAD__;
+const $=id=>document.getElementById(id),seq=data.trace,word=n=>data.rows[seq[n].i],last=seq.length-1;
+const hex=n=>'0x'+n.toString(16).toUpperCase(),note={I:'명령에 적힌 수를 사용합니다.',R:'두 레지스터의 값으로 계산합니다.',S:'레지스터의 값을 메모리에 씁니다.',J:'다른 위치로 이동합니다.',B:'두 값을 비교해 다음 위치를 정합니다.'};
+const labels=['연산','목적지','세부 연산','첫 입력','둘째 입력','추가 값'];
+let pos=0;
+function option(text,n){const x=document.createElement('option');x.textContent=text;x.value=n;$('jump').append(x)}
+option('시작 준비',0);
+let total=0;
+for(let j=1;j<seq.length;j++)if(word(j).line===15&&word(j-1).line!==15)option((++total)+'번째 득점',j);
+option('결과 반환',seq.findIndex((s,i)=>word(i).line===17));option('종료',last);
+$('slider').max=seq.length;
+$('summary').textContent='파일에는 명령 '+data.rows.length+'개가 있습니다. 반복해서 실행한 횟수까지 세면 '+seq.length+'번입니다.';
+function same(a,b){return a.line===b.line&&a.name===b.name}
+function show(n){
+ pos=Math.max(0,Math.min(n,last));const r=word(pos),next=pos===last?null:word(pos+1),a=seq[pos].changes[0];
+ $('slider').value=pos+1;$('at').textContent=(pos+1)+' / '+seq.length+'번째 실행';
+ for(const o of $('jump').options)if(+o.value<=pos)o.selected=true;
+ $('prev').disabled=$('home').disabled=pos===0;$('next').disabled=$('end').disabled=pos===last;
+ let j=pos+1;while(j<=last&&same(r,word(j)))j++;$('nextline').disabled=j>last;$('nextline').onclick=()=>show(j);
+ $('origin').textContent=r.line?r.name+' · '+r.line+'행 · '+r.path:pos===last?'시험 종료':'프로그램 준비와 복귀';
+ $('source').replaceChildren();
+ if(!r.line){const p=document.createElement('code');p.className='active';p.textContent=pos===last?'최종 결과 · '+data.stats.value+'점':'원문 밖의 공통 실행 절차';$('source').append(p)}
+ else for(let i=Math.max(1,r.line-1);i<=Math.min(data.source.length,r.line+1);i++){
+   const p=document.createElement('code');if(i===r.line)p.className='active';p.textContent=data.source[i-1];$('source').append(p)
+ }
+ $('addr').textContent='위치 '+hex(r.pc);$('word').textContent=r.word.toUpperCase();
+ $('explain').textContent=r.form+' 형식 · '+(r.word==='00100073'?'시험 보드가 결과를 읽고 멈춥니다.':note[r.form]);
+ $('effect').textContent=a?'칸 x'+a[0]+'　'+a[1]+' → '+a[2]:pos===last?'반환값 140점':'값이 바뀐 레지스터가 없습니다.';
+ $('path').textContent=next?'다음 위치 '+hex(next.pc)+(next.pc===r.pc+4?' · 바로 다음 명령':' · 주소 이동'):'실행 완료';
+ const row=data.forms[r.form],bits=[],used=new Set(),digits=parseInt(r.word,16).toString(2).padStart(32,'0');
+ for(let k=1;k<row.length;k+=4){let mask=row[k+2];for(let i=0;mask;i++,mask>>>=1)bits[row[k+3]+i]=row[k]}
+ $('bits').replaceChildren();$('legend').replaceChildren();
+ for(let i=31;i>=0;i--){const x=document.createElement('span');x.className='bit c'+bits[i];x.textContent=digits[31-i];x.title=i+'번 비트 · '+labels[bits[i]-1];$('bits').append(x);used.add(bits[i])}
+ for(const k of used){const x=document.createElement('span');x.className='field c'+k;const desc=k===6?(r.form==='R'?'연산 구분':r.form==='B'||r.form==='J'?'이동 거리':'명령 속 숫자'):labels[k-1];x.textContent=desc+' '+([2,4,5].includes(k)?'x':'')+r.fields[k-1];$('legend').append(x)}
+}
+$('slider').oninput=e=>show(+e.target.value-1);$('jump').onchange=e=>show(+e.target.value);
+$('prev').onclick=()=>show(pos-1);$('next').onclick=()=>show(pos+1);$('home').onclick=()=>show(0);$('end').onclick=()=>show(last);
+show(0);
+</script></body></html>

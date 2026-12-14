@@ -1,0 +1,3 @@
+1 function(함수) name(이름):"main"
+1-1 output(출력) type(종류):integer(정수)
+1-2 return(반환) value(값):(2 ^ 100)

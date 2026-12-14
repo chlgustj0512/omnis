@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 회로 한 줄 따라가기</title>
+<style>
+:root{--ink:#152e3c;--muted:#496370;--green:#00675a;--line:#cedcdd;--accent:#bff6de}
+*{box-sizing:border-box}
+body{margin:0;background:#eff4f3;color:var(--ink);font:15px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:#102e38;color:#fff}main,.head{max-width:1170px;margin:auto;padding:24px}
+header small{color:#97ebcd;font-weight:bold;letter-spacing:2px}
+h1{font-size:clamp(24px,3vw,34px);margin:6px 0;letter-spacing:-1.6px}
+h2{font-size:17px;margin:0}p{margin:5px 0}
+header p{color:#daeeef}
+.row,.head,.controls,.pair{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.head,.row{justify-content:space-between}
+button,select{border:1px solid #b2c8cc;border-radius:8px;padding:8px 13px;cursor:pointer;font:inherit;background:white;color:var(--ink)}
+button:hover,select:hover{border-color:var(--green)}
+button:focus-visible,select:focus-visible{outline:3px solid #ed9a40;outline-offset:1px}
+button[aria-pressed=true],#go{background:var(--green);color:white;border-color:var(--green)}
+header button{background:transparent;color:white;border-color:#88a1a4}
+header button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
+#a[aria-pressed=true]{background:#215ab0;border-color:#144798;color:#fff}
+#b[aria-pressed=true]{background:#ffdc6e;color:#533500;border-color:#bc9023}
+section,.demo{background:white;border:1px solid var(--line);border-radius:15px;min-width:0}
+.demo{padding:19px 21px;margin-bottom:14px}
+.controls{gap:13px 22px}
+label{display:flex;align-items:center;gap:7px}
+select{font-weight:bold;font-size:18px;padding:6px 8px;min-width:55px}
+#summary{display:flex;align-items:center;gap:14px;margin-top:16px;border-top:1px solid #e2e9e6;padding-top:13px;flex-wrap:wrap}
+#next{font-size:21px;font-weight:bold;font-variant-numeric:tabular-nums}
+#explain,.sub,footer{color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:1.08fr 1fr;gap:14px;align-items:start}
+#list{overflow:auto;height:465px;padding:3px 0 10px;scrollbar-color:#98b6b8 transparent}
+.title{padding:16px 18px;border-bottom:1px solid var(--line)}
+.code{display:flex;align-items:center;border-radius:0;text-align:left;gap:12px;width:100%;padding:5px 13px;min-height:32px;border:0;border-left:4px solid transparent}
+.code:hover{background:#f1f8f6}
+.code[aria-pressed=true]{color:#074d44;background:#d7f6ea;border-left-color:var(--green)}
+.code.same:not([aria-pressed=true]){border-left-color:#a1d3c2}
+.code i{font:13px monospace;min-width:25px;text-align:right;color:var(--muted)}
+code{font:14px/1.6 Consolas,"Malgun Gothic",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.val{margin-left:auto;font:bold 14px monospace;color:#526375;background:#edf1f5;padding:4px 6px;border-radius:5px}
+.val.on{background:#c8f0d1;color:#075235}
+#details{padding:18px}
+#shown,#source{display:block;margin:8px 0 12px;padding:13px;background:#142e3a;color:#e8fcf6;border-radius:8px}
+#source{background:#eef6f5;color:#183e49}
+#details h3{font-size:14px;margin:15px 0 4px;color:var(--green)}
+#details button{padding:5px 10px;margin:3px 6px 3px 0;font-size:14px}
+#identity{font-size:12px;color:var(--muted)}
+#identity code{display:block;font-size:12px}
+#details hr{border:none;border-top:1px solid var(--line);margin:16px 0}
+footer{padding:17px 2px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}#details{grid-row:1}#list{height:320px}main,.head{padding:15px}.controls{gap:10px}.demo,#details{padding:14px}button{font-size:14px;padding:8px 10px}.pair{gap:6px}#summary{gap:5px 12px}code{font-size:13px}#next{font-size:19px}}
+</style></head><body>
+<header><div class="head"><div><small>OMNIS &nbsp; / &nbsp; 15-1-4</small>
+<h1>회로 한 줄 따라가기</h1>
+<p>버튼을 바꿔 보고, 출력에서 입력까지 연결을 따라가 보세요.</p></div>
+<nav class="pair"><button id="clock">두 점수 기억하기</button><button id="circuit">파랑 한쪽 계산</button></nav>
+</div></header>
+<main>
+<div class="demo">
+<div class="controls">
+<div class="pair"><label>파랑 점수 <select id="blue"></select></label><label>노랑 점수 <select id="yellow"></select></label></div>
+<div class="pair"><button id="a">파랑</button><button id="b">노랑</button><button id="held">대기</button></div>
+<div class="pair"><button id="go">한 박자 진행 →</button><button id="start">처음으로</button></div></div>
+<div id="summary" aria-live="polite"><span id="next"></span><span id="explain"></span></div>
+</div>
+<div class="grid">
+<section><div class="title row"><h2>Verilog(회로 기술 언어)</h2><span class="sub" id="linecount"></span></div>
+<div id="list" aria-label="생성된 회로 전체"></div></section>
+<section id="details" aria-live="polite">
+<div class="row"><h2 id="focus"></h2><span id="value"></span></div><code id="shown"></code><p id="meaning"></p>
+<h3>입력 신호를 따라가기</h3><div id="back"></div>
+<h3>이 값을 쓰는 곳</h3><div id="forward"></div>
+<hr><h2 id="file"></h2><code id="source"></code><div id="identity"></div>
+<h3>같은 문장이나 선언에 연결된 줄</h3><div id="similar"></div>
+</section>
+</div>
+<footer>오른쪽 숫자는 현재 신호입니다. 1은 켜짐, 0은 꺼짐입니다. ‘대기’가 켜져 있으면 두 버튼을 모두 뗀 채 한 박자 진행해야 다시 득점할 수 있습니다.
+‘파랑 한쪽 계산’에서도 한 박자를 진행할 때 두 점수는 함께 갱신됩니다.<br>
+배포판의 두 버튼 회로에서 추출한 0과 1의 연결을 계산합니다. 이 화면은 예제 전용이며 입력 파일을 바꾸어도 갱신되지 않습니다. 초기화 전의 미확정 신호와 전기적 동작은 다루지 않습니다.</footer>
+</main>
+<script>
+const data=__LOGIC__;
+const $=id=>document.getElementById(id);
+const put=(id,text)=>$(id).textContent=text;
+const press=(id,value)=>$(id).setAttribute('aria-pressed',String(Boolean(value)));
+const active=id=>Number($(id).getAttribute('aria-pressed')==='true');
+const inputs=()=>[+$('blue').value,+$('yellow').value,active('held'),active('a'),active('b')];
+let mode,chart,current,model;
+const meaning={module:'회로가 시작되는 줄입니다.',ports:'입력과 출력 선언이 끝나는 줄입니다.',end:'회로의 끝입니다.',
+port:'외부에서 들어오는 값입니다. 대괄호 안은 가장 높은 자리와 낮은 자리입니다.',
+register:'이전 박자에서 기억한 값입니다.',result:'이 회로가 외부로 내보낼 점수입니다.',
+clk:'박자가 바뀌는 시점을 알려 주는 신호입니다.',rst:'초기화 요청을 받는 신호입니다.',
+state:'저장한 값에서 한 자리를 읽습니다. 0번은 맨 오른쪽 자리입니다.',input:'외부 입력에서 한 자리를 읽습니다.',
+constant:'언제나 같은 값을 주는 공통 선입니다.',and:'두 입력이 모두 1일 때만 1입니다.',
+or:'두 입력 중 하나라도 1이면 1입니다.',xor:'두 입력이 서로 다르면 1입니다.',
+mux:'첫 신호가 1이면 두 번째 신호를 고르고, 0이면 세 번째 신호를 고릅니다.',
+next:'다음 박자에 기억할 값입니다. 왼쪽부터 높은 자리입니다.',drive:'계산한 신호를 점수의 해당 자리에 보냅니다.',
+edge:'박자 신호가 0에서 1로 바뀔 때 상태를 갱신합니다.',ifReset:'초기화 요청이 있는지 확인합니다.',
+reset:'초기화 요청이 있으면 이 값을 기억합니다.',otherwise:'초기화 요청이 없으면 평소 계산한 값을 사용합니다.',
+endIf:'초기화 분기가 끝나는 줄입니다.',endEdge:'한 박자의 처리가 끝나는 줄입니다.'};
+function solve(key,[x,y,h,a,b]){
+ const values={},outputs={},next=[0,0,0],ports=key==='clock'?{q0:x,q1:y,q2:h,in0:a,in1:b}:{in0:x,in1:h,in2:a,in3:b};
+ for(const row of data[key].lines){
+  const pins=(row.refs||[]).map(n=>values[n]);let v;
+  switch(row.form){
+   case 'constant':v=row.constant;break;
+   case 'input':case 'state':v=(ports[row.port]>>row.bit)&1;break;
+   case 'and':v=pins[0]&pins[1];break;case 'or':v=pins[0]|pins[1];break;
+   case 'xor':v=pins[0]^pins[1];break;case 'mux':v=pins[0]?pins[1]:pins[2];break;
+   case 'next':v=pins.reduce((s,p)=>2*s+p,0);next[row.target]=v;break;
+   case 'drive':v=pins[0];next[0]|=v<<row.target;break;
+   default:continue
+  }
+  if(row.signal)values[row.signal]=v;
+  outputs[row.line]=v;
+ }
+ return {values,outputs,next}
+}
+function jump(group,line,text){
+ const b=document.createElement('button');b.textContent=text;b.className='jump';
+ b.onclick=()=>select(line,true);$(group).append(b)
+}
+function select(line,scroll){
+ current=line;const row=chart.lines[line-1],src=row.origin;
+ const same=r=>src&&r.origin&&src.unit===r.origin.unit&&src.path===r.origin.path;
+ const list=$('list');
+ for(const [i,b] of Array.from(list.children).entries()){
+  b.setAttribute('aria-pressed',String(i+1===line));b.classList.toggle('same',!!same(chart.lines[i]))
+ }
+ if(scroll){const b=list.children[line-1];list.scrollTop+=b.getBoundingClientRect().top-list.getBoundingClientRect().top-list.clientHeight/2+16}
+ put('focus','회로 '+line+'줄');put('shown',row.text);put('meaning',meaning[row.form]);
+ const v=model.outputs[line];put('value',v===undefined?'설정과 구조':'현재 값  '+v);
+ for(const id of ['back','forward','similar','identity'])$(id).replaceChildren();
+ for(const ref of row.refs||[])jump('back',chart.known[ref],ref+' = '+model.values[ref]);
+ if(!$('back').childElementCount)put('back',row.port?'입력 위치 '+row.port+'['+row.bit+']':'연결된 앞선 신호 없음');
+ if(row.signal)for(const r of chart.lines)if(r.refs?.includes(row.signal))jump('forward',r.line,r.line+'줄 · '+(r.signal||'출력'));
+ if(!$('forward').childElementCount)put('forward','이 줄을 참조하는 신호 없음');
+ if(src){
+  const file=data.sources[src.unit];
+  put('file',file.file+'  ·  '+src.line+'줄');put('source',file.lines[src.line-1]);
+  put('identity','문장 번호 '+src.path+(src.id?' · 고정 ID(식별자)':''));
+  if(src.id){const id=document.createElement('code');id.textContent=src.id;$('identity').append(id)}
+  for(const r of chart.lines)if(same(r)&&r.line!==line)jump('similar',r.line,r.line+'줄');
+ }else{
+  put('file','출력기가 만든 공통 구조');put('source','특정 원문 문장에 연결되지 않은 줄입니다.')
+ }
+ if(!$('similar').childElementCount)put('similar','추가 연결 없음');
+}
+function update(scroll=false){
+ const state=inputs(),[x,y,h,a,b]=state;
+ model=solve(mode,state);const [p,q]=solve('clock',state).next;
+ put('next','다음 점수  '+p+' : '+q);
+ put('explain',h?(a||b?'이미 누른 상태라 점수가 그대로입니다.':'다음 박자부터 다시 득점할 수 있습니다.'):a===b?(a?'동시에 누르면 득점하지 않습니다.':'아무도 누르지 않았습니다.'):x===p&&y===q?'최고 점수 7에 도달했습니다.':a?'파랑이 한 점을 얻습니다.':'노랑이 한 점을 얻습니다.');
+ for(const id of ['a','b','held'])put(id,({a:'파랑',b:'노랑',held:'대기'})[id]+(active(id)?' 켜짐':' 꺼짐'));
+ for(const r of chart.lines){
+  const mark=$('list').children[r.line-1].lastChild,v=model.outputs[r.line];
+  mark.textContent=v===undefined?'':v;mark.hidden=v===undefined;mark.classList.toggle('on',v>0)
+ }
+ select(current,scroll)
+}
+function show(key){
+ mode=key;chart=data[key];press('clock',key==='clock');press('circuit',key==='circuit');
+ $('list').replaceChildren();put('linecount','전체 '+chart.lines.length+'줄');
+ for(const r of chart.lines){
+  const b=document.createElement('button');b.className='code';b.onclick=()=>select(r.line,false);
+  const i=document.createElement('i'),c=document.createElement('code'),v=document.createElement('span');
+  i.textContent=r.line;c.textContent=r.text;v.className='val';b.append(i,c,v);$('list').append(b)
+ }
+ current=chart.lines.find(r=>r.form===(key==='clock'?'next':'drive')).line;update(true)
+}
+for(const id of ['blue','yellow']){
+ for(let n=0;n<=7;n++)$(id).add(new Option(String(n),String(n)));
+ $(id).onchange=()=>update()
+}
+for(const id of ['a','b','held'])$(id).onclick=()=>{press(id,!active(id));update()};
+for(const id of ['clock','circuit'])$(id).onclick=()=>show(id);
+$('go').onclick=()=>{const [x,y,h]=solve('clock',inputs()).next;$('blue').value=x;$('yellow').value=y;press('held',h);update()};
+$('start').onclick=()=>{$('blue').value=$('yellow').value=0;press('a',true);press('b',false);press('held',false);show(mode||'clock')};
+$('start').click();
+</script></body></html>

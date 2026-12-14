@@ -1,0 +1,16 @@
+{
+  "format": "omnis-review-cases/1",
+  "cases": [
+    {
+      "name": "추가 경기 있음",
+      "args": [{"value": "참"}],
+      "expect": {
+        "single": "selected",
+        "shared": {"result": {"type": "array<integer,2>", "array": [
+          {"type": "integer", "value": "9"},
+          {"type": "integer", "value": "9"}
+        ]}}
+      }
+    }
+  ]
+}

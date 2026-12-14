@@ -1,0 +1,183 @@
+550 함수 형식호출인가 모듈:글자분석
+550-1 입력 tokens 종류:목록<낱말>
+550-2 입력 pos 종류:정수
+550-3 출력 판정
+550-4 조건 값:아님 기호인가(tokens:tokens,i:pos,symbol:60)
+550-4-1 참일때
+550-4-1-1 반환 거짓
+550-4-2 거짓일때
+550-5 변수 depth 종류:정수 값:1
+550-6 변수 i 종류:정수 값:pos+1
+550-7 반복 방식:동안 조건값:i<=목록.길이(tokens)
+550-7-1 조건 값:기호인가(tokens:tokens,i:i,symbol:60)
+550-7-1-1 참일때
+550-7-1-1-1 바꾸기 대상:depth 값:depth+1
+550-7-1-2 거짓일때
+550-7-1-2-1 조건 값:기호인가(tokens:tokens,i:i,symbol:62)
+550-7-1-2-1-1 참일때
+550-7-1-2-1-1-1 바꾸기 대상:depth 값:depth-1
+550-7-1-2-1-1-2 조건 값:depth=0
+550-7-1-2-1-1-2-1 참일때
+550-7-1-2-1-1-2-1-1 반환 기호인가(tokens:tokens,i:i+1,symbol:46)
+550-7-1-2-1-1-2-2 거짓일때
+550-7-1-2-1-2 거짓일때
+550-7-2 바꾸기 대상:i 값:i+1
+550-8 반환 거짓
+
+551 함수 호출열기 모듈:글자분석
+551-1 입력 s 종류:식상태
+551-2 입력 head 종류:식노드
+551-3 입력 openAt 종류:정수
+551-4 출력 식상태
+551-5 상수 saved 값:식추가(s:s,n:head,next:openAt)
+551-6 반환 틀추가(s:saved,f:식틀(kind:"call",op:head.op,level:0,first:head.first,mark:openAt,outer:s.top,items:[saved.current]),next:openAt+1)
+
+552 함수 이름식읽기 모듈:글자분석
+552-1 입력 s 종류:식상태
+552-2 입력 tokens 종류:목록<낱말>
+552-3 입력 op 종류:글자
+552-4 출력 결과<식상태,낱말오류>
+552-5 상수 pos 값:s.pos
+552-6 변수 mark 종류:정수 값:pos
+552-7 변수 after 종류:정수 값:pos+1
+552-8 상수 qualified 값:식기호(식낱말(tokens:tokens,pos:after))="::"
+552-9 조건 값:qualified
+552-9-1 참일때
+552-9-1-1 조건 값:pos+2>목록.길이(tokens)
+552-9-1-1-1 참일때
+552-9-1-1-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:pos+1),code:"E_NAME"))
+552-9-1-1-2 거짓일때
+552-9-1-2 바꾸기 대상:mark 값:pos+2
+552-9-1-3 바꾸기 대상:after 값:mark+1
+552-9-2 거짓일때
+552-9-2-1 조건 값:짧은생성자(op)
+552-9-2-1-1 참일때
+552-9-2-1-1-1 상수 paired 값:병기다음(tokens:tokens,pos:pos,op:op)
+552-9-2-1-1-2 조건 값:기호인가(tokens:tokens,i:paired,symbol:40)
+552-9-2-1-1-2-1 참일때
+552-9-2-1-1-2-1-1 바꾸기 대상:after 값:paired
+552-9-2-1-1-2-2 거짓일때
+552-9-2-1-2 거짓일때
+552-9-2-2 조건 값:내장범위(op)
+552-9-2-2-1 참일때
+552-9-2-2-1-1 상수 next 값:병기다음(tokens:tokens,pos:pos,op:op)
+552-9-2-2-1-2 조건 값:형식호출인가(tokens:tokens,pos:next)
+552-9-2-2-1-2-1 참일때
+552-9-2-2-1-2-1-1 반환 자료형호출(state:s,tokens:tokens,family:op,memberAt:0,typeAt:pos)
+552-9-2-2-1-2-2 거짓일때
+552-9-2-2-1-3 조건 값:기호인가(tokens:tokens,i:next,symbol:46)
+552-9-2-2-1-3-1 참일때
+552-9-2-2-1-3-1-1 상수 member 값:식기호(식낱말(tokens:tokens,pos:next+1))
+552-9-2-2-1-3-1-2 상수 partEnd 값:병기다음(tokens:tokens,pos:next+1,op:member)
+552-9-2-2-1-3-1-3 조건 값:((op="channel" 그리고 (member="open" 또는 member="direct")) 또는 (op="task" 그리고 member="reason")) 그리고 기호인가(tokens:tokens,i:partEnd,symbol:60)
+552-9-2-2-1-3-1-3-1 참일때
+552-9-2-2-1-3-1-3-1-1 반환 자료형호출(state:s,tokens:tokens,family:op,memberAt:next+1,typeAt:partEnd+1)
+552-9-2-2-1-3-1-3-2 거짓일때
+552-9-2-2-1-3-1-4 조건 값:op="logic" 그리고 member="unknown_value"
+552-9-2-2-1-3-1-4-1 참일때
+552-9-2-2-1-3-1-4-1-1 상수 literal 값:식노드(kind:"logic",op:member,first:pos,last:partEnd-1,mark:next+1,idToken:0,children:[])
+552-9-2-2-1-3-1-4-1-2 반환 성공(식추가(s:s,n:literal,next:partEnd))
+552-9-2-2-1-3-1-4-2 거짓일때
+552-9-2-2-1-3-1-5 변수 openAt 종류:정수 값:partEnd
+552-9-2-2-1-3-1-6 조건 값:아님 기호인가(tokens:tokens,i:openAt,symbol:40)
+552-9-2-2-1-3-1-6-1 참일때
+552-9-2-2-1-3-1-6-1-1 바꾸기 대상:openAt 값:next+2
+552-9-2-2-1-3-1-6-2 거짓일때
+552-9-2-2-1-3-1-7 조건 값:기호인가(tokens:tokens,i:openAt,symbol:40)
+552-9-2-2-1-3-1-7-1 참일때
+552-9-2-2-1-3-1-7-1-1 조건 값:내장인자형(family:op,member:member)!=""
+552-9-2-2-1-3-1-7-1-1-1 참일때
+552-9-2-2-1-3-1-7-1-1-1-1 상수 callee 값:식노드(kind:"builtin",op:member,first:pos,last:openAt-1,mark:next+1,idToken:0,children:[])
+552-9-2-2-1-3-1-7-1-1-1-2 반환 성공(호출열기(s:s,head:callee,openAt:openAt))
+552-9-2-2-1-3-1-7-1-1-2 거짓일때
+552-9-2-2-1-3-1-7-1-1-2-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:next+1),code:"E_EXPR_PROFILE"))
+552-9-2-2-1-3-1-7-2 거짓일때
+552-9-2-2-1-3-2 거짓일때
+552-9-2-2-2 거짓일때
+552-10 상수 head 값:전파(식이름(tokens:tokens,first:pos,mark:mark,after:after,kind:"name"))
+552-11 조건 값:기호인가(tokens:tokens,i:head.last+1,symbol:40)
+552-11-1 참일때
+552-11-1-1 반환 성공(호출열기(s:s,head:head,openAt:head.last+1))
+552-11-2 거짓일때
+552-12 조건 값:qualified
+552-12-1 참일때
+552-12-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:mark),code:"E_SYNTAX"))
+552-12-2 거짓일때
+552-13 반환 성공(식추가(s:s,n:head,next:head.last+1))
+
+553 함수 항읽기 모듈:글자분석
+553-1 입력 s 종류:식상태
+553-2 입력 tokens 종류:목록<낱말>
+553-3 입력 t 종류:낱말
+553-4 입력 op 종류:글자
+553-5 출력 결과<식상태,낱말오류>
+553-6 조건 값:s.depth>128
+553-6-1 참일때
+553-6-1-1 반환 실패(식오류(t:t,code:"E_RESOURCE"))
+553-6-2 거짓일때
+553-7 상수 f 값:현재틀(s)
+553-8 조건 값:f.kind="call" 그리고 이름토큰인가(t)
+553-8-1 참일때
+553-8-1-1 변수 colon 종류:정수 값:s.pos+1
+553-8-1-2 조건 값:기호인가(tokens:tokens,i:colon,symbol:64)
+553-8-1-2-1 참일때
+553-8-1-2-1-1 바꾸기 대상:colon 값:colon+2
+553-8-1-2-2 거짓일때
+553-8-1-3 조건 값:기호인가(tokens:tokens,i:colon,symbol:58)
+553-8-1-3-1 참일때
+553-8-1-3-1-1 조건 값:f.op!="" 그리고 (f.op!="copy" 또는 목록.길이(f.items)=1)
+553-8-1-3-1-1-1 참일때
+553-8-1-3-1-1-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+553-8-1-3-1-1-2 거짓일때
+553-8-1-3-1-2 상수 label 값:전파(식이름(tokens:tokens,first:s.pos,mark:s.pos,after:s.pos+1,kind:"label"))
+553-8-1-3-1-3 조건 값:label.last+1!=colon
+553-8-1-3-1-3-1 참일때
+553-8-1-3-1-3-1-1 반환 실패(식오류(t:t,code:"E_SYNTAX"))
+553-8-1-3-1-3-2 거짓일때
+553-8-1-3-1-4 상수 named 값:식추가(s:s,n:label,next:colon+1)
+553-8-1-3-1-5 반환 성공(틀추가(s:named,f:식틀(kind:"argument",op:"",level:1,first:s.pos,mark:colon,outer:s.top,items:[named.current]),next:colon+1))
+553-8-1-3-2 거짓일때
+553-8-2 거짓일때
+553-9 조건 값:이름토큰인가(t) 그리고 식기호(식낱말(tokens:tokens,pos:s.pos+1))="::"
+553-9-1 참일때
+553-9-1-1 반환 이름식읽기(s:s,tokens:tokens,op:op)
+553-9-2 거짓일때
+553-10 조건 값:op="+" 또는 op="-" 또는 op="not"
+553-10-1 참일때
+553-10-1-1 상수 after 값:병기다음(tokens:tokens,pos:s.pos,op:op)
+553-10-1-2 반환 성공(틀추가(s:s,f:식틀(kind:"unary",op:op,level:60,first:s.pos,mark:s.pos,outer:s.top,items:[]),next:after))
+553-10-2 거짓일때
+553-11 조건 값:op="(" 또는 op="["
+553-11-1 참일때
+553-11-1-1 변수 kind 종류:글자 값:"group"
+553-11-1-2 조건 값:op="["
+553-11-1-2-1 참일때
+553-11-1-2-1-1 바꾸기 대상:kind 값:"list"
+553-11-1-2-2 거짓일때
+553-11-1-3 반환 성공(틀추가(s:s,f:식틀(kind:kind,op:"",level:0,first:s.pos,mark:s.pos,outer:s.top,items:[]),next:s.pos+1))
+553-11-2 거짓일때
+553-12 조건 값:t.kind="number" 또는 t.kind="bits" 또는 t.kind="string" 또는 op="true" 또는 op="false"
+553-12-1 참일때
+553-12-1-1 변수 after 종류:정수 값:s.pos+1
+553-12-1-2 조건 값:t.kind="bits"
+553-12-1-2-1 참일때
+553-12-1-2-1-1 상수 code 값:비트표기오류(t)
+553-12-1-2-1-2 조건 값:code!=""
+553-12-1-2-1-2-1 참일때
+553-12-1-2-1-2-1-1 반환 실패(식오류(t:t,code:code))
+553-12-1-2-1-2-2 거짓일때
+553-12-1-2-2 거짓일때
+553-12-1-3 변수 kind 종류:글자 값:t.kind
+553-12-1-4 조건 값:t.kind="name"
+553-12-1-4-1 참일때
+553-12-1-4-1-1 바꾸기 대상:kind 값:"boolean"
+553-12-1-4-1-2 바꾸기 대상:after 값:병기다음(tokens:tokens,pos:s.pos,op:op)
+553-12-1-4-2 거짓일때
+553-12-1-5 상수 node 값:식노드(kind:kind,op:op,first:s.pos,last:after-1,mark:s.pos,idToken:0,children:[])
+553-12-1-6 반환 성공(식추가(s:s,n:node,next:after))
+553-12-2 거짓일때
+553-13 조건 값:이름토큰인가(t)
+553-13-1 참일때
+553-13-1-1 반환 이름식읽기(s:s,tokens:tokens,op:op)
+553-13-2 거짓일때
+553-14 반환 실패(식오류(t:t,code:"E_SYNTAX"))

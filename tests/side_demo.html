@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>옴니스 · 기능별 비교</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f6f7f5;--line:#d9dfdb;--ink:#172c36;--secondary:#52636a;--green:#096551;--mint:#dff3ea;--orange:#9d3b11;--peach:#fff0e4}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 'Segoe UI','Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:1140px;margin:auto;padding:0 36px 44px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:78px;border-bottom:1px solid #c7d2cc}
+.logo{letter-spacing:.19em;font-size:17px;font-weight:850;display:inline-flex;align-items:center;gap:10px}
+.symbol{height:25px;width:25px;border:3px solid var(--green);border-radius:50%;display:grid;place-items:center;transform:rotate(-42deg)}
+.symbol:after{content:"";display:block;background:var(--green);height:3px;width:30px}
+button,select{font:inherit;color:inherit;cursor:pointer;background:white;border:1px solid #b6c6c2;border-radius:8px;padding:9px 16px;font-weight:600}
+button:hover,select:hover{border-color:var(--green)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #00738a;outline-offset:3px}
+#open{font-size:14px}
+.label{font-size:13px;letter-spacing:.04em;font-weight:750;color:var(--green);margin:32px 0 8px}
+h1{font-size:clamp(26px,3.35vw,42px);letter-spacing:-.05em;line-height:1.26;margin:0}
+p{margin:9px 0}
+.sub,footer,details{color:var(--secondary);font-size:14px}
+#choices{display:flex;gap:10px;margin:24px 0 20px}
+#choices button{flex:1;text-align:left;padding:15px 18px;line-height:1.45;border-radius:12px}
+#choices b{display:block;font-size:13px;color:var(--green);margin-bottom:5px;font-weight:600}
+#choices button[aria-pressed=true]{background:#17333c;color:white;border-color:#17333c}
+#choices button[aria-pressed=true] b{color:#a7e3d2}
+#summary{background:white;border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:1.45fr 1fr 1fr 1fr;padding:20px 0}
+#summary div{padding:0 22px;border-right:1px solid var(--line)}
+#summary div:last-child{border:0}
+#summary b{display:block;font-size:clamp(18px,2.6vw,27px);letter-spacing:-.035em}
+#summary span,th{font-size:14px;color:var(--secondary);font-weight:500}
+#note{padding:13px 18px;color:var(--green);background:var(--mint);font-weight:600;border-radius:8px;margin:12px 0 30px}
+#note.warn,#error:not(:empty){color:var(--orange);background:var(--peach)}
+#error:not(:empty){border:1px solid #e9baa0;padding:12px}
+h2,h3{margin:0;line-height:1.45;letter-spacing:-.04em}
+h2{font-size:21px}
+h3{font-size:18px}
+select{padding:7px 10px;font-size:14px}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+article{align-self:start;background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+article .row{padding:17px 17px 12px}
+article p{padding:0 18px 10px;font-size:14px;color:var(--secondary)}
+mark{font-size:13px;padding:3px 9px;border-radius:5px;background:var(--mint);color:var(--green)}
+table{border-collapse:collapse;table-layout:fixed;width:100%;text-align:center}
+th,td{padding:11px 6px;border-block:1px solid #e2e8e4;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
+th{background:#f6f8f7;padding:8px 3px}
+td:nth-child(3){font-weight:bold}
+td:last-child{font-size:13px;color:var(--secondary)}
+.moved td:last-child,.moved td:nth-child(3){color:var(--green)}
+.miss td{background:var(--peach)}
+.miss td:last-child,.miss td:nth-child(3){color:var(--orange);font-weight:700}
+details{padding:12px 18px}
+summary{cursor:pointer}
+code{display:block;word-break:break-all;font-size:12px;margin-top:3px}
+#meta{border-block:1px solid var(--line);margin-top:24px;padding-inline:0}
+footer{margin-top:17px}
+[hidden]{display:none!important}
+@media(max-width:800px){#cards{grid-template-columns:minmax(0,1fr)}main{padding:0 18px 28px}#summary{grid-template-columns:1fr 1fr;gap:13px 0;padding:14px 0}#summary div:nth-child(2){border:0}#summary div{padding:0 16px}#choices button{font-size:14px;padding:10px}#choices{gap:6px}header{height:66px}.label{margin-top:22px}body{font-size:15px}}
+@media(max-width:420px){main{padding-inline:12px}th{font-size:12px}td,td:last-child{font-size:13px}#choices button{padding:10px 8px}article .row{padding:14px}button{padding:8px 11px}#note{font-size:14px}#summary div{padding:0 12px}#summary span{font-size:13px}}
+</style>
+<main>
+<header><div class="logo"><i class="symbol"></i>OMNIS</div>
+<button id="open" type="button">대조표 열기 ↗</button><input id="file" type="file" accept=".json" hidden></header>
+<p id="error" role="alert"></p>
+<div class="label" id="eyebrow"></div>
+<h1 id="heading"></h1>
+<p class="sub" id="intro"></p>
+<nav id="choices" aria-label="전시 요금 실습 사본"></nav>
+<section aria-live="polite" aria-label="비교 요약"><div id="summary"></div><p id="note"></p></section>
+<div class="row"><h2>입력별 결과</h2><select id="filter" aria-label="표시할 입력"><option value="all">전체 입력</option><option value="diff">바뀐 입력만</option><option value="bad">기대와 다른 입력만</option></select></div>
+<section id="cards" aria-label="기능별 비교"></section>
+<details id="meta"><summary>판본과 내용 지문</summary><div id="fields"></div></details>
+<footer>이 화면은 네트워크를 사용하지 않습니다. 불러온 파일의 항목과 배치를 확인하며, 실제 실행 결과를 검증하려면 옴니스에서 두 판본을 다시 대조하세요.</footer>
+</main>
+<script>
+"use strict";
+const samples=/*SAMPLES*/null;
+const el=id=>document.getElementById(id);
+function add(to,tag,text){const n=document.createElement(tag);if(text!=null)n.textContent=text;to.append(n);return n}
+function check(v){if(!v)throw Error("invalid")}
+function validate(r){
+ const hex=v=>typeof v==="string"&&/^[0-9a-f]{64}$/.test(v);
+ check(r&&r.format==="omnis-example-results/1"&&r.action==="compared");
+ for(const k of ["revision","afterRevision","examplesSha256","imageSha256","afterImageSha256","groupingSha256"])check(hex(r[k]));
+ check(typeof r.packageId==="string"&&r.packageId.length>0);
+ check(Array.isArray(r.results)&&r.results.length>0&&r.results.length<=128);
+ check(Array.isArray(r.groups)&&r.groups.length===r.entries&&r.entries>0&&r.entries<=r.results.length);
+ let first=0,total=0,count=0;const ids=new Set(),seen=new Set();
+ for(const g of r.groups){
+  check(typeof g.id==="string"&&g.id&&typeof g.entry==="string"&&g.entry&&!ids.has(g.id));ids.add(g.id);
+  check(Array.isArray(g.cases)&&g.cases.length>0&&g.cases[0]>first);
+  first=g.cases[0];let previous=0,diff=[];
+  for(const n of g.cases){
+   check(Number.isInteger(n)&&n>previous&&n<=r.results.length&&!seen.has(n));seen.add(n);previous=n;
+   let row=r.results[n-1];
+   check(row.id===g.id&&typeof row.entry==="string"&&row.entry&&(n!==first||row.entry===g.entry));
+   check(Array.isArray(row.args)&&row.args.every(v=>typeof v==="string")&&["type","before","after"].every(k=>typeof row[k]==="string"));
+   check(hex(row.beforeState)&&hex(row.afterState)&&row.changed===(row.beforeState!==row.afterState));
+   if(row.changed)diff.push(n);
+  }
+  check(diff.length===g.changedCases&&g.firstChangedCase===diff[0]);total+=diff.length;count+=Number(diff.length>0);
+ }
+ check(seen.size===r.results.length&&total===r.changedCases&&count===r.changedEntries);
+ if("expectedEntries" in r||"scopePassed" in r){
+  check(Number.isInteger(r.expectedEntries)&&r.expectedEntries>=0&&r.expectedEntries<=r.entries&&r.scopePassed===(r.expectedEntries===count));
+ }
+ return r;
+}
+let active,custom,serial=0;
+const labels={"상설":"다른 전시 변경","빈자리":"인원 조건 누락","기획":"요청과 일치"};
+function show(key){
+ active=key;
+ const sample=key!==null;
+ const item=sample?samples[key]:custom;
+ const r=validate(item.report);
+ el("eyebrow").textContent=sample?"2-3-1-144    /    전시 요금 실습":"내 파일    /    "+item.name;
+ el("heading").textContent=sample?"관람객이 0명이어도 요금을 받을까?":"어떤 입력에서 결과가 달라졌을까?";
+ el("intro").textContent=sample?"기획전시는 한 명 이상일 때만 500원입니다. 상설전시는 계속 무료입니다. 사본을 골라 비교해 보세요.":"직접 연 파일의 결과입니다. 값이 바뀌었다는 사실만으로 요청에 맞는지는 판단할 수 없습니다.";
+ for(const b of el("choices").children)b.setAttribute("aria-pressed",String(sample&&b.value===key));
+ const sum=el("summary");sum.replaceChildren();
+ function measure(name,value){const box=add(sum,"div");add(box,"span",name);add(box,"b",value)}
+ if(sample)measure("1명일 때 [상설, 기획]",item.main);
+ else measure("대조한 예시",r.results.length+"개");
+ measure("바뀐 기능",r.changedEntries+" / "+r.entries);
+ measure("바뀐 예시",r.changedCases+" / "+r.results.length);
+ if(sample)measure("기대와 다른 예시",item.misses.length+"개");
+ else measure("기능 수 검사","scopePassed" in r?(r.scopePassed?"일치":"불일치"):"미지정");
+ el("note").className=(sample?item.misses.length:r.scopePassed===false)?"warn":"";
+ el("note").textContent=sample?({"상설":"바뀐 기능 수는 1개로 맞지만, 상설전시에 요금을 붙였습니다.","빈자리":"1명일 때는 맞습니다. 기획전시의 0명 입력에서 500원이 부과됩니다.","기획":"0명일 때는 무료이고, 1명과 8명일 때만 기획전시 요금이 500원입니다."})[key]:"기능 이름이 같아도 고정 식별자가 다르면 별도 표로 표시합니다.";
+ el("filter").value="all";el("filter").options[2].hidden=!sample;
+ el("fields").replaceChildren();
+ for(const [k,label] of [["packageId","프로그램"],["revision","원본"],["afterRevision","사본"],["examplesSha256","입력 예시"],["groupingSha256","묶기 규칙"]]){
+  const line=add(el("fields"),"p",label);add(line,"code",r[k]);
+ }
+ renderRows();
+}
+function renderRows(){
+ const sample=active!==null,item=sample?samples[active]:custom,r=item.report,filter=el("filter").value;
+ const zone=el("cards");zone.replaceChildren();
+ for(const group of r.groups){
+  let card=add(zone,"article"),head=add(card,"div");head.className="row";
+  add(head,"h3",group.entry);add(head,"mark",group.changedCases?"변경 "+group.changedCases+"개":"모두 유지");
+  const included=group.cases.filter(i=>filter==="all"||(filter==="diff"?r.results[i-1].changed:sample&&item.misses.includes(i)));
+  if(included.length){
+   const table=add(card,"table"),tr=add(add(table,"thead"),"tr");
+   table.setAttribute("aria-label",group.entry+"의 입력별 결과");
+   for(const key of sample?["인원","이전","이후","기대","판정"]:["입력","이전","이후","변화"])add(tr,"th",key).scope="col";
+   const body=add(table,"tbody");
+   for(const i of included){
+    const x=r.results[i-1],line=add(body,"tr"),bad=sample&&item.misses.includes(i);
+    line.className=bad?"miss":x.changed?"moved":"same";
+    add(line,"td",sample?x.args[0]+"명":x.args.length?x.args.join(", "):"인자 없음");
+    add(line,"td",x.before);add(line,"td",x.after);
+    if(sample)add(line,"td",item.targets[i-1]);
+    add(line,"td",bad?"불일치":x.changed?"변경":"유지");
+   }
+  }else add(card,"p","이 조건에 해당하는 입력이 없습니다.");
+  const more=add(card,"details");add(more,"summary","식별자와 예시 순번");add(more,"code",group.id);
+  add(more,"p","원래 순번  "+group.cases.join(" · "));
+  const type=r.results[group.cases[0]-1].type;add(more,"p","결과 자료형  "+type);
+ }
+}
+Object.keys(labels).forEach((k,i)=>{
+ const b=add(el("choices"),"button");b.value=k;add(b,"b","사본 0"+(i+1));add(b,"span",labels[k]);
+ b.addEventListener("click",()=>{serial++;el("error").textContent="";show(k)});
+});
+el("filter").addEventListener("change",renderRows);
+el("open").onclick=()=>el("file").click();
+el("file").addEventListener("change",async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const now=++serial;e.target.value="";
+ try{
+  check(f.size<=8388610);
+  const data=validate(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer())));
+  if(now!==serial)return;
+  custom={name:f.name,report:data};el("error").textContent="";show(null);
+ }catch{
+  if(now===serial)el("error").textContent="파일을 열지 못했습니다. group-examples로 만든 UTF-8 대조표를 확인하세요. 기존 화면은 유지했습니다.";
+ }
+});
+show("빈자리");
+</script>
+</html>

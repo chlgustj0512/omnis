@@ -1,0 +1,267 @@
+/* Type handles are local to a checked document. Stored programs use the
+   canonical spelling, so declaration order cannot affect a package revision. */
+typedef int Type;
+enum { TY_NONE, TY_INTEGER, TY_RATIONAL, TY_BOOLEAN, TY_TEXT, TY_LOGIC, FIRST_COMPOUND };
+enum { LOGIC_FALSE, LOGIC_TRUE, LOGIC_UNKNOWN };
+typedef enum { F_PLAIN, F_OPTION, F_OBSERVATION, F_RESULT, F_LIST, F_RECORD, F_TASK, F_TASK_REASON, F_START_ERROR, F_STOP_REASON, F_ISSUE, F_FILE_SOURCE, F_FILE_READER, F_FILE_ERROR, F_FILE_RECEIVER, F_CHANNEL_RX, F_CHANNEL_TX, F_CHANNEL_ERROR, F_FILE_CHUNK, F_ARRAY } Family;
+enum { ARRAY_LIMIT=1024*1024 };
+static unsigned array_lengths[MAX_NODES];
+enum { FILE_CHUNK_LIMIT=4096 };
+typedef enum { V_INVALID, V_SOME, V_NONE, V_CONFIRMED, V_UNCONFIRMED, V_OK, V_ERR, V_EXEC_FAILED, V_STOPPED } Variant;
+typedef struct { Family family; Type first,second; const char *spelling; int depth; } TypeInfo;
+static TypeInfo types[MAX_NODES]={
+    {F_PLAIN,0,0,"",0}, {F_PLAIN,0,0,"integer",0}, {F_PLAIN,0,0,"rational",0},
+    {F_PLAIN,0,0,"boolean",0}, {F_PLAIN,0,0,"text",0}, {F_PLAIN,0,0,"logic",0}
+};
+static int type_count=FIRST_COMPOUND;
+static int sequence_type(Type t) { return types[t].family==F_LIST||types[t].family==F_ARRAY; }
+/* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
+   strings. These are type keys, independent of the data's bit pattern. */
+static int fixed_bits[MAX_NODES];
+static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&types[t].family==F_PLAIN; }
+static int fixed(Type t) { return machine_scalar(t)&&fixed_bits[t]<=64; }
+static int bit_width(Type t) { return machine_scalar(t)&&fixed_bits[t]>64?fixed_bits[t]-64:0; }
+static int fixed_head(const char *s) { return equal(s,"signed")||equal(s,"unsigned"); }
+typedef struct { int finite,unknown,width; } TypeTraits;
+static TypeTraits traits[MAX_NODES] = {
+    [TY_INTEGER]={1,0,0},[TY_RATIONAL]={1,0,0},[TY_BOOLEAN]={1,0,0},
+    [TY_TEXT]={1,0,0},[TY_LOGIC]={1,1,0}
+};
+static Node *record_decls[MAX_NODES];
+typedef struct TypeUse TypeUse;
+struct TypeUse { Reference ref; const char *name; Node *from; const char *qualifier; TypeUse *next; };
+static TypeUse *type_uses;
+static int stored_type_only;
+static Type read_named_type(Parser *p);
+static int file_family(Family family) { return family>=F_FILE_SOURCE&&family<=F_FILE_RECEIVER; }
+static int channel_end(Family family) { return family==F_CHANNEL_RX||family==F_CHANNEL_TX; }
+static int channel_scalar(Type t) { return t==TY_BOOLEAN||t==TY_LOGIC||machine_scalar(t); }
+static int channel_element(Type t);
+static int carries_result(Type type) { return traits[type].width!=0; }
+static TypeTraits compound_traits(Family family,Type a,Type b) {
+    if(family>=F_CHANNEL_RX||file_family(family)||family==F_TASK||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) return (TypeTraits){1,0,0};
+    return (TypeTraits){
+        family!=F_RESULT||traits[a].finite||traits[b].finite,
+        family==F_OBSERVATION||traits[a].unknown||traits[b].unknown,
+        family==F_RESULT||carries_result(a)||carries_result(b)
+    };
+}
+static const char *const family_words[]={"","option","observation","result","list","record","task","task_reason","task.start_error","task.stop_reason","task.issue","file.source","file.reader","file.error","file.receiver","channel.receive_end","channel.send_end","channel.error","file.chunk","array"};
+static const struct { const char *word,*korean; Family family; int side; } variants[]={
+    {"","",F_PLAIN,0},{"some","있음",F_OPTION,0},{"none","없음",F_OPTION,1},
+    {"confirmed","확인",F_OBSERVATION,0},{"unknown_value","미확인",F_OBSERVATION,1},
+    {"ok","성공",F_RESULT,0},{"err","실패",F_RESULT,1},
+    {"execution_failed","실행실패",F_TASK_REASON,0},{"stopped","작업중단",F_TASK_REASON,1}
+};
+static Family family_word(const char *word) {
+    for(int i=F_OPTION;i<=F_LIST;++i) if(equal(word,family_words[i])) return (Family)i;
+    if(equal(word,"task")) return F_TASK;
+    if(equal(word,"task_reason")) return F_TASK_REASON;
+    if(equal(word,"array")) return F_ARRAY;
+    return F_PLAIN;
+}
+static Variant variant_word(const char *word) {
+    for(int i=V_SOME;i<=V_STOPPED;++i) if(equal(word,variants[i].word)) return (Variant)i;
+    return V_INVALID;
+}
+static Type payload_type(Type type,Variant tag) {
+    if(!type||!tag||types[type].family!=variants[tag].family)
+        om_fail("E_TYPE","%s 갈래를 %s 값에서 사용할 수 없습니다.",variants[tag].korean,types[type].spelling);
+    return variants[tag].side ? types[type].second : types[type].first;
+}
+static Type compound_type(Family family,Type first,Type second) {
+    if(family==F_OBSERVATION) second=TY_TEXT;
+    if(family==F_TASK_REASON) second=compound_type(F_STOP_REASON,0,0);
+    for(int i=FIRST_COMPOUND;i<type_count;++i)
+        if(types[i].family==family && types[i].first==first && types[i].second==second) return i;
+    int depth=1+(types[first].depth>types[second].depth?types[first].depth:types[second].depth);
+    size_t bytes=strlen(family_words[family])+strlen(types[first].spelling)+4;
+    if(family==F_RESULT||family==F_TASK) bytes+=strlen(types[second].spelling);
+    if(depth>32||bytes>8192||type_count==MAX_NODES) om_fail("E_RESOURCE","합성 자료형의 크기 한도를 넘었습니다.");
+    char *spelling=om_alloc(bytes);
+    if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) snprintf(spelling,bytes,"%s",family_words[family]);
+    else if(family==F_RESULT||family==F_TASK) snprintf(spelling,bytes,"%s<%s,%s>",family_words[family],types[first].spelling,types[second].spelling);
+    else snprintf(spelling,bytes,"%s<%s>",family_words[family],types[first].spelling);
+    types[type_count]=(TypeInfo){family,first,second,spelling,depth};
+    traits[type_count]=compound_traits(family,first,second);
+    return type_count++;
+}
+static int task_program(void) {
+    for(int k=FIRST_COMPOUND;k<type_count;k++) if(types[k].family==F_TASK||types[k].family==F_ISSUE||channel_end(types[k].family)) return 1;
+    return 0;
+}
+static int task_types_present(void) {
+    for(int k=FIRST_COMPOUND;k<type_count;k++) if(types[k].family>=F_TASK&&types[k].family<=F_FILE_CHUNK) return 1;
+    return 0;
+}
+static int is_wait_type(Type type,Type ticket) {
+    Type reason=types[type].second;
+    return types[ticket].family==F_TASK&&types[type].family==F_RESULT&&types[reason].family==F_TASK_REASON&&
+           types[type].first==types[ticket].first&&types[reason].first==types[ticket].second;
+}
+static Type task_wait_type(Type ticket) {
+    for(int k=FIRST_COMPOUND;k<type_count;k++) if(is_wait_type(k,ticket)) return k;
+    return TY_NONE;
+}
+static int is_start_type(Type type,Type output) {
+    Type ticket=types[type].first;
+    return types[type].family==F_RESULT&&types[types[type].second].family==F_START_ERROR&&
+        types[ticket].family==F_TASK&&types[output].family==F_RESULT&&types[ticket].first==types[output].first&&
+        types[ticket].second==types[output].second&&task_wait_type(ticket);
+}
+/* Resolve the callback's private completion envelope from checked types.
+   The caller receives a registration acknowledgement, never a waitable
+   ticket for a callback whose owner has not started closing. */
+static Type cleanup_wait_type(Type output) {
+    if(types[output].family!=F_RESULT || carries_result(types[output].first)) return TY_NONE;
+    for(Type i=FIRST_COMPOUND;i<type_count;++i) {
+        Type reason=types[i].second;
+        if(types[i].family==F_RESULT && types[i].first==types[output].first &&
+           types[reason].family==F_TASK_REASON && types[reason].first==types[output].second) return i;
+    }
+    return TY_NONE;
+}
+static Type file_close_wait_type(Type error) {
+    for(Type i=FIRST_COMPOUND;i<type_count;++i) {
+        Type reason=types[i].second;
+        if(types[i].family==F_RESULT&&types[i].first==TY_BOOLEAN&&
+           types[reason].family==F_TASK_REASON&&types[reason].first==error) return i;
+    }
+    return TY_NONE;
+}
+static int is_cleanup_type(Type type,Type output) {
+    return types[type].family==F_RESULT && types[type].first==TY_BOOLEAN &&
+        types[types[type].second].family==F_START_ERROR && cleanup_wait_type(output);
+}
+static int matchable(Type t) {
+    Family family=types[t].family;
+    return (family>=F_OPTION&&family<=F_RESULT)||family==F_TASK_REASON;
+}
+static Type scalar_type(int bits) {
+    for(int i=FIRST_COMPOUND;i<type_count;++i) if(machine_scalar(i)&&fixed_bits[i]==bits) return i;
+    if(type_count==MAX_NODES) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
+    char *s=om_alloc(24);
+    snprintf(s,24,"%s<%d>",bits>64?"bits":bits<0?"signed":"unsigned",bits>64?bits-64:abs(bits));
+    fixed_bits[type_count]=bits;
+    types[type_count]=(TypeInfo){F_PLAIN,0,0,s,0};
+    traits[type_count]=(TypeTraits){1,0,0};
+    return type_count++;
+}
+static Type machine_type(int bits) {
+    if(bits==0||bits>64||bits< -64) om_fail("E_WIDTH","정수의 폭은 1부터 64비트까지 지원합니다.");
+    return scalar_type(bits);
+}
+static Type bits_type(int width) {
+    if(width<1||width>64) om_fail("E_WIDTH","비트열은 1부터 64칸까지 지원합니다.");
+    return scalar_type(width+64);
+}
+static TypeTraits array_traits(Type item,unsigned length) {
+    if(!length) return (TypeTraits){1,0,0};
+    return (TypeTraits){traits[item].finite,traits[item].unknown,carries_result(item)};
+}
+static Type array_type(Type item,unsigned length) {
+    for(Type t=FIRST_COMPOUND;t<type_count;++t)
+        if(types[t].family==F_ARRAY&&types[t].first==item&&array_lengths[t]==length) return t;
+    size_t bytes=strlen(types[item].spelling)+24;
+    if(length>ARRAY_LIMIT||type_count==MAX_NODES||types[item].depth>=32||bytes>8192)
+        om_fail("E_RESOURCE","고정 배열 자료형의 크기 한도를 넘었습니다.");
+    char *name=om_alloc(bytes);
+    snprintf(name,bytes,"array<%s,%u>",types[item].spelling,length);
+    types[type_count]=(TypeInfo){F_ARRAY,item,0,name,types[item].depth+1};
+    traits[type_count]=array_traits(item,length);
+    array_lengths[type_count]=length;
+    return type_count++;
+}
+/* A packed port/register has element zero in the least significant bits.
+   Zero means this type has no representation in one nonempty 64-bit word. */
+static int packed_width(Type t) {
+    if(machine_scalar(t)) return bit_width(t)?bit_width(t):abs(fixed_bits[t]);
+    if(t==TY_BOOLEAN) return 1;
+    if(types[t].family!=F_ARRAY) return 0;
+    int part=packed_width(types[t].first);
+    return part&&array_lengths[t]<=64u/(unsigned)part?(int)array_lengths[t]*part:0;
+}
+static Type read_type(Parser *p,int depth) {
+    if(depth>32) om_fail("E_RESOURCE","자료형 중첩 한도를 넘었습니다.");
+    if(qualified(p)||peek(p)->kind==T_QUOTED||(p->pos+2<p->n&&punctuation(&p->t[p->pos+1],"@")&&p->t[p->pos+2].kind==T_STRING))
+        return read_named_type(p);
+    int start=p->pos;
+    if(peek(p)->kind==T_NAME && equal(member_name(peek(p)->s),"channel")) {
+        Parser probe=*p; (void)read_word(&probe,1);
+        if(punctuation(peek(&probe),".")) {
+            *p=probe; mark_word(p,start); ++p->pos;
+            int at=p->pos; const char *part=read_word(p,1); mark_word(p,at);
+            if(equal(part,"error")) return compound_type(F_CHANNEL_ERROR,0,0);
+            if(!equal(part,"send_end")&&!equal(part,"receive_end")) om_fail("E_CHANNEL_TYPE","연결의 송신끝·수신끝·오류 종류를 확인하세요.");
+            expect(p,"<"); Type item=read_type(p,depth+1); expect(p,">");
+            /* Nominal record fields may be declared later in this document. */
+            if(!channel_scalar(item)&&types[item].family!=F_RECORD&&types[item].family!=F_FILE_CHUNK)
+                om_fail("E_CHANNEL_TYPE","연결 항목은 크기가 정해진 값 또는 묶음이어야 합니다.");
+            return compound_type(equal(part,"send_end")?F_CHANNEL_TX:F_CHANNEL_RX,item,0);
+        }
+    }
+    if(peek(p)->kind==T_NAME && equal(member_name(peek(p)->s),"file")) {
+        Parser probe=*p; (void)read_word(&probe,1);
+        if(punctuation(peek(&probe),".")) {
+            mark_word(&probe,start); *p=probe; ++p->pos;
+            int at=p->pos; const char *part=read_word(p,1); mark_word(p,at);
+            if(equal(part,"chunk")) return compound_type(F_FILE_CHUNK,0,0);
+            for(int k=F_FILE_SOURCE;k<=F_FILE_RECEIVER;++k)
+                if(equal(part,family_words[k]+5)) return compound_type((Family)k,0,0);
+            om_fail("E_FILE_TYPE","파일의 읽기권한·읽기표·인수권·오류 자료형을 확인하세요.");
+        }
+    }
+    const char *name=word(p);
+    if((fixed_head(name)||equal(name,"bits"))&&punctuation(peek(p),"<")) {
+        mark_word(p,start); ++p->pos;
+        Token *w=peek(p);
+        if(w->kind!=T_NUMBER||strlen(w->s)>2||!digit(w->s[0])||w->s[0]=='0'||
+           (w->s[1]&&!digit(w->s[1]))) om_fail("E_WIDTH","폭은 1에서 64까지의 십진 정수로 쓰세요.");
+        ++p->pos; expect(p,">");
+        if(equal(name,"bits")) return bits_type(atoi(w->s));
+        return machine_type((equal(name,"signed")?-1:1)*atoi(w->s));
+    }
+    Family family=family_word(name);
+    if(family==F_TASK&&punctuation(peek(p),".")) {
+        mark_word(p,start); ++p->pos; int slot=p->pos; const char *part=read_word(p,1); mark_word(p,slot);
+        if(equal(part,"issue")) return compound_type(F_ISSUE,0,0);
+        if(equal(part,"start_error")) return compound_type(F_START_ERROR,0,0);
+        if(equal(part,"stop_reason")) return compound_type(F_STOP_REASON,0,0);
+        om_fail("E_TYPE","작업의 시작실패 또는 중단사유 자료형이 필요합니다.");
+    }
+    if((family==F_TASK||family==F_TASK_REASON||family==F_ARRAY)&&!punctuation(peek(p),"<")) {
+        p->pos=start; return read_named_type(p);
+    }
+    if(!family) {
+        for(int i=TY_INTEGER;i<FIRST_COMPOUND;++i) if(equal(name,types[i].spelling)) {
+            mark_word(p,start); return i;
+        }
+        p->pos=start; return read_named_type(p);
+    }
+    mark_word(p,start);
+    expect(p,"<");
+    Type first=read_type(p,depth+1),second=TY_NONE;
+    if(family==F_ARRAY) {
+        expect(p,","); Token *size=peek(p);
+        if(size->kind!=T_NUMBER||strlen(size->s)>7||!size->s[0]||(size->s[0]=='0'&&size->s[1]))
+            om_fail("E_ARRAY_SIZE","배열 길이는 0부터 1048576까지의 십진 정수로 적으세요.");
+        unsigned length=0;
+        for(const char *s=size->s;*s;++s) {
+            if(!digit(*s)) om_fail("E_ARRAY_SIZE","배열 길이는 십진 정수여야 합니다.");
+            length=10*length+(unsigned)(*s-'0');
+        }
+        if(length>ARRAY_LIMIT) om_fail("E_ARRAY_SIZE","배열 길이가 이 실행기의 한도를 넘었습니다.");
+        ++p->pos; expect(p,">"); return array_type(first,length);
+    }
+    if(family==F_RESULT||family==F_TASK) { expect(p,","); second=read_type(p,depth+1); }
+    expect(p,">");
+    return compound_type(family,first,second);
+}
+static Type stored_type(const char *text) {
+    Parser p=lex(text,current_line,0);
+    stored_type_only=1;
+    Type t=read_type(&p,0);
+    stored_type_only=0;
+    if(p.pos!=p.n||!equal(text,types[t].spelling)) om_fail("E_PACKAGE","저장한 자료형의 정규 표기를 확인하세요.");
+    return t;
+}

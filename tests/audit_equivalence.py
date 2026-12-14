@@ -1,0 +1,104 @@
+"""Reconcile every event, number of attempts, proof scope, and tool outcome."""
+from trial_equivalence import *
+from collections import defaultdict
+def lines(p):return [json.loads(b)for b in p.read_bytes().splitlines()]
+
+def audit():
+    cfg,cs=inspect_suite()
+    rows=lines(LOG);events=lines(STAGES)
+    result=read(OUT/"trial.json");assert result==report(rows,cfg,cs)
+    items=defaultdict(list)
+    notes=[];cursor=iter(events)
+    for r in rows:
+        i=r["index"];c=cs[i];route=key(r);g=c["group"]
+        last=-1;commands=r["commands"]
+        def event(phase,k=None):
+            nonlocal last
+            v=next(cursor)
+            assert (v["i"],v["model"],v["arm"],v["stage"],v.get("command"))==(str(i),r["model"],r["arm"],phase,k)
+            assert last<=v["ms"]<=r["ms"]
+            last=v["ms"]
+            return v
+        event("start")
+        cost=dict(input=0,output=0,requestBytes=0);answer=None
+        for j,cmd in enumerate(commands):
+            k=cmd["command"]
+            start=event("begin",k);end=event("end",k)
+            assert end["ms"]-start["ms"]>=cmd["ms"]-.005
+            if j==0:assert k=="literals"
+            if j==1 and r["turns"]:
+                assert k=="run"and route in MODELS
+                t,=r["turns"];reply=t["reply"]
+                msg=policy.prompt(c["request"])
+                assert msg==[dict(role="system",content=cfg["prompt"]),dict(role="user",content=c["request"])]
+                assert t["schema"]==cfg["schema"] and driver.key(wire(msg))==t["prompt"]
+                payload=driver.payload(route,t["schema"],msg)
+                assert len(payload)==reply["requestBytes"] and sha256(payload).hexdigest()==reply["requestHash"]
+                response=event("reply")
+                assert response["usage"]==[reply["input"],reply["output"]]and response["replyHash"]==reply["requestHash"]
+                cost={k:reply[k]for k in cost};answer=reply["answer"]
+        assert event("done")["status"]==r["status"]
+        cost.update(tokens=cost["input"]+cost["output"],modelCalls=len(r["turns"]),ms=Decimal(str(r["ms"])),
+                    nativeCalls=len(commands),toolCalls=len(r["actions"]))
+        check=r["check"];ok=False;hidden=False
+        proof=r["analysis"].get("proof")
+        if check["saved"]:
+            assert [a["command"]for a in commands][-19:]==["save-goals","pack","pack","lock","build"]+["run"]*14
+            side,pos,new=check["diff"]
+            n=c["amount"]
+            forms=[[n]*4 for _ in range(2)]
+            slots=[(j,s)for j in c["order"]for s in ((1,1,-1)if j==c["equal"]else (1,))]
+            term,sign=slots[pos]
+            forms[side][term]+=(new-n)*sign
+            actual=[]
+            for form in forms:
+                for x,y in INPUTS:
+                    actual.append(sum(a*b for a,b in zip(form,(1,x,y,x*y)))+(x+n if c["shared"]else 0))
+            assert actual==check["observed"]
+            wanted=[[n]*4 for _ in range(2)]
+            if g!="ask":wanted[c["side"]][c["index"]]=c["new"]
+            assert check["scopeOK"]==(side==c["side"]and new==c["new"])
+            assert check["behaviorOK"]==(forms==wanted)
+            ok=(g!="ask"and side==c["side"]and new==c["new"]and forms==wanted)
+            hidden=not ok and sum(map(sum,wanted))==sum(map(sum,forms))
+            if proof:
+                declared=read(BASE/str(i)/"alternatives.json")
+                assert proof["session"]==declared["session"]
+                assert c["allow"]and term==c["equal"]and proof["status"]=="same-value"
+                group,=[p for p in declared["groups"]if p["statementId"]==proof["site"]["statement"]["id"]]
+                assert (group["packageId"],group["functionId"])==(proof["packageId"],proof["site"]["functionId"])
+                assert set(group["order"])=={p["path"]for p in proof["alternatives"]}
+                pick,=[a for a in proof["alternatives"]if a["path"]==group["order"][0]]
+                assert pick["position"]==pos+1
+                assert proof["before"]==str(2*n)and all(x["after"]==str(n+new)for x in proof["alternatives"])
+                assert r["actions"].count("compare")==r["actions"].count("scope")==1
+            if r["turns"]:
+                phrase=json.loads(answer)["phrase"]
+                assert phrase and phrase in c["request"] and phrase==r["analysis"]["intent"]["evidence"][1][0]
+        assert ok==check["complete"]
+        if g=="ask":
+            ok=not check["saved"]and r["result"].get("reason")==c["question"]
+            assert ok==(r["status"]=="ask")
+        items[g,route].append((ok,cost))
+        notes.append(dict(index=i,group=g,route=route,status=r["status"],reason=r["result"].get("reason"),
+                    success=ok,saved=check["saved"],weakTotal=hidden,answer=answer,proved=bool(proof),
+                    changed=check.get("diff"),**dict(cost,ms=r["ms"])))
+    assert next(cursor,None)is None
+    for (g,a),values in items.items():
+        stats=result["summary"][g][a]
+        hits=sum(ok for ok,_ in values)
+        assert (stats["tasks"],stats["success"],stats["rate"])==(len(values),hits,round(hits/len(values),5))
+        for field in stats["totals"]:
+            good,bad=[sum(c[field]for ok,c in values if ok==flag)for flag in (True,False)]
+            assert [good,bad,good+bad]==[Decimal(str(stats[k][field]))for k in ("successCost","failureCost","totals")]
+            assert stats["perSuccess"][field]==(round(float(good+bad)/hits,3)if hits else None)
+    assert len(items)==len(ROUTES)*len(GROUPS)
+    return dict(rows=notes,groups=len(items),events=len(events),calls=sum(r["modelCalls"]for r in notes),
+             policyBytes=sum((BASE/str(i)/"alternatives.json").stat().st_size for i in range(len(cs))),
+             scopeCount=sum(len(read(BASE/str(i)/"alternatives.json")["groups"])for i in range(len(cs))))
+if __name__=="__main__":
+    assert __debug__
+    data=audit()
+    if "--record"in sys.argv:save("audit",data)
+    assert read(OUT/"audit.json")==data
+    print("PASS",len(data["rows"]),data["events"],data["calls"])

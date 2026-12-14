@@ -1,0 +1,58 @@
+#requires -Version 7.0
+[CmdletBinding()]
+param([string]$Destination, [string]$Prepared,
+    [string]$ZigPath = (Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'))
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+if (!$Destination) { $Destination=Join-Path $PSScriptRoot ('build/values/'+[guid]::NewGuid().ToString('N')) }
+$dest=[IO.Path]::GetFullPath($Destination,$PWD.Path)
+if (Test-Path -LiteralPath $dest) {throw 'E_BUILD_EXISTS 새 출력 폴더를 지정하세요.'}
+$null=New-Item -ItemType Directory -Path $dest
+if (!$Prepared) {
+    $Prepared=Join-Path $dest 'base'
+    $null=& (Join-Path $PSScriptRoot 'build-pages.ps1') -Destination $Prepared -ZigPath $ZigPath
+}
+$source=Join-Path $PSScriptRoot 'src'
+$base=(Get-Item -LiteralPath $Prepared).FullName
+$meta=Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $base 'rebuild.json') | ConvertFrom-Json -AsHashtable
+$hash='F9EB69961A49974F0F5840BF08B7C622122A3A0EBFDCAFA78BE1467CB20A00AD'
+$entry='int wmain(int argc,wchar_t **argv) {'
+$front='#include "scalar.inc"'+[char]10+$entry+[char]10+'    int status=scalar_command(argc,argv); if(status>=0) return status;'
+$oldLocal=$env:ZIG_LOCAL_CACHE_DIR
+$oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR
+try {
+    $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $PSScriptRoot '.tools/zig-cache/global'
+    $env:ZIG_LOCAL_CACHE_DIR=Join-Path $PSScriptRoot '.tools/zig-cache/local'
+    $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0','-s','-std=c11')
+    $headers=foreach ($part in 'values','pages','dense','rom','states','assembly','targets/current','bootstrap/portable','seed','bootstrap/lower','.') { '-I'+(Join-Path $source $part) }
+    $units=foreach ($part in 'checker','checker_number','generator_number') { Join-Path $source "bootstrap/portable/$part.c" }
+    $results=foreach ($name in 'first','second') {
+        $work=Join-Path $base $name
+        $stage=Join-Path $dest $name
+        $null=New-Item -ItemType Directory -Path $stage
+        foreach ($item in $meta.verified.Keys) {
+            if ((Get-FileHash -LiteralPath (Join-Path $work $item)).Hash -ne $meta.verified[$item]) {throw "E_INPUT $name $item"}
+        }
+        $original=Join-Path $work 'compiler.c'
+        if ((Get-FileHash -LiteralPath $original).Hash -ne $hash) {throw 'E_HOST'}
+        $text=[IO.File]::ReadAllText($original)
+        if ($text.IndexOf($entry) -lt 0 -or $text.IndexOf($entry) -ne $text.LastIndexOf($entry)) {throw 'E_ENTRY'}
+        $file=Join-Path $stage 'compiler.c'
+        [IO.File]::WriteAllText($file,$text.Replace($entry,$front),[Text.UTF8Encoding]::new($false))
+        $exe=Join-Path $stage 'omnis.exe'
+        & $ZigPath @flags "-I$work" @headers '-DOMNIS_PORTABLE=1' $file @units (Join-Path $work 'address_vm.c') (Join-Path $source 'seed/number.c') (Join-Path $work 'embedded.o') -municode -lnormaliz -lbcrypt -o $exe
+        if ($LASTEXITCODE) {throw "E_COMPILE $name"}
+        $doctor=& $exe doctor --json | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') {throw "E_ENGINE $name"}
+        (Get-FileHash -LiteralPath $exe).Hash
+    }
+    if ($results.Count -ne 2 -or $results[0] -cne $results[1]) {throw 'E_REPRODUCE'}
+    [IO.File]::Copy((Join-Path $dest 'second/omnis.exe'),(Join-Path $dest 'omnis.exe'),$false)
+    $summary=[ordered]@{format='omnis-values-build/1';host=$meta.verified['omnis.exe'];compiler=$results;rule=(Get-FileHash (Join-Path $source 'values/scalar.inc')).Hash}
+    $report=ConvertTo-Json -InputObject $summary
+    [IO.File]::WriteAllText((Join-Path $dest 'rebuild.json'),$report,[Text.UTF8Encoding]::new($false))
+    $report
+} finally {
+    $env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal
+    $env:ZIG_LOCAL_CACHE_DIR=$oldLocal
+}

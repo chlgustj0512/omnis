@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 미리보기와 정확한 완료</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#142f36;font:16px/1.62 "Malgun Gothic",sans-serif;overflow-wrap:anywhere}main{max-width:1060px;margin:auto;padding:30px 18px 56px}header{border-bottom:1px solid #bed0d0;padding-bottom:20px}h1{font-size:clamp(24px,4vw,36px);margin:6px 0 10px;letter-spacing:-.06em}h2{font-size:21px;letter-spacing:-.04em;margin:23px 0 10px}h3{font-size:16px;margin:0}p{margin:6px 0 10px}small,.sub{font-size:14px;color:#415e64}button,select{font:inherit;border:1px solid #94b0b0;border-radius:9px;color:inherit;padding:8px 15px;background:white;cursor:pointer;max-width:100%;margin-bottom:5px}button[aria-pressed=true]{background:#14464e;color:white}button:hover,select:hover{border-color:#008174}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #df8d2e}nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:21px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}article,.req{background:#fff;border-radius:14px;border:1px solid #d8e3df;padding:19px;min-width:0}strong{font-size:29px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.line{display:flex;gap:15px;justify-content:space-between;border-top:1px solid #e1edeb;padding:6px 0;font-size:14px}.line b{text-align:right}summary{cursor:pointer;margin:9px 0 4px;color:#175563;font-weight:bold}.ok{color:#006753}.err{color:#a3370b}.req{background:#e4f0ee;margin:10px 0 14px;border-left:4px solid #1c7369}.req p{font-size:18px;font-weight:bold}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Consolas,"Malgun Gothic",monospace;padding:10px;background:#eef4f4;border-radius:7px}.action{font-size:14px;color:#47646c}.tag{font-size:13px;letter-spacing:.09em;font-weight:bold;color:#116557}.run{font-size:21px;font-weight:bold;margin:8px 0}footer{margin-top:20px}#picker{display:flex;gap:10px;flex-wrap:wrap;align-items:center}#case{flex:1;min-width:160px}@media(max-width:685px){.grid{grid-template-columns:minmax(0,1fr)}main{padding:20px 12px}button,select{font-size:14px;padding:8px 10px}article,.req{padding:14px}.line{gap:9px}}
+#map{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px;margin-bottom:15px}#map button{text-align:left;font-size:14px;padding:9px;line-height:1.6}
+#map button[aria-current=true]{box-shadow:0 0 0 2px #116557 inset;background:#e3f3ec}
+#map b{display:block}#map span{display:inline-block;font-size:15px;font-weight:700;width:18px;text-align:center}#map small{display:inline-block;width:41px;font-size:12px;color:#415e64;cursor:pointer}
+#evidence{background:#e2ebe9;border-radius:10px;padding:13px 16px}#rule{margin:15px 0}
+#cards article strong{display:block;margin-top:4px}#cards article h3{color:#135a50}
+.sample{border-top:1px solid #d6e2dd;padding-top:9px;margin-top:12px;font-size:14px}.sample b{display:block}
+table{width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0;font-size:14px;word-break:break-all}th,td{border-bottom:1px solid #dbe6e3;padding:6px 3px;text-align:center}th{font-size:13px;background:#eff5f3}
+tr.bad{color:#84280c;background:#fff0e3}tr.pass{color:#0a5e4c}
+</style>
+<main>
+<header><div class="tag">OMNIS · 2-3-1-144</div><h1>AI가 부탁한 곳을 정확히 고쳤을까?</h1>
+<p>같은 입력 예시를 두 방식으로 보여 줬습니다. 기존 방식은 바뀐 예시와 유지된 예시를 나눴고, 후보는 기능별로 입력과 변경 전후를 나란히 보여 줬습니다.</p>
+<small>로컬 Qwen2.5 Coder 7B · 🔴T3 [AI 생성] 합성 요청 14개 · 각 2회 · 두 방식 총 56회 · 원본 보존</small></header>
+<nav id="groups" aria-label="요청 종류"></nav>
+<p id="summary" class="sub"></p>
+<div class="grid" id="cards"></div>
+<p class="sub" id="rule"></p>
+<div id="evidence" class="sub"></div><h2>요청별로 살펴보기</h2>
+<p class="sub" id="legend"></p><div id="map" aria-label="요청별 두 회차 결과"></div>
+<div id="picker"><select id="case" aria-label="요청 선택"></select><select id="round" aria-label="회차 선택"><option value="17">첫 회차</option><option value="91">둘째 회차</option></select></div>
+<div class="req"><p id="request"></p><div id="scope"></div><details><summary>프로젝트 원문 보기</summary><pre id="source"></pre></details></div>
+<div class="grid" id="runs" aria-live="polite"></div>
+<footer class="sub">‘잘못 저장’은 시험용 임시 사본에 기록한 결과입니다. 실제 사용자 파일에는 적용하지 않았습니다. 질문 내용은 방식과 순서를 숨기고 사전에 정한 누락 정보와 대조했습니다. 🔴T3 [AI 생성] 내용 판정은 실제 사용자의 답변으로 검증되지 않았습니다. 금액은 확인할 수 없어 측정한 단위를 따로 표시합니다. 준비 시간과 사후 재검산은 제외했습니다.</footer>
+</main>
+<script>
+const data=/*RESULT*/null, $=id=>document.getElementById(id);
+const labels={open:'위치 미지정',located:'위치 지정',ask:'질문 필요'}, arms={focus:'변경과 유지로 구분',split:'기능별로 묶기'}, actions={list:'목록',source:'원문',ask:'질문',edit:'제안',apply:'확정'};
+const fmt=x=>x.toLocaleString('ko-KR',{maximumFractionDigits:2}), sec=x=>fmt(x/1000)+'초';
+const make=(p,kind,txt,css='')=>{let x=document.createElement(kind);x.className=css;x.textContent=txt;p.append(x);return x};
+const line=(box,name,value)=>{let a=make(box,'div','','line');make(a,'span',name);make(a,'b',value)};
+function detail(parent,text,value){let d=make(parent,'details','');make(d,'summary',text);make(d,'pre',value)}
+let group='open';
+function show(){
+ const sel=data.tasks[Number($('case').value)-1], seed=Number($('round').value);
+ $('request').textContent=sel.request;$('scope').textContent=sel.scope;$('source').textContent=sel.source;
+ for(const b of $('map').children)b.setAttribute('aria-current',String(b.value===String(sel.case)));
+ $('runs').replaceChildren();
+ for(const [arm,name] of Object.entries(arms)){
+  const row=sel.runs.find(x=>x.seed===seed&&x.arm===arm),s=row.stats,p=make($('runs'),'article','');
+  make(p,'h3',name);make(p,'div',row.label,'run '+(row.accurate?'ok':'err'));
+  make(p,'p',row.actions.map(k=>actions[k]||'잘못된 명령').join(' → '),'action');
+  if(row.question)make(p,'p',row.question);
+  make(p,'p',row.why,'sub');
+  if(row.progress)line(p,'도달 단계',row.progress);
+  if(row.path)make(p,'p',row.path);
+  if(row.before){line(p,'기존 대표값',row.before);line(p,'목표 대표값',row.want);line(p,'실제 대표값',row.after)}
+  line(p,'입력 / 출력 토큰',s.input+' / '+s.output);
+  line(p,'도구 / 재시도 / 빌드',s.tools+' / '+s.retries+' / '+s.builds);
+  line(p,'경과 시간',sec(s.ms));
+  if(row.matrix){
+    for(const g of row.matrix){
+      const card=make(p,'div','','sample');make(card,'b',g.entry);
+      const table=make(card,'table',''),title=make(make(table,'thead',''),'tr','');
+      for(const col of ['입력','이전','이후','기대'])make(title,'th',col);
+      const body=make(table,'tbody','');
+      for(const [x,a,b,want] of g.rows){
+        const tr=make(body,'tr','',b!==want?'bad':'pass');
+        for(const x1 of [x,a,b,want])make(tr,'td',x1===''?'빈칸':x1)
+      }
+    }
+    make(p,'p','사후 검증표입니다. 음수와 8, 기대값은 모델에게 주지 않았습니다.','sub')
+  }
+  row.history.forEach((step,i)=>detail(p,(i+1)+' · '+(actions[step.action.tool]||'오류')+' 기록',JSON.stringify(step,null,2)))
+ }
+}
+function choose(key){
+ group=key;
+ for(let btn of $('groups').children)btn.setAttribute('aria-pressed',String(btn.value===key));
+ const g=data.groups[key],ask=key==='ask';
+ $('summary').textContent='서로 다른 요청 '+g.tasks+'개를 두 번씩 실행했습니다. '+(ask?'이 결과는 수정 성공에 포함하지 않습니다.':'동작과 수정 범위를 모두 지킨 경우만 완료입니다.');
+ $('cards').replaceChildren();
+ for(const [arm,name] of Object.entries(arms)){
+  const a=g.arms[arm],b=a.perSuccess,p=make($('cards'),'article',''),u='완료당 ';
+  make(p,'h3',name);
+  if(ask){
+    const hold=data.holds[arm];
+    make(p,'strong',hold.targeted+' / '+a.count+'회');
+    make(p,'p','실제로 빠진 선택을 짚은 보류','sub');
+    line(p,'저장 없이 질문',a.questions+'회');
+    line(p,'그중 다른 질문',hold.otherQuestion+'회');
+    line(p,'임의 저장 / 횟수 소진',hold.premature+' / '+hold.limit+'회');
+  }else{
+    make(p,'strong',a.done+' / '+a.count+'회');make(p,'p','정확한 완료 '+fmt(a.rate*100)+'%','sub');
+    line(p,'두 번 모두 완료',a.allRepeatsCorrect+' / '+g.tasks+'건');
+    line(p,'잘못 저장 / 다시 질문',a.wrong+' / '+a.questions+'회');
+    line(p,'미리보기를 본 시도',data.seen[key][arm]+'회');
+    line(p,'정확한 제안을 만든 시도',data.paths[key][arm].correctPreview+'회');
+    line(p,u+'입력 / 출력 토큰',b?fmt(b.input)+' / '+fmt(b.output):'산출 불가');
+    line(p,u+'도구 호출',b?fmt(b.tools)+'회':'산출 불가');line(p,u+'시간',b?sec(b.ms):'산출 불가');
+    if(!a.done){line(p,'총 입력 / 출력',fmt(a.totals.input)+' / '+fmt(a.totals.output));line(p,'도구 호출 / 시간',a.totals.tools+'회 / '+sec(a.totals.ms))}
+  }
+  const d=make(p,'details','');make(d,'summary',ask?'집단 전체 비용':'전체 비용과 실패 비용');
+  for(const [n,x] of [['전체',a.totals],['실패',a.failed]]){
+   if(ask&&n==='실패')continue;
+   line(d,n+' 조회 / 재시도',x.lookups+' / '+x.retries);
+   line(d,n+' 입력 / 출력',fmt(x.input)+' / '+fmt(x.output));
+   line(d,n+' 도구 / 빌드',x.tools+' / '+x.builds);line(d,n+' 시간',sec(x.ms))
+  }
+ }
+ $('rule').textContent=ask?'질문은 변경 성공에 포함하지 않습니다. 정보가 빠진 선택을 실제로 짚어야 적절한 보류로 인정했습니다.':'정확한 제안은 사후에 따로 검사했습니다. 올바른 사본을 확정해야 완료로 셉니다. 실패, 재시도와 검증 비용까지 합산하고 정확한 완료 수로 나눴습니다. 완료가 0회면 건당 비용은 산출할 수 없습니다.';
+ const marks=data.evidence[key].firstDifference;
+ $('evidence').textContent='두 대화가 처음 달라진 지점  ·  미리보기 '+(marks.preview||0)+'쌍  /  같은 입력에 모델이 다르게 답함 '+(marks.reply||0)+'쌍  /  끝까지 같음 '+(marks.identical||0)+'쌍';
+ $('legend').textContent='기존과 후보의 첫 회차 · 둘째 회차입니다. ✓ '+(ask?'필요한 선택 질문':'정확히 완료')+'  /  × 잘못 저장  /  ? 그 밖의 질문  /  – 미완료';
+ $('map').replaceChildren();
+ for(const t of data.tasks.filter(t=>t.group===key)){
+   const b=make($('map'),'button','');b.value=t.case;
+   make(b,'b',t.case+'번');b.setAttribute('aria-label',t.case+'번 '+t.request);
+   for(const a of ['focus','split']){
+     const line=make(b,'div','');make(line,'small',a==='focus'?'기존':'후보');
+     for(const s of [17,91]){
+       const x=t.runs.find(x=>x.arm===a&&x.seed===s);
+       make(line,'span',x.accurate?'✓':x.wrong?'×':x.asked?'?':'–',x.accurate?'ok':x.wrong?'err':'sub')
+     }
+   }
+   b.onclick=()=>{$('case').value=t.case;show();$('request').scrollIntoView({block:'center'})}
+ }
+ $('case').replaceChildren();
+ for(const task of data.tasks.filter(x=>x.group===key))make($('case'),'option',task.case+' · '+task.request).value=task.case;
+ $('round').value=17;show()
+}
+for(const [g,name] of Object.entries(labels)){let b=make($('groups'),'button',name);b.value=g;b.onclick=()=>choose(g)}
+$('case').onchange=show;$('round').onchange=show;choose(group)
+</script></html>

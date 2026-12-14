@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>옴니스 · 큰 수 계산의 길 찾기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152d3d;background:#f2f5f7;font:16px/1.66 "Malgun Gothic",sans-serif;word-break:keep-all}
+header{background:#122f42;color:#fff}header>div,main{max-width:990px;margin:auto;padding:24px}
+header small{font-weight:700;color:#9be1cf}header p{color:#d7e6ef;margin:4px 0}
+h1{font-size:clamp(23px,4vw,33px);margin:6px 0}h2{font-size:18px;margin:0 0 10px}
+section{padding:20px;border-radius:16px;background:#fff;border:1px solid #d7e2e8;margin-bottom:14px}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+label{flex:1;min-width:205px}select{width:100%;font:inherit;cursor:pointer;background:#fff;color:#122f42;border:1px solid #abc1ca;padding:8px 10px;border-radius:9px}
+b{color:#126350}#value{font-weight:700;overflow-wrap:anywhere;font-size:19px;margin:10px 0 2px}
+#info{font-size:15px}#bar{display:flex;gap:1px;overflow:hidden;background:#f2f5f7;min-height:24px;border-radius:7px;margin:10px 0}
+#bar span{display:block;min-width:0}#labels{display:grid;gap:4px;grid-template-columns:repeat(15,minmax(0,1fr))}
+.key{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:10px 0;font-size:14px}
+.key span::before{display:inline-block;content:"";width:11px;height:11px;border-radius:2px;margin-right:5px;background:var(--bg)}
+.root{--bg:#234981;color:white}.linked{--bg:#087765;color:white}.off{--bg:#e3e9ed;color:#526773}
+button{background:var(--bg);border:2px solid transparent;border-radius:6px;cursor:pointer;min-height:35px;font:600 13px/1.1 Consolas,sans-serif}
+button[aria-pressed=true]{border-color:#fcaa31;box-shadow:inset 0 0 0 1px #132d3a}
+button:focus-visible,select:focus-visible{outline:3px solid #dc8115;outline-offset:2px}
+#chain{overflow-wrap:anywhere;font:600 15px/1.7 Consolas,"Malgun Gothic",monospace;color:#065746;background:#edf7f3;padding:12px;border-radius:9px}
+p{margin:7px 0}footer,small{font-size:14px;color:#4f6574}#name{overflow-wrap:anywhere}
+@media(max-width:670px){#labels{grid-template-columns:repeat(8,minmax(0,1fr))}body{font-size:14px}
+header>div,main{padding:14px}section{padding:12px}#value{font-size:16px}.key{gap:8px}label{min-width:190px}}
+</style></head><body>
+<header><div><small>OMNIS　 /　 OM-RV1　 ·　 10-2-2-8</small>
+<h1>이 계산에 어떤 코드가 필요할까?</h1>
+<p>프로그램과 계산 방식을 골라 보세요. 옴니스가 어느 구간을 남겼고 어떤 경로로 연결되는지 살펴볼 수 있습니다.</p></div></header>
+<main><section>
+<div class="row"><label>프로그램<select id="source"></select></label>
+<label>배치 방식<select id="mode"><option value="--exact-opt">필요한 구간 + 정수 전용 계산</option><option value="--exact-small">필요한 구간만</option><option value="--exact">모두 포함</option></select></label></div>
+<div id="value"></div><div id="bar"></div><div id="info"></div>
+<small>막대는 제거 전 구간 크기에 비례합니다. 정수 전용 방식을 쓰면 비교의 출발점에 정수 코드가 더해집니다.</small></section>
+<section><h2>번호를 눌러 연결 확인하기</h2>
+<div class="key"><span class="root" style="color:#234981" id="rootkey">시작점</span><span class="linked" style="color:#087765">따라가며 포함</span><span class="off">제외</span></div>
+<div id="labels"></div></section>
+<section aria-live="polite"><h2 id="name"></h2><p id="detail"></p><div id="chain"></div><p id="links"></p>
+<small>이 경로는 코드를 남긴 근거 중 하나입니다. 조건에 따라 실제 실행 순서는 다릅니다. 구간 번호는 이 배치의 표시 순서입니다.</small></section>
+<footer>🔴T3 [AI 생성] 합성 계산 예제와 로컬 시험 기록입니다. 독립 실행기에서 결과를 대조했습니다. 실제 칩의 속도 측정은 포함하지 않습니다.</footer>
+</main><script>
+const records=__CASES__,by=id=>document.getElementById(id);
+const sources={score:'연속 득점 5회',fraction:'분수 더하기 1/3 + 1/6',large:'큰 정수 곱셈',zero:'실패 처리 7 ÷ 0',constant:'상수 42 반환',signed:'부호 있는 뺄셈 4 − 12345',remainder:'나머지 계산'};
+for(const [id,label] of Object.entries(sources)){const opt=document.createElement('option');opt.value=id;opt.textContent=label;by('source').append(opt)}
+let graph;
+function select(i){
+ const rows=graph.rows,r=rows[i-1],chain=[];
+ for(const btn of by('labels').children)btn.setAttribute('aria-pressed',String(+btn.textContent===i));
+ by('name').textContent=i+'번 · '+r.label;
+ by('detail').textContent=r.parent?'위치 '+r.start+'번부터 '+(r.end-r.start)+'바이트를 사용합니다.':'이 구간의 '+r.bytesBefore+'바이트는 결과 파일에 들어가지 않습니다.';
+ if(r.parent){
+   for(let k=i;;){const row=rows[k-1];chain.unshift(k+' '+row.label);if(row.root)break;k=row.parent}
+ }
+ by('chain').textContent=r.parent?chain.join(' → '):'시작점에서 이곳까지 이어지는 경로가 없습니다.';
+ by('links').textContent=r.calls.length?'구간을 제거하기 전 이곳에서 이어지는 번호　'+r.calls.join(', '):'이곳에서 연결된 다른 보조 구간은 없습니다.';
+}
+function update(){
+ const row=records.find(x=>x.name===by('source').value&&x.mode===by('mode').value);graph=row.graph;
+ by('value').textContent='결과　'+(row.name==='zero'?'0으로 나누기 거절 · '+row.value:row.value);
+ by('rootkey').textContent=row.mode==='--exact'?'모두 보존':'시작점';
+ by('info').textContent='보조 코드 '+graph.full.toLocaleString('ko-KR')+' → '+graph.bytes.toLocaleString('ko-KR')+'바이트　·　'+graph.slots+'개 중 '+graph.kept+'개 구간 포함';
+ by('bar').replaceChildren();by('labels').replaceChildren();
+ for(const r of graph.rows){
+  const tag=r.root?'root':r.parent?'linked':'off',btn=document.createElement('button'),part=document.createElement('span');
+  btn.className=part.className=tag;btn.textContent=r.number;btn.title=part.title=r.label;
+  btn.setAttribute('aria-label',r.number+'번 '+r.label+(r.parent?' 포함':' 제외'));
+  btn.onclick=()=>select(r.number);part.style.flex=r.bytesBefore+' 1 0px';part.style.background='var(--bg)';
+  by('labels').append(btn);by('bar').append(part)
+ }
+ const best=graph.rows.find(r=>r.parent&&!r.root);select(best?best.number:1);
+}
+by('source').onchange=by('mode').onchange=update;update();
+</script></body></html>

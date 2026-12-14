@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>옴니스 · 값의 역할 지도</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#172b2a;font:16px/1.55 "Malgun Gothic",sans-serif;overflow-wrap:anywhere}
+main{max-width:1120px;margin:auto;padding:30px 24px 70px}header,.row,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #cbd4ce;padding-bottom:15px}.brand{font-weight:bold;letter-spacing:.1em;color:#125c52}
+button,select,input,label.pick{font:inherit;border:1px solid #b2c4bc;padding:9px 12px;border-radius:9px;background:white;color:inherit;max-width:100%;cursor:pointer}
+input[type=search]{width:100%;cursor:text;margin:14px 0}button:hover,.pick:hover{border-color:#097967}button:focus-visible,select:focus-visible,input:focus-visible,.pick:focus-within,summary:focus-visible{outline:3px solid #c66829;outline-offset:2px}
+h1,h2,h3{line-height:1.3;letter-spacing:-.045em;margin:10px 0}h1{font-size:clamp(25px,4vw,38px)}h2{font-size:21px}h3{font-size:16px}p{margin:6px 0}.muted,small,summary{font-size:14px;color:#465f56}summary{cursor:pointer;font-weight:bold}.hero{margin:27px 0 22px}.badge{font-size:13px;letter-spacing:.05em;color:#12685a;font-weight:bold}.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px;align-items:start}
+.box{border-radius:15px;padding:20px;border:1px solid #d4ddd6;background:#fff;min-width:0}
+#list{max-height:520px;overflow:auto;display:grid;gap:7px;padding:4px}#list button{display:grid;grid-template-columns:1fr auto;gap:3px 10px;text-align:left;min-width:0}#list button span{font-size:14px}#list button b{grid-column:1 / -1}#list button[aria-pressed=true]{background:#0a554b;color:white;border-color:#0a554b}#list button[aria-pressed=true] small{color:#d4efea}
+#amount{font:bold 23px/1.45 Consolas,monospace;background:#e9f3ee;color:#145944;border-radius:9px;padding:10px 14px;white-space:pre-wrap}
+#place{margin:9px 0 0}article h3{margin:20px 0 8px}.path{position:relative;padding:6px 0 6px 18px;margin-left:5px;border-left:2px solid #b3d8cc}.path::before{position:absolute;content:"";left:-5px;top:14px;width:8px;height:8px;background:#177a66;border-radius:50%}.path:last-child{font-weight:bold}
+pre{font:14px/1.55 Consolas,"Malgun Gothic",monospace;background:#f3f5f2;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;padding:12px;margin:7px 0}.use{margin:5px 0;padding:8px 11px;border-left:3px solid #cca55d;background:#fff7e5}
+#info{margin-top:13px}details{margin-top:16px;border-top:1px solid #d8e0db;padding-top:12px}.pick{position:relative}.pick input{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0}
+#msg{color:#a43822}footer{margin-top:18px}
+@media(max-width:720px){main{padding:17px 12px}.grid{grid-template-columns:1fr;gap:12px}.box{padding:14px}#list{max-height:221px}.bar{width:100%;gap:6px}select{min-width:0;flex:1}.pick,select{font-size:14px}}
+</style>
+<main><header><div class="brand">OMNIS　/　역할 지도</div><div class="bar">
+<select id="sample" aria-label="예시 고르기"><option value="0">전시 요금</option><option value="1">겹친 역할</option><option value="2">신호 판정</option></select>
+<label class="pick">내 조회표 열기<input type="file" id="upload" accept=".json,application/json" aria-label="내 조회표 열기"></label></div></header>
+<div class="hero"><div class="badge" id="title"></div><h1>이 값은 어디에 쓰일까?</h1><p id="intro"></p><p id="msg" role="alert"></p></div>
+<div class="grid"><section class="box"><div class="row"><h2>값 찾기</h2><small id="count" aria-live="polite"></small></div>
+<input type="search" id="query" aria-label="값, 함수, 역할로 검색" placeholder="값, 함수, 역할로 검색" autocomplete="off"><div id="list"></div></section>
+<article class="box" id="detail" aria-live="polite">
+<div id="place" class="badge"></div><h2 id="fn"></h2><div id="amount"></div>
+<h3>코드 안의 위치</h3><div id="path"></div><pre id="code"></pre>
+<h3>이 함수를 부르는 곳</h3><div id="links"></div>
+<p id="info" class="muted">코드에 적힌 호출 관계입니다. 실제로 어느 줄을 지나는지는 입력에 따라 달라집니다.</p>
+<details><summary>고정 식별자와 판본 확인</summary><pre id="ids"></pre></details>
+</article></div>
+<footer class="muted">읽기 전용 · 파일을 선택해도 이 페이지 밖으로 전송하지 않습니다. 예시의 문장 번호는 저장한 판본 기준입니다.
+<details><summary>내 코드의 조회표를 만드는 방법</summary>
+<p>실행판의 옴니스로 정규 패키지와 검토한 판본을 지정해 조회합니다. 아래는 전시 요금 예시입니다.</p>
+<pre>./omnis.exe value-roles 전시요금.ons a7224bb6ec4ee653de1a54aa131be997bda76f9ed0027153e2a9c1aeb0d686a3 | Set-Content -Encoding utf8 역할.json</pre>
+<p>‘내 조회표 열기’에서 패키지 전체를 조회한 JSON 파일을 선택합니다. 가져온 자료의 진위는 실행기에서 확인하세요. 코드 일부와 식별자가 들어 있으므로 공유 범위를 확인하세요.</p></details></footer></main>
+<script>
+"use strict";
+const examples=/*DATA*/null;
+const $=id=>document.getElementById(id),put=(box,tag,text,cls="")=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;box.append(e);return e};
+const kind={if:"조건식",then:"참일 때",else:"거짓일 때",unknown:"모름일 때",call:"호출",return:"반환",const:"상수",var:"변수",set:"대입",match:"대조",case:"경우",loop:"반복",function:"함수"};
+const part={left:"앞 항",right:"뒤 항",field:"필드",argument:"입력 인자",element:"목록·배열 항목",replacement:"교체값"};
+const full=x=>(x.module?x.module+"::":"")+(x.name||x.path);
+const clean=s=>s.replace(/@id:"[0-9a-f-]{36}" ?|@"[0-9a-f-]{36}"|"(?:\\.|[^"\\])*"/gi,m=>m.startsWith("@")?"":m);
+const display=x=>x[0]==="unary"?x[1]+x[2][1]:x[0]==="text"?JSON.stringify(x[1]):x[0]==="boolean"?(x[1]?"참":"거짓"):String(x[1]);
+let project,chosen=0,filtered=[];
+function compile(doc){
+ if(doc.format!=="omnis-value-roles/1"||doc.scope!=="package"||!Array.isArray(doc.sites)||!Array.isArray(doc.calls)||!Array.isArray(doc.contexts)||!doc.revision||!doc.packageId)throw Error();
+ const map=new Map(doc.contexts.map(c=>[c.statement.id,c])),edges=new Map();
+ if(map.size!==doc.contexts.length)throw Error();
+ const get=id=>{const x=map.get(id);if(!x||typeof x.source!=="string")throw Error();return x};
+ for(const e of doc.calls){
+  get(e.caller);get(e.statement);
+  if(!edges.has(e.callee))edges.set(e.callee,[]);
+  edges.get(e.callee).push(e);
+ }
+ function ancestry(id){
+  const path=[];let item=get(id);
+  while(item.parent){
+   if(path.length>256)throw Error();
+   const s=item.statement;path.unshift((kind[s.kind]||s.kind)+(s.name?" "+s.name:"")+(s.kind==="if"||s.kind==="case"?" · "+clean(item.source):""));
+   item=get(item.parent);
+  }
+  return path;
+ }
+ const rows=doc.sites.map((x,i)=>{
+  const name=full(x.owner),raw=display(x.before),code=get(x.statement.id).source;
+  const path=ancestry(x.statement.id);
+  if(!get(x.owner.id)||typeof x.at!=="number"||x.at<1)throw Error();
+  for(const s of x.steps)path.push([s.declaration?full(s.declaration):"",s.binding?.name||"",s.operator||"",s.position?s.position+"번째":"",part[s.part]].filter(Boolean).join(" "));
+  const title=kind[x.statement.kind]||x.statement.kind;
+  return {x,i,name,raw,code,path,title,search:[name,raw,x.statement.path,...path].join(" ").normalize().toLowerCase()};
+ });
+ return {doc,rows,get,edges};
+}
+function show(row){
+ $('detail').hidden=!row;
+ if(!row)return;
+ const {x,name,raw,path,code}=row;
+ chosen=row.i;
+ for(const b of $('list').children)b.setAttribute("aria-pressed",String(Number(b.value)===chosen));
+ $('place').textContent="문장 "+x.statement.path+"　/　"+x.at+"번째 값";
+ $('fn').textContent=name;$('amount').textContent=raw;$('code').textContent=clean(code);
+ $('path').replaceChildren();for(const item of path)put($('path'),"div",item,"path");
+ $('links').replaceChildren();
+ const incoming=project.edges.get(x.owner.id)||[];
+ if(!incoming.length)put($('links'),"p","패키지 안에서 이 함수를 직접 부르는 문장이 없습니다.","muted");
+ for(const e of incoming){
+  const c=project.get(e.statement);
+  const link=put($('links'),"div",full(project.get(e.caller).statement)+" · "+c.statement.path,"use");
+  const p=c.parent&&project.get(c.parent);
+  if(p&&["then","else","unknown"].includes(p.statement.kind))put(link,"div",clean(project.get(p.parent).source)+" → "+kind[p.statement.kind]);
+  put(link,"div",clean(c.source),"muted");
+ }
+ $('ids').textContent=["패키지  "+project.doc.packageId,"판본  "+project.doc.revision,"함수  "+x.owner.id,"문장  "+x.statement.id,"입력 자료  "+JSON.stringify(x.before),code].join("\n");
+}
+function refresh(){
+ const q=$('query').value.normalize().trim().toLowerCase();filtered=project.rows.filter(r=>r.search.includes(q));
+ $('count').textContent=filtered.length+" / "+project.rows.length+"곳";
+ $('list').replaceChildren();
+ for(const r of filtered){
+  const b=put($('list'),"button","");b.value=String(r.i);
+  put(b,"b",r.name);put(b,"span",r.title+" · "+r.raw);put(b,"small",r.x.statement.path+" ("+r.x.at+")");
+  b.onclick=()=>show(r);
+ }
+ if(!filtered.length)put($('list'),"p","일치하는 값이 없습니다.","muted");
+ show(filtered.find(r=>r.i===chosen)||filtered[0]);
+}
+function openDoc(doc,title,intro){
+ const parsed=compile(doc);project=parsed;chosen=0;$('query').value="";$('msg').textContent="";
+ $('title').textContent=title;$('intro').textContent=intro;refresh();
+}
+function sample(){const e=examples[$('sample').value];openDoc(e.doc,e.title,e.intro)}
+$('sample').onchange=sample;$('query').oninput=refresh;
+$('upload').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  if(f.size>16777216)throw Error();
+  const doc=JSON.parse(await f.text());openDoc(doc,f.name,"직접 연 파일 · 표시 전용 · 실행기에서 발급한 원본인지 별도 확인이 필요합니다.");
+  $('sample').selectedIndex=-1;
+ }catch{$('msg').textContent="조회표를 열지 못했습니다. 패키지 전체를 조회한 16 MiB 이하의 역할 JSON 파일을 확인하세요."}
+ finally{e.target.value=""}
+};
+sample();
+</script></html>

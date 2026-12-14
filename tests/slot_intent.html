@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · AI가 찾은 위치 확인</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f6;color:#18383f;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:1080px;margin:auto;padding:24px 24px 60px}
+header,.bar,.buttons{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cadbd8;padding-bottom:16px;font-weight:700;color:#006957}
+small,.meta{font-size:14px;color:#52696c}h1{font-size:clamp(24px,3vw,32px);letter-spacing:-1px;margin:26px 0 4px}
+p{margin:4px 0 16px}button,select{border-radius:8px;padding:8px 14px;line-height:1.4;font:inherit;color:inherit;cursor:pointer;background:white;border:1px solid #bfcecc;max-width:100%}
+button:hover,select:hover{border-color:#006957}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #1868aa;outline-offset:3px}
+button[aria-pressed=true]{color:white;background:#006957;border-color:#006957}
+.buttons{justify-content:flex-start;margin:22px 0 14px;gap:7px}
+.buttons button{font-size:14px;font-weight:600}
+article{background:white;border:1px solid #d1dbd9;padding:22px 26px;border-radius:15px}
+nav{display:flex;gap:8px;align-items:center}nav span{font-variant-numeric:tabular-nums;text-align:center;min-width:60px}
+#request{margin:18px 0 20px;font-size:clamp(19px,2.4vw,25px);line-height:1.48;letter-spacing:-.7px}
+.compare,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.compare>div{border-left:3px solid #5083a3;background:#f1f6f9;padding:10px 16px}
+.compare div+div{border-color:#00806c;background:#eff7f5}
+.compare b{display:block;font-size:18px}
+h3{font-size:16px;margin:21px 0 10px}
+.cards{grid-template-columns:repeat(var(--count),minmax(0,1fr))}
+.call{padding:13px;border:1px solid #ccd8d5;background:#fff;border-radius:10px}
+.call strong{font-size:18px;display:block}.call span{font:15px/2.1 Consolas,monospace}.call small{display:block;font-size:13px}
+.call.picked{box-shadow:inset 0 0 0 2px #00715e;background:#e8f6f2}
+.call.bad{box-shadow:inset 0 0 0 2px #b44926;background:#fff1e8}
+.call.wanted{border:2px dashed #5083a3;padding:12px}
+.call em{display:block;font-style:normal;font-size:14px;font-weight:700;color:#006957}.bad em{color:#9b3a1d}
+#reason{background:#edf7f3;color:#005548;padding:12px 16px;margin:18px 0 12px;border-radius:8px}
+#reason.warn{color:#883711;background:#fff3e9}
+details{margin-top:15px;border-top:1px solid #d3dfdc;padding-top:12px}summary{cursor:pointer;font-weight:bold}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 Consolas,monospace}
+footer{padding:17px 4px;font-size:14px;color:#52696c}
+@media(max-width:680px){main{padding:14px 13px}article{padding:14px}.compare{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr;gap:7px}.buttons button{padding:8px}.call{padding:10px}.call.wanted{padding:9px}header{gap:4px}.call small{font-size:12px}}
+</style>
+<main>
+<header><span>OMNIS　 /　 2-3-1-69</span><small>실험 기록 48건　·　읽기 전용</small></header>
+<h1>AI가 어디를 고치려고 했을까?</h1>
+<p>사람의 요청과 AI가 이해한 조건을 나란히 확인합니다. 원본 파일은 바뀌지 않습니다.</p>
+<div class="buttons" aria-label="결과별로 보기" id="filters"></div>
+<article>
+<div class="bar">
+<label>사례　<select id="case"></select></label>
+<nav><button id="prev" aria-label="이전 사례">←</button><span id="position"></span><button id="next" aria-label="다음 사례">→</button></nav>
+</div>
+<section aria-live="polite">
+<h2 id="request"></h2>
+<div class="compare">
+<div><small>요청에서 정한 조건</small><b id="wanted"></b></div>
+<div><small>AI가 전달한 조건</small><b id="actual"></b></div>
+</div>
+<h3 id="line"></h3>
+<div class="cards" id="cards"></div>
+<div id="reason"></div>
+<div class="meta" id="detail"></div>
+<details><summary>조건과 확인값 펼치기</summary><pre id="raw"></pre></details>
+</section>
+</article>
+<footer>기존 두 모델의 답을 다시 적용했습니다. 제안한 위치는 별도의 정답표로 확인했습니다. 48건 중 26건에서 정답 파일과 일치하는 후보를 만들었습니다. 확인 과정을 더 자세히 남기자 수정 성공당 전송량은 1,252.81에서 1,310.62토큰으로 늘었습니다. o200k_base 기준이며 모델을 새로 호출하지 않았습니다.</footer>
+</main>
+<script>
+"use strict";
+const data=/*ROWS*/;
+const $=id=>document.getElementById(id);
+const filters=[["전체",r=>true],["정확히 수정",r=>r.outcome==="edited"],["잘못 제안",r=>r.outcome==="denied"],["불필요한 보류",r=>r.outcome==="miss"],["조건과 보류 모두 맞음",r=>r.outcome==="correctHold"&&r.same],["이유가 틀린 보류",r=>r.outcome==="correctHold"&&!r.same]];
+const describe=(by,n)=>by==="왼쪽"||by==="오른쪽"?by+"에서 "+n+"번째":by==="명령"?"명령 번호 "+n:by==="보류"?"보류":by+" "+n+"회";
+let group=[],index=0;
+function show(i){
+ index=(i+group.length)%group.length;
+ const r=group[index],c=r.card;
+ $("case").selectedIndex=index;
+ $("position").textContent=(index+1)+" / "+group.length;
+ $("request").textContent="“"+r.title+"”";
+ $("wanted").textContent=describe(...r.want)+" · "+(r.expected?"호출 "+r.expected:"한 곳으로 지정 불가");
+ $("actual").textContent=describe(c.by,c.n)+" · "+(r.chosen?"호출 "+r.chosen:c.reason);
+ $("line").textContent="문장 2-2의 호출 순서　·　함수 "+r.size+"개 중 한 문장";
+ $("cards").style.setProperty("--count",c.total);
+ $("cards").replaceChildren();
+ for(const [k,pc,seen,issued] of r.menu){
+  const node=document.createElement("div"),chosen=r.chosen===k,expected=r.expected===k;
+  node.className="call"+(chosen?(expected?" picked":" bad"):expected?" wanted":"");
+  for(const [tag,txt] of [["strong","호출 "+k],["span",k%2?"wrap(b:3, a:3)":"wrap(a:3, b:3)"],["small","명령 "+pc+" · 읽음 "+seen+" · 발급 "+issued],["em",chosen?(expected?"정답 일치 · a → 7":"AI 제안 거절"):expected?"요청한 위치":""]]){
+   const part=document.createElement(tag);part.textContent=txt;node.append(part);
+  }
+  $("cards").append(node);
+ }
+ $("reason").className=r.same?"":"warn";
+ $("reason").textContent=r.outcome==="edited"?"정확히 수정했습니다. 선택한 호출의 a만 3에서 7로 바꾼 후보가 정답 파일과 일치했습니다.":r.outcome==="denied"?"잘못된 제안입니다. "+(r.expected?"다른 호출을 골랐습니다.":"한 곳으로 정할 수 없는데 위치를 골랐습니다.")+" 정답표로 거절했습니다.":r.outcome==="miss"?"고칠 곳이 있었지만 멈췄습니다. AI가 전달한 조건에 맞는 위치가 없습니다.":r.same?"조건을 바르게 이해하고 보류했습니다. 일치하는 곳이 "+c.matches+"곳입니다.":"결과는 보류가 맞지만 이유가 틀렸습니다. 위 두 조건을 비교해 보세요.";
+ $("detail").textContent=r.model+" · 난수 설정 "+r.trial+" · 이 사례의 전송량 "+r.before+" → "+r.after+"토큰";
+ $("raw").textContent=JSON.stringify(c,null,2);
+}
+function filter(i,first=false){
+ group=data.filter(filters[i][1]).sort((a,b)=>a.key-b.key||a.model.localeCompare(b.model)||a.trial-b.trial);
+ [...$("filters").children].forEach((b,j)=>b.setAttribute("aria-pressed",i===j?"true":"false"));
+ $("case").replaceChildren(...group.map(r=>new Option("문항 "+(r.key+1)+" · "+r.model+" · "+r.trial)));
+ show(first?group.findIndex(r=>r.key===8&&r.model==="Qwen 7B"):0);
+}
+filters.forEach(([label,pick],i)=>{const b=document.createElement("button");b.textContent=label+" "+data.filter(pick).length;b.onclick=()=>filter(i);$("filters").append(b)});
+$("case").onchange=()=>show($("case").selectedIndex);
+$("prev").onclick=()=>show(index-1);$("next").onclick=()=>show(index+1);filter(0,true);
+</script>
+</html>

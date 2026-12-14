@@ -1,0 +1,195 @@
+1 묶음 교체
+1-1 칸 첫줄 종류:정수
+1-2 칸 끝줄 종류:정수
+1-3 칸 처음 종류:글자
+1-4 칸 마지막 종류:글자
+1-5 칸 새글 종류:글자
+
+2 묶음 조립상태
+2-1 칸 구간들 종류:목록<교체>
+2-2 칸 다음 종류:정수
+2-3 칸 행 종류:정수
+2-4 칸 남은바이트 종류:목록<정수>
+2-5 칸 조각들 종류:목록<글자>
+2-6 칸 닫힘 종류:판정
+
+3 함수 준비
+3-1 입력 구간들 종류:목록<교체>
+3-2 출력 조립상태
+3-3 반환 조립상태(구간들:구간들,다음:1,행:1,남은바이트:[],조각들:[],닫힘:거짓)
+
+4 함수 누적
+4-1 입력 전 종류:조립상태
+4-2 입력 조각 종류:파일.바이트조각
+4-3 입력 번호 종류:정수
+4-4 입력 끝 종류:판정
+4-5 출력 결과<조립상태,글자>
+4-6 조건 값:전.닫힘 또는 번호!=1
+4-6-1 참일때
+4-6-1-1 반환 실패("E_VIEW_COUNT")
+4-6-2 거짓일때
+4-7 변수 다음 종류:정수 값:전.다음
+4-8 변수 행 종류:정수 값:전.행
+4-9 변수 바이트들 종류:목록<정수> 값:전.남은바이트
+4-10 변수 글들 종류:목록<글자> 값:전.조각들
+4-11 변수 위치 종류:정수 값:0
+4-12 반복 방식:정해진횟수 횟수:파일.조각길이(조각)
+4-12-1 대조 값:파일.조각바이트(조각,위치)
+4-12-1-1 경우 패턴:없음
+4-12-1-1-1 반환 실패("E_VIEW_INDEX")
+4-12-1-2 경우 패턴:있음(수)
+4-12-1-2-1 조건 값:수!=10
+4-12-1-2-1-1 참일때
+4-12-1-2-1-1-1 바꾸기 대상:바이트들 값:목록.추가(바이트들,수)
+4-12-1-2-1-2 거짓일때
+4-12-1-2-1-2-1 상수 원문 값:전파(글자.바이트에서(바이트들))
+4-12-1-2-1-2-2 상수 결과행 값:전파(줄조립(구간들:전.구간들,다음:다음,행:행,원문:원문))
+4-12-1-2-1-2-3 바꾸기 대상:다음 값:결과행.다음
+4-12-1-2-1-2-4 바꾸기 대상:글들 값:목록.추가(글들,결과행.본문)
+4-12-1-2-1-2-5 바꾸기 대상:행 값:행+1
+4-12-1-2-1-2-6 바꾸기 대상:바이트들 값:[]
+4-12-2 바꾸기 대상:위치 값:위치+1
+4-13 반환 성공(조립상태(구간들:전.구간들,다음:다음,행:행,남은바이트:바이트들,조각들:글들,닫힘:끝))
+
+5 함수 완성
+5-1 입력 전 종류:조립상태
+5-2 출력 결과<글자,글자>
+5-3 조건 값:아님 전.닫힘 또는 목록.길이(전.남은바이트)!=0 또는 전.다음!=목록.길이(전.구간들)+1
+5-3-1 참일때
+5-3-1-1 반환 실패("E_VIEW_INCOMPLETE")
+5-3-2 거짓일때
+5-4 반환 성공(글자.합치기(전.조각들))
+
+6 묶음 조립행
+6-1 칸 다음 종류:정수
+6-2 칸 본문 종류:글자
+
+7 함수 줄조립
+7-1 입력 구간들 종류:목록<교체>
+7-2 입력 다음 종류:정수
+7-3 입력 행 종류:정수
+7-4 입력 원문 종류:글자
+7-5 출력 결과<조립행,글자>
+7-6 대조 값:목록.조회(구간들,다음)
+7-6-1 경우 패턴:없음
+7-6-2 경우 패턴:있음(대상)
+7-6-2-1 조건 값:대상.첫줄<1 또는 대상.끝줄<대상.첫줄 또는 행>대상.끝줄
+7-6-2-1-1 참일때
+7-6-2-1-1-1 반환 실패("E_VIEW_ORDER")
+7-6-2-1-2 거짓일때
+7-6-2-2 조건 값:행=대상.첫줄 그리고 원문!=대상.처음
+7-6-2-2-1 참일때
+7-6-2-2-1-1 반환 실패("E_VIEW_START")
+7-6-2-2-2 거짓일때
+7-6-2-3 조건 값:행=대상.끝줄
+7-6-2-3-1 참일때
+7-6-2-3-1-1 조건 값:원문!=대상.마지막
+7-6-2-3-1-1-1 참일때
+7-6-2-3-1-1-1-1 반환 실패("E_VIEW_END")
+7-6-2-3-1-1-2 거짓일때
+7-6-2-3-1-2 대조 값:목록.조회(구간들,다음+1)
+7-6-2-3-1-2-1 경우 패턴:없음
+7-6-2-3-1-2-2 경우 패턴:있음(이후)
+7-6-2-3-1-2-2-1 조건 값:이후.첫줄<=행
+7-6-2-3-1-2-2-1-1 참일때
+7-6-2-3-1-2-2-1-1-1 반환 실패("E_VIEW_ORDER")
+7-6-2-3-1-2-2-1-2 거짓일때
+7-6-2-3-1-3 반환 성공(조립행(다음:다음+1,본문:대상.새글))
+7-6-2-3-2 거짓일때
+7-6-2-4 조건 값:행>=대상.첫줄
+7-6-2-4-1 참일때
+7-6-2-4-1-1 반환 성공(조립행(다음:다음,본문:""))
+7-6-2-4-2 거짓일때
+7-7 반환 성공(조립행(다음:다음,본문:글자.합치기([원문,"\n"])))
+
+10 함수 본체
+10-1 출력 조립상태
+10-2 반환 준비([
+    교체(첫줄:38,끝줄:38,처음:"static size_t retained_code_bytes;",마지막:"static size_t retained_code_bytes;",새글:"static size_t retained_code_bytes,readback_reserved;\nstatic void readback_drop(void);\n"),
+    교체(첫줄:40,끝줄:40,처음:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes; }",마지막:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes; }",새글:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes-readback_reserved; }\n"),
+    교체(첫줄:42,끝줄:42,처음:"    if(retained_code_bytes && required>available_bytes()) discard_idle_code();",마지막:"    if(retained_code_bytes && required>available_bytes()) discard_idle_code();",새글:"    if(readback_reserved && required>available_bytes()) readback_drop();\n    if(retained_code_bytes && required>available_bytes()) discard_idle_code();\n"),
+    교체(첫줄:895,끝줄:895,처음:"#include \"../bootstrap/lower/statement_words.inc\"",마지막:"#include \"../bootstrap/lower/statement_words.inc\"",새글:"#include \"readback_words.inc\"\n"),
+    교체(첫줄:2466,끝줄:2466,처음:"#include \"imports.inc\"",마지막:"#include \"imports.inc\"",새글:"#include \"readback_imports.inc\"\n"),
+    교체(첫줄:2635,끝줄:2635,처음:"#include \"circuit.inc\"",마지막:"#include \"circuit.inc\"",새글:"#include \"gates_net.inc\"\n")
+])
+
+11 함수 회로
+11-1 출력 조립상태
+11-2 반환 준비([
+    교체(첫줄:29,끝줄:70,처음:"static int gate(Net *n,char op,int a,int b) {",마지막:"}",새글:"#include \"gates.inc\"\n"),
+    교체(첫줄:75,끝줄:84,처음:"}",마지막:"    return lt;",새글:""),
+    교체(첫줄:117,끝줄:119,처음:"        int x=a.pin[k],y=sub?net_not(n,b.pin[k]):b.pin[k];",마지막:"        r.pin[k]=gate(n,'^',p,carry);",새글:""),
+    교체(첫줄:121,끝줄:122,처음:"        int g=gate(n,'&',x,y),c=gate(n,'&',p,carry);",마지막:"        carry=gate(n,'|',g,c);",새글:"        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);\n")
+])
+
+12 함수 낱말
+12-1 출력 조립상태
+12-2 반환 준비([
+    교체(첫줄:20,끝줄:20,처음:"static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {",마지막:"static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {",새글:"#include \"readback.inc\"\nstatic OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {\n"),
+    교체(첫줄:27,끝줄:27,처음:"    WordEntry *entry=om_alloc(sizeof(*entry));",마지막:"    WordEntry *entry=om_alloc(sizeof(*entry));",새글:"    WordEntry *entry=readback_take(s,bytes);\n    if(entry) {\n        ++word_reuses;\n        entry->next=*slot; *slot=entry;\n        return &entry->scan;\n    }\n    size_t before_scan=allocated;\n    entry=om_alloc(sizeof(*entry));\n"),
+    교체(첫줄:30,끝줄:30,처음:"        entry->source=s; entry->next=*slot; *slot=entry;",마지막:"        entry->source=s; entry->next=*slot; *slot=entry;",새글:"        entry->source=s; entry->next=*slot; *slot=entry; readback_note(entry,before_scan);\n")
+])
+
+13 함수 가져오기
+13-1 출력 조립상태
+13-2 반환 준비([
+    교체(첫줄:191,끝줄:191,처음:"        if(!snapshots) lib->source=retain_text(base,bytes,body);",마지막:"        if(!snapshots) lib->source=retain_text(base,bytes,body);",새글:"        if(!snapshots) lib->source=readback_body(base,bytes,body);\n")
+])
+
+14 함수 실행
+14-1 출력 조립상태
+14-2 반환 준비([
+    교체(첫줄:147,끝줄:147,처음:"    custom_generator=generator!=NULL;",마지막:"    custom_generator=generator!=NULL;",새글:"    readback_custom=checker!=NULL;\n    custom_generator=generator!=NULL;\n"),
+    교체(첫줄:227,끝줄:227,처음:"    read_libraries(lock,count,libs);",마지막:"    read_libraries(lock,count,libs);",새글:"    readback_begin();\n    read_libraries(lock,count,libs);\n"),
+    교체(첫줄:228,끝줄:228,처음:"    tool_document_location(path);",마지막:"    tool_document_location(path);",새글:"    readback_link();\n    tool_document_location(path);\n"),
+    교체(첫줄:231,끝줄:231,처음:"    return source;",마지막:"    return source;",새글:"    readback_drop();\n    return source;\n"),
+    교체(첫줄:322,끝줄:322,처음:"        if(map) { rv_map(&machine);return 0; }",마지막:"        if(map) { rv_map(&machine);return 0; }",새글:"        if(map) {\n            if(rv_explain) rv_details(&machine);\n            rv_map(&machine);\n            if(rv_explain) puts(\"}\");\n            return 0;\n        }\n"),
+    교체(첫줄:355,끝줄:355,처음:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",마지막:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",새글:"    if(stats && lock_path)\n        printf(\",\\\"linkedScanReuses\\\":%u,\\\"linkedScanDiscards\\\":%u,\\\"linkedScanPeakBytes\\\":%zu\",\n               readback_hits,readback_freed,readback_peak);\n    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",\n")
+])
+
+15 함수 연결
+15-1 출력 조립상태
+15-2 반환 준비([
+    교체(첫줄:1,끝줄:1,처음:"#include \"seed/main.c\"",마지막:"#include \"seed/main.c\"",새글:"#include \"gates_front.inc\"\n")
+])
+
+16 함수 보드
+16-1 출력 조립상태
+16-2 반환 준비([
+    교체(첫줄:83,끝줄:94,처음:"    for(Node *field=fields;field;field=field->next)",마지막:"    }",새글:"    wiring_select(n,f,&d);\n"),
+    교체(첫줄:142,끝줄:142,처음:"}\r",마지막:"}\r",새글:"}\r\n\n#define wmain previous_board_main\n")
+])
+
+17 함수 도움말
+17-1 출력 조립상태
+17-2 반환 준비([
+    교체(첫줄:373,끝줄:373,처음:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",마지막:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",새글:"               \"omnis-build check 실행파일.obc\\nomnis-build inspect-rv64 파일.elf\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"\n"),
+    교체(첫줄:375,끝줄:375,처음:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",마지막:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",새글:"               \"omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\\nomnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"\n")
+])
+
+18 함수 명령
+18-1 출력 조립상태
+18-2 반환 준비([
+    
+])
+
+19 함수 시동
+19-1 출력 조립상태
+19-2 반환 준비([
+    교체(첫줄:38,끝줄:38,처음:"int wmain(int argc,wchar_t **argv) {",마지막:"int wmain(int argc,wchar_t **argv) {",새글:"#include \"doctor.inc\"\nint wmain(int argc,wchar_t **argv) {\n    int checked=om_startup(argc,argv);\n    if(checked>=0) return checked;\n")
+])
+
+20 함수 조립대상
+20-1 출력 목록<목록<글자>>
+20-2 반환 [
+    ["본체","seed/main.c","gates_front.inc","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","8bf2f92bf0874562520c29e18220988d41a7bdb4116b27f0e1b4ab7235833fea"],
+    ["회로","seed/circuit.inc","gates_net.inc","ff87f495efb137b8c27857b2d767833cc20ea02fe27f5079aa975f1a2f3436bb","488c48cb84da0f04f3eb28cba986212d34fe5edd832f8142bfe03ce7a5b53a28"],
+    ["낱말","bootstrap/lower/statement_words.inc","readback_words.inc","7716d6f2c9d99532650bb675fb2a9e296407613af978248ab921e8f67477a3d1","d1c5c9b985bc4723fef7c0e53385913657b6412ef9d195d9d4006346f6443f53"],
+    ["가져오기","seed/imports.inc","readback_imports.inc","e3f4591d7b0292f284aafa8eb342fccc56902a3793e21aadd2d8238fccbbf537","ca6cba28e5520a88bc6cd7f900c618df9ad6248deb235c9a33e7244683b93098"],
+    ["실행","bootstrap/lower/standalone.inc","stage/bootstrap/lower/standalone.inc","c5b347157212ccbe7fc8d8207ea61a349edbab3c981e86782fce7f654e285f06","0cf6b9886cd65d801a68c08baaa9600b9762b856967e8ababcee25b57f6e46c0"],
+    ["연결","bootstrap/portable/wiring_seed.h","stage/seed/main.c","ff88015c4ff0501dc71984ea6009b20f2ca6ee15ccd6ca7fad89a101cb553f7c","ee592f1a9ebc0d70f5a5d1741b7237d746f17ee5d98a055743d82fc430edbed3"],
+    ["보드","bootstrap/portable/board.inc","stage/bootstrap/portable/board.inc","c40c78b6d11948844b992c511da31230d8b0ab12bbbf46d8f48604fe4417b753","b5782d72a5bf55333e3814cae5be639a7ba4a38b6bd9d90b4ef250a18280e4b3"],
+    ["도움말","bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","5034af579dcaff32b03897f392af69f0ad17f48da82763d60dd01f04927d9374","72331852e48fe49d0623b6e6694ade35165b746c7ec4ce77ac6333e404ec14a8"],
+    ["명령","bootstrap/portable/board.c","stage/bootstrap/portable/board.c","ebf0aac2cd19eee868cdd3693fb0725cd658a162b04fe97be9b3e96796966798","ebf0aac2cd19eee868cdd3693fb0725cd658a162b04fe97be9b3e96796966798"],
+    ["시동","targets/current/compiler.c","compiler.c","44ff5a4589651ca307e39520ec93ffc0244913a9e7f2e0172fca0355a228c064","f9eb69961a49974f0f5840bf08b7c622122a3a0ebfdcafa78be1467cb20a00ad"]
+]

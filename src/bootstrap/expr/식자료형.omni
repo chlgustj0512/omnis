@@ -1,0 +1,206 @@
+610 함수 형식크기읽기 모듈:글자분석
+610-1 입력 s 종류:식상태
+610-2 입력 tokens 종류:목록<낱말>
+610-3 입력 width 종류:판정
+610-4 출력 결과<식상태,낱말오류>
+610-5 상수 t 값:식낱말(tokens:tokens,pos:s.pos)
+610-6 변수 code 종류:글자 값:"E_ARRAY_SIZE"
+610-7 변수 limit 종류:정수 값:1048576
+610-8 조건 값:width
+610-8-1 참일때
+610-8-1-1 바꾸기 대상:code 값:"E_WIDTH"
+610-8-1-2 바꾸기 대상:limit 값:64
+610-8-2 거짓일때
+610-9 조건 값:t.kind!="number" 또는 (목록.길이(t.spelling)>1 그리고 항목(data:t.spelling,index:1)=48)
+610-9-1 참일때
+610-9-1-1 반환 실패(식오류(t:t,code:code))
+610-9-2 거짓일때
+610-10 변수 size 종류:정수 값:0
+610-11 반복 방식:각각 모음:t.spelling 이름:c
+610-11-1 조건 값:아님 숫자인가(c)
+610-11-1-1 참일때
+610-11-1-1-1 반환 실패(식오류(t:t,code:code))
+610-11-1-2 거짓일때
+610-11-2 바꾸기 대상:size 값:size*10+c-48
+610-11-3 조건 값:size>limit
+610-11-3-1 참일때
+610-11-3-1-1 반환 실패(식오류(t:t,code:code))
+610-11-3-2 거짓일때
+610-12 조건 값:width 그리고 size=0
+610-12-1 참일때
+610-12-1-1 반환 실패(식오류(t:t,code:code))
+610-12-2 거짓일때
+610-13 상수 n 값:식노드(kind:"size",op:"",first:s.pos,last:s.pos,mark:s.pos,idToken:0,children:[])
+610-14 반환 성공(식추가(s:s,n:n,next:s.pos+1))
+
+611 함수 식형식읽기 모듈:글자분석
+611-1 입력 state 종류:식상태
+611-2 입력 tokens 종류:목록<낱말>
+611-3 입력 depth 종류:정수
+611-4 출력 결과<식상태,낱말오류>
+611-5 변수 s 종류:식상태 값:state
+611-6 상수 first 값:s.pos
+611-7 상수 t 값:식낱말(tokens:tokens,pos:first)
+611-8 조건 값:depth>32
+611-8-1 참일때
+611-8-1-1 반환 실패(식오류(t:t,code:"E_RESOURCE"))
+611-8-2 거짓일때
+611-9 조건 값:아님 이름토큰인가(t)
+611-9-1 참일때
+611-9-1-1 반환 실패(식오류(t:t,code:"E_TYPE"))
+611-9-2 거짓일때
+611-10 상수 op 값:식기호(t)
+611-11 변수 mark 종류:정수 값:first
+611-12 상수 qualified 값:식기호(식낱말(tokens:tokens,pos:first+1))="::"
+611-13 조건 값:qualified
+611-13-1 참일때
+611-13-1-1 바꾸기 대상:mark 값:first+2
+611-13-2 거짓일때
+611-14 조건 값:qualified 또는 t.kind="quoted" 또는 (기호인가(tokens:tokens,i:first+1,symbol:64) 그리고 식낱말(tokens:tokens,pos:first+2).kind="string")
+611-14-1 참일때
+611-14-1-1 상수 name 값:전파(식이름(tokens:tokens,first:first,mark:mark,after:mark+1,kind:"type-name"))
+611-14-1-2 반환 성공(식추가(s:s,n:name,next:name.last+1))
+611-14-2 거짓일때
+611-15 변수 after 종류:정수 값:병기다음(tokens:tokens,pos:first,op:op)
+611-16 변수 expects 종류:글자 값:""
+611-17 조건 값:(op="file" 또는 op="channel" 또는 op="task") 그리고 기호인가(tokens:tokens,i:after,symbol:46)
+611-17-1 참일때
+611-17-1-1 바꾸기 대상:mark 값:after+1
+611-17-1-2 상수 member 값:식기호(식낱말(tokens:tokens,pos:mark))
+611-17-1-3 바꾸기 대상:after 값:병기다음(tokens:tokens,pos:mark,op:member)
+611-17-1-4 조건 값:op="channel" 그리고 (member="send_end" 또는 member="receive_end")
+611-17-1-4-1 참일때
+611-17-1-4-1-1 바꾸기 대상:expects 값:"one"
+611-17-1-4-2 거짓일때
+611-17-1-4-2-1 상수 fileType 값:op="file" 그리고 (member="source" 또는 member="reader" 또는 member="error" 또는 member="receiver" 또는 member="chunk")
+611-17-1-4-2-2 상수 taskType 값:op="task" 그리고 (member="issue" 또는 member="start_error" 또는 member="stop_reason")
+611-17-1-4-2-3 조건 값:아님 (fileType 또는 taskType 또는 (op="channel" 그리고 member="error"))
+611-17-1-4-2-3-1 참일때
+611-17-1-4-2-3-1-1 반환 실패(식오류(t:t,code:"E_TYPE"))
+611-17-1-4-2-3-2 거짓일때
+611-17-2 거짓일때
+611-17-2-1 조건 값:op="array" 또는 op="task" 또는 op="task_reason" 또는 op="signed" 또는 op="unsigned" 또는 op="bits"
+611-17-2-1-1 참일때
+611-17-2-1-1-1 조건 값:기호인가(tokens:tokens,i:after,symbol:60)
+611-17-2-1-1-1-1 참일때
+611-17-2-1-1-1-1-1 바꾸기 대상:expects 값:op
+611-17-2-1-1-1-2 거짓일때
+611-17-2-1-2 거짓일때
+611-17-2-1-2-1 조건 값:op="result" 또는 op="option" 또는 op="list" 또는 op="observation"
+611-17-2-1-2-1-1 참일때
+611-17-2-1-2-1-1-1 바꾸기 대상:expects 값:op
+611-17-2-1-2-1-2 거짓일때
+611-18 변수 parts 종류:목록<정수> 값:[]
+611-19 조건 값:expects!=""
+611-19-1 참일때
+611-19-1-1 조건 값:아님 기호인가(tokens:tokens,i:after,symbol:60)
+611-19-1-1-1 참일때
+611-19-1-1-1-1 반환 실패(식오류(t:t,code:"E_TYPE"))
+611-19-1-1-2 거짓일때
+611-19-1-2 바꾸기 대상:s 값:묶음.복사(s,pos:after+1)
+611-19-1-3 조건 값:expects="signed" 또는 expects="unsigned" 또는 expects="bits"
+611-19-1-3-1 참일때
+611-19-1-3-1-1 바꾸기 대상:s 값:전파(형식크기읽기(s:s,tokens:tokens,width:참))
+611-19-1-3-2 거짓일때
+611-19-1-3-2-1 바꾸기 대상:s 값:전파(식형식읽기(state:s,tokens:tokens,depth:depth+1))
+611-19-1-4 바꾸기 대상:parts 값:목록.추가(parts,s.current)
+611-19-1-5 조건 값:expects="array" 또는 expects="result" 또는 expects="task"
+611-19-1-5-1 참일때
+611-19-1-5-1-1 조건 값:아님 기호인가(tokens:tokens,i:s.pos,symbol:44)
+611-19-1-5-1-1-1 참일때
+611-19-1-5-1-1-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:s.pos),code:"E_TYPE"))
+611-19-1-5-1-1-2 거짓일때
+611-19-1-5-1-2 바꾸기 대상:s 값:묶음.복사(s,pos:s.pos+1)
+611-19-1-5-1-3 조건 값:expects="array"
+611-19-1-5-1-3-1 참일때
+611-19-1-5-1-3-1-1 바꾸기 대상:s 값:전파(형식크기읽기(s:s,tokens:tokens,width:거짓))
+611-19-1-5-1-3-2 거짓일때
+611-19-1-5-1-3-2-1 바꾸기 대상:s 값:전파(식형식읽기(state:s,tokens:tokens,depth:depth+1))
+611-19-1-5-1-4 바꾸기 대상:parts 값:목록.추가(parts,s.current)
+611-19-1-5-2 거짓일때
+611-19-1-6 조건 값:아님 기호인가(tokens:tokens,i:s.pos,symbol:62)
+611-19-1-6-1 참일때
+611-19-1-6-1-1 반환 실패(식오류(t:t,code:"E_TYPE"))
+611-19-1-6-2 거짓일때
+611-19-1-7 바꾸기 대상:after 값:s.pos+1
+611-19-2 거짓일때
+611-20 조건 값:expects="" 그리고 mark=first 그리고 아님 (op="integer" 또는 op="rational" 또는 op="text" 또는 op="boolean" 또는 op="logic")
+611-20-1 참일때
+611-20-1-1 상수 name 값:전파(식이름(tokens:tokens,first:first,mark:first,after:first+1,kind:"type-name"))
+611-20-1-2 반환 성공(식추가(s:s,n:name,next:name.last+1))
+611-20-2 거짓일때
+611-21 상수 node 값:식노드(kind:"type",op:op,first:first,last:after-1,mark:mark,idToken:0,children:parts)
+611-22 반환 성공(식추가(s:s,n:node,next:after))
+
+612 함수 자료형호출 모듈:글자분석
+612-1 입력 state 종류:식상태
+612-2 입력 tokens 종류:목록<낱말>
+612-3 입력 family 종류:글자
+612-4 입력 memberAt 종류:정수
+612-5 입력 typeAt 종류:정수
+612-6 출력 결과<식상태,낱말오류>
+612-7 상수 pos 값:state.pos
+612-8 변수 s 종류:식상태 값:전파(식형식읽기(state:묶음.복사(state,pos:typeAt),tokens:tokens,depth:0))
+612-9 변수 mark 종류:정수 값:memberAt
+612-10 변수 openAt 종류:정수 값:s.pos+1
+612-11 조건 값:mark=0
+612-11-1 참일때
+612-11-1-1 조건 값:아님 기호인가(tokens:tokens,i:s.pos,symbol:46)
+612-11-1-1-1 참일때
+612-11-1-1-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:pos),code:"E_TYPE"))
+612-11-1-1-2 거짓일때
+612-11-1-2 바꾸기 대상:mark 값:s.pos+1
+612-11-1-3 상수 member 값:식기호(식낱말(tokens:tokens,pos:mark))
+612-11-1-4 바꾸기 대상:openAt 값:병기다음(tokens:tokens,pos:mark,op:member)
+612-11-1-5 조건 값:아님 기호인가(tokens:tokens,i:openAt,symbol:40)
+612-11-1-5-1 참일때
+612-11-1-5-1-1 바꾸기 대상:openAt 값:mark+1
+612-11-1-5-2 거짓일때
+612-11-2 거짓일때
+612-11-2-1 조건 값:아님 기호인가(tokens:tokens,i:s.pos,symbol:62)
+612-11-2-1-1 참일때
+612-11-2-1-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:mark),code:"E_TYPE"))
+612-11-2-1-2 거짓일때
+612-12 상수 operation 값:식기호(식낱말(tokens:tokens,pos:mark))
+612-13 조건 값:형식인자형(family:family,member:operation)="" 또는 아님 기호인가(tokens:tokens,i:openAt,symbol:40)
+612-13-1 참일때
+612-13-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:mark),code:"E_TYPE"))
+612-13-2 거짓일때
+612-14 상수 head 값:식노드(kind:"builtin",op:operation,first:pos,last:openAt-1,mark:mark,idToken:0,children:[s.current])
+612-15 반환 성공(호출열기(s:s,head:head,openAt:openAt))
+
+613 함수 식안형식 모듈:글자분석 범위:공개
+613-1 입력 tokens 종류:목록<낱말>
+613-2 출력 결과<표기분석,낱말오류>
+613-3 상수 tree 값:전파(식읽기(tokens:tokens,endToken:식낱말(tokens:tokens,pos:목록.길이(tokens)+1)))
+613-4 변수 groups 종류:목록<목록<식노드>> 값:[]
+613-5 변수 parts 종류:목록<식노드> 값:[]
+613-6 변수 index 종류:정수 값:0
+613-7 반복 방식:각각 모음:tree.nodes 이름:n
+613-7-1 조건 값:n.kind="type" 또는 n.kind="type-name" 또는 n.kind="size"
+613-7-1-1 참일때
+613-7-1-1-1 상수 base 값:index-목록.길이(parts)
+613-7-1-1-2 변수 children 종류:목록<정수> 값:[]
+613-7-1-1-3 반복 방식:각각 모음:n.children 이름:child
+613-7-1-1-3-1 바꾸기 대상:children 값:목록.추가(children,child-base)
+613-7-1-1-4 바꾸기 대상:parts 값:목록.추가(parts,묶음.복사(n,children:children))
+613-7-1-2 거짓일때
+613-7-1-2-1 조건 값:목록.길이(parts)>0
+613-7-1-2-1-1 참일때
+613-7-1-2-1-1-1 조건 값:n.kind!="builtin" 또는 n.children!=[index]
+613-7-1-2-1-1-1-1 참일때
+613-7-1-2-1-1-1-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:n.first),code:"E_TYPE_PROFILE"))
+613-7-1-2-1-1-1-2 거짓일때
+613-7-1-2-1-1-2 바꾸기 대상:groups 값:목록.추가(groups,선언형식(tokens:tokens,nodes:parts))
+613-7-1-2-1-1-3 바꾸기 대상:parts 값:[]
+613-7-1-2-1-2 거짓일때
+613-7-2 바꾸기 대상:index 값:index+1
+613-8 조건 값:목록.길이(parts)!=0
+613-8-1 참일때
+613-8-1-1 반환 실패(식오류(t:식낱말(tokens:tokens,pos:1),code:"E_TYPE_PROFILE"))
+613-8-2 거짓일때
+613-9 반환 성공(표기분석(groups:groups,tree:tree))
+
+614 묶음 표기분석 모듈:글자분석 범위:공개
+614-1 칸 groups 종류:목록<목록<식노드>>
+614-2 칸 tree 종류:식트리

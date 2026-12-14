@@ -1,0 +1,24 @@
+527 함수 확인된조각 모듈:원문 범위:공개
+527-1 입력 state 종류:판독상태
+527-2 입력 part 종류:파일.바이트조각
+527-3 출력 결과<판독상태,원문오류>
+527-4 변수 layout 종류:경계상태 값:state.layout
+527-5 변수 line 종류:정수 값:state.line
+527-6 변수 index 종류:정수 값:0
+527-7 변수 본문중 종류:판정 값:layout.phase="본문" 그리고 layout.escaped=거짓
+527-8 반복 방식:정해진횟수 횟수:파일.조각길이(part)
+527-8-1 대조 값:파일.조각바이트(part,index)
+527-8-1-1 경우 패턴:없음
+527-8-1-1-1 반환 실패(원문오류(code:"E_CHUNK_INDEX",byteOffset:state.bytes+index,line:line))
+527-8-1-2 경우 패턴:있음(octet)
+527-8-1-2-1 조건 값:본문중 그리고 (octet>96 또는 (octet>41 그리고 octet<91) 또는 (octet>10 그리고 octet<34))
+527-8-1-2-1-1 참일때
+527-8-1-2-1-2 거짓일때
+527-8-1-2-1-2-1 바꾸기 대상:layout 값:전파(다음문자(layout:layout,scalar:octet,atByte:state.bytes+index,line:line))
+527-8-1-2-1-2-2 바꾸기 대상:본문중 값:layout.phase="본문" 그리고 layout.escaped=거짓
+527-8-1-2-1-2-3 조건 값:octet=10
+527-8-1-2-1-2-3-1 참일때
+527-8-1-2-1-2-3-1-1 바꾸기 대상:line 값:line+1
+527-8-1-2-1-2-3-2 거짓일때
+527-8-2 바꾸기 대상:index 값:index+1
+527-9 반환 성공(묶음.복사(state,layout:layout,bytes:state.bytes+index,line:line))

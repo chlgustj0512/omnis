@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>옴니스 · 두 버튼과 전광판</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#162e36;background:#f4f5ef;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;letter-spacing:-.035em}main{width:min(100% - 36px,1016px);margin:auto;padding:26px 0 56px}
+header,nav,.between,summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{border-bottom:1px solid #c5d0c9;padding-bottom:16px;color:#415d5e;font-size:14px}
+strong{font-weight:750}header b{color:#193434;letter-spacing:.14em;font:800 18px Arial;letter-spacing:.14em}
+h1{font-size:clamp(28px,4.7vw,46px);line-height:1.22;margin:30px 0 10px;letter-spacing:-.066em}p{margin:0 0 18px}h2{font-size:18px;margin:0}nav{margin:20px 0 14px}nav div{display:flex;gap:8px}
+section{display:grid;grid-template-columns:1.45fr 1fr;gap:16px}article,aside,details{background:white;border:1px solid #d4ded6;border-radius:20px;min-width:0}
+article,aside{padding:20px}button{font:inherit;font-size:14px;letter-spacing:inherit;font-weight:700;line-height:1.4;cursor:pointer;color:#244344;background:white;border:1px solid #bfceca;border-radius:10px;min-height:42px;padding:8px 14px;touch-action:manipulation}
+button:hover{filter:brightness(.96)}button:active{transform:translateY(1px)}button:focus-visible,summary:focus-visible{outline:3px solid #e06638;outline-offset:2px}button:disabled{opacity:.5;cursor:default}
+.score{color:white;border-radius:13px;background:#112b31;background-image:radial-gradient(#264046 1px,transparent 1px);background-size:8px 8px;padding:18px 20px 20px}
+.mono,td,output,#step,small{font-family:Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.score .between{font-size:14px;color:#d8e6e4}.light{display:inline-block;width:8px;height:8px;border-radius:50%;background:#89efb3;box-shadow:0 0 8px #89efb38f;margin-right:8px}.busy .light{background:#ffd66c;box-shadow:none}
+.duel{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;gap:8px;margin-top:10px;font-weight:bold}
+output{display:block;font:bold clamp(82px,11vw,116px)/1.05 Consolas,monospace}
+.duel i{height:55%;width:1px;background:#506669}.blue{color:#82ccff}.gold{color:#ffda69}
+small{display:block;font-size:15px;color:#dce8e5;letter-spacing:.23em}
+#keys{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:17px}#keys button{font-size:16px;min-height:52px}#keys [data-key="10"]{background:#d9efff;color:#004981;border-color:#90c2ef}#keys [data-key="01"]{background:#fff0b4;color:#6b4514;border-color:#e5cf7a}
+#keys .release{background:#116453;border-color:#116453;color:white}
+aside{display:flex;flex-direction:column}aside p{min-height:4.8em;margin-top:9px;color:#436765;font-size:15px}#tip{padding:12px 0 0;font-size:14px;color:#375957;margin:0}
+table{border-collapse:collapse;width:100%;text-align:center;font-size:14px}td,th{padding:6px 2px;border-bottom:1px solid #e4eae7}th{font-size:13px;color:#516c6b;background:#f1f6f4}tbody tr:first-child{color:#105d50;font-weight:bold;background:#edfaf3}td:nth-child(2),td:last-child{font-family:inherit}
+aside footer{margin-top:auto;padding-top:15px;font-size:13px;color:#57716f}
+details{padding:15px 18px;margin:14px 0;background:#fff}summary{cursor:pointer;font-weight:bold}summary::after{content:"＋";font:22px Arial}details[open] summary::after{content:"−"}details p{font-size:15px;margin:14px 0}pre{font:14px/1.7 Consolas,monospace;overflow:auto;color:#193638;background:#eff4f2;padding:16px;border-radius:10px}
+.note{font-size:14px;color:#486764;margin:14px 2px}label{font-size:14px}select{max-width:100%;font:inherit;padding:5px;border:1px solid #b9c8be;border-radius:6px}
+@media(max-width:760px){main{max-width:565px;padding-top:15px}section{grid-template-columns:1fr}h1{margin-top:22px}article,aside{padding:14px}#keys button{min-height:48px}aside p{min-height:0}header{font-size:12px}nav{margin-top:0}nav button{padding:7px 10px}h2{font-size:16px}}
+@media(max-width:400px){main{width:calc(100% - 24px);font-size:15px}nav{flex-wrap:wrap}article{padding:10px}.score{padding:13px}.duel{gap:2px}#keys{margin-top:12px}#keys button{font-size:15px}details{padding:12px}}
+</style>
+<main>
+<header><b>OMNIS</b><span>15-1-3　/　회로 실험실</span></header>
+<h1>한 번 눌렀는데 두 점이 될까?</h1>
+<p>파랑을 두 번 연달아 눌러 보세요. 그다음 두 버튼을 모두 떼고 다시 눌러 보세요.</p>
+<nav><h2>두 버튼과 전광판</h2><div><button id="demo">예제 4단계</button><button id="undo" disabled>한 단계 뒤로</button><button id="reset">초기화</button></div></nav>
+<section>
+<article>
+<div class="score" role="group" aria-label="현재 전광판">
+<div class="between"><span id="lock"><i class="light"></i><span id="ready"></span></span><span id="step"></span></div>
+<div class="duel"><div class="blue">파랑<output id="x"></output><small id="bx"></small></div><i></i><div class="gold">노랑<output id="y"></output><small id="by"></small></div></div>
+</div>
+<div id="keys">
+<button data-key="10">파랑만 누름</button><button data-key="01">노랑만 누름</button>
+<button data-key="11">동시에 누름</button><button class="release" data-key="00">둘 다 뗌</button>
+</div>
+<p id="tip">선택 한 번이 회로의 한 박자입니다. 같은 버튼을 이어서 선택하면 계속 누른 것으로 처리합니다.</p>
+</article>
+<aside>
+<h2>이번 박자에 일어난 일</h2>
+<p id="why" aria-live="polite"></p>
+<table><thead><tr><th>박자</th><th>입력</th><th>파랑</th><th>노랑</th><th>다음 득점</th></tr></thead><tbody id="rows"></tbody></table>
+<footer>최근 6단계를 위에서부터 보여 줍니다. 두 점수 아래의 숫자는 회로에 저장한 세 자리 이진수입니다.</footer>
+</aside>
+</section>
+<details id="inside"><summary>왜 이런 결과가 나오나요?</summary>
+<p>점수 두 개에 각각 세 칸, 버튼을 아직 떼지 않았는지 기억하는 데 한 칸을 씁니다. 한 칸에 0 또는 1을 저장하며 모두 일곱 칸입니다. 점수는 7에 이르면 그대로 유지합니다.</p>
+<p>둘을 동시에 누르면 누구에게도 점수를 주지 않습니다. 두 버튼을 모두 떼기 전까지 다음 점수도 주지 않습니다. <b>예제 4단계</b>는 파랑, 파랑, 모두 뗌, 노랑 순서로 진행합니다.</p>
+<p id="signal" class="mono"></p>
+<label>옴니스 원문 보기　<select id="source"></select></label>
+<pre id="code"></pre>
+</details>
+<details><summary>어떻게 확인했나요?</summary>
+<p>두 점수의 조합 64가지, 버튼을 떼야 하는지 2가지, 버튼 입력 4가지를 곱하면 512가지입니다. 이 화면은 옴니스 실행판에서 수집한 512개의 변화를 찾아서 보여 줍니다. 모든 변화가 소프트웨어의 계산 및 별도의 정답식과 일치했습니다.</p>
+<p>옴니스가 만든 회로 파일을 외부 도구에서도 실행해 8,448번의 갱신 결과를 대조했습니다. 이 화면에서 실행 파일을 열거나 새 회로를 컴파일하지 않습니다. 전압, 신호 지연과 실제 스위치의 떨림은 다루지 않습니다.</p>
+</details>
+<p class="note">옴니스 0.23 개발판　·　로컬 검증 자료　·　물리 칩을 제작하거나 시험한 기록은 없습니다.</p>
+</main>
+<script>
+"use strict";
+const db=__BOARD_DATA__, lookup=new Map(db.transitions.map(r=>[r.slice(0,5).join(""),r.slice(5)]));
+const $=id=>document.getElementById(id), set=(id,v)=>{$(id).textContent=v};
+const names={"00":"모두 뗌","10":"파랑","01":"노랑","11":"동시"};
+let historyRows=[];
+function initial(){historyRows=[{state:[0,0,0],key:"",reason:"점수를 0으로 맞췄습니다. 어느 쪽이든 먼저 혼자 누르면 한 점을 얻습니다."}]}
+function advance(key){
+ const old=historyRows.at(-1).state, state=lookup.get(old.join("")+key);
+ if(!state)throw Error("등록되지 않은 입력입니다.");
+ let reason;
+ if(key==="00")reason="두 버튼을 모두 뗐습니다. 이제 어느 쪽이든 혼자 누르면 득점할 수 있습니다.";
+ else if(old[2])reason="아직 두 버튼을 모두 떼지 않았습니다. ‘둘 다 뗌’을 선택하면 다시 득점할 수 있습니다.";
+ else if(key==="11")reason="두 버튼을 동시에 눌러 양쪽 점수를 유지했습니다. 다음 득점 전에 두 버튼을 모두 떼세요.";
+ else if(old[0]===state[0]&&old[1]===state[1])reason=names[key]+"의 최고 점수 7점을 유지했습니다. 0점으로 돌아가지 않습니다.";
+ else reason=names[key]+"이 한 점을 얻었습니다. 이어서 누르고 있어도 추가 점수는 없습니다.";
+ historyRows.push({state,key,reason});
+}
+function render(){
+ const {state,key,reason}=historyRows.at(-1), n=historyRows.length-1;
+ set("x",state[0]);set("y",state[1]);
+ const bits=k=>k.toString(2).padStart(3,"0");
+ set("bx",bits(state[0]));set("by",bits(state[1]));
+ set("step",String(n).padStart(3,"0")+" 박자");
+ $("lock").classList.toggle("busy",!!state[2]);set("ready",state[2]?"두 버튼을 떼세요":"득점 준비");
+ $("undo").disabled=!n;set("why",reason);
+ set("signal","입력 "+(key||"초기화")+"　→　저장값 "+bits(state[0])+" "+bits(state[1])+" "+state[2]);
+ $("rows").replaceChildren();
+ historyRows.slice(-6).reverse().forEach((item,i)=>{
+  const tr=$("rows").insertRow();
+  for(const v of [n-i,names[item.key]||"초기화",item.state[0],item.state[1],item.state[2]?"대기":"가능"])tr.insertCell().textContent=v;
+ });
+}
+document.querySelectorAll("[data-key]").forEach(button=>button.onclick=()=>{advance(button.dataset.key);render()});
+$("reset").onclick=()=>{initial();render()};
+$("undo").onclick=()=>{if(historyRows.length>1)historyRows.pop();render()};
+$("demo").onclick=()=>{initial();["10","10","00","01"].forEach(advance);render()};
+Object.keys(db.sources).forEach(key=>$("source").add(new Option(key,key)));
+$("source").onchange=()=>set("code",db.sources[$("source").value]);
+$("source").onchange();initial();render();
+</script>
+</html>

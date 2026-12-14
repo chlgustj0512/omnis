@@ -1,0 +1,81 @@
+21 함수 조건갈래 모듈:흐름검사 범위:공개
+21-1 입력 three 종류:판정
+21-2 입력 arms 종류:목록<글자>
+21-3 출력 정수
+21-4 변수 yesSeen 종류:판정 값:거짓
+21-5 변수 noSeen 종류:판정 값:거짓
+21-6 변수 otherSeen 종류:판정 값:거짓
+21-7 변수 index 종류:정수 값:0
+21-8 반복 방식:각각 이름:arm 모음:arms
+21-8-1 바꾸기 대상:index 값:index+1
+21-8-2 조건 값:arm="then" 그리고 아님 yesSeen
+21-8-2-1 참일때
+21-8-2-1-1 바꾸기 대상:yesSeen 값:참
+21-8-2-2 거짓일때
+21-8-2-2-1 조건 값:arm="else" 그리고 아님 noSeen
+21-8-2-2-1-1 참일때
+21-8-2-2-1-1-1 바꾸기 대상:noSeen 값:참
+21-8-2-2-1-2 거짓일때
+21-8-2-2-1-2-1 조건 값:three 그리고 arm="unknown" 그리고 아님 otherSeen
+21-8-2-2-1-2-1-1 참일때
+21-8-2-2-1-2-1-1-1 바꾸기 대상:otherSeen 값:참
+21-8-2-2-1-2-1-2 거짓일때
+21-8-2-2-1-2-1-2-1 반환 index
+21-9 조건 값:아님 yesSeen 또는 아님 noSeen
+21-9-1 참일때
+21-9-1-1 반환 5
+21-9-2 거짓일때
+21-10 조건 값:three 그리고 아님 otherSeen
+21-10-1 참일때
+21-10-1-1 반환 6
+21-10-2 거짓일때
+21-11 반환 0
+
+22 함수 반복흐름 모듈:흐름검사 범위:공개
+22-1 입력 modeName 종류:글자
+22-2 입력 evidence 종류:글자
+22-3 입력 bodyEnds 종류:판정
+22-4 입력 leaves 종류:판정
+22-5 입력 skips 종류:판정
+22-6 출력 정수
+22-7 상수 continuous 값:modeName="forever" 또는 (modeName="while" 그리고 evidence="true")
+22-8 상수 finiteEntry 값:(modeName="each" 그리고 evidence="nonempty") 또는 (modeName="times" 그리고 evidence="positive")
+22-9 조건 값:아님 continuous 그리고 아님 finiteEntry
+22-9-1 참일때
+22-9-1-1 반환 0
+22-9-2 거짓일때
+22-10 조건 값:leaves
+22-10-1 참일때
+22-10-1-1 반환 1
+22-10-2 거짓일때
+22-11 조건 값:continuous 또는 (bodyEnds 그리고 아님 skips)
+22-11-1 참일때
+22-11-1-1 반환 2
+22-11-2 거짓일때
+22-12 반환 1
+
+23 함수 문장흐름 모듈:흐름검사 범위:공개
+23-1 입력 ended 종류:판정
+23-2 입력 actionName 종류:글자
+23-3 입력 openPaths 종류:정수
+23-4 출력 글자
+23-5 조건 값:ended
+23-5-1 참일때
+23-5-1-1 반환 "unreachable"
+23-5-2 거짓일때
+23-6 조건 값:actionName="return" 또는 actionName="break" 또는 actionName="continue"
+23-6-1 참일때
+23-6-1-1 반환 "stop"
+23-6-2 거짓일때
+23-7 조건 값:actionName="if" 또는 actionName="match" 또는 actionName="loop"
+23-7-1 참일때
+23-7-1-1 조건 값:openPaths=0
+23-7-1-1-1 참일때
+23-7-1-1-1-1 반환 "stop"
+23-7-1-1-2 거짓일때
+23-7-2 거짓일때
+23-7-2-1 조건 값:actionName!="const" 그리고 actionName!="var" 그리고 actionName!="set" 그리고 actionName!="call"
+23-7-2-1-1 참일때
+23-7-2-1-1-1 반환 "invalid"
+23-7-2-1-2 거짓일때
+23-8 반환 "next"

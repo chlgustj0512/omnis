@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · 수정안별 결과 비교</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5f0;color:#152c36;margin:0;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{margin:auto;max-width:1040px;padding:38px 28px 80px}.tag{font:700 13px/1.5 system-ui;letter-spacing:.12em;color:#086359}h1{font-size:clamp(27px,4vw,40px);line-height:1.24;margin:12px 0 14px;letter-spacing:-.04em}p{margin:6px 0 15px}nav{display:flex;gap:8px;margin:22px 0 18px}button,select{font:inherit;font-weight:600;border:1px solid #a0b6b3;background:white;color:inherit;padding:8px 16px;border-radius:8px;cursor:pointer}button[aria-pressed=true]{color:white;border-color:#10594e;background:#10594e}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #d18122;outline-offset:3px}
+.panel{padding:24px;background:white;border:1px solid #d8dfda;border-radius:14px}h2{font-size:21px;line-height:1.45;margin:0 0 12px}#selectors{display:grid;gap:18px;grid-template-columns:1fr 1fr}label{font-size:14px;font-weight:700;min-width:0}select{display:block;width:100%;font-size:16px;margin-top:6px}#verdict{font-size:18px;font-weight:700;color:#075247;background:#e6f4ee;padding:11px 15px;border-radius:8px;margin:18px 0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}#summary{font-size:14px;color:#385251}input{accent-color:#026858;width:17px;height:17px;vertical-align:-4px}
+table{table-layout:fixed;border-collapse:collapse;width:100%;font-size:15px}th,td{padding:11px 9px;text-align:left;border-bottom:1px solid #e0e7e6;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}th{background:#edf1ed;font-size:14px}th:first-child{width:31%}tr[data-diff=true] td{background:#fff4dd;font-weight:700}small,.muted{display:block;color:#506866;font-weight:400;font-size:14px}strong{color:#005e54}.note{display:grid;gap:18px;margin:22px 0;grid-template-columns:1fr 1fr}.note div{min-width:0}details{border-top:1px solid #ccd7d1;padding:14px 0}summary{font-weight:700;cursor:pointer}pre{font:13px/1.7 Consolas,monospace;white-space:pre-wrap;word-break:break-all;color:#304448}
+@media(max-width:620px){main{padding:22px 12px}.panel{padding:15px 11px}nav{margin:15px 0}button{padding:8px 12px}#selectors{gap:10px}select{padding:9px 3px;font-size:14px}table,th,small{font-size:13px}th,td{padding:9px 4px}.note{grid-template-columns:1fr;gap:4px}h2{font-size:18px}#verdict{font-size:16px}button{font-size:15px}}
+</style></head>
+<body><main>
+<div class="tag">OMNIS　/　2-3-1-146</div>
+<h1>어떤 입력에서 결과가 갈릴까?</h1>
+<p>두 수정안을 골라 원본과 비교하세요. 같은 입력을 넣어 실제로 실행한 기록입니다.</p>
+<nav id="tabs" aria-label="실습 선택"></nav>
+<section class="panel">
+<h2 id="prompt"></h2>
+<div id="selectors">
+<label>비교할 안 A<select id="a"></select></label>
+<label>비교할 안 B<select id="b"></select></label>
+</div>
+<p id="verdict" role="status"></p>
+<div class="toolbar"><span id="summary"></span><label><input type="checkbox" id="short"> 전체 후보를 구별하는 입력만</label></div>
+<table aria-label="원본과 두 수정안의 실행 결과"><thead id="head"></thead><tbody id="body"></tbody></table>
+<p class="muted">배경을 칠한 행은 A와 B가 다릅니다. ‘선별’은 전체 후보 사이에서 관찰한 차이를 보존하기 위해 옴니스가 남긴 입력입니다.</p>
+</section>
+<section class="note">
+<div><strong>예시에서 같은 결과를 낸 안</strong><p id="same"></p></div>
+<div><strong>어디까지 확인했나</strong><p id="limit"></p></div>
+</section>
+<details><summary>고정 ID와 실제 변경값</summary><pre id="proof"></pre></details>
+<details><summary>전체 예시를 보고도 판단할 수 없는 것</summary><p>관찰하지 않은 입력에서 다르게 동작할 수 있습니다. 사용자가 첫 칸을 지정했다면 같은 출력이 나와도 둘째 칸을 바꿀 수 없습니다. 이 화면에서는 원본을 편집하거나 적용하지 않습니다.</p></details>
+</main>
+<script>
+const data=/*EVIDENCE*/null;
+const el=k=>document.getElementById(k);
+function append(parent,tag,value){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;parent.append(n);return n}
+const captions={
+요금:['테라스의 두 가지 500원 요금은 어느 예시에서 다를까?',1,2],
+열람실:['창가 안내의 첫 칸과 둘째 칸을 구별할 수 있을까?',1,2],
+상태:['미확인 사유와 실패 사유는 언제 따로 보일까?',1,2]};
+let current;
+function change(k){
+ current=k;const [question,a,b]=captions[k];el('prompt').textContent=question;
+ for(const t of el('tabs').children)t.setAttribute('aria-pressed',String(t.textContent===k));
+ for(const id of ['a','b']){
+  const picker=el(id);picker.replaceChildren();
+  data[k].labels.forEach((label,i)=>append(picker,'option',label).value=i);
+  picker.value=id==='a'?a:b;
+ }
+ el('short').checked=false;render();
+}
+function render(){
+ const {labels,report:r}=data[current],a=Number(el('a').value),b=Number(el('b').value);
+ const all=r.rows,keep=new Set(r.witnesses),used=el('short').checked?all.filter(row=>keep.has(row.case)):all;
+ const diff=all.filter(row=>row.labels[a]!==row.labels[b]);
+ el('verdict').textContent=a===b?'같은 안을 골랐습니다.':diff.length?
+   '전체 '+all.length+'개 입력 중 '+diff.length+'개에서 다릅니다.  ·  '+diff.map(x=>x.case+'번').join(', '):
+   '이 예시에서는 모두 같습니다. 변경 위치와 확인하지 않은 입력은 따로 살펴보세요.';
+ el('summary').textContent='표시 '+used.length+' / '+all.length+'개　·　'+(r.minimumGuaranteed?'최소 ':'선별 ')+keep.size+'개';
+ for(const key of ['head','body'])el(key).replaceChildren();
+ const tr=append(el('head'),'tr');
+ for(const label of ['기능과 입력','원본','A','B'])append(tr,'th',label).scope='col';
+ for(const row of used){
+  const tr=append(el('body'),'tr');tr.dataset.diff=String(row.labels[a]!==row.labels[b]);
+  const cell=append(tr,'td',row.case+' · '+row.entry);
+  append(cell,'small',row.args.join(', ')+(keep.has(row.case)?'  〈선별〉':''));
+  for(const i of [0,a,b])append(tr,'td',row.outputs[i]);
+ }
+ const grouped=r.sameOnExamples.filter(g=>g.length>1).map(g=>g.map(i=>labels[i]).join(' = '));
+ el('same').textContent=grouped.length?grouped.join(' / '):'이번 입력 안에서 모든 후보를 구별했습니다.';
+ el('limit').textContent=current==='열람실'?'주함수만 바꾼 안은 입력 예시의 세 기능을 바꾸지 않습니다. 고정 ID로 보면 원본과 다른 사본입니다.':
+ current==='상태'?'0과 확인된 없음, 미확인, 실패를 서로 다른 상태로 계산합니다.':
+ '0명, 1명, 8명으로 두 좌석의 요금을 비교했습니다. 1명일 때는 인당 요금과 정액 요금이 같습니다.';
+ el('proof').textContent=JSON.stringify({원본:r.packageId,판본:r.revision,입력지문:r.examplesSha256,기록지문:r.reportSha256,A:r.columns[a],B:r.columns[b]},null,2);
+}
+for(const k of Object.keys(captions))append(el('tabs'),'button',k).onclick=()=>change(k);
+for(const id of ['a','b','short'])el(id).onchange=render;
+change('요금');
+</script></body></html>

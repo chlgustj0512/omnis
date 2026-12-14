@@ -1,0 +1,33 @@
+40 함수 종료분류 모듈:작업책임 범위:공개
+40-1 입력 outcome 종류:글자
+40-2 입력 origin 종류:글자
+40-3 출력 글자
+40-4 조건 값:outcome="cancelled"
+40-4-1 참일때
+40-4-1-1 조건 값:origin="explicit"
+40-4-1-1-1 참일때
+40-4-1-1-1-1 반환 "explicitCancel"
+40-4-1-1-2 거짓일때
+40-4-1-2 조건 값:origin="scope"
+40-4-1-2-1 참일때
+40-4-1-2-1-1 반환 "scopeCancel"
+40-4-1-2-2 거짓일때
+40-4-1-3 조건 값:origin="root"
+40-4-1-3-1 참일때
+40-4-1-3-1-1 반환 "rootCancel"
+40-4-1-3-2 거짓일때
+40-4-1-4 반환 "invalid"
+40-4-2 거짓일때
+40-5 조건 값:origin!="none"
+40-5-1 참일때
+40-5-1-1 반환 "invalid"
+40-5-2 거짓일때
+40-6 조건 값:outcome="done" 또는 outcome="failed" 또는 outcome="resource"
+40-6-1 참일때
+40-6-1-1 반환 outcome
+40-6-2 거짓일때
+40-7 조건 값:outcome="child-failed"
+40-7-1 참일때
+40-7-1-1 반환 "childFailed"
+40-7-2 거짓일때
+40-8 반환 "invalid"

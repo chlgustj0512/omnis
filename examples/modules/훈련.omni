@@ -1,0 +1,11 @@
+1 record 기록 module:훈련 visibility:package
+1-1 field 점수 type:integer
+
+2 function 보너스 module:훈련
+2-1 output integer
+2-2 return 3
+
+3 function 계산 module:훈련 visibility:package
+3-1 input 선수 type:기록
+3-2 output integer
+3-3 return (선수.점수 * 보너스())

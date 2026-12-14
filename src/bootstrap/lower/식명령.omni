@@ -1,0 +1,191 @@
+640 묶음 식명령 모듈:글자분석 범위:공개
+640-1 칸 op 종류:글자
+640-2 칸 route 종류:목록<정수>
+640-3 칸 word 종류:글자
+
+641 묶음 방문 모듈:글자분석
+641-1 칸 node 종류:정수
+641-2 칸 route 종류:목록<정수>
+641-3 칸 action 종류:글자
+641-4 칸 word 종류:글자
+641-5 칸 previous 종류:정수
+
+642 묶음 할일 모듈:글자분석
+642-1 칸 top 종류:정수
+642-2 칸 items 종류:목록<방문>
+
+643 함수 쌓기 모듈:글자분석
+643-1 입력 stack 종류:할일
+643-2 입력 node 종류:정수
+643-3 입력 route 종류:목록<정수>
+643-4 입력 action 종류:글자
+643-5 입력 word 종류:글자
+643-6 출력 할일
+643-7 상수 item 값:방문(node:node,route:route,action:action,word:word,previous:stack.top)
+643-8 반환 할일(top:목록.길이(stack.items)+1,items:목록.추가(stack.items,item))
+
+644 함수 식명령생성 모듈:글자분석 범위:공개
+644-1 입력 tree 종류:식트리
+644-2 출력 결과<목록<식명령>,낱말오류>
+644-3 변수 stack 종류:할일 값:쌓기(stack:할일(top:0,items:[]),node:tree.root,route:[],action:"visit",word:"")
+644-4 변수 code 종류:목록<식명령> 값:[]
+644-5 반복 방식:동안 조건값:stack.top>0
+644-5-1 대조 값:목록.조회(stack.items,stack.top)
+644-5-1-1 경우 패턴:없음
+644-5-1-1-1 반환 실패(식오류(t:식낱말(tokens:tree.tokens,pos:1),code:"E_LOWER_TREE"))
+644-5-1-2 경우 패턴:있음(job)
+644-5-1-2-1 바꾸기 대상:stack 값:묶음.복사(stack,top:job.previous)
+644-5-1-2-2 조건 값:job.action!="visit" 그리고 job.action!="arguments"
+644-5-1-2-2-1 참일때
+644-5-1-2-2-1-1 바꾸기 대상:code 값:목록.추가(code,식명령(op:job.action,route:job.route,word:job.word))
+644-5-1-2-2-1-2 건너뜀
+644-5-1-2-2-2 거짓일때
+644-5-1-2-3 대조 값:목록.조회(tree.nodes,job.node)
+644-5-1-2-3-1 경우 패턴:없음
+644-5-1-2-3-1-1 반환 실패(식오류(t:식낱말(tokens:tree.tokens,pos:1),code:"E_LOWER_TREE"))
+644-5-1-2-3-2 경우 패턴:있음(n)
+644-5-1-2-3-2-1 조건 값:n.kind="group" 또는 n.kind="argument"
+644-5-1-2-3-2-1-1 참일때
+644-5-1-2-3-2-1-1-1 상수 child 값:항목(data:n.children,index:목록.길이(n.children))
+644-5-1-2-3-2-1-1-2 바꾸기 대상:stack 값:쌓기(stack:stack,node:child,route:job.route,action:job.action,word:"")
+644-5-1-2-3-2-1-1-3 건너뜀
+644-5-1-2-3-2-1-2 거짓일때
+644-5-1-2-3-2-2 조건 값:job.action="visit"
+644-5-1-2-3-2-2-1 참일때
+644-5-1-2-3-2-2-1-1 바꾸기 대상:code 값:목록.추가(code,식명령(op:"step",route:job.route,word:""))
+644-5-1-2-3-2-2-2 거짓일때
+644-5-1-2-3-2-3 상수 instruction 값:전파(식연산(tree:tree,n:n))
+644-5-1-2-3-2-4 상수 op 값:instruction.op
+644-5-1-2-3-2-5 상수 word 값:instruction.word
+644-5-1-2-3-2-6 상수 first 값:instruction.first
+644-5-1-2-3-2-7 변수 last 종류:정수 값:instruction.last
+644-5-1-2-3-2-14 상수 lazy 값:n.kind="binary" 그리고 (word="and" 또는 word="or")
+644-5-1-2-3-2-15 조건 값:lazy
+644-5-1-2-3-2-15-1 참일때
+644-5-1-2-3-2-15-1-1 바꾸기 대상:stack 값:쌓기(stack:stack,node:job.node,route:job.route,action:"mark",word:word)
+644-5-1-2-3-2-15-2 거짓일때
+644-5-1-2-3-2-16 조건 값:job.action="visit"
+644-5-1-2-3-2-16-1 참일때
+644-5-1-2-3-2-16-1-1 바꾸기 대상:stack 값:쌓기(stack:stack,node:job.node,route:job.route,action:op,word:word)
+644-5-1-2-3-2-16-2 거짓일때
+644-5-1-2-3-2-16-2-1 조건 값:op!="invoke"
+644-5-1-2-3-2-16-2-1-1 참일때
+644-5-1-2-3-2-16-2-1-1-1 반환 실패(식오류(t:식낱말(tokens:tree.tokens,pos:n.mark),code:"E_LOWER_PROFILE"))
+644-5-1-2-3-2-16-2-1-2 거짓일때
+644-5-1-2-3-2-17 반복 방식:동안 조건값:last>=first
+644-5-1-2-3-2-17-1 상수 child 값:항목(data:n.children,index:last)
+644-5-1-2-3-2-17-2 바꾸기 대상:stack 값:쌓기(stack:stack,node:child,route:목록.추가(job.route,last-first),action:인자방문(op:op,word:word,index:last-first),word:"")
+644-5-1-2-3-2-17-3 조건 값:lazy 그리고 last=2
+644-5-1-2-3-2-17-3-1 참일때
+644-5-1-2-3-2-17-3-1-1 바꾸기 대상:stack 값:쌓기(stack:stack,node:job.node,route:job.route,action:"short",word:word)
+644-5-1-2-3-2-17-3-2 거짓일때
+644-5-1-2-3-2-17-4 바꾸기 대상:last 값:last-1
+644-6 반환 성공(code)
+
+645 함수 명령완료 모듈:글자분석 범위:공개
+645-1 입력 state 종류:읽는중
+645-2 출력 결과<목록<식명령>,낱말오류>
+645-3 대조 값:state.checkedExpression
+645-3-1 경우 패턴:없음
+645-3-1-1 반환 식명령생성(전파(문장식완료(state)))
+645-3-2 경우 패턴:있음(tokens)
+645-3-2-1 반환 식명령생성(전파(식읽기(tokens:tokens,endToken:식끝낱말(state))))
+
+646 묶음 연산규격 모듈:글자분석
+646-1 칸 op 종류:글자
+646-2 칸 word 종류:글자
+646-3 칸 first 종류:정수
+646-4 칸 last 종류:정수
+
+647 함수 내장명령 모듈:글자분석
+647-1 입력 word 종류:글자
+647-2 입력 count 종류:정수
+647-3 입력 family 종류:글자
+647-4 출력 글자
+647-5 조건 값:(family="list" 또는 family="array") 그리고 word="of"
+647-5-1 참일때
+647-5-1-1 반환 "make.list"
+647-5-2 거짓일때
+647-6 조건 값:word="copy"
+647-6-1 참일때
+647-6-1-1 반환 "make.copy"
+647-6-2 거짓일때
+647-7 조건 값:word="propagate"
+647-7-1 참일때
+647-7-1-1 반환 "propagate"
+647-7-2 거짓일때
+647-8 조건 값:짧은생성자(word)
+647-8-1 참일때
+647-8-1-1 반환 "make.variant"
+647-8-2 거짓일때
+647-9 조건 값:family="file" 또는 family="task" 또는 family="array" 또는 family="channel"
+647-9-1 참일때
+647-9-1-1 반환 family
+647-9-2 거짓일때
+647-11 조건 값:count=1
+647-11-1 참일때
+647-11-1-1 반환 "unary"
+647-11-2 거짓일때
+647-12 조건 값:family="list" 그리고 word="replace"
+647-12-1 참일때
+647-12-1-1 반환 "list.replace"
+647-12-2 거짓일때
+647-13 반환 "binary"
+
+648 함수 식연산 모듈:글자분석
+648-1 입력 tree 종류:식트리
+648-2 입력 n 종류:식노드
+648-3 출력 결과<연산규격,낱말오류>
+648-4 상수 count 값:목록.길이(n.children)
+648-5 조건 값:n.kind="number" 또는 n.kind="bits" 또는 n.kind="string" 또는 n.kind="boolean" 또는 n.kind="logic"
+648-5-1 참일때
+648-5-1-1 반환 성공(연산규격(op:"constant",word:"",first:1,last:0))
+648-5-2 거짓일때
+648-6 조건 값:n.kind="name"
+648-6-1 참일때
+648-6-1-1 반환 성공(연산규격(op:"read.name",word:"",first:1,last:0))
+648-6-2 거짓일때
+648-7 조건 값:n.kind="unary" 또는 n.kind="binary"
+648-7-1 참일때
+648-7-1-1 반환 성공(연산규격(op:n.kind,word:n.op,first:1,last:count))
+648-7-2 거짓일때
+648-8 조건 값:n.kind="list"
+648-8-1 참일때
+648-8-1-1 반환 성공(연산규격(op:"make.list",word:"",first:1,last:count))
+648-8-2 거짓일때
+648-9 조건 값:n.kind="index"
+648-9-1 참일때
+648-9-1-1 반환 성공(연산규격(op:"binary",word:"at",first:1,last:2))
+648-9-2 거짓일때
+648-10 조건 값:n.kind="field"
+648-10-1 참일때
+648-10-1-1 반환 성공(연산규격(op:"field.get",word:"",first:1,last:1))
+648-10-2 거짓일때
+648-11 조건 값:n.kind="call"
+648-11-1 참일때
+648-11-1-1 대조 값:목록.조회(tree.nodes,항목(data:n.children,index:1))
+648-11-1-1-1 경우 패턴:있음(head)
+648-11-1-1-1-1 조건 값:head.kind="name"
+648-11-1-1-1-1-1 참일때
+648-11-1-1-1-1-1-1 반환 성공(연산규격(op:"invoke",word:"",first:2,last:count))
+648-11-1-1-1-1-2 거짓일때
+648-11-1-1-1-2 상수 family 값:식기호(식낱말(tokens:tree.tokens,pos:head.first))
+648-11-1-1-1-3 반환 성공(연산규격(op:내장명령(word:head.op,count:count-1,family:family),word:head.op,first:2,last:count))
+648-11-1-1-2 경우 패턴:없음
+648-11-2 거짓일때
+648-12 반환 실패(식오류(t:식낱말(tokens:tree.tokens,pos:n.mark),code:"E_LOWER_PROFILE"))
+
+649 함수 인자방문 모듈:글자분석
+649-1 입력 op 종류:글자
+649-2 입력 word 종류:글자
+649-3 입력 index 종류:정수
+649-4 출력 글자
+649-5 조건 값:op="task" 그리고 index=0 그리고 (word="start" 또는 word="scope" 또는 word="cleanup")
+649-5-1 참일때
+649-5-1-1 반환 "arguments"
+649-5-2 거짓일때
+649-6 조건 값:op="array" 그리고 word="get" 그리고 index=1
+649-6-1 참일때
+649-6-1-1 반환 "step"
+649-6-2 거짓일때
+649-7 반환 "visit"

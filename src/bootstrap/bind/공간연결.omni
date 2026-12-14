@@ -1,0 +1,42 @@
+14 묶음 공간질문 모듈:호출계약 범위:공개
+14-1 칸 word 종류:글자
+14-2 칸 identity 종류:글자
+14-3 칸 unit 종류:정수
+14-4 칸 scope 종류:글자
+14-5 칸 localOnly 종류:판정
+
+15 묶음 공간선언 모듈:호출계약 범위:공개
+15-1 칸 word 종류:글자
+15-2 칸 identity 종류:글자
+15-3 칸 unit 종류:정수
+15-4 칸 moduleName 종류:글자
+15-5 칸 aliasName 종류:글자
+
+16 함수 공간선택 모듈:호출계약 범위:공개
+16-1 입력 query 종류:공간질문
+16-2 입력 choices 종류:목록<공간선언>
+16-3 출력 선택<정수>
+16-4 상수 pinned 값:query.identity!=""
+16-5 변수 index 종류:정수 값:0
+16-6 반복 방식:각각 모음:choices 이름:item
+16-6-1 바꾸기 대상:index 값:index+1
+16-6-2 조건 값:query.localOnly 그리고 item.unit!=query.unit
+16-6-2-1 참일때
+16-6-2-1-1 건너뜀
+16-6-2-2 거짓일때
+16-6-3 조건 값:pinned
+16-6-3-1 참일때
+16-6-3-1-1 조건 값:item.identity!=query.identity
+16-6-3-1-1-1 참일때
+16-6-3-1-1-1-1 건너뜀
+16-6-3-1-1-2 거짓일때
+16-6-3-2 거짓일때
+16-6-3-2-1 조건 값:item.word!=query.word
+16-6-3-2-1-1 참일때
+16-6-3-2-1-1-1 건너뜀
+16-6-3-2-1-2 거짓일때
+16-6-4 조건 값:후보(pinned:pinned,fromUnit:query.unit,toUnit:item.unit,scope:query.scope,moduleName:item.moduleName,aliasName:item.aliasName)
+16-6-4-1 참일때
+16-6-4-1-1 반환 있음(index)
+16-6-4-2 거짓일때
+16-7 반환 없음

@@ -1,0 +1,313 @@
+/* Cooperative round-robin scheduling. An immutable ticket points to one
+   completion cell. Finishing releases the machine's stack and its active
+   slot, even if several consumers retain tickets to the same result. */
+#define TASK_SLOTS 64
+#define TASK_QUANTUM 32
+#define TASK_DEFAULT_FUEL 250000u
+static unsigned task_count,task_actor;
+static int task_trace,wait_trace;
+#include "channels.inc"
+static unsigned char reported_sites[MAX_NODES];
+static int trace_node(Node *n) {
+    int site=n->document_index;
+    if(!reported_sites[site]) {
+        reported_sites[site]=1;
+        /* Source and OBC validation precede navigation by path or UUID. */
+        printf("{\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
+               site,n->unit,n->path_text,n->line);
+        if(n->id) printf(",\"id\":\"%s\"",n->id);
+        puts("}");
+    }
+    return site;
+}
+static int trace_site(CoreInst *inst) { return trace_node(inst->source); }
+static void task_event(const char *event,unsigned actor,unsigned ticket) {
+    if(task_trace) printf("{\"event\":\"%s\",\"actor\":%u,\"ticket\":%u}\n",event,actor,ticket);
+}
+static CoreMachine *task_owner(CoreMachine *m) { return m->is_scope?m:m->owner; }
+static const char *wait_outcome(const Value *result) {
+    if(result->tag==V_OK) return "done";
+    const Value *reason=result->payload;
+    if(reason->tag==V_EXEC_FAILED) return "failed";
+    return reason->boolean==STOP_CANCELLED?"cancelled":reason->boolean==STOP_CHILD?"child-failed":"resource";
+}
+static struct { unsigned started,denied,finished,failed,cancelled,limited,waits,peak,turns; } task_stats;
+#include "task_audit.inc"
+static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc) {
+    int ready=handle.payload->type!=0;
+    task_event(ready?"read":"park",m->serial,(unsigned)handle.boolean);
+    if(wait_trace) {
+        int site=trace_site(inst);
+        printf("{\"event\":\"%s\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d",
+               ready?"read":"park",m->serial,(unsigned)handle.boolean,site,pc);
+        if(ready) printf(",\"outcome\":\"%s\"",wait_outcome(handle.payload));
+        puts("}");
+    }
+    TaskReceipt *receipt=(TaskReceipt *)handle.payload;
+    CoreMachine *owner=task_owner(m);
+    if(task_audit) audit_wait(m,receipt,inst,pc,ready,owner && receipt->owner==owner->serial);
+    if(ready&&receipt->result.tag==V_ERR&&!receipt->observed&&owner&&receipt->owner==owner->serial) {
+        core_require(owner->unobserved>0); --owner->unobserved; receipt->observed=1;
+    }
+}
+static Value task_refusal(Type t,int reason) {
+    ++task_stats.denied;
+    return (Value){.type=t,.inline_type=types[t].second,.tag=V_ERR,.boolean=reason};
+}
+static void task_enqueue(CoreMachine *m) {
+    CoreMachine **tail=&core_machines;
+    while(*tail) tail=&(*tail)->next;
+    m->next=NULL; *tail=m;
+}
+static CoreMachine *task_reserve(CoreMachine *owner,size_t extra) {
+    CoreMachine *child=om_alloc(sizeof(*child)+extra);
+    if(extra) child->deeper=(CoreFrame *)(child+1);
+    TaskReceipt *receipt=om_alloc(sizeof(*receipt));
+    child->ticket=&receipt->result; child->reason_cell=om_alloc(sizeof(Value));
+    child->owner=owner;
+    if(owner) { child->issue_link=om_alloc(sizeof(*child->issue_link)); receipt->owner=owner->serial; }
+    return child;
+}
+static void task_admit(CoreMachine *child) {
+    ((TaskReceipt *)child->ticket)->serial=child->serial=++task_stats.started;
+    if(++task_count>task_stats.peak) task_stats.peak=task_count;
+}
+static void task_attach_cleanup(CoreMachine *owner,CoreMachine *child) {
+    child->owner=owner;
+    TaskReceipt *receipt=(TaskReceipt *)child->ticket;
+    receipt->owner=owner->serial; receipt->is_cleanup=1;
+    child->next=owner->cleanups; owner->cleanups=child;
+}
+static void task_defer(CoreMachine *actor,CoreMachine *child) {
+    task_attach_cleanup(child->owner,child);
+    task_event("cleanup-register",actor->serial,child->serial);
+}
+#include "file_resources.inc"
+static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
+    int cleanup=i->op==IR_CLEANUP;
+    CoreMachine *owner=task_owner(actor);
+    Type ticket=types[i->type].first;
+    unsigned fuel=TASK_DEFAULT_FUEL;
+    if(i->c&&(args[i->b].number.sign<0||!num_bounded_unsigned(args[i->b].number,UINT_MAX,&fuel)))
+        return task_refusal(i->type,1);
+    if(cleanup&&!owner) return task_refusal(i->type,2);
+    if(task_count==TASK_SLOTS) return task_refusal(i->type,0);
+    /* Nothing becomes visible to another task until its first frame,
+       completion cell and failure envelope have all been reserved. */
+    Allocation *base=allocations; size_t base_bytes=allocated;
+    jmp_buf trap; jmp_buf *outer=task_resource_trap;
+    if(setjmp(trap)) {
+        task_resource_trap=outer; release_since(base,base_bytes);
+        return task_refusal(i->type,0);
+    }
+    task_resource_trap=&trap;
+    /* Only a synchronous CALL can push another frame on this machine.
+       Keep the whole reservation together so collection and activation
+       need no additional allocation for the frame metadata. */
+    size_t extra=core_functions[i->a].calls_function?(MAX_DEPTH-1)*sizeof(CoreFrame):0;
+    CoreMachine *child=task_reserve(owner,extra);
+    child->is_scope=i->op==IR_SCOPE||cleanup;
+    child->wait_type=cleanup?cleanup_wait_type(functions[i->a].result):task_wait_type(ticket); child->fuel=fuel;
+    core_enter(child,i->a,args,i->arg_slots);
+    task_admit(child);
+    task_resource_trap=outer;
+    if(operand_trace) {
+        CoreFrame *caller=core_frame(actor,actor->depth);
+        int base=(int)(args-(caller->values+core_functions[caller->fn].slots));
+        operand_arguments(actor,actor->depth,child,i,base);
+    }
+    if(i->a==watch_function) {
+        CoreFrame *caller=core_frame(actor,actor->depth);
+        watch_enter(child,i->source,(int)(i-core_functions[caller->fn].code),actor->serial,actor->depth);
+    }
+    if(cleanup) {
+        task_defer(actor,child);
+        return (Value){.type=i->type,.inline_type=TY_BOOLEAN,.tag=V_OK,.boolean=1};
+    }
+    task_enqueue(child);
+    if(owner) ++owner->children;
+    task_event("start",task_actor,child->serial);
+    if(child->is_scope) task_event("scope-open",owner?owner->serial:0,child->serial);
+    return (Value){.type=i->type,.inline_type=ticket,.tag=V_OK,.boolean=(int)child->serial,.payload=child->ticket};
+}
+static int task_request_cancel(CoreMachine *m,unsigned actor,unsigned origin);
+static void task_cancel_members(CoreMachine *scope) {
+    for(CoreMachine *m=core_machines;m;m=m->next)
+        if(m->owner==scope) (void)task_request_cancel(m,scope->serial,CANCEL_SCOPE);
+}
+static int task_request_cancel(CoreMachine *m,unsigned actor,unsigned origin) {
+    /* Cleanup has its own admission budget. A late cancellation of its
+       owner must not abandon work that has already been reserved. */
+    if(((TaskReceipt *)m->ticket)->is_cleanup) return 0;
+    /* A failed body keeps its original cause while its children drain. */
+    if(m->cancel_requested||m->closing==CORE_LIMIT||
+       (m->closing==CORE_DONE&&m->result.tag==V_ERR)) return 0;
+    if(audit_responsibility) audit_origin(m,actor,origin);
+    m->cancel_requested=1; m->stop_reason=STOP_CANCELLED;
+    task_event("cancel",actor,m->serial);
+    channel_finish(m,CH_CANCELLED);
+    if(m->closing) m->closing=CORE_LIMIT;
+    if(m->is_scope) task_cancel_members(m);
+    return 1;
+}
+static int task_cancel(Value handle) {
+    for(CoreMachine *m=core_machines;m;m=m->next) if(m->ticket&&m->ticket==handle.payload) {
+        return task_request_cancel(m,task_actor,CANCEL_EXPLICIT);
+    }
+    return 0;
+}
+static void task_complete(CoreMachine *m,int status) {
+    Type wait=m->wait_type;
+    if(operand_trace&&(status!=CORE_DONE||m->file_slot)) {
+        /* A cancelled, limited or synthetic file task can supersede a body
+           that already returned. Publish the actual runtime boundary. */
+        printf("{\"event\":\"runtime-result\",\"actor\":%u}\n",m->serial);
+    }
+    const char *event=status==CORE_DONE?(m->result.tag==V_OK?"done":"failed"):
+        m->stop_reason==STOP_CANCELLED?"cancelled":m->stop_reason==STOP_CHILD?"child-failed":"resource";
+    if(task_audit) audit_finish(m,event);
+    task_event(event,m->serial,m->serial);
+    if(status==CORE_DONE&&m->result.tag==V_OK) {
+        *m->ticket=m->result; m->ticket->type=wait; ++task_stats.finished; return;
+    }
+    Value *reason=m->reason_cell; Type type=types[wait].second;
+    if(status==CORE_DONE) {
+        core_require(m->result.tag==V_ERR);
+        *reason=m->result; reason->tag=V_EXEC_FAILED; reason->type=type; ++task_stats.failed;
+    } else {
+        *reason=(Value){.type=type,.inline_type=types[type].second,.tag=V_STOPPED,.boolean=(int)m->stop_reason};
+        if(m->stop_reason==STOP_CANCELLED) ++task_stats.cancelled;
+        else if(m->stop_reason==STOP_CHILD) ++task_stats.failed;
+        else ++task_stats.limited;
+    }
+    *m->ticket=(Value){.type=wait,.tag=V_ERR,.payload=reason};
+}
+static Value task_inspect(CoreInst *i,Value handle) {
+    Type t=i->type; TaskReceipt *receipt=(TaskReceipt *)handle.payload;
+    core_require(receipt!=NULL);
+    if(i->op==IR_IS_CLEANUP) return (Value){.type=TY_BOOLEAN,.boolean=(int)receipt->is_cleanup};
+    if(i->op==IR_ISSUE_ID) {
+        char id[24]; snprintf(id,sizeof(id),"%u",receipt->serial);
+        return (Value){.type=TY_INTEGER,.number=num_literal(id)};
+    }
+    Value out={.type=t,.tag=V_NONE};
+    if(!receipt->result.type) return out;
+    if(i->op==IR_REASON) {
+        core_require(receipt->result.tag==V_ERR);
+        Value *reason=receipt->result.payload;
+        if(reason->type==types[t].first) { out.tag=V_SOME; out.payload=reason; }
+        else if(reason->tag==V_STOPPED) {
+            out.tag=V_SOME; out.payload=om_alloc(sizeof(*out.payload));
+            *out.payload=*reason; out.payload->type=types[t].first;
+        }
+        return out;
+    }
+    out.tag=V_SOME; out.inline_type=types[t].first; out.length=receipt->count;
+    if(out.length) {
+        out.storage=list_storage(out.length,out.length); out.storage->used=out.length;
+        unsigned k=0;
+        for(TaskIssueLink *link=receipt->first;link;link=link->next) {
+            om_tick(); out.storage->items[k++]=(Value){.type=types[out.inline_type].first,.payload=&link->child->result};
+        }
+    }
+    return out;
+}
+/* Every member reserves its failure link at admission. Publishing a
+   terminal state and handing its cause to the owner cannot allocate. */
+static void task_publish(CoreMachine *m,int status) {
+    if(status==CORE_DONE&&m->result.tag==V_OK&&m->unobserved) {
+        m->stop_reason=STOP_CHILD; status=CORE_LIMIT;
+    }
+    task_complete(m,status);
+    CoreMachine *owner=m->owner;
+    if(!owner) return;
+    --owner->children;
+    if(m->ticket->tag==V_ERR) {
+        TaskReceipt *group=(TaskReceipt *)owner->ticket;
+        TaskIssueLink *link=m->issue_link; link->child=(TaskReceipt *)m->ticket;
+        if(group->last) group->last->next=link; else group->first=link;
+        group->last=link; ++group->count; ++owner->unobserved;
+    }
+}
+static int task_turn(CoreMachine *m) {
+    if(m->file_slot) { file_finish(m); return CORE_DONE; }
+    if(m->cancel_requested) return CORE_LIMIT;
+    jmp_buf trap; GcRoot *roots=gc_roots;
+    unsigned long root_ticks=steps;
+    steps=m->ticks;
+    if(setjmp(trap)) {
+        task_resource_trap=NULL; gc_roots=roots; steps=root_ticks;
+        return CORE_LIMIT;
+    }
+    task_resource_trap=&trap;
+    int status=core_turn(m,TASK_QUANTUM);
+    m->ticks=steps; steps=root_ticks; task_resource_trap=NULL;
+    return status;
+}
+static void task_schedule(void) {
+    channel_serial=channel_parks=0; channel_reserved=0;
+    memset(&task_stats,0,sizeof(task_stats)); task_count=0; task_scope_dispatches=0;
+    while(core_machines) {
+        int progress=0;
+        /* Only machines already queued at the round boundary get a turn.
+           Otherwise a chain of children can indefinitely extend this pass
+           while an older runnable parent waits for its next turn. */
+        CoreMachine *last=core_machines;
+        while(last->next) last=last->next;
+        for(CoreMachine **link=&core_machines;*link;) {
+            CoreMachine *m=*link;
+            int end_of_round=m==last;
+            if((m->closing&&m->children)||(!m->closing&&!m->cancel_requested&&
+               (m->chunk_wait==CHUNK_PARKED||(m->waiting&&!m->waiting->type)||!channel_ready(m)))) {
+                link=&m->next; if(end_of_round) break;
+                continue;
+            }
+            m->waiting=NULL;
+            task_actor=m->serial;
+            int status=m->closing?m->closing:m->ticket?task_turn(m):core_turn(m,TASK_QUANTUM);
+            ++task_stats.turns; progress=1;
+            if(status==CORE_WAITING) ++task_stats.waits;
+            if(status==CORE_DONE||status==CORE_LIMIT) {
+                channel_finish(m,status==CORE_DONE?(m->result.tag==V_ERR?CH_FAILED:CH_CLOSED):
+                                  m->stop_reason==STOP_CANCELLED?CH_CANCELLED:CH_LIMITED);
+                if(m->is_scope&&!m->closing) {
+                    m->closing=status; task_event("scope-close",m->serial,m->serial);
+                    if(status==CORE_LIMIT||m->result.tag==V_ERR) task_cancel_members(m);
+                }
+                if(!m->children&&m->cleanups) {
+                    CoreMachine *cleanup=m->cleanups;
+                    m->cleanups=cleanup->next;
+                    ++m->children;
+                    task_enqueue(cleanup);
+                    task_event("cleanup-run",m->serial,cleanup->serial);
+                }
+                if(m->children) link=&m->next;
+                else {
+                    if(m->ticket) { task_publish(m,status); --task_count; }
+                    else if(types[m->result.type].family==F_RESULT&&m->result.tag==V_ERR)
+                        for(CoreMachine *child=m->next;child;child=child->next)
+                            if(!child->owner) {
+                                if(child->is_scope) (void)task_request_cancel(child,0,CANCEL_ROOT);
+                                else {
+                                    if(audit_responsibility&&!child->cancel_requested) audit_origin(child,0,CANCEL_ROOT);
+                                    child->cancel_requested=1; child->stop_reason=STOP_CANCELLED;
+                                    channel_finish(child,CH_CANCELLED);
+                                }
+                            }
+                    if(watch_function>=0&&m->serial) printf("{\"event\":\"actor-end\",\"actor\":%u}\n",m->serial);
+                    *link=m->next;
+                }
+            } else link=&m->next;
+            if(end_of_round) break;
+        }
+        if(!progress) {
+            /* Let runnable consumers drain first. At quiescence grant one
+               parked reader a retry in stable queue order. Its operands
+               were already evaluated and it has not issued any host read. */
+            CoreMachine *reader=core_machines;
+            while(reader&&reader->chunk_wait!=CHUNK_PARKED) reader=reader->next;
+            if(!reader) om_fail("E_TASK_CYCLE","모든 작업이 완료되지 않은 다른 작업을 기다립니다.");
+            reader->chunk_wait=CHUNK_RETRY;
+        }
+    }
+}

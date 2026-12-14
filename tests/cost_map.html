@@ -1,0 +1,91 @@
+__HEAD__
+nav{flex-wrap:wrap}article{margin:16px 0}td:not(:first-child),th:not(:first-child){text-align:right}th{color:#355b57}
+#equation{font-size:20px;font-weight:700;letter-spacing:-.025em;margin:14px 0 0;color:#145548;overflow-wrap:anywhere}
+#warning{background:#faf0df;color:#77471d;border-radius:10px;padding:13px 15px;font-size:15px}
+#test{margin-bottom:0}#metric{font-size:15px}
+@media(max-width:680px){.controls select{font-size:13px;padding:8px 4px}nav{gap:5px}nav button{font-size:13px;padding:8px}td,th{font-size:13px;padding:9px 2px}#equation{font-size:16px}}
+</style>
+<main>
+<header><b>OMNIS　/　2-3-1-75</b><span>재검사 · 0.23 개발판</span></header>
+<h1>질문을 줄이면 수정 한 건이 더 저렴해질까요?</h1>
+<p>모든 시도의 기록을 합해 성공 건수로 나눕니다. 틀린 답과 재시도에 든 비용도 포함합니다.</p>
+<nav aria-label="시험 선택"><button id="live" aria-pressed="true">질문 줄이기</button><button id="control" aria-pressed="false">언어별 대조</button><button id="archive" aria-pressed="false">기록 보내기</button></nav>
+<article>
+<h2 id="caption"></h2>
+<p id="test"></p>
+<div class="controls">
+<label>토큰을 세는 규칙<select id="unit"><option>o200k_base</option><option>cl100k_base</option><option>qwen</option></select></label>
+<label>성공으로 셀 기준<select id="goal"><option value="수정당">수정 성공</option><option value="정답당">보류 정답 포함</option></select></label>
+<label id="filter">비교할 범위<select id="subset"></select></label>
+</div>
+<table><thead id="heading"></thead><tbody id="items"></tbody></table>
+<div aria-live="polite" id="equation"></div>
+<p id="metric"></p>
+<div id="warning"></div>
+</article>
+<details><summary>무엇을 세었나요?</summary>
+<p>모델에게 보낸 질문과 답, 도구 명령과 결과 등 각 시험에 실제 남긴 기록을 같은 규칙으로 다시 셌습니다. 모델의 사용량 보고나 청구 금액과 다를 수 있습니다. 시도별 토큰은 Python에서 세고 합계와 건당 비용은 옴니스에서 분수로 계산했습니다. 화면에서만 소수 둘째 자리로 반올림합니다.</p>
+<p>세 시험의 과제와 저장 항목이 서로 다릅니다. 전송 시험은 같은 144건을 세 방식으로 재현한 결과입니다. 새로운 모델 요청은 보내지 않았습니다.</p>
+</details>
+<footer>옴니스 실행 기록 · 2026.12.13 · 로컬에서 열람할 수 있습니다.</footer></main>
+<script>
+"use strict"
+const data=__DATA__, el=id=>document.getElementById(id)
+const num=n=>n.toLocaleString('en-US'),ratio=v=>v===null?'계산 불가':Number(v.split('/')[0]/(v.split('/')[1]||1)).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const names={'python-full':'Python 일반','python-full-typed':'Python 자료형','python-ast':'Python 의존','python-diff':'Python 변경분','omnis-explicit':'옴니스 명시','omnis-compact':'옴니스 간결','omnis-minimal':'옴니스 최소','omnis-deps':'옴니스 의존'}
+let mode='live'
+function row(id,values,header=false){
+ const tr=document.createElement('tr')
+ for(const value of values){const x=document.createElement(header?'th':'td');x.textContent=value;tr.append(x)}
+ el(id).append(tr)
+}
+function choose(m){
+ mode=m
+ for(const id of ['live','control','archive'])el(id).setAttribute('aria-pressed',id===mode)
+ el('filter').hidden=mode==='control'
+ const x=el('subset');x.replaceChildren()
+ if(mode==='live'){
+  x.add(new Option('전체 12문항','all'))
+  for(const k of Object.keys(data.byModel))x.add(new Option(k.split(':')[0]+'만',k))
+  for(const r of data.leaveOneQuestionOut)x.add(new Option(r.excluded+'번 제외',r.excluded))
+ }else if(mode==='archive'){
+  for(const [k,v] of [['digits','번호 선택'],['filter','조건 작성'],['catalog','입력표로 조건 작성']])x.add(new Option(v,k))
+ }
+ update()
+}
+function update(){
+ const u=el('unit').value,g=el('goal').value,s=el('subset').value,t=data.scores,ctrl=mode==='control'
+ el('items').replaceChildren();el('heading').replaceChildren()
+ row('heading',['방식',ctrl?'재시도':'전체 기록','성공/전체','건당 토큰'],true)
+ const n=r=>r.성공수+(g==='정답당'?r.보류정답:0)
+ const show=(label,r)=>row('items',[label,num(ctrl?r.재시도:r.총비용),n(r)+'/'+r.과제수,ratio(r[g])])
+ let note='',caption='',result='',test=''
+ if(mode==='live'){
+  caption='같은 조건을 매번 적을 때와 한 번만 적을 때'
+  const d=s==='all'?t.선택복구:data.byModel[s]||data.leaveOneQuestionOut[Number(s)-1].cost
+  const a=d.named[u],b=d.shared[u]
+  show('매 행',a);show('한 번',b)
+  test=Number(s)?'제외한 '+s+'번 문항  “'+data.questions[Number(s)-1]+'”':'12문항 중 8개는 수정, 4개는 보류가 정답입니다. 각 모델에 문항별 두 번씩 물었습니다. 표의 전체 건수에는 보류 문항도 들어갑니다.'
+  result='한 번 표시한 경우　'+num(b.총비용)+' ÷ '+n(b)+' = '+ratio(b[g])
+  note='12문항을 하나씩 제외하면, 한 번만 표시한 쪽의 건당 비용이 더 낮은 경우는 12번 중 '+data.sharedLowerCost[u][g]+'번입니다. 두 모델을 합친 결과로, 문항에 따른 변화를 확인한 시험입니다.'
+ }else if(ctrl){
+  caption='같은 값 한 곳을 고치는 세 과제'
+  test='방식마다 과제별 두 번, 최대 한 번씩 재시도했습니다. 보류가 정답인 문항은 없습니다.'
+  for(const [k,name] of Object.entries(names))show(name,t.값수정[k][u])
+  result='Python 변경분의 전체 기록은 '+num(t.값수정['python-diff'][u].총비용)+'토큰입니다.'
+  note='성공이 없으면 한 건당 비용은 계산할 수 없습니다. 자료형 보장과 위치 정보가 달라 언어 전체의 순위를 매길 수 없습니다.'
+ }else{
+  caption='보기 전용 기록을 다시 보낼 때'
+  test='같은 답변과 명령을 그대로 복원한 세 방식입니다. 선택한 방식의 기존 응답 48건을 비교합니다.'
+  for(const k of ['원문','이전전송','현재전송'])show(k,t[k][s][u])
+  result='이전 전송 '+ratio(t.이전전송[s][u][g])+' → 현재 전송 '+ratio(t.현재전송[s][u][g])
+  note='여기서 줄어든 것은 보관한 기록을 다시 보낼 때의 토큰입니다. 실제 모델 사용량이나 청구액 절감으로 계산하지 않습니다.'
+ }
+ el('caption').textContent=caption;el('test').textContent=test;el('equation').textContent=result
+ el('metric').textContent=g==='정답당'?'성공에는 올바르게 보류한 답도 포함됩니다.':'수정에 성공한 경우만 셉니다. 보류 비용도 전체에 포함됩니다.'
+ el('warning').textContent=note
+}
+for(const id of ['live','control','archive'])el(id).onclick=()=>choose(id)
+for(const s of document.querySelectorAll('select'))s.onchange=update
+choose('live')
+</script></html>

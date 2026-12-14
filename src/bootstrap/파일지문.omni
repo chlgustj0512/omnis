@@ -1,0 +1,485 @@
+1 함수 wordBits 모듈:SHA256
+1-1 입력 n 종류:정수
+1-2 출력 비트열<32>
+1-3 반환 bits<32>.reinterpret(unsigned<32>.wrap(n))
+
+2 함수 unsignedWord 모듈:SHA256
+2-1 입력 word 종류:비트열<32>
+2-2 출력 정수
+2-3 반환 integer.widen(unsigned<32>.reinterpret(word))
+
+3 함수 mustGet 모듈:SHA256
+3-1 입력 item 종류:선택<정수>
+3-2 출력 결과<정수,글자>
+3-3 대조 값:item
+3-3-1 경우 패턴:있음(n)
+3-3-1-1 반환 성공(n)
+3-3-2 경우 패턴:없음
+3-3-2-1 반환 실패("E_SHA_INDEX")
+
+4 함수 rotateRight 모듈:SHA256
+4-1 입력 word 종류:비트열<32>
+4-2 입력 places 종류:정수
+4-3 출력 결과<비트열<32>,글자>
+4-4 반환 bits<32>.slice(bits.concat(word,word),places)
+
+5 함수 smallSigma0 모듈:SHA256
+5-1 입력 word 종류:비트열<32>
+5-2 출력 결과<정수,글자>
+5-3 상수 first 값:전파(rotateRight(word:word,places:7))
+5-4 상수 second 값:전파(rotateRight(word:word,places:18))
+5-5 상수 third 값:전파(bits.shift_right(word,3))
+5-6 반환 성공(unsignedWord(bits.bit_xor(bits.bit_xor(first,second),third)))
+
+6 함수 smallSigma1 모듈:SHA256
+6-1 입력 word 종류:비트열<32>
+6-2 출력 결과<정수,글자>
+6-3 상수 first 값:전파(rotateRight(word:word,places:17))
+6-4 상수 second 값:전파(rotateRight(word:word,places:19))
+6-5 상수 third 값:전파(bits.shift_right(word,10))
+6-6 반환 성공(unsignedWord(bits.bit_xor(bits.bit_xor(first,second),third)))
+
+7 함수 bigSigma0 모듈:SHA256
+7-1 입력 word 종류:비트열<32>
+7-2 출력 결과<정수,글자>
+7-3 상수 first 값:전파(rotateRight(word:word,places:2))
+7-4 상수 second 값:전파(rotateRight(word:word,places:13))
+7-5 상수 third 값:전파(rotateRight(word:word,places:22))
+7-6 반환 성공(unsignedWord(bits.bit_xor(bits.bit_xor(first,second),third)))
+
+8 함수 bigSigma1 모듈:SHA256
+8-1 입력 word 종류:비트열<32>
+8-2 출력 결과<정수,글자>
+8-3 상수 first 값:전파(rotateRight(word:word,places:6))
+8-4 상수 second 값:전파(rotateRight(word:word,places:11))
+8-5 상수 third 값:전파(rotateRight(word:word,places:25))
+8-6 반환 성공(unsignedWord(bits.bit_xor(bits.bit_xor(first,second),third)))
+
+9 함수 compress 모듈:SHA256
+9-1 입력 chain 종류:배열<정수,8>
+9-2 입력 block 종류:목록<정수>
+9-3 입력 constants 종류:목록<정수>
+9-4 출력 결과<배열<정수,8>,글자>
+9-5 변수 schedule 종류:목록<정수> 값:[]
+9-6 변수 packed 종류:정수 값:0
+9-7 변수 used 종류:정수 값:0
+9-8 반복 방식:각각 모음:block 이름:octet
+9-8-1 바꾸기 대상:packed 값:packed*256 + octet
+9-8-2 바꾸기 대상:used 값:used+1
+9-8-3 조건 값:used=4
+9-8-3-1 참일때
+9-8-3-1-1 바꾸기 대상:schedule 값:list.append(schedule,packed)
+9-8-3-1-2 바꾸기 대상:used 값:0
+9-8-3-1-3 바꾸기 대상:packed 값:0
+9-8-3-2 거짓일때
+9-9 조건 값:list.length(block)!=64
+9-9-1 참일때
+9-9-1-1 반환 실패("E_SHA_BLOCK")
+9-9-2 거짓일때
+9-10 변수 index 종류:정수 값:17
+9-11 반복 방식:정해진횟수 횟수:48
+9-11-1 상수 w16 값:전파(mustGet(list.at(schedule,index-16)))
+9-11-2 상수 w15 값:전파(mustGet(list.at(schedule,index-15)))
+9-11-3 상수 w7 값:전파(mustGet(list.at(schedule,index-7)))
+9-11-4 상수 w2 값:전파(mustGet(list.at(schedule,index-2)))
+9-11-5 상수 leftSigma 값:전파(smallSigma0(wordBits(w15)))
+9-11-6 상수 rightSigma 값:전파(smallSigma1(wordBits(w2)))
+9-11-7 바꾸기 대상:schedule 값:list.append(schedule,(w16+leftSigma+w7+rightSigma)%4294967296)
+9-11-8 바꾸기 대상:index 값:index+1
+9-12 변수 a 종류:정수 값:array.get(chain,0)
+9-13 변수 b 종류:정수 값:array.get(chain,1)
+9-14 변수 c 종류:정수 값:array.get(chain,2)
+9-15 변수 d 종류:정수 값:array.get(chain,3)
+9-16 변수 e 종류:정수 값:array.get(chain,4)
+9-17 변수 f 종류:정수 값:array.get(chain,5)
+9-18 변수 g 종류:정수 값:array.get(chain,6)
+9-19 변수 h 종류:정수 값:array.get(chain,7)
+9-20 바꾸기 대상:index 값:1
+9-21 반복 방식:각각 모음:constants 이름:roundConstant
+9-21-1 상수 aBits 값:wordBits(a)
+9-21-2 상수 bBits 값:wordBits(b)
+9-21-3 상수 cBits 값:wordBits(c)
+9-21-4 상수 eBits 값:wordBits(e)
+9-21-5 상수 choose 값:bits.bit_xor(bits.bit_and(eBits,wordBits(f)),bits.bit_and(bits.bit_not(eBits),wordBits(g)))
+9-21-6 상수 majority 값:bits.bit_xor(bits.bit_and(aBits,bBits),bits.bit_and(bits.bit_xor(aBits,bBits),cBits))
+9-21-7 상수 messageWord 값:전파(mustGet(list.at(schedule,index)))
+9-21-8 상수 t1 값:h+전파(bigSigma1(eBits))+unsignedWord(choose)+roundConstant+messageWord
+9-21-9 상수 t2 값:전파(bigSigma0(aBits))+unsignedWord(majority)
+9-21-10 바꾸기 대상:h 값:g
+9-21-11 바꾸기 대상:g 값:f
+9-21-12 바꾸기 대상:f 값:e
+9-21-13 바꾸기 대상:e 값:(d+t1)%4294967296
+9-21-14 바꾸기 대상:d 값:c
+9-21-15 바꾸기 대상:c 값:b
+9-21-16 바꾸기 대상:b 값:a
+9-21-17 바꾸기 대상:a 값:(t1+t2)%4294967296
+9-21-18 바꾸기 대상:index 값:index+1
+9-22 반환 성공(array<integer,8>.of((array.get(chain,0)+a)%4294967296,(array.get(chain,1)+b)%4294967296,(array.get(chain,2)+c)%4294967296,(array.get(chain,3)+d)%4294967296,(array.get(chain,4)+e)%4294967296,(array.get(chain,5)+f)%4294967296,(array.get(chain,6)+g)%4294967296,(array.get(chain,7)+h)%4294967296))
+
+10 함수 finishDigest 모듈:SHA256
+10-1 입력 chain 종류:배열<정수,8>
+10-2 입력 tail 종류:목록<정수>
+10-3 입력 byteCount 종류:정수
+10-4 입력 constants 종류:목록<정수>
+10-5 출력 결과<배열<정수,8>,글자>
+10-6 조건 값:byteCount<0 또는 byteCount>=2305843009213693952
+10-6-1 참일때
+10-6-1-1 반환 실패("E_SHA_LENGTH")
+10-6-2 거짓일때
+10-7 변수 padded 종류:목록<정수> 값:list.append(tail,128)
+10-8 변수 stateWords 종류:배열<정수,8> 값:chain
+10-9 조건 값:list.length(padded)>56
+10-9-1 참일때
+10-9-1-1 반복 방식:정해진횟수 횟수:64-list.length(padded)
+10-9-1-1-1 바꾸기 대상:padded 값:list.append(padded,0)
+10-9-1-2 바꾸기 대상:stateWords 값:전파(compress(chain:stateWords,block:padded,constants:constants))
+10-9-1-3 바꾸기 대상:padded 값:[]
+10-9-2 거짓일때
+10-10 반복 방식:정해진횟수 횟수:56-list.length(padded)
+10-10-1 바꾸기 대상:padded 값:list.append(padded,0)
+10-11 상수 lengthBits 값:bits<64>.reinterpret(unsigned<64>.wrap(byteCount*8))
+10-12 변수 shiftCount 종류:정수 값:56
+10-13 반복 방식:정해진횟수 횟수:8
+10-13-1 상수 octet 값:전파(bits<8>.slice(lengthBits,shiftCount))
+10-13-2 바꾸기 대상:padded 값:list.append(padded,integer.widen(unsigned<8>.reinterpret(octet)))
+10-13-3 바꾸기 대상:shiftCount 값:shiftCount-8
+10-14 반환 compress(chain:stateWords,block:padded,constants:constants)
+
+11 함수 hexDigit 모듈:SHA256
+11-1 입력 octet 종류:정수
+11-2 출력 결과<정수,글자>
+11-3 조건 값:octet>=48 그리고 octet<=57
+11-3-1 참일때
+11-3-1-1 반환 성공(octet-48)
+11-3-2 거짓일때
+11-4 조건 값:octet>=97 그리고 octet<=102
+11-4-1 참일때
+11-4-1-1 반환 성공(octet-87)
+11-4-2 거짓일때
+11-5 반환 실패("E_SHA_DIGIT")
+
+12 함수 verifyTrailer 모듈:SHA256
+12-1 입력 chain 종류:배열<정수,8>
+12-2 입력 trailer 종류:목록<정수>
+12-3 출력 결과<배열<정수,8>,글자>
+12-4 변수 index 종류:정수 값:1
+12-5 변수 same 종류:판정 값:참
+12-6 조건 값:list.length(trailer)!=64
+12-6-1 참일때
+12-6-1-1 반환 실패("E_SHA_TEXT_LENGTH")
+12-6-2 거짓일때
+12-7 반복 방식:각각 모음:chain 이름:word
+12-7-1 변수 decoded 종류:정수 값:0
+12-7-2 반복 방식:정해진횟수 횟수:8
+12-7-2-1 상수 digitByte 값:전파(mustGet(list.at(trailer,index)))
+12-7-2-2 바꾸기 대상:decoded 값:decoded*16+전파(hexDigit(digitByte))
+12-7-2-3 바꾸기 대상:index 값:index+1
+12-7-3 바꾸기 대상:same 값:same 그리고 word=decoded
+12-8 조건 값:same
+12-8-1 참일때
+12-8-1-1 반환 성공(chain)
+12-8-2 거짓일때
+12-8-2-1 반환 실패("E_SHA_MISMATCH")
+
+13 함수 hashFile 모듈:SHA256
+13-1 입력 원본 종류:파일.읽기권한
+13-2 입력 verifyImage 종류:판정
+13-3 출력 결과<배열<정수,8>,글자>
+13-4 변수 batch 종류:목록<목록<정수>> 값:[]
+13-5 상수 reader 값:전파(openInput(원본))
+13-6 상수 constants 값:roundConstants()
+13-7 변수 chain 종류:배열<정수,8> 값:initialWords()
+13-8 변수 pending 종류:목록<정수> 값:[]
+13-9 변수 tail 종류:목록<정수> 값:[]
+13-10 상수 magic 값:imageHeader()
+13-11 변수 byteCount 종류:정수 값:0
+13-12 변수 reading 종류:판정 값:참
+13-13 반복 방식:동안 조건값:reading
+13-13-1 상수 nextChunk 값:전파(readPart(reader:reader,offset:byteCount))
+13-13-2 대조 값:nextChunk
+13-13-2-1 경우 패턴:없음
+13-13-2-1-1 바꾸기 대상:reading 값:거짓
+13-13-2-2 경우 패턴:있음(chunkData)
+13-13-2-2-1 변수 index 종류:정수 값:0
+13-13-2-2-2 반복 방식:정해진횟수 횟수:파일.조각길이(chunkData)
+13-13-2-2-2-1 상수 octet 값:전파(mustGet(파일.조각바이트(chunkData,index)))
+13-13-2-2-2-2 조건 값:verifyImage 그리고 byteCount<8
+13-13-2-2-2-2-1 참일때
+13-13-2-2-2-2-1-1 조건 값:list.at(magic,byteCount+1)!=있음(octet)
+13-13-2-2-2-2-1-1-1 참일때
+13-13-2-2-2-2-1-1-1-1 반환 실패("E_OBC_HEADER")
+13-13-2-2-2-2-1-1-2 거짓일때
+13-13-2-2-2-2-2 거짓일때
+13-13-2-2-2-3 바꾸기 대상:tail 값:list.append(tail,octet)
+13-13-2-2-2-4 바꾸기 대상:byteCount 값:byteCount+1
+13-13-2-2-2-5 바꾸기 대상:index 값:index+1
+13-13-2-2-2-6 조건 값:list.length(tail)=64
+13-13-2-2-2-6-1 참일때
+13-13-2-2-2-6-1-1 조건 값:list.length(pending)=64
+13-13-2-2-2-6-1-1-1 참일때
+13-13-2-2-2-6-1-1-1-1 바꾸기 대상:batch 값:list.append(batch,pending)
+13-13-2-2-2-6-1-1-2 거짓일때
+13-13-2-2-2-6-1-2 바꾸기 대상:pending 값:tail
+13-13-2-2-2-6-1-3 바꾸기 대상:tail 값:[]
+13-13-2-2-2-6-2 거짓일때
+13-13-2-2-2-7 조건 값:list.length(batch)=8
+13-13-2-2-2-7-1 참일때
+13-13-2-2-2-7-1-1 바꾸기 대상:chain 값:전파(runBatch(chain:chain,blocks:batch,constants:constants))
+13-13-2-2-2-7-1-2 바꾸기 대상:batch 값:[]
+13-13-2-2-2-7-2 거짓일때
+13-14 조건 값:list.length(batch)>0
+13-14-1 참일때
+13-14-1-1 바꾸기 대상:chain 값:전파(runBatch(chain:chain,blocks:batch,constants:constants))
+13-14-2 거짓일때
+13-16 조건 값:verifyImage
+13-16-1 참일때
+13-16-1-1 조건 값:byteCount<72
+13-16-1-1-1 참일때
+13-16-1-1-1-1 반환 실패("E_OBC_HEADER")
+13-16-1-1-2 거짓일때
+13-16-1-2 변수 remainder 종류:목록<정수> 값:[]
+13-16-1-3 변수 trailer 종류:목록<정수> 값:[]
+13-16-1-4 변수 index 종류:정수 값:0
+13-16-1-5 반복 방식:각각 모음:pending 이름:octet
+13-16-1-5-1 조건 값:index<list.length(tail)
+13-16-1-5-1-1 참일때
+13-16-1-5-1-1-1 바꾸기 대상:remainder 값:list.append(remainder,octet)
+13-16-1-5-1-2 거짓일때
+13-16-1-5-1-2-1 바꾸기 대상:trailer 값:list.append(trailer,octet)
+13-16-1-5-2 바꾸기 대상:index 값:index+1
+13-16-1-6 반복 방식:각각 모음:tail 이름:octet
+13-16-1-6-1 바꾸기 대상:trailer 값:list.append(trailer,octet)
+13-16-1-7 상수 digestWords 값:전파(finishDigest(chain:chain,tail:remainder,byteCount:byteCount-64,constants:constants))
+13-16-1-8 반환 verifyTrailer(chain:digestWords,trailer:trailer)
+13-16-2 거짓일때
+13-16-2-1 조건 값:list.length(pending)=64
+13-16-2-1-1 참일때
+13-16-2-1-1-1 바꾸기 대상:chain 값:전파(compress(chain:chain,block:pending,constants:constants))
+13-16-2-1-2 거짓일때
+13-16-2-2 반환 finishDigest(chain:chain,tail:tail,byteCount:byteCount,constants:constants)
+
+14 함수 파일지문 모듈:SHA256 범위:공개
+14-1 입력 원본 종류:파일.읽기권한
+14-2 출력 결과<결과<배열<정수,8>,작업사유<글자>>,작업.시작실패>
+14-3 상수 작업표 값:전파(작업.구역(hashFile(원본:원본,verifyImage:거짓),16000000))
+14-4 반환 성공(작업.기다림(작업표))
+
+15 함수 실행파일지문검사 모듈:SHA256 범위:공개
+15-1 입력 원본 종류:파일.읽기권한
+15-2 출력 결과<결과<배열<정수,8>,작업사유<글자>>,작업.시작실패>
+15-3 상수 작업표 값:전파(작업.구역(hashFile(원본:원본,verifyImage:참),16000000))
+15-4 반환 성공(작업.기다림(작업표))
+
+16 함수 compressBatch 모듈:SHA256
+16-1 입력 chain 종류:배열<정수,8>
+16-2 입력 blocks 종류:목록<목록<정수>>
+16-3 입력 constants 종류:목록<정수>
+16-4 출력 결과<배열<정수,8>,글자>
+16-5 변수 running 종류:배열<정수,8> 값:chain
+16-6 반복 방식:각각 모음:blocks 이름:block
+16-6-1 바꾸기 대상:running 값:전파(compress(chain:running,block:block,constants:constants))
+16-7 반환 성공(running)
+
+17 함수 runBatch 모듈:SHA256
+17-1 입력 chain 종류:배열<정수,8>
+17-2 입력 blocks 종류:목록<목록<정수>>
+17-3 입력 constants 종류:목록<정수>
+17-4 출력 결과<배열<정수,8>,글자>
+17-5 대조 값:작업.시작(compressBatch(chain:chain,blocks:blocks,constants:constants),1000000)
+17-5-1 경우 패턴:실패(cause)
+17-5-1-1 반환 실패("E_SHA_BATCH_START")
+17-5-2 경우 패턴:성공(ticket)
+17-5-2-1 대조 값:작업.기다림(ticket)
+17-5-2-1-1 경우 패턴:성공(words)
+17-5-2-1-1-1 반환 성공(words)
+17-5-2-1-2 경우 패턴:실패(실행실패(cause))
+17-5-2-1-2-1 반환 실패(cause)
+17-5-2-1-3 경우 패턴:실패(작업중단(cause))
+17-5-2-1-3-1 반환 실패("E_SHA_BATCH_STOP")
+
+18 함수 readDigestText 모듈:SHA256
+18-1 입력 원본 종류:파일.읽기권한
+18-2 출력 결과<목록<정수>,글자>
+18-3 상수 reader 값:전파(openInput(원본))
+18-4 변수 digits 종류:목록<정수> 값:[]
+18-5 변수 ending 종류:목록<정수> 값:[]
+18-6 변수 offset 종류:정수 값:0
+18-7 반복 방식:계속
+18-7-1 상수 nextChunk 값:전파(readPart(reader:reader,offset:offset))
+18-7-2 대조 값:nextChunk
+18-7-2-1 경우 패턴:없음
+18-7-2-1-1 조건 값:offset>=64 그리고 (list.length(ending)=0 또는 ending=[10] 또는 ending=[13,10])
+18-7-2-1-1-1 참일때
+18-7-2-1-1-1-1 반환 성공(digits)
+18-7-2-1-1-2 거짓일때
+18-7-2-1-1-2-1 반환 실패("E_SHA_TEXT_LENGTH")
+18-7-2-2 경우 패턴:있음(part)
+18-7-2-2-1 조건 값:offset+file.chunk_length(part)>66
+18-7-2-2-1-1 참일때
+18-7-2-2-1-1-1 반환 실패("E_SHA_TEXT_LENGTH")
+18-7-2-2-1-2 거짓일때
+18-7-2-2-2 변수 index 종류:정수 값:0
+18-7-2-2-3 반복 방식:정해진횟수 횟수:file.chunk_length(part)
+18-7-2-2-3-1 상수 octet 값:전파(mustGet(file.chunk_at(part,index)))
+18-7-2-2-3-2 조건 값:offset<64
+18-7-2-2-3-2-1 참일때
+18-7-2-2-3-2-1-1 바꾸기 대상:digits 값:list.append(digits,octet)
+18-7-2-2-3-2-2 거짓일때
+18-7-2-2-3-2-2-1 바꾸기 대상:ending 값:list.append(ending,octet)
+18-7-2-2-3-3 바꾸기 대상:offset 값:offset+1
+18-7-2-2-3-4 바꾸기 대상:index 값:index+1
+
+19 함수 compareFile 모듈:SHA256
+19-1 입력 원본 종류:파일.읽기권한
+19-2 입력 기대지문 종류:파일.읽기권한
+19-3 출력 결과<배열<정수,8>,글자>
+19-4 상수 digits 값:전파(readDigestText(기대지문))
+19-5 상수 words 값:전파(hashFile(원본:원본,verifyImage:거짓))
+19-6 반환 verifyTrailer(chain:words,trailer:digits)
+
+20 함수 파일지문대조 모듈:SHA256 범위:공개
+20-1 입력 원본 종류:파일.읽기권한
+20-2 입력 기대지문 종류:파일.읽기권한
+20-3 출력 결과<결과<배열<정수,8>,작업사유<글자>>,작업.시작실패>
+20-4 상수 작업표 값:전파(작업.구역(compareFile(원본:원본,기대지문:기대지문),16000000))
+20-5 반환 성공(작업.기다림(작업표))
+
+21 함수 openInput 모듈:SHA256
+21-1 입력 원본 종류:파일.읽기권한
+21-2 출력 결과<파일.읽기표,글자>
+21-3 대조 값:파일.읽기열기(원본)
+21-3-1 경우 패턴:실패(cause)
+21-3-1-1 반환 실패(파일.오류코드(cause))
+21-3-2 경우 패턴:성공(reader)
+21-3-2-1 반환 성공(reader)
+
+22 함수 readPart 모듈:SHA256
+22-1 입력 reader 종류:파일.읽기표
+22-2 입력 offset 종류:정수
+22-3 출력 결과<선택<파일.바이트조각>,글자>
+22-4 대조 값:파일.조각읽기(reader,offset)
+22-4-1 경우 패턴:실패(cause)
+22-4-1-1 반환 실패(파일.오류코드(cause))
+22-4-2 경우 패턴:성공(nextChunk)
+22-4-2-1 반환 성공(nextChunk)
+
+23 함수 주함수
+23-1 입력 원본 종류:파일.읽기권한
+23-2 출력 결과<결과<배열<정수,8>,작업사유<글자>>,작업.시작실패>
+23-3 반환 SHA256::파일지문(원본)
+
+24 함수 roundConstants 모듈:SHA256
+24-1 출력 목록<정수>
+24-2 반환 [1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]
+
+25 함수 initialWords 모듈:SHA256
+25-1 출력 배열<정수,8>
+25-2 반환 array<integer,8>.of(1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225)
+
+26 묶음 누적상태 모듈:SHA256 범위:패키지
+26-1 칸 words 종류:배열<정수,8>
+26-2 칸 tail 종류:목록<정수>
+26-3 칸 bytes 종류:정수
+26-4 칸 constants 종류:목록<정수>
+
+27 함수 누적시작 모듈:SHA256 범위:패키지
+27-1 출력 누적상태
+27-2 반환 누적상태(words:initialWords(),tail:[],bytes:0,constants:roundConstants())
+
+28 함수 누적읽기 모듈:SHA256 범위:패키지
+28-1 입력 state 종류:누적상태
+28-2 입력 part 종류:파일.바이트조각
+28-3 출력 결과<누적상태,글자>
+28-4 변수 words 종류:배열<정수,8> 값:state.words
+28-5 변수 tail 종류:목록<정수> 값:state.tail
+28-6 변수 index 종류:정수 값:0
+28-7 반복 방식:정해진횟수 횟수:파일.조각길이(part)
+28-7-1 상수 octet 값:전파(mustGet(파일.조각바이트(part,index)))
+28-7-2 바꾸기 대상:tail 값:list.append(tail,octet)
+28-7-3 바꾸기 대상:index 값:index+1
+28-7-4 조건 값:list.length(tail)=64
+28-7-4-1 참일때
+28-7-4-1-1 바꾸기 대상:words 값:전파(compress(chain:words,block:tail,constants:state.constants))
+28-7-4-1-2 바꾸기 대상:tail 값:[]
+28-7-4-2 거짓일때
+28-8 반환 성공(묶음.복사(state,words:words,tail:tail,bytes:state.bytes+index))
+
+29 함수 누적완료 모듈:SHA256 범위:패키지
+29-1 입력 state 종류:누적상태
+29-2 출력 결과<배열<정수,8>,글자>
+29-3 반환 finishDigest(chain:state.words,tail:state.tail,byteCount:state.bytes,constants:state.constants)
+
+30 함수 imageHeader 모듈:SHA256
+30-1 출력 목록<정수>
+30-2 반환 [79,66,67,49,13,10,26,10]
+
+31 묶음 실행파일검사상태 모듈:SHA256 범위:패키지
+31-1 칸 body 종류:누적상태
+31-2 칸 pending 종류:목록<파일.바이트조각>
+31-3 칸 held 종류:정수
+
+32 함수 본문검사시작 모듈:SHA256 범위:패키지
+32-1 출력 실행파일검사상태
+32-2 반환 실행파일검사상태(body:누적시작(),pending:[],held:0)
+
+33 함수 본문검사읽기 모듈:SHA256 범위:패키지
+33-1 입력 state 종류:실행파일검사상태
+33-2 입력 part 종류:파일.바이트조각
+33-3 출력 결과<실행파일검사상태,글자>
+33-4 상수 size 값:파일.조각길이(part)
+33-5 조건 값:size=0
+33-5-1 참일때
+33-5-1-1 반환 성공(state)
+33-5-2 거짓일때
+33-6 상수 seen 값:state.body.bytes+state.held
+33-7 변수 index 종류:정수 값:0
+33-8 반복 방식:동안 조건값:seen+index<8 그리고 index<size
+33-8-1 조건 값:파일.조각바이트(part,index)!=list.at(imageHeader(),seen+index+1)
+33-8-1-1 참일때
+33-8-1-1-1 반환 실패("E_OBC_HEADER")
+33-8-1-2 거짓일때
+33-8-2 바꾸기 대상:index 값:index+1
+33-9 변수 body 종류:누적상태 값:state.body
+33-10 변수 kept 종류:목록<파일.바이트조각> 값:[]
+33-11 변수 held 종류:정수 값:state.held+size
+33-12 반복 방식:각각 모음:list.append(state.pending,part) 이름:chunk
+33-12-1 상수 count 값:파일.조각길이(chunk)
+33-12-2 조건 값:list.length(kept)=0 그리고 held-count>=64
+33-12-2-1 참일때
+33-12-2-1-1 바꾸기 대상:body 값:전파(누적읽기(state:body,part:chunk))
+33-12-2-1-2 바꾸기 대상:held 값:held-count
+33-12-2-2 거짓일때
+33-12-2-2-1 바꾸기 대상:kept 값:list.append(kept,chunk)
+33-13 반환 성공(실행파일검사상태(body:body,pending:kept,held:held))
+
+34 함수 본문검사완료 모듈:SHA256 범위:패키지
+34-1 입력 state 종류:실행파일검사상태
+34-2 출력 결과<배열<정수,8>,글자>
+34-3 상수 total 값:state.body.bytes+state.held
+34-4 조건 값:total<72
+34-4-1 참일때
+34-4-1-1 반환 실패("E_OBC_HEADER")
+34-4-2 거짓일때
+34-5 변수 remainder 종류:정수 값:state.held-64
+34-6 변수 words 종류:배열<정수,8> 값:state.body.words
+34-7 변수 tail 종류:목록<정수> 값:state.body.tail
+34-8 변수 trailer 종류:목록<정수> 값:[]
+34-9 반복 방식:각각 모음:state.pending 이름:chunk
+34-9-1 변수 index 종류:정수 값:0
+34-9-2 반복 방식:정해진횟수 횟수:파일.조각길이(chunk)
+34-9-2-1 상수 octet 값:전파(mustGet(파일.조각바이트(chunk,index)))
+34-9-2-2 바꾸기 대상:index 값:index+1
+34-9-2-3 조건 값:remainder>0
+34-9-2-3-1 참일때
+34-9-2-3-1-1 바꾸기 대상:tail 값:list.append(tail,octet)
+34-9-2-3-1-2 바꾸기 대상:remainder 값:remainder-1
+34-9-2-3-1-3 조건 값:list.length(tail)=64
+34-9-2-3-1-3-1 참일때
+34-9-2-3-1-3-1-1 바꾸기 대상:words 값:전파(compress(chain:words,block:tail,constants:state.body.constants))
+34-9-2-3-1-3-1-2 바꾸기 대상:tail 값:[]
+34-9-2-3-1-3-2 거짓일때
+34-9-2-3-2 거짓일때
+34-9-2-3-2-1 바꾸기 대상:trailer 값:list.append(trailer,octet)
+34-10 상수 digest 값:전파(finishDigest(chain:words,tail:tail,byteCount:total-64,constants:state.body.constants))
+34-11 반환 verifyTrailer(chain:digest,trailer:trailer)
+

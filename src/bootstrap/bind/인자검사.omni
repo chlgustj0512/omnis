@@ -1,0 +1,38 @@
+18 함수 입력수일치 모듈:호출계약 범위:공개
+18-1 입력 expected 종류:정수
+18-2 입력 supplied 종류:정수
+18-3 출력 판정
+18-4 반환 expected=supplied
+
+19 함수 자리검사 모듈:호출계약 범위:공개
+19-1 입력 isInput 종류:판정
+19-2 입력 named 종류:판정
+19-3 입력 used 종류:판정
+19-4 출력 글자
+19-5 조건 값:아님 isInput 그리고 아님 named
+19-5-1 참일때
+19-5-1-1 반환 "label"
+19-5-2 거짓일때
+19-6 조건 값:used
+19-6-1 참일때
+19-6-1-1 반환 "duplicate"
+19-6-2 거짓일때
+19-7 반환 "allow"
+
+20 함수 필수칸 모듈:호출계약 범위:공개
+20-1 입력 copying 종류:판정
+20-2 입력 optionalFields 종류:목록<판정>
+20-3 출력 목록<정수>
+20-4 변수 required 종류:목록<정수> 값:[]
+20-5 조건 값:copying
+20-5-1 참일때
+20-5-1-1 반환 required
+20-5-2 거짓일때
+20-6 변수 index 종류:정수 값:0
+20-7 반복 방식:각각 이름:optionalField 모음:optionalFields
+20-7-1 바꾸기 대상:index 값:index+1
+20-7-2 조건 값:아님 optionalField
+20-7-2-1 참일때
+20-7-2-1-1 바꾸기 대상:required 값:목록.추가(required,index)
+20-7-2-2 거짓일때
+20-8 반환 required

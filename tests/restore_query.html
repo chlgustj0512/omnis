@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>옴니스 · 조건으로 찾기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6ef;color:#193630;font-family:"Malgun Gothic",system-ui,sans-serif;word-break:keep-all;line-height:1.6}
+main{max-width:1000px;margin:auto;padding:30px clamp(16px,4vw,44px)}
+header,nav,.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{font-size:13px;letter-spacing:.04em;color:#16645c;padding-bottom:15px;border-bottom:1px solid #afc7bb}
+nav{justify-content:flex-start;margin:24px 0;flex-wrap:wrap}
+h1{font-size:clamp(24px,4vw,35px);line-height:1.35;margin:18px 0 12px;letter-spacing:-.055em}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.03em}p{margin:8px 0 16px}b,strong{font-weight:700}
+button,select{font:inherit;font-size:15px;cursor:pointer;padding:10px 16px;border:1px solid #a1b8b2;border-radius:10px;background:#fff;color:#24473f;font-weight:600;min-width:0;max-width:100%}
+button:hover{border-color:#18594c;background:#e8f8ef}button[aria-pressed=true],#download{background:#126351;color:white;border-color:#126351}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #dc863e;outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+select{display:block;width:100%;text-overflow:ellipsis;margin-top:5px}
+.two,.three{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin:20px 0}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+article,.box{padding:22px;border:1px solid #d6ded5;background:white;border-radius:16px;min-width:0;overflow-wrap:anywhere}
+article>small,label,.sub,footer{font-size:13px;color:#4d6860}small{font-size:13px}
+footer{border-top:1px solid #c3d6cc;margin-top:24px;padding-top:14px}
+.picks{display:flex;margin:6px 0 19px;gap:6px}
+.picks button{flex:1;padding:9px 6px}
+.result{background:#e0f1e9;border-color:#bad9ca;display:flex;flex-direction:column;justify-content:space-between}
+.result.stop{background:#fff0da;border-color:#f3ce99}
+.line{padding:10px 0;border-bottom:1px solid #dde5df;font-size:15px}
+.line:last-child{border-bottom:none}
+.line.picked{font-weight:bold;color:#056453}
+#answer{font-size:26px;letter-spacing:-.04em;margin:8px 0}
+code,pre{white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;font-family:Consolas,"Malgun Gothic",monospace;background:#edf2f0;padding:10px;display:block;border-radius:8px;color:#233d3b;font-size:14px}
+details{margin-top:13px}summary{cursor:pointer;color:#126351;font-weight:600}
+.tag{color:#176553;font-weight:700}
+.warn{color:#953917;font-weight:700}
+#question{font-size:21px;font-weight:bold;margin:15px 0}
+#cases article{padding:16px}
+#cases h2{font-size:16px}
+#cases p{font-size:14px}
+#cases pre{font-size:13px}
+#cases .grade{font-size:20px}
+#totals{font-size:14px}
+#totals span{min-width:0}
+@media(max-width:730px){.two,.three{grid-template-columns:1fr;margin:14px 0;gap:12px}article,.box{padding:16px}main{padding-top:18px}.line{font-size:14px}button{font-size:14px;padding:9px 12px}nav{margin:16px 0}}
+</style>
+<main>
+<header><b>OMNIS　/　2-3-1-73</b><span>0.23 개발판</span></header>
+<nav><button id="try" aria-pressed="true">조건으로 찾기</button><button id="study" aria-pressed="false">AI 응답 144건</button></nav>
+<section id="demo">
+<h1>오른쪽 주문의 수량만 되돌리면?</h1>
+<p>두 주문은 처음에 같았습니다. 오른쪽만 우유 두 개에서 차 세 개로 바꾸고 포장을 추가했습니다. 어느 주문에서 무엇을 되돌릴지 골라 보세요.</p>
+<div class="two">
+<article><small>01　주문 선택</small>
+<div class="picks" id="side"><button>왼쪽</button><button>오른쪽</button></div>
+<small>02　한 곳만 복구</small>
+<div class="picks" id="field"><button>수량</button><button>포장</button><button>상품</button></div>
+<div class="line"><b>왼쪽 주문</b><span>우유 2개 · 포장 안 함</span></div>
+<div class="line"><b>오른쪽 주문</b><span>차 3개 · 포장함</span></div>
+</article>
+<article id="result" class="result" aria-live="polite">
+<div><small id="status"></small><h2 id="answer"></h2><p id="description"></p></div>
+<button id="download">검증한 복구 파일 받기</button>
+</article>
+</div>
+<div class="box">
+<h2>표에서 찾은 실제 변경</h2>
+<div id="rows"></div>
+<details><summary>옴니스에서 직접 확인하기</summary>
+<p>Windows x64 체험판을 푼 폴더에서 PowerShell 7.5 이상으로 다음 명령을 실행합니다. 미리 보기만 합니다.</p>
+<code id="command"></code><pre id="proof"></pre></details>
+</div>
+<footer>이 화면은 옴니스가 미리 검사한 여섯 경우를 보여 줍니다. 한 개에 2,000원이고 포장비는 500원입니다. 파일을 받으면 두 주문 모두 담긴 정규 프로그램이 저장됩니다.</footer>
+</section>
+<section id="compare" hidden>
+<h1>AI가 ‘왼쪽’을 빠뜨리면 어떻게 될까요?</h1>
+<p>왼쪽 수량은 그대로입니다. ‘수량 하나’만 찾으면 오른쪽이 딱 한 곳 나옵니다. 조건이 잘못되면 개수가 맞아도 사람의 뜻과 달라집니다.</p>
+<div class="box"><div class="two" style="margin-top:0">
+<label>요청 선택<select id="task"></select></label>
+<label>모델과 회차<select id="model"></select></label></div>
+<div id="question"></div><div id="correct" class="tag"></div>
+<details><summary>변경 목록과 사람이 지정한 조건</summary><div id="list"></div><pre id="direct"></pre></details>
+</div>
+<div id="cases" class="three"></div>
+<div class="box">
+<h2>전체 시험에서 정확히 복구한 횟수</h2><div id="totals"></div>
+<p class="sub">각 방식에서 복구 요청은 32건, 보류 요청은 16건입니다. 오선택은 두 종류를 합쳐 잘못된 위치를 고른 횟수입니다. 사전에 정한 답과 일치할 때만 파일을 만들었습니다.</p>
+<details><summary>검토 기록에서 줄어든 양</summary><p id="trace"></p>
+<p>지문과 복원 규칙을 포함했습니다. 세 토큰 규칙에서 모두 짧아질 때만 줄였습니다. 실제 모델에 보낸 질문과 답변에는 이 절감량을 적용하지 않았습니다.</p></details>
+</div>
+<footer>로컬 실측 · 2026.12.13　/　AI 생성 답변은 시험 입력입니다. 같은 12개 질문을 두 모델에서 두 번씩 물었습니다. 토큰은 모델이 세는 글 조각이며 모델마다 단위가 다릅니다.</footer>
+</section>
+</main>
+<script>
+const d=/*RESULTS*/, el=id=>document.getElementById(id), fmt=n=>n.toLocaleString("ko-KR");
+const labels=["번호로 선택","전체 표로 조건 작성","입력 이름·종류로 조건 작성"];
+const tag={edited:"복구 성공",hold:"보류 정답",missed:"불필요한 보류",wrong:"오선택",invalid:"형식 오류"};
+function node(type,text,cls=""){const n=document.createElement(type);n.textContent=text;n.className=cls;return n}
+function display(ids){return ids?.length?ids.join(", ")+"번":"보류"}
+let side="오른쪽", field="수량";
+function render(){
+ const r=d.samples[side+field], e=r.example, ok=!!r.number;
+ for(const b of document.querySelectorAll(".picks button")) b.setAttribute("aria-pressed",[side,field].includes(b.textContent));
+ el("result").classList.toggle("stop",!ok);
+ el("status").textContent=ok?"한 곳 일치 · "+field+" 복구":"일치하는 변경 없음";
+ el("answer").textContent=ok?"오른쪽 "+fmt(e.price)+"원":"저장 보류";
+ el("description").textContent=ok?e.item+" "+e.n+"개 · "+(e.wrap?"포장함":"포장 안 함")+". 왼쪽 주문은 4,000원으로 유지됩니다.":"왼쪽 주문의 "+field+" 값은 바뀌지 않았습니다. 오른쪽 주문은 그대로 둡니다.";
+ el("download").disabled=!ok;
+ el("download").textContent=ok?"복구 파일 받기  ·  .ons":"새 파일을 만들지 않습니다";
+ el("rows").replaceChildren();
+ ["포장","수량","상품"].forEach((f,i)=>{
+  const yes=r.number===String(i+1), a=node("div","","line"+(yes?" picked":""));
+  a.append(node("span","오른쪽 · "+f),node("span",yes?["포장함 → 포장 안 함","3개 → 2개","차 → 우유"][i]:["포장함 유지","3개 유지","차 유지"][i]));el("rows").append(a);
+ });
+ el("command").textContent="./입력찾기.ps1 -입력 "+field+" -"+side+" 1";
+ el("proof").textContent=r.reply+(ok?"\nSHA-256\n"+e.sha256:"");
+}
+el("download").onclick=()=>{
+ const r=d.samples[side+field]; if(!r.number)return;
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.example.bytes),c=>c.charCodeAt(0))]));
+ a.href=url;a.download="오른쪽_"+field+"_복구.ons";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+};
+for(const b of document.querySelectorAll(".picks button"))b.onclick=()=>{if(b.parentNode.id==="side")side=b.textContent;else field=b.textContent;render()};
+for(const id of ["try","study"])el(id).onclick=()=>{el("demo").hidden=id!=="try";el("compare").hidden=id==="try";for(const k of ["try","study"])el(k).setAttribute("aria-pressed",id===k)};
+d.tasks.forEach((q,i)=>el("task").add(new Option((i+1)+". "+q.question)));
+d.choices.forEach(([m,s],i)=>el("model").add(new Option(m+" · "+(i%2+1)+"회차")));
+el("task").selectedIndex=11;
+function study(){
+ const t=d.tasks[el("task").selectedIndex],[model,seed]=d.choices[el("model").selectedIndex];
+ el("question").textContent=t.question;el("correct").textContent="사전 정답　"+display(t.picked);
+ el("list").replaceChildren(...t.changes.map(s=>node("div",s)));el("direct").textContent=t.request+"\n"+t.result;
+ el("cases").replaceChildren();
+ d.arms.forEach((a,j)=>{
+  const r=d.trials.find(x=>x[0]===t.index&&x[1]===a&&x[2]===model&&x[3]===seed);
+  const c=node("article",""),det=node("details","");
+  det.append(node("summary","AI 원답과 기록"),node("pre",r[5]),node("small","검토 기록 "+fmt(r[8])+" → "+fmt(r[9])+" 토큰"));
+  c.append(node("h2",labels[j]),node("div",tag[r[4]],"grade "+(["edited","hold"].includes(r[4])?"tag":"warn")),
+   node("p","선택　"+display(r[6])),node("small","모델 입출력 "+fmt(r[7])+" 토큰"),det);
+  el("cases").append(c);
+ });
+}
+el("task").onchange=el("model").onchange=study;
+d.totals.forEach((g,j)=>{let a=node("div","","line");a.append(node("span",labels[j]),node("b",g.edited+"/32 · 오선택 "+g.wrong));el("totals").append(a)});
+el("trace").textContent="144건을 o200k_base로 세면 "+fmt(d.counts[0])+" → "+fmt(d.counts[2])+" 토큰입니다. 모두 원본과 똑같이 복원했습니다.";
+render();study();
+</script>
+</html>

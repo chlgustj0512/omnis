@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>옴니스 | 상자당과 상자당 하루마다</title>
+<style>__STYLE__
+main{max-width:1160px}.grid{grid-template-columns:1.1fr 1fr}.panel:last-child{border-top-color:#8b6c33}.num{font-size:1.5rem;font-weight:bold;color:#194941;letter-spacing:.04em}
+button{border:1px solid #aac5bc;border-radius:6px;background:white;color:#17524a;font-weight:bold;cursor:pointer;padding:6px 12px;margin:4px 3px 8px 0}button[aria-pressed=true]{background:#155b52;color:white}
+#status{margin-top:10px}#cost th{width:auto}#cost td{font-variant-numeric:tabular-nums}#cost tr.active{background:#e1eee9}#cost{margin:14px 0}
+#cost th,#cost td{padding:9px}small{font-size:.84em}.filters{margin:15px 0 4px}.sub{line-height:1.6}
+@media(max-width:830px){.grid{grid-template-columns:1fr}#cost thead{display:none}#cost tr{display:block;border:1px solid #c5d6cf;border-radius:12px;background:white;margin:8px 0;padding:8px}#cost td{display:flex;justify-content:space-between;padding:3px 7px}#cost td:before{content:attr(data-title);color:#4a6259}#cost td:first-child{font-size:1.08em;font-weight:bold}#cost td:first-child:before{content:''}}
+</style>
+<main>
+<div id="brand">OMNIS　/　0.23 DEV　　 2-3-1-102</div>
+<h1>상자당 3원일까, 상자당 하루에 3원일까?</h1>
+<p>“상자 하나를 하루 맡길 때마다 받는 돈을 63원에서 66원으로 바꿔 줘.” 추가로 낼 금액을 비교해 보세요.</p>
+<section class="grid">
+<article class="panel">
+<div class="sub">예시　상자 2개 · 3일 보관</div>
+<div id="buttons"><button>상자당</button><button>하루마다</button><button>상자당 하루마다</button></div>
+<div id="expr" class="num" aria-live="polite"></div>
+<div id="status"></div>
+</article>
+<article class="panel">
+<h3>단위로 위치를 확인합니다</h3>
+<label style="display:inline"><input id="allow" type="checkbox" checked> 현재 판본과 일치하는 단위표 사용</label>
+<p class="data" id="out" aria-live="polite"></p>
+</article>
+</section>
+<h2>새 프로젝트에서 비교한 결과</h2>
+<div class="filters">
+<label>요청 종류<select id="group"><option value="open">위치를 모르는 변경</option><option value="located">위치를 지정한 변경</option><option value="ask">먼저 물어볼 요청</option></select></label>
+<label>요청별 상세 결과<select id="route"></select></label>
+</div>
+<table id="cost"><thead></thead><tbody></tbody></table>
+<p class="data" id="note"></p>
+<p id="setup" class="sub"></p>
+<p class="sub">같은 모델의 두 경로에 같은 요청을 보냈습니다. 모델은 원문에서 대상과 조건을 복사하고 실제 위치는 편집 도구가 찾았습니다. 한 번의 응답과 최대 한 번의 사본 저장을 허용했습니다. 도구 단계와 실행기 호출은 중복됩니다. 실제 이용료와 사람이 단위의 뜻을 정한 시간은 확인할 수 없습니다.</p>
+<h2>문장별 결과</h2>
+<p class="sub">문장을 펼치면 변경 위치와 비용을 볼 수 있습니다. ‘추가 성공’은 같은 비교 쌍의 기존 방식이 놓친 요청입니다. 모델 응답은 검증 대상인 AI 생성물입니다.</p>
+<div id="records"></div>
+</main>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id)
+const labels=['기존 규칙','단위 검사','Qwen 기존 인용','Qwen + 단위','Llama 기존 인용','Llama + 단위']
+const header=['경로','정확한 완료','오저장','모델 호출','토큰 / 성공','동작 / 성공','실행기 / 성공','시간 / 성공']
+const add=(parent,tag,text,cls)=>{let item=document.createElement(tag);item.textContent=text??'';if(cls)item.className=cls;parent.append(item);return item}
+let chosen=2
+function demo(){
+ const units=['원/상자','원/일','원/상자/일']
+ document.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===chosen))
+ $('expr').textContent=['3원 × 2 = 6원','3원 × 3 = 9원','3원 × 2 × 3 = 18원'][chosen]
+ $('status').textContent=chosen===2?'두 수량을 모두 반영했습니다.':['기간이 빠졌습니다.','상자 수가 빠졌습니다.'][chosen]
+ $('status').className=chosen===2?'ok':'bad'
+ $('out').textContent=$('allow').checked?'선택한 자리의 단위는 '+units[chosen]+'입니다. '+(chosen===2?'요청의 단위와 같습니다. 실제 편집에서는 다른 사용처의 동작도 확인합니다.':'요청한 원/상자/일과 달라 이 위치를 거절합니다.'):'오래된 계약이라 적용을 보류합니다. 상자 하나를 하루 맡기면 세 계산 모두 3원이므로 한 가지 예로는 구별할 수 없습니다.'
+}
+document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{chosen=i;demo()})
+$('allow').onchange=demo;demo()
+const reasons={'multiple-quantities':'여러 수량이 함께 등장함','ask-target':'대상 질문','ask-basis':'조건 질문',ambiguous:'후보가 여러 개',exclusion:'부정·제외 표현',quote:'원문 인용 불일치',units:'단위 확인',none:'통과 후보 없음'}
+const h=add(document.querySelector('thead'),'tr')
+header.forEach(s=>add(h,'th',s))
+d.routes.forEach((a,i)=>add($('route'),'option',labels[i]).value=a)
+$('route').value='units'
+function show(){
+ let g=$('group').value,v=$('route').value,body=document.querySelector('tbody')
+ let stats=d.stats[g]
+ body.replaceChildren();$('records').replaceChildren()
+ d.routes.forEach((a,i)=>{
+  let s=stats[a],p=s.perSuccess,tr=add(body,'tr','',v===a?'active':'')
+  let fields=[labels[i],s.success+'/'+s.tasks,s.wrongSaved+'회',s.totals.modelCalls+'회',...['tokens','toolCalls','nativeCalls','ms'].map(k=>!s.success?'산출 불가':k==='ms'?(p.ms/1000).toFixed(2)+'초':p[k].toFixed(2))]
+  fields.forEach((x,j)=>add(tr,'td',x).dataset.title=header[j])
+ })
+ let selected=d.rows.filter(r=>r.group===g&&r.route===v),stat=stats[v]
+ let all=stat.totals
+ $('note').textContent=labels[d.routes.indexOf(v)]+' 전체 '+stat.tasks+'회　입력 '+all.input+'토큰 · 출력 '+all.output+'토큰 · 도구 '+all.toolCalls+'회 · 실행기 '+all.nativeCalls+'회 · '+(all.ms/1000).toFixed(2)+'초. '+(g==='ask'?'올바른 질문과 저장 보류를 모두 확인합니다. 변경 성공과 따로 셉니다.':'정확히 완료하지 못한 요청에 '+stat.failureCost.tokens+'토큰과 '+(stat.failureCost.ms/1000).toFixed(2)+'초를 사용했습니다.')
+ $('setup').textContent=stat.setup.words?'새 프로젝트마다 단위표와 이름표를 준비한 시간 '+(stat.setup.ms/1000).toFixed(2)+'초를 더하면 성공당 '+(stat.success?(stat.perNewProjectSuccess.ms/1000).toFixed(2)+'초입니다.':'비용은 산출 불가입니다.'):'기존 방식은 별도 단위표를 준비하는 비용을 더하지 않았습니다.'
+ for(let r of selected){
+  let c=d.cases[r.index],before=d.rows.find(x=>x.index===r.index&&x.route===d.routes[d.routes.indexOf(v)&~1])
+  let box=add($('records'),'details')
+  let title=add(box,'summary')
+  let label=r.success?(g==='ask'?'올바른 질문':!before.success?'추가 성공':'완료'):r.saved?'오저장':'미완료'
+  add(title,'span',label,r.success?'ok':r.saved?'bad':'held')
+  add(title,'span','　'+c.request)
+  add(box,'div','채점 기준　'+c.expected,'sub')
+  if(r.reason)add(box,'div','판정　'+(reasons[r.reason]||r.reason))
+  if(r.proved)add(box,'div','후보 간 계산 일치 및 프로젝트 허용 순서 확인')
+  if(r.changed)add(box,'div','수정한 사용처　'+c.roles[r.changed[0]]+' · 식의 '+(r.changed[1]+1)+'번째 숫자')
+  if(r.answer)add(box,'code',r.answer);else add(box,'div','모델 호출 없음','sub')
+  add(box,'div','입력 '+r.input+'토큰 · 출력 '+r.output+'토큰 · 도구 '+r.toolCalls+'회 · 실행기 '+r.nativeCalls+'회 · '+(r.ms/1000).toFixed(2)+'초','sub')
+ }
+}
+$('route').onchange=show;$('group').onchange=show;show()
+</script></html>

@@ -1,0 +1,42 @@
+1 함수 찾기 모듈:지역계약 범위:공개
+1-1 입력 keys 종류:목록<글자>
+1-2 입력 writable 종류:목록<판정>
+1-3 입력 key 종류:글자
+1-4 입력 writing 종류:판정
+1-5 출력 결과<선택<정수>,글자>
+1-6 변수 index 종류:정수 값:0
+1-7 반복 방식:각각 이름:candidate 모음:keys
+1-7-1 바꾸기 대상:index 값:index+1
+1-7-2 조건 값:candidate=key
+1-7-2-1 참일때
+1-7-2-1-1 조건 값:writing 그리고 목록.조회(writable,index)!=있음(참)
+1-7-2-1-1-1 참일때
+1-7-2-1-1-1-1 반환 실패("E_IMMUTABLE")
+1-7-2-1-1-2 거짓일때
+1-7-2-1-1-2-1 반환 성공(있음(index))
+1-7-2-2 거짓일때
+1-8 반환 성공(없음)
+
+2 함수 배치 모듈:지역계약 범위:공개
+2-1 입력 active 종류:정수
+2-2 입력 nextSlot 종류:정수
+2-3 입력 nextFlow 종류:정수
+2-4 입력 width 종류:정수
+2-5 입력 limit 종류:정수
+2-6 출력 결과<목록<정수>,글자>
+2-7 조건 값:active>=limit 또는 nextSlot>=limit
+2-7-1 참일때
+2-7-1-1 반환 실패("locals")
+2-7-2 거짓일때
+2-8 조건 값:nextFlow+width>limit
+2-8-1 참일때
+2-8-1-1 반환 실패("flow")
+2-8-2 거짓일때
+2-9 반환 성공([nextSlot,nextFlow,nextSlot+1,nextFlow+width])
+
+3 함수 호환 모듈:지역계약 범위:공개
+3-1 입력 same 종류:판정
+3-2 입력 expected 종류:글자
+3-3 입력 actual 종류:글자
+3-4 출력 판정
+3-5 반환 same 또는 (expected="rational" 그리고 actual="integer") 또는 (expected="logic" 그리고 actual="boolean")

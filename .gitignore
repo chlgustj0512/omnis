@@ -8,6 +8,7 @@
 !/.github/workflows/windows.yml
 !/.gitignore
 !/README.md
+!/LICENSE
 !/HISTORY.md
 !/BUILD.md
 !/build*.ps1

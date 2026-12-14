@@ -13,6 +13,7 @@
 !/BUILD.md
 !/build*.ps1
 !/첫걸음.cmd
+!/refactor.ps1
 !/src/
 !/tests/
 !/examples/

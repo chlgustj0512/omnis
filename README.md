@@ -39,6 +39,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [이체 실습](examples/data/이체.omni)과 [거래 처리](docs/implementation/TRANSACTIONS.md) | 출금·입금·알림 등록을 함께 확정합니다. 중간에 실패하거나 확정 전에 취소하면 전부 되돌립니다. 한 실행 안에서 동작합니다. |
 | [이체 저장과 복구](docs/implementation/STORAGE.md) | Windows용 별도 저장 도구가 이체 결과와 요청을 한 파일에 함께 저장합니다. 다시 열어 같은 거래번호로 재시도할 수 있습니다. |
 | [작업과 기다림](examples/tasks/저녁준비.omni), [게임 입력](examples/tasks/게임입력전달.omni), [덧셈 회로](examples/circuits/한자리덧셈.omni) | 소프트웨어로 예제를 실행합니다. 일부 프로그램은 기계어와 회로로 변환해 시험했습니다. 실물 칩 검증은 남아 있습니다. |
+| [여러 곳을 함께 고치기](docs/implementation/REFACTOR.md) | 계산식 분리, 입력 묶기, 패키지 간 모듈 이동을 한 요청으로 묶습니다. 매 단계에서 지정한 예시를 원본과 대조하고 새 폴더에 사본을 남깁니다. |
 | [편집 실습](examples/review/자리요금.omni) | 원본을 보존하고 허용 위치와 예시를 검사해 사본을 만듭니다. 사용자의 의도와 일치하는지는 별도로 평가합니다. |
 
 PowerShell 7.5 이상이면 [주문 예제 CSV](src/tools/주문금액.csv)를 정산할 수 있습니다. 다음 명령은 확정 주문 다섯 건의 합계 `13/10`과 상품별 결과를 새 파일에 저장합니다. 기존 파일은 덮어쓰지 않습니다.

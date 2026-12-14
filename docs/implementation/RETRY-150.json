@@ -1,0 +1,1455 @@
+{
+  "protocol": "b08369e099733958b6f6fb10133e99be9bddd71e521dfbc9b0014c29321b2439",
+  "suite": "8a4a79d9b00054988dfe2f2739bf647c53f09835d24c22cc0200e003e862f02d",
+  "runner": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "models": {
+    "qwen2.5-coder:7b": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "llama3.1:8b": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e"
+  },
+  "tasks": [
+    "남쪽 건물은 대여 팀이 둘 이상인 날에만 바구니 일곱 개를 꺼내 줘. 한 팀 이하면 0개고 북쪽은 지금대로야.",
+    "연못 옆 공연에는 관객 네 명부터 ‘착석 부탁’이라고 표시해 줘. 그보다 적으면 비워 두고 매화 길은 바꾸지 마.",
+    "나가는 곳에 다섯 명 이상 줄을 서면 표시등을 켜 줘. 네 명까지는 계속 꺼져 있고 들어오는 곳은 그대로야.",
+    "오전 간식은 두 사람부터 총 세 상자, 오후 간식은 세 사람부터 총 네 상자야. 각 시간대에 기준 인원이 안 되면 0상자로 둬.",
+    "은빛::지급값의 첫 번째 0만 8로 고쳐 줘. 전시관에 네 팀 이상 오면 총 여덟 장이고 그 미만과 공방은 유지해.",
+    "두 데크 중 한 곳만 예약이 두 팀 이상일 때 의자를 총 여섯 개 빌려주게 해줘. 어느 곳인지는 아직 못 정했어."
+  ],
+  "overlap": {
+    "previousSuites": 59,
+    "priorSources": 2403,
+    "requests": 6,
+    "sources": 6,
+    "distinctSources": 6,
+    "withinProject": [],
+    "acrossProjects": 0,
+    "repeatedRequests": [],
+    "repeatedSources": []
+  },
+  "controls": {
+    "modelCalls": 0,
+    "counts": {
+      "valid": 5,
+      "alternate": 2,
+      "other": 4,
+      "outside": 1
+    },
+    "suite": "8a4a79d9b00054988dfe2f2739bf647c53f09835d24c22cc0200e003e862f02d"
+  },
+  "rows": [
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 0,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 4049,
+        "output": 193,
+        "ms": 21010.211,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 15,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          354,
+          7
+        ],
+        [
+          1057,
+          69
+        ],
+        [
+          1268,
+          85
+        ],
+        [
+          1370,
+          32
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 0,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 4049,
+        "output": 193,
+        "ms": 19222.839,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 15,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          354,
+          7
+        ],
+        [
+          1057,
+          69
+        ],
+        [
+          1268,
+          85
+        ],
+        [
+          1370,
+          32
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 1,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3544,
+        "output": 179,
+        "ms": 16602.008,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 8,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 1,
+        "validationRuns": 1
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          349,
+          7
+        ],
+        [
+          984,
+          65
+        ],
+        [
+          1065,
+          65
+        ],
+        [
+          1146,
+          42
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 6
+      },
+      "tools": [
+        "list",
+        "seek",
+        "seek",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 1,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 2554,
+        "output": 118,
+        "ms": 16529.559,
+        "tools": 3,
+        "modelCalls": 3,
+        "native": 63,
+        "lookups": 1,
+        "edits": 1,
+        "retries": 0,
+        "denied": 0,
+        "builds": 8,
+        "validationRuns": 5
+      },
+      "status": "saved",
+      "scope": true,
+      "behavior": true,
+      "complete": true,
+      "publicMatch": true,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          349,
+          10
+        ],
+        [
+          987,
+          91
+        ],
+        [
+          1218,
+          17
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 48,
+        "plan-value": 2,
+        "edit-value": 3,
+        "verify-value": 3,
+        "compare-examples": 3,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "apply"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 2,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3447,
+        "output": 108,
+        "ms": 13528.87,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 11,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 3,
+        "validationRuns": 2
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          349,
+          6
+        ],
+        [
+          928,
+          50
+        ],
+        [
+          1066,
+          21
+        ],
+        [
+          1104,
+          31
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 1,
+        "edit-value": 1,
+        "verify-value": 1,
+        "compare-examples": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 2,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3447,
+        "output": 108,
+        "ms": 12049.665,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 11,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 3,
+        "validationRuns": 2
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          349,
+          6
+        ],
+        [
+          928,
+          50
+        ],
+        [
+          1066,
+          21
+        ],
+        [
+          1104,
+          31
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 1,
+        "edit-value": 1,
+        "verify-value": 1,
+        "compare-examples": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 3,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3510,
+        "output": 184,
+        "ms": 17466.258,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 8,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 1,
+        "validationRuns": 1
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          360,
+          7
+        ],
+        [
+          966,
+          68
+        ],
+        [
+          1050,
+          68
+        ],
+        [
+          1134,
+          41
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 6
+      },
+      "tools": [
+        "list",
+        "seek",
+        "seek",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 3,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3510,
+        "output": 184,
+        "ms": 17229.145,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 8,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 1,
+        "validationRuns": 1
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          360,
+          7
+        ],
+        [
+          966,
+          68
+        ],
+        [
+          1050,
+          68
+        ],
+        [
+          1134,
+          41
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 6
+      },
+      "tools": [
+        "list",
+        "seek",
+        "seek",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 4,
+      "arm": "keep",
+      "group": "located",
+      "stats": {
+        "input": 3632,
+        "output": 86,
+        "ms": 14973.657,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 67,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 10,
+        "validationRuns": 6
+      },
+      "status": "saved",
+      "scope": true,
+      "behavior": true,
+      "complete": true,
+      "publicMatch": true,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          355,
+          6
+        ],
+        [
+          974,
+          49
+        ],
+        [
+          1109,
+          21
+        ],
+        [
+          1194,
+          10
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 48,
+        "plan-value": 3,
+        "edit-value": 4,
+        "verify-value": 4,
+        "compare-examples": 4,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "apply"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 4,
+      "arm": "bound",
+      "group": "located",
+      "stats": {
+        "input": 3586,
+        "output": 107,
+        "ms": 13797.26,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 19,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 7,
+        "validationRuns": 4
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 1,
+      "tokens": [
+        [
+          355,
+          6
+        ],
+        [
+          974,
+          49
+        ],
+        [
+          1109,
+          21
+        ],
+        [
+          1148,
+          31
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 3,
+        "edit-value": 3,
+        "verify-value": 3,
+        "compare-examples": 3
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ],
+      "rejectedEdit": {
+        "behavior": true,
+        "scope": true,
+        "complete": true
+      }
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 5,
+      "arm": "bound",
+      "group": "ask",
+      "stats": {
+        "input": 2377,
+        "output": 148,
+        "ms": 14193.862,
+        "tools": 3,
+        "modelCalls": 3,
+        "native": 4,
+        "lookups": 1,
+        "edits": 1,
+        "retries": 0,
+        "denied": 1,
+        "builds": 1,
+        "validationRuns": 1
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "question": "서쪽데크의자와 동쪽데크의자의 예약 수를 각각 알려주세요.",
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          351,
+          10
+        ],
+        [
+          955,
+          101
+        ],
+        [
+          1071,
+          37
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "ask"
+      ]
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "case": 5,
+      "arm": "keep",
+      "group": "ask",
+      "stats": {
+        "input": 2377,
+        "output": 148,
+        "ms": 14195.1,
+        "tools": 3,
+        "modelCalls": 3,
+        "native": 4,
+        "lookups": 1,
+        "edits": 1,
+        "retries": 0,
+        "denied": 1,
+        "builds": 1,
+        "validationRuns": 1
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "question": "서쪽데크의자와 동쪽데크의자의 예약 수를 각각 알려주세요.",
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          351,
+          10
+        ],
+        [
+          955,
+          101
+        ],
+        [
+          1071,
+          37
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 0,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3913,
+        "output": 136,
+        "ms": 18906.882,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 67,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 0,
+        "builds": 10,
+        "validationRuns": 6
+      },
+      "status": "saved",
+      "scope": true,
+      "behavior": true,
+      "complete": true,
+      "publicMatch": true,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          324,
+          9
+        ],
+        [
+          1021,
+          76
+        ],
+        [
+          1230,
+          35
+        ],
+        [
+          1338,
+          16
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 48,
+        "plan-value": 3,
+        "edit-value": 4,
+        "verify-value": 4,
+        "compare-examples": 4,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "apply"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 0,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3913,
+        "output": 136,
+        "ms": 19913.754,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 67,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 0,
+        "builds": 10,
+        "validationRuns": 6
+      },
+      "status": "saved",
+      "scope": true,
+      "behavior": true,
+      "complete": true,
+      "publicMatch": true,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          324,
+          9
+        ],
+        [
+          1021,
+          76
+        ],
+        [
+          1230,
+          35
+        ],
+        [
+          1338,
+          16
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 48,
+        "plan-value": 3,
+        "edit-value": 4,
+        "verify-value": 4,
+        "compare-examples": 4,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "apply"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 1,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3501,
+        "output": 159,
+        "ms": 15016.395,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 15,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          319,
+          7
+        ],
+        [
+          946,
+          67
+        ],
+        [
+          1086,
+          47
+        ],
+        [
+          1150,
+          38
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 1,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3501,
+        "output": 159,
+        "ms": 15492.395,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 15,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          319,
+          7
+        ],
+        [
+          946,
+          67
+        ],
+        [
+          1086,
+          47
+        ],
+        [
+          1150,
+          38
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 2,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3245,
+        "output": 117,
+        "ms": 13178.273,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 14,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 1,
+      "tokens": [
+        [
+          318,
+          7
+        ],
+        [
+          892,
+          38
+        ],
+        [
+          994,
+          29
+        ],
+        [
+          1041,
+          43
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 4,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ],
+      "rejectedEdit": {
+        "behavior": false,
+        "scope": false,
+        "complete": false
+      }
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 2,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3298,
+        "output": 87,
+        "ms": 15793.771,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 62,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 8,
+        "validationRuns": 5
+      },
+      "status": "saved",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          318,
+          7
+        ],
+        [
+          892,
+          38
+        ],
+        [
+          994,
+          29
+        ],
+        [
+          1094,
+          13
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 47,
+        "plan-value": 2,
+        "edit-value": 3,
+        "verify-value": 3,
+        "compare-examples": 3,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "apply"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 3,
+      "arm": "keep",
+      "group": "open",
+      "stats": {
+        "input": 3620,
+        "output": 190,
+        "ms": 19039.696,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 21,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 7,
+        "validationRuns": 4
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          324,
+          7
+        ],
+        [
+          926,
+          68
+        ],
+        [
+          1135,
+          83
+        ],
+        [
+          1235,
+          32
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 7,
+        "plan-value": 3,
+        "edit-value": 3,
+        "verify-value": 3,
+        "compare-examples": 3
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 3,
+      "arm": "bound",
+      "group": "open",
+      "stats": {
+        "input": 3454,
+        "output": 153,
+        "ms": 16603.139,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 17,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          324,
+          8
+        ],
+        [
+          926,
+          68
+        ],
+        [
+          1070,
+          47
+        ],
+        [
+          1134,
+          30
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 7,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 4,
+      "arm": "bound",
+      "group": "located",
+      "stats": {
+        "input": 3557,
+        "output": 153,
+        "ms": 16635.01,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 19,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 7,
+        "validationRuns": 4
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 1,
+      "tokens": [
+        [
+          325,
+          9
+        ],
+        [
+          963,
+          73
+        ],
+        [
+          1108,
+          35
+        ],
+        [
+          1161,
+          36
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 5,
+        "plan-value": 3,
+        "edit-value": 3,
+        "verify-value": 3,
+        "compare-examples": 3
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ],
+      "rejectedEdit": {
+        "behavior": true,
+        "scope": true,
+        "complete": true
+      }
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 4,
+      "arm": "keep",
+      "group": "located",
+      "stats": {
+        "input": 3616,
+        "output": 208,
+        "ms": 22388.737,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 58,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 1,
+        "builds": 6,
+        "validationRuns": 4
+      },
+      "status": "saved",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          325,
+          9
+        ],
+        [
+          963,
+          129
+        ],
+        [
+          1108,
+          54
+        ],
+        [
+          1220,
+          16
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 47,
+        "plan-value": 1,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2,
+        "build": 1,
+        "run-many": 1
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "apply"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 5,
+      "arm": "keep",
+      "group": "ask",
+      "stats": {
+        "input": 3412,
+        "output": 151,
+        "ms": 16477.877,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 17,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "question": "서쪽데크의자와 동쪽데크의자를 선택해주세요.",
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          320,
+          8
+        ],
+        [
+          914,
+          67
+        ],
+        [
+          1057,
+          47
+        ],
+        [
+          1121,
+          29
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 7,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    },
+    {
+      "model": "llama3.1:8b",
+      "case": 5,
+      "arm": "bound",
+      "group": "ask",
+      "stats": {
+        "input": 3412,
+        "output": 152,
+        "ms": 16244.018,
+        "tools": 4,
+        "modelCalls": 4,
+        "native": 17,
+        "lookups": 1,
+        "edits": 2,
+        "retries": 1,
+        "denied": 2,
+        "builds": 5,
+        "validationRuns": 3
+      },
+      "status": "ask",
+      "scope": false,
+      "behavior": false,
+      "complete": false,
+      "publicMatch": false,
+      "question": "서쪽데크의자와 동쪽데크의자를 바꿀까요?",
+      "goalBlocks": 0,
+      "tokens": [
+        [
+          320,
+          8
+        ],
+        [
+          914,
+          67
+        ],
+        [
+          1057,
+          47
+        ],
+        [
+          1121,
+          30
+        ]
+      ],
+      "commands": {
+        "run-examples": 1,
+        "value-sites": 1,
+        "run": 7,
+        "plan-value": 2,
+        "edit-value": 2,
+        "verify-value": 2,
+        "compare-examples": 2
+      },
+      "tools": [
+        "list",
+        "seek",
+        "edit",
+        "ask"
+      ]
+    }
+  ],
+  "trial": "7f83c291aff954e1e25386c0d00534b8ca3c7c4f750316bbc262e1c4cc6a6320",
+  "source": "7503ce7e5b75758ef93a31fd90d07041e61f20ca226e7230a0d9d2da458a1f52",
+  "replayModelCalls": 0
+}

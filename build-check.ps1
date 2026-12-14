@@ -1,0 +1,35 @@
+#Requires -Version 7.5
+[CmdletBinding()]
+param(
+    [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'),
+    [string]$Destination=(Join-Path $PSScriptRoot 'build/first')
+)
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false
+$zig=(Get-Item -LiteralPath $ZigPath).FullName
+$dest=[IO.Path]::GetFullPath($Destination,$PWD.Path)
+if (Test-Path -LiteralPath $dest) { throw 'E_DESTINATION 새 빌드 폴더 이름을 지정하세요.' }
+if ((Get-FileHash -LiteralPath $zig).Hash -cne 'F54B14F02A4D7D8AC62A94A0663486EB166BBA3745D85B466238C1B93E723D46') {
+    throw 'E_ZIG Windows x64용 Zig 0.17.0 실행 파일 지문이 다릅니다.'
+}
+$version=& $zig version
+if ($LASTEXITCODE -or $version -cne '0.17.0') { throw 'E_ZIG_VERSION' }
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    python -B -X utf8 -c 'import sys; assert sys.version_info >= (3,11); print(sys.version)'
+    if ($LASTEXITCODE) { throw 'E_PYTHON Python 3.11 이상이 필요합니다.' }
+    & ./build-trace.ps1 -Destination $dest -ZigPath $zig
+    $meta=Get-Content -Raw -LiteralPath (Join-Path $dest 'rebuild.json') | ConvertFrom-Json
+    $stages=foreach ($file in 'first/omnis.exe','second/omnis.exe','omnis.exe') {
+        (Get-FileHash -LiteralPath (Join-Path $dest $file)).Hash
+    }
+    if ($meta.compiler.Count -ne 2 -or $meta.compiler[0] -ne $stages[0] -or $meta.compiler[1] -ne $stages[1] -or
+        $stages[0] -cne $stages[1] -or $stages[0] -cne $stages[2]) { throw 'E_GENERATION' }
+    $runner=Join-Path $dest 'omnis.exe'
+    Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
+    python -B -X utf8 -u tests/check_checkout.py $runner
+    if ($LASTEXITCODE) { throw 'E_CHECKOUT' }
+    python -B -X utf8 -u tests/check_settlement.py $runner
+    if ($LASTEXITCODE) { throw 'E_SETTLEMENT' }
+    Write-Output '기본 검사와 정산 파일 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+} finally { Pop-Location }

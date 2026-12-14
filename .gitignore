@@ -1,8 +1,14 @@
 # Only publish the project tree. Local notes and raw conversations stay outside Git.
 /*
 !/.gitattributes
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/windows.yml
 !/.gitignore
 !/README.md
+!/HISTORY.md
 !/BUILD.md
 !/build*.ps1
 !/첫걸음.cmd

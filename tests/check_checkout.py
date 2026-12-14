@@ -7,6 +7,8 @@ import sys
 
 import check_first_run
 import check_bound
+import check_explicit
+import check_retry_costs
 import check_guard_demo
 import check_relations
 import check_aggregate
@@ -68,11 +70,15 @@ def test(exe):
     print(f"한영 대조 · 유지 조건 {native['cases']}개, 함수 실행 {native['runs']}회")
     bound=check_bound.check(exe)
     print(f"직접 수정 대조 · 거절 {bound['rejected']}건, 허용 {bound['accepted']}건")
+    explicit=check_explicit.check(exe)
+    print(f"명시적 변경과 유지 · 동작 대조 {explicit['behaviorChecks']}건, 거절 확인 {len(explicit['refused'])}건")
     demo=check_guard_demo.check(exe)
     print(f"요금 실습 · 대화 {demo['demoSessions']}건, 사본과 빌드의 실행값 {demo['observations']}건")
     for folder in ("aim-0.23","where-0.23","guard-0.23"):
         info=check_guard_public.check() if folder=="guard-0.23" else verify_shared.audit(ROOT/"output"/folder)
         print(f"{folder} · 대화 {info['sessions']}건과 모델 호출 {info['modelCalls']}건 집계 일치")
+    retry=check_retry_costs.audit()
+    print(f"150차 기록 검산 · {retry['sessions']}개 대화의 모델 호출 {retry['modelCalls']}건, 새 호출 없음")
     print("저장소 검사 통과")
 
 if __name__=="__main__":

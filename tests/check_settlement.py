@@ -1,0 +1,73 @@
+"""Rebuild the existing Omnis reader and verify its usable output on real files."""
+import json
+from fractions import Fraction
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT/"src/tools/정산.ps1"
+EXAMPLE = TOOL.with_name("주문금액.csv")
+
+
+def check(exe):
+    if not __debug__: raise ValueError("Assertions required")
+    initial = EXAMPLE.read_bytes()
+    with TemporaryDirectory(prefix="정산 파일 ") as tmp:
+        work = Path(tmp)
+        dest = work/"결과 1.json"
+        def invoke(*args, error=None):
+            p = subprocess.run(["pwsh","-NoProfile","-NonInteractive","-File",TOOL,"-Exe",exe,*args],
+                               capture_output=True,cwd=work,timeout=90)
+            out,err = p.stdout.decode(),p.stderr.decode()
+            if error:
+                assert p.returncode and error in err and not out,(p.returncode,out,err)
+            else:
+                assert not p.returncode and not err,(p.returncode,out,err)
+            return out
+        def receipt(path):
+            doc=json.loads(path.read_bytes())
+            assert doc["phase"]=="finish" and doc["root"]["tag"]=="ok"
+            return doc["root"]["payload"]["fields"]
+        assert "13/10" in invoke("-결과",dest.name)
+        summary=receipt(dest)
+        assert summary["읽은행"]["value"]=="6" and summary["선택행"]["value"]=="5"
+        grouped={r["fields"]["이름"]["value"]:Fraction(r["fields"]["합계"]["value"])
+                 for r in summary["항목들"]["list"]}
+        assert grouped=={"차":Fraction(3,10),"우유":1,"물":0}
+        assert sum(grouped.values())==Fraction(summary["총합"]["payload"]["value"])==Fraction(13,10)
+        saved=dest.read_bytes()
+        invoke("-Output",dest,error="E_OUTPUT_EXISTS")
+        assert saved==dest.read_bytes()
+        assert "총합   1/2" in invoke("-Column","상태","-Value","보류")
+
+        source=work/"다른 자료.tsv"
+        text='재료\t가격\t개수\t상태\n"큰\n잔"\t1/3\t3\t확정\n접시\t-1\t1\t확정\n컵\t1/0\t1\t반품\n'
+        source.write_bytes(text.encode())
+        opts=["-File",source.name,"-Amount","가격","-Quantity","개수","-Group","재료","-Column","상태"]
+        for match,tag in [("확정","some"),("예약","none")]:
+            result=work/(match+".json")
+            invoke(*opts,"-Value",match,"-Output",result.name)
+            total=receipt(result)["총합"]
+            assert total["tag"]==tag
+            if tag=="some": assert total["payload"]["value"]=="0"
+        errors=work/"실패.json"
+        invoke(*opts,"-Value","반품","-Output",errors,error="E_ZERO_DIVIDE")
+        assert not errors.exists() and source.read_bytes()==text.encode()
+        for i,(suffix,bad,code) in enumerate([
+                ("csv","a,b\n1,2\n3,4,5","E_ROWS_WIDTH"),
+                ("csv","a,b\n1,2\nx,3","E_NUM_SYNTAX"),
+                ("csv","a,b\n,1","E_NUM_EMPTY"),
+                ("csv","a,a\n1,2","E_QUERY_HEADER"),
+                ("xlsx","a\n1","E_INPUT_FORMAT")]):
+            f=work/(str(i)+"."+suffix)
+            f.write_bytes(bad.encode())
+            invoke("-파일",f,"-숫자열","a","-결과",errors,error=code)
+            assert not errors.exists() and f.read_bytes()==bad.encode()
+        assert saved==dest.read_bytes() and initial==EXAMPLE.read_bytes()
+    print("파일 정산 통과 · 확정 13/10, 보류 1/2, 0과 없음 구별, 실패 시 결과 미작성 및 원본 보존")
+
+
+if __name__=="__main__":
+    check(Path(sys.argv[1]).resolve(strict=True))

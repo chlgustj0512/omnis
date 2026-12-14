@@ -1,0 +1,179 @@
+{
+  "receipts": "0c2956c9840ac295c84f2ef04f299450e94ebae1a2628f57a9f34c68fab60893",
+  "currency": null,
+  "groups": {
+    "open-keep": {
+      "requests": 4,
+      "runs": 8,
+      "complete": 2,
+      "asked": 5,
+      "wrongCopies": 1,
+      "total": {
+        "input": 27892,
+        "output": 1175,
+        "tools": 31,
+        "ms": 138061.401,
+        "lookups": 8,
+        "denied": 9,
+        "retries": 7,
+        "builds": 47,
+        "modelCalls": 31,
+        "native": 262,
+        "validationRuns": 29,
+        "edits": 15
+      },
+      "perSuccess": {
+        "input": 13946.0,
+        "output": 587.5,
+        "tools": 15.5,
+        "ms": 69030.7005,
+        "lookups": 4.0,
+        "denied": 4.5,
+        "retries": 3.5,
+        "builds": 23.5,
+        "modelCalls": 15.5,
+        "native": 131.0,
+        "validationRuns": 14.5,
+        "edits": 7.5
+      }
+    },
+    "open-bound": {
+      "requests": 4,
+      "runs": 8,
+      "complete": 1,
+      "asked": 7,
+      "wrongCopies": 0,
+      "total": {
+        "input": 28663,
+        "output": 1229,
+        "tools": 32,
+        "ms": 129521.459,
+        "lookups": 8,
+        "denied": 13,
+        "retries": 8,
+        "builds": 35,
+        "modelCalls": 32,
+        "native": 155,
+        "validationRuns": 22,
+        "edits": 16
+      },
+      "perSuccess": {
+        "input": 28663.0,
+        "output": 1229.0,
+        "tools": 32.0,
+        "ms": 129521.459,
+        "lookups": 8.0,
+        "denied": 13.0,
+        "retries": 8.0,
+        "builds": 35.0,
+        "modelCalls": 32.0,
+        "native": 155.0,
+        "validationRuns": 22.0,
+        "edits": 16.0
+      }
+    },
+    "located-keep": {
+      "requests": 1,
+      "runs": 2,
+      "complete": 1,
+      "asked": 0,
+      "wrongCopies": 1,
+      "total": {
+        "input": 7248,
+        "output": 294,
+        "tools": 8,
+        "ms": 37362.394,
+        "lookups": 2,
+        "denied": 2,
+        "retries": 2,
+        "builds": 16,
+        "modelCalls": 8,
+        "native": 125,
+        "validationRuns": 10,
+        "edits": 4
+      },
+      "perSuccess": {
+        "input": 7248.0,
+        "output": 294.0,
+        "tools": 8.0,
+        "ms": 37362.394,
+        "lookups": 2.0,
+        "denied": 2.0,
+        "retries": 2.0,
+        "builds": 16.0,
+        "modelCalls": 8.0,
+        "native": 125.0,
+        "validationRuns": 10.0,
+        "edits": 4.0
+      }
+    },
+    "located-bound": {
+      "requests": 1,
+      "runs": 2,
+      "complete": 0,
+      "asked": 2,
+      "wrongCopies": 0,
+      "total": {
+        "input": 7143,
+        "output": 260,
+        "tools": 8,
+        "ms": 30432.27,
+        "lookups": 2,
+        "denied": 4,
+        "retries": 2,
+        "builds": 14,
+        "modelCalls": 8,
+        "native": 38,
+        "validationRuns": 8,
+        "edits": 4
+      },
+      "perSuccess": null
+    },
+    "ask-keep": {
+      "requests": 1,
+      "runs": 2,
+      "complete": null,
+      "asked": 2,
+      "wrongCopies": 0,
+      "total": {
+        "input": 5789,
+        "output": 299,
+        "tools": 7,
+        "ms": 30672.977,
+        "lookups": 2,
+        "denied": 3,
+        "retries": 1,
+        "builds": 6,
+        "modelCalls": 7,
+        "native": 21,
+        "validationRuns": 4,
+        "edits": 3
+      },
+      "perSuccess": null
+    },
+    "ask-bound": {
+      "requests": 1,
+      "runs": 2,
+      "complete": null,
+      "asked": 2,
+      "wrongCopies": 0,
+      "total": {
+        "input": 5789,
+        "output": 300,
+        "tools": 7,
+        "ms": 30437.88,
+        "lookups": 2,
+        "denied": 3,
+        "retries": 1,
+        "builds": 6,
+        "modelCalls": 7,
+        "native": 21,
+        "validationRuns": 4,
+        "edits": 3
+      },
+      "perSuccess": null
+    }
+  },
+  "sessions": 24,
+  "modelCalls": 93
+}

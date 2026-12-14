@@ -29,6 +29,7 @@ def cli():
     p.add_argument("item", help="분리할 값 이름 또는 반환, 새 묶음 이름, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름 또는 묶음 입력을 받을 내부 함수 이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
+    p.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
@@ -40,6 +41,10 @@ def cli():
     p.add_argument("--show", action="store_true", help="바뀐 선언을 한글 간결형으로 보기")
     p.add_argument("--json", action="store_true")
     a = p.parse_args()
+    if a.siblings and not a.lock:
+        a.lock = a.source.with_suffix(".lock")
+        if not a.lock.is_file() or a.lock.is_symlink():
+            p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
     for step in [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]:
         if len(step) not in {"extract": (4,), "bundle": (3, 4), "move": (3,) if a.lock else ()}.get(step[0], ()):
             p.error("extract 함수 값 새함수 | bundle 함수 묶음 [내부함수] | move 출발별명 도착별명 --lock 잠금")
@@ -54,7 +59,7 @@ def cli():
 
 
 class Project:
-    def __init__(self, a, work):
+    def __init__(self, a, work, prior=None):
         self.a = a
         self.exe = a.exe.absolute()
         self.work = work
@@ -67,6 +72,9 @@ class Project:
         self.libs = {}
         self.imports = {}
         self.lock = None
+        self.consumers = {}
+        self.inventory_bytes = None
+        self.skipped = {}
         self.saved = set()
         self.views = {}
         self.commands = 0
@@ -81,6 +89,15 @@ class Project:
             lock = json.loads((self.base/self.lock).read_bytes())
             self.imports = {r["alias"]: r for r in lock["imports"]}
             wanted = {(r["packageId"], r["revision"]) for r in lock["imports"]}
+            if prior:
+                for app, (name, _) in prior.consumers.items():
+                    self.snapshot(prior.after/app)
+                    self.snapshot(prior.after/name)
+                    links = json.loads((self.base/name).read_bytes())["imports"]
+                    self.consumers[app] = (name, {r["alias"]: r for r in links})
+                    wanted.update((r["packageId"], r["revision"]) for r in links)
+            elif getattr(a, "siblings", False):
+                self.find_consumers(wanted)
             for path in a.library or sorted(a.lock.parent.glob("*.ons")):
                 if not a.library and (not path.is_file() or path.is_symlink() or path.stat().st_size > 8*1024**2):
                     continue
@@ -98,14 +115,86 @@ class Project:
                 require(pair[0] not in self.libs, "E_LIBRARY 중복된 패키지입니다. --library로 구별하세요.")
                 self.snapshot(path, raw)
                 self.libs[pair[0]] = path.name
-            require(self.libs and {k for k, _ in wanted} == self.libs.keys(),
+            # A move can leave the first package unused in the next step.
+            expected = prior.libs.keys() if prior else {k for k, _ in wanted}
+            require(self.libs and expected == self.libs.keys(),
                     "E_LIBRARY 잠금과 일치하는 .ons 파일을 --library로 지정하세요.")
         self.checked = {p.name: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
-        self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()),
+        scan = {k: digest(v) for k, v in self.inventory_bytes.items()} if self.inventory_bytes is not None else None
+        self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
+
+    def inventory(self):
+        # Read only immediate, non-link neighbours. Never open a path supplied by JSON.
+        folder = self.a.lock.parent
+        result = {}
+        for path in sorted(folder.iterdir()):
+            if path.suffix.lower() != ".lock" or path.absolute() == self.a.lock.absolute():
+                continue
+            require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 1024**2,
+                    f"E_SCAN {path.name} 잠금 파일을 확인할 수 없습니다.")
+            result[path.name] = path.read_bytes()
+        return result
+
+    def find_consumers(self, wanted):
+        # Fix the cohort once, before any movement or revision change.
+        self.inventory_bytes = self.inventory()
+        primary = dict(wanted)
+        for name, raw in self.inventory_bytes.items():
+            path = self.a.lock.parent/name
+            try:
+                doc = json.loads(raw)
+                rows = doc["imports"]
+                require(doc["formatVersion"] == 1 and isinstance(rows, list) and rows,
+                        "E_LOCK")
+                for r in rows:
+                    require(set(r) == {"alias", "module", "packageId", "revision"} and
+                            all(isinstance(v, str) and v for v in r.values()) and
+                            len(r["revision"]) == 64 and all(ch in "0123456789abcdef" for ch in r["revision"]),
+                            "E_LOCK")
+                links = {r["alias"]: r for r in rows}
+                pairs = {(r["packageId"], r["revision"]) for r in rows}
+                require(len(links) == len(rows) and len(dict(pairs)) == len(pairs), "E_LOCK")
+            except (KeyError, ValueError, TypeError, RecursionError):
+                raise Refusal(f"E_SCAN {name} 잠금 파일의 형식을 확인하세요.") from None
+            common = {(k, v) for k, v in pairs if k in primary}
+            if not common:
+                self.skipped[name] = "unrelated"
+                continue
+            if common.isdisjoint(primary.items()):
+                self.skipped[name] = "differentRevision"
+                continue
+            combined = wanted | pairs
+            require(len(dict(combined)) == len(combined),
+                    f"E_MIXED {name} 파일이 같은 패키지의 다른 판본도 요구합니다.")
+            app = path.with_suffix(".omni")
+            require(not app.is_symlink() and app.is_file(),
+                    f"E_CONSUMER {name}에 대응하는 {app.name} 원문이 필요합니다.")
+            self.snapshot(path, raw)
+            self.snapshot(app)
+            self.consumers[app.name] = (name, links)
+            wanted.update(pairs)
+
+    def check_consumers(self, directory, phase):
+        results = {}
+        for i, (app, (lock, _)) in enumerate(self.consumers.items()):
+            try:
+                results[app] = self.run_cases(directory, self.work/f"{phase}-{i}.obc", app, lock, [["주함수"]])
+            except Refusal as exc:
+                raise Refusal(f"E_CONSUMER {app} 검사 중단 · {exc}") from None
+        return results
+
+    def relock(self, name, links):
+        args = []
+        for alias, link in links.items():
+            args.extend([self.after/self.libs[link["packageId"]], link["module"], alias])
+        self.run("lock", self.after/name, *args)
+        actual = json.loads((self.after/name).read_bytes())["imports"]
+        invariant({r["alias"]: (r["module"], r["packageId"]) for r in actual} ==
+                  {a: (r["module"], r["packageId"]) for a, r in links.items()})
 
     def snapshot(self, path, raw=None):
         path = path.absolute()
@@ -126,19 +215,23 @@ class Project:
         return proc.stdout
 
     def execute(self, directory, image):
+        return self.run_cases(directory, image, self.app, self.lock, self.a.cases)
+
+    def run_cases(self, directory, image, app, lock, cases):
         args = []
-        if self.lock:
-            args += ["--lock", directory/self.lock]
-            for name in self.libs.values():
-                args += ["--library", directory/name]
-        self.run("build", directory/self.app, image, *args)
+        if lock:
+            args += ["--lock", directory/lock]
+            links = json.loads((directory/lock).read_bytes())["imports"]
+            for uid in dict.fromkeys(r["packageId"] for r in links):
+                args += ["--library", directory/self.libs[uid]]
+        self.run("build", directory/app, image, *args)
         args = []
-        for name, *values in self.a.cases:
+        for name, *values in cases:
             args += ["--case", name]
             for val in values:
                 args += ["--arg", val]
         data = json.loads(self.run("run-many", image, "--expect", digest(image.read_bytes()), *args))
-        invariant([[r["entry"], *r["args"]] for r in data["results"]] == self.a.cases)
+        invariant([[r["entry"], *r["args"]] for r in data["results"]] == cases)
         return data["results"]
 
     def alias(self, name):
@@ -232,37 +325,44 @@ class Project:
         info = move_module(first, second, src["module"])
         self.write(x, first)
         self.write(y, second)
+        for _, links in self.consumers.values():
+            for link in links.values():
+                if (link["packageId"], link["module"]) == (src["packageId"], src["module"]):
+                    link["packageId"] = dst["packageId"]
         src["packageId"] = dst["packageId"]
         return info
 
     def verify(self, previous=None):
         if previous is None:
             before = self.execute(self.base, self.work/"before.obc")
+            baseline = self.check_consumers(self.base, "before")
         else:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
+            baseline = previous["consumers"]
         info = self.move() if self.a.action == "move" else self.edit_function()
         invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
+        locks = {self.lock, *(n for n, _ in self.consumers.values())}
         for path, data in self.snapshots.items():
-            if path.name not in self.saved and path.name != self.lock:
+            if path.name not in self.saved and path.name not in locks:
                 (self.after/path.name).write_bytes(data)
         if self.lock:
-            args = []
-            for alias, link in self.imports.items():
-                args.extend([self.after/self.libs[link["packageId"]], link["module"], alias])
-            self.run("lock", self.after/self.lock, *args)
-            actual = json.loads((self.after/self.lock).read_bytes())["imports"]
-            invariant({r["alias"]: (r["module"], r["packageId"]) for r in actual} ==
-                      {a: (r["module"], r["packageId"]) for a, r in self.imports.items()})
+            self.relock(self.lock, self.imports)
+            for name, links in self.consumers.values():
+                self.relock(name, links)
+        consumers = self.check_consumers(self.after, "after")
+        require(baseline == consumers, "E_BEHAVIOR 함께 사용하는 앱의 결과나 상태가 달라졌습니다.")
         after = self.execute(self.after, self.work/"after.obc")
         require(before == after, "E_BEHAVIOR 실행 결과나 상태가 달라져 사본을 남기지 않습니다.")
         files = {p.name: digest(p.read_bytes()) for p in self.after.iterdir()}
         invariant(files.keys() == self.checked.keys())
-        return dict(operation=self.a.action, basis=self.basis, change=info, results=after, views=self.views,
+        return dict(operation=self.a.action, basis=self.basis, change=info, consumers=consumers, results=after, views=self.views,
                     compilerCalls=self.commands, target=self.a.target, item=self.a.item,
                     before=self.checked, after=files, changed=sorted(k for k in files if files[k] != self.checked[k]))
 
     def freshness(self):
+        if self.inventory_bytes is not None:
+            require(self.inventory() == self.inventory_bytes, "E_STALE 다른 앱의 잠금 목록이나 판본이 바뀌었습니다.")
         require(all(p.read_bytes() == b for p, b in self.snapshots.items()) and
                 all(digest(p.read_bytes()) == h for p, h in self.tools.items()),
                 "E_STALE 검사 도중 원본이나 도구가 달라졌습니다.")
@@ -312,7 +412,7 @@ def main(a):
             if project.lock:
                 nxt.lock = project.after/project.lock
                 nxt.library = [project.after/n for n in project.libs.values()]
-            project = Project(nxt, work)
+            project = Project(nxt, work, project)
             invariant(project.tools == original.tools)
             steps.append(project.verify(steps[-1]))
         if a.then:
@@ -322,9 +422,10 @@ def main(a):
         if a.then:
             final = steps[-1]["after"]
             report = dict(operation="sequence", basis=original.basis, steps=steps,
-                          results=steps[-1]["results"], before=original.checked, after=final,
+                          consumers=steps[-1]["consumers"], results=steps[-1]["results"], before=original.checked, after=final,
                           compilerCalls=sum(step["compilerCalls"] for step in steps),
                           changed=sorted(k for k in final if final[k] != original.checked[k]))
+    report["excludedLocks"] = original.skipped
     report["unchecked"] = ["externalConsumers", "stringReferences", "generatedFiles", "otherInputs"]
     if a.json:
         print(json.dumps(report, ensure_ascii=False))
@@ -337,7 +438,12 @@ def main(a):
         report_step(step)
     print("변경 파일  " + ", ".join(report["changed"]))
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
-    print("확인 범위 밖  다른 앱, 문자열 참조, 생성 파일, 시험하지 않은 입력")
+    for app in report["consumers"]:
+        print(f"함께 검사한 앱  {app} · 주함수 결과와 상태 일치")
+    for name, reason in report["excludedLocks"].items():
+        if reason == "differentRevision":
+            print(f"다른 판본 유지  {name} · 사본에 포함하지 않음")
+    print("확인 범위 밖  나머지 앱, 문자열 참조, 생성 파일, 시험하지 않은 입력")
     print("원본·요청 지문  " + report["basis"])
     print(f"새 사본  {a.out}" if a.out else "저장하려면 --out 뒤에 새 폴더 이름을 지정하세요.")
 

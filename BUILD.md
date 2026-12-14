@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -189,6 +189,12 @@ $p = '.\examples\refactor\가게'
 ```
 
 기존 앱은 그대로이고 두 패키지와 잠금 파일이 바뀐다. 주함수 결과는 각 단계에서 `[24, 6, 6]`이다. [적용 범위와 중단 조건](docs/implementation/REFACTOR.md) · [구조 변경 시험](tests/check_refactor.py)
+
+다른 앱도 같은 패키지를 쓴다면 다음처럼 `--siblings`를 붙인다. 같은 이름의 잠금 파일을 자동으로 찾는다. [여러 앱 실습과 제외 기준](docs/implementation/REFACTOR.md#9-3-1-5--여러-앱의-연결을-함께-검사하기)을 참고한다.
+
+```powershell
+.\refactor.ps1 examples/refactor/가게/가게.omni move 가격 별도 --siblings --show
+```
 
 ### 3-9. 글자로 보관하던 나이를 정수로 옮기기
 

@@ -45,5 +45,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_MIGRATION_TEST' }
     python -B -X utf8 -u tests/check_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_REFACTOR_TEST' }
-    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+    python -B -X utf8 -u tests/check_consumers.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
+    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
 } finally { Pop-Location }

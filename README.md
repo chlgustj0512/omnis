@@ -2,6 +2,30 @@
 
 **[GitHub에서 받은 소스로 실행하기](BUILD.md)** · Windows x64 · PowerShell 7.3 이상 · Zig 0.17.0
 
+옴니스는 한글과 영어를 섞어 쓰는 프로그래밍 언어입니다. 다음은 [실제로 실행하는 첫 예제](examples/01-혼용-더하기.omni)입니다. 2와 3을 더해 5를 돌려줍니다.
+
+```text
+1 function 이름:"더하기"
+1-1 input 이름:a type:정수
+1-2 입력 name:b 종류:integer
+1-3 output 종류:정수
+1-4 return 값:(a + b)
+
+2 함수 name:"주함수"
+2-1 출력 type:integer
+2-2 반환 value:더하기(a:2, b:3)
+```
+
+[기본 예제 실행](첫걸음.cmd) · [두 작업과 기다림](examples/tasks/저녁준비.omni) · [게임 입력의 상태 구별](examples/tasks/게임입력전달.omni) · [한 자리 덧셈 회로](examples/circuits/한자리덧셈.omni)
+
+**기능 이름과 입력 조건으로 고치기 · 2-3-1-148**
+
+[이번 실험에서 확인한 점](docs/implementation/AI-EDIT-148.md) · [비용표](output/where-0.23/비용표.md) · [요청별 비교 HTML](output/where-0.23/OMNIS_조건선택.html) · [옴니스 조건 함수](src/stdlib/filters/조건선택.omni) · [검증표](output/where-0.23/verification.json)
+
+🔴T3 [AI 생성] 위치를 알려 주지 않은 합성 요청 8개를 각각 두 번 실행했습니다. 예시 번호를 입력한 방식은 0/16회, 기능과 조건을 입력한 방식은 3/16회 완료했습니다. 후자의 완료당 비용은 실패까지 포함해 입력 14,950.67토큰, 출력 846.33토큰, 도구 호출 18.67회, 시간 89.75초입니다. 사용자에게 확인해야 할 때 임의 저장한 사례가 있어 기본 편집 방식은 유지했습니다.
+
+비교 화면은 저장소를 내려받은 뒤 HTML 파일을 열면 됩니다. [개발 계획](docs/implementation/AI-EDIT-REVIEW.md)에서 다음 검사와 채택 조건을 확인할 수 있습니다.
+
 아래는 누적 개발 기록입니다. GitHub에는 소스와 선별한 검증 자료가 포함됩니다. 과거 실행 파일과 원시 실험 자료를 가리키는 링크는 로컬 보관본에서 열립니다.
 
 **원하는 결과를 알려 주면 고칠 곳을 찾을까? · 2-3-1-147**

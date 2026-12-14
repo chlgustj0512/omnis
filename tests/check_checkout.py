@@ -1,0 +1,59 @@
+"""Exercise a clean Windows checkout without model calls or private trial data."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import argparse
+import subprocess
+import sys
+
+import check_first_run
+import smoke_where
+import verify_shared
+
+ROOT=Path(__file__).resolve().parents[1]
+PROGRAMS=[
+    ("01-혼용-더하기","5",()),
+    ("02-정확한-계산","참",()),
+    ("03-함수와-분기","10",()),
+    ("04-큰-정수",str(2**100),()),
+    ("values/연락처","등록된 연락처 없음",()),
+    ("collections/점수판","60",()),
+    ("records/선수","[30, 35]",("득점전후",)),
+    ("tasks/저녁준비","성공(성공(13))",()),
+    ("tasks/한칸전달","성공(7)",()),
+    ("tasks/게임입력전달","성공(입력표본(위치: 좌표(가로: -12, 세로: 34), 누름: 모름, 압력: 없음))",()),
+    ("circuits/한자리덧셈","0b10",()),
+    ("rv64/연속득점","140",()),
+]
+
+def examples(exe):
+    def run(*args):
+        res=subprocess.run([exe,*args],capture_output=True,timeout=60)
+        if res.returncode or res.stderr:raise RuntimeError((args,res.returncode,res.stderr.decode("utf8")))
+        return res.stdout.decode("utf8").replace("\r\n","\n").removesuffix("\n")
+    with TemporaryDirectory(prefix="옴니스 예제 ") as tmp:
+        for name,expected,entry in PROGRAMS:
+            source=ROOT/"examples"/(name+".omni")
+            image=Path(tmp)/(source.stem+".obc")
+            actual=run("run",source,*entry)
+            run("build",source,image)
+            compiled=run("run",image,*entry)
+            assert actual==compiled==expected,(name,expected,actual,compiled)
+    return len(PROGRAMS)
+
+def test(exe):
+    if not __debug__:raise ValueError("Assertions required")
+    count=examples(exe)
+    print(f"직접 실행과 빌드 후 실행 일치 · {count}개 예제")
+    legacy=check_first_run.check(exe)
+    print(f"첫걸음 · 실행기 위치 {legacy['locations']}곳과 누락 안내")
+    edit=smoke_where.check(exe)
+    print(f"조건으로 찾기 · 사본 {edit['copies']}개 일치, 관찰값 {edit['observations']}개 확인")
+    for folder in ("aim-0.23","where-0.23"):
+        info=verify_shared.audit(ROOT/"output"/folder)
+        print(f"{folder} · 대화 {info['sessions']}건과 모델 호출 {info['modelCalls']}건 집계 일치")
+    print("저장소 검사 통과")
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description="새 옴니스 작업 폴더의 실행기와 결과 집계 확인")
+    parser.add_argument("exe",type=Path,nargs="?",default=ROOT/"build/first/omnis.exe")
+    test(parser.parse_args().exe.resolve(strict=True))

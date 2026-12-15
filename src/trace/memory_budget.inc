@@ -1,0 +1,67 @@
+/* Installed in the command front end and the standalone image reader.
+   Private compiler helpers never attach their heaps to the command policy.
+   MEMORY_LIMIT remains the legacy shared limit and an independent bound on
+   channels, individual data structures and verifier internals. */
+typedef struct {
+    size_t build_limit, run_limit, build_peak, run_peak, run_base;
+    unsigned runs;
+    int enabled, split, executing, report;
+} OmMemory;
+#ifdef OMNIS_GENERATOR_EXPORT
+extern OmMemory om_memory;
+#else
+OmMemory om_memory;
+#endif
+static OmMemory *om_policy;
+
+static size_t om_available(size_t reserved) {
+    size_t limit=MEMORY_LIMIT, used=allocated;
+    if(om_policy && om_policy->split) {
+        if(om_policy->executing) {
+            /* The collector never reclaims pre-entry allocations. Idle
+               compiler reservations stay charged to the preparation phase. */
+            if(used<om_policy->run_base) return 0;
+            used-=om_policy->run_base;
+            reserved=0;
+            limit=om_policy->run_limit;
+        } else limit=om_policy->build_limit;
+    }
+    if(used>=limit || reserved>=limit-used) return 0;
+    return limit-used-reserved;
+}
+static void om_memory_sample(void) {
+    if(!om_policy) return;
+    size_t current=allocated;
+    size_t *peak=&om_policy->build_peak;
+    if(om_policy->executing) {
+        if(current<om_policy->run_base) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
+        current-=om_policy->run_base;
+        peak=&om_policy->run_peak;
+    }
+    if(current>*peak) *peak=current;
+}
+static void om_memory_begin(void) {
+    if(!om_policy) return;
+    if(om_policy->executing) om_fail("E_INTERNAL","이전 실행의 메모리 정리가 끝나지 않았습니다.");
+    om_policy->run_base=allocated;
+    om_policy->executing=1;
+    ++om_policy->runs;
+}
+static const char *om_memory_reason(const char *legacy) {
+    if(!om_policy || !om_policy->split) return legacy;
+    return om_policy->executing?"프로그램 실행 메모리 예산을 넘었습니다 (--run-memory).":
+                                "빌드·준비 메모리 예산을 넘었습니다 (--build-memory).";
+}
+#ifndef OMNIS_GENERATOR_EXPORT
+/* In a batch, result copies outlive the case. Account for them before
+   accepting another case, including when this was the last case. */
+static void om_memory_finish_case(void) {
+    if(!om_policy) return;
+    om_policy->executing=0;
+    om_policy->run_base=0;
+    if(om_policy->split && (allocated>om_policy->build_limit ||
+       retained_code_bytes+readback_reserved>om_policy->build_limit-allocated))
+        om_fail("E_RESOURCE","검산 결과가 빌드·준비 메모리 예산을 넘었습니다 (--build-memory).");
+    om_memory_sample();
+}
+#endif

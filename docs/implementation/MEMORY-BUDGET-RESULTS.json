@@ -1,0 +1,143 @@
+{
+  "format": "omnis-budget-check/1",
+  "runner": "b96449dc99ef65a3b4caa504c6d37d866fd093d85645e4da4e6107080a7728bc",
+  "baseline": "303c340940082eeb3fc46af4c9a08c4dbbbfdd90c65779b5a60b5617f59d60bc",
+  "sample": "6a754c58694a1b42ccc902fa2e9faa7fe058f11ab7b7e55b216c8ff9e0bc8d41",
+  "source": "bbf3ceadad5a02e0ee7f773fb60713c2371ea252196dad59eace3583b328d432",
+  "sourceBytes": 293887,
+  "image": "5c578963ebacffe180c176040a7fdbcac7342c8b089d39f54e44ce1062b29c02",
+  "imageBytes": 722122,
+  "rows": {
+    "oldBuild": {
+      "exit": 3,
+      "process": {
+        "ms": 2089.673,
+        "peakWorkingSet": 163024896,
+        "peakCommit": 163307520
+      },
+      "managed": null
+    },
+    "oldStore": {
+      "exit": 3,
+      "process": {
+        "ms": 209.085,
+        "peakWorkingSet": 156696576,
+        "peakCommit": 154591232
+      },
+      "managed": null
+    },
+    "oldStream": {
+      "exit": 0,
+      "process": {
+        "ms": 217.864,
+        "peakWorkingSet": 29290496,
+        "peakCommit": 26963968
+      },
+      "managed": null
+    },
+    "sharedBuild": {
+      "exit": 3,
+      "process": {
+        "ms": 1999.63,
+        "peakWorkingSet": 162873344,
+        "peakCommit": 163164160
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": false,
+        "buildLimitBytes": 134217728,
+        "runLimitBytes": 134217728,
+        "buildPeakBytes": 134034458,
+        "runPeakBytes": 0,
+        "runsStarted": 0
+      }
+    },
+    "largerBuild": {
+      "exit": 0,
+      "process": {
+        "ms": 4158.065,
+        "peakWorkingSet": 167890944,
+        "peakCommit": 168542208
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": true,
+        "buildLimitBytes": 201326592,
+        "runLimitBytes": 134217728,
+        "buildPeakBytes": 138761358,
+        "runPeakBytes": 0,
+        "runsStarted": 0
+      }
+    },
+    "sharedStore": {
+      "exit": 3,
+      "process": {
+        "ms": 128.543,
+        "peakWorkingSet": 156717056,
+        "peakCommit": 154611712
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": false,
+        "buildLimitBytes": 134217728,
+        "runLimitBytes": 134217728,
+        "buildPeakBytes": 350399,
+        "runPeakBytes": 133450864,
+        "runsStarted": 1
+      }
+    },
+    "smallStore": {
+      "exit": 3,
+      "process": {
+        "ms": 130.074,
+        "peakWorkingSet": 156631040,
+        "peakCommit": 154525696
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": true,
+        "buildLimitBytes": 201326592,
+        "runLimitBytes": 134217728,
+        "buildPeakBytes": 350399,
+        "runPeakBytes": 133450864,
+        "runsStarted": 1
+      }
+    },
+    "largerStore": {
+      "exit": 0,
+      "process": {
+        "ms": 129.254,
+        "peakWorkingSet": 174669824,
+        "peakCommit": 172638208
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": true,
+        "buildLimitBytes": 1048576,
+        "runLimitBytes": 201326592,
+        "buildPeakBytes": 350399,
+        "runPeakBytes": 151291201,
+        "runsStarted": 1
+      },
+      "result": 150994944
+    },
+    "smallStream": {
+      "exit": 0,
+      "process": {
+        "ms": 120.989,
+        "peakWorkingSet": 28180480,
+        "peakCommit": 25882624
+      },
+      "managed": {
+        "format": "omnis-memory/1",
+        "split": true,
+        "buildLimitBytes": 1048576,
+        "runLimitBytes": 8388608,
+        "buildPeakBytes": 350396,
+        "runPeakBytes": 5507470,
+        "runsStarted": 1
+      },
+      "result": 150994944
+    }
+  }
+}

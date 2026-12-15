@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [값 자료형 검사](tests/check_value_types.py), [실행 비용 검사](tests/check_usage.py), [정수 입력 전달 검사](tests/check_unbox_inputs.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [값 자료형 검사](tests/check_value_types.py), [실행 비용 검사](tests/check_usage.py), [정수 입력 전달 검사](tests/check_unbox_inputs.py), [빌드와 실행의 메모리 한도 검사](tests/check_memory_budget.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -40,6 +40,15 @@ $report.root.payload.fields.총합
 기본 예제의 확정 주문은 5건으로 총합은 `13/10`이다. 두 번째 명령은 보류 주문만 합쳐 `1/2`을 얻는다. 세 번째 명령은 [같은 입력](src/tools/주문금액.csv)을 직접 지정해 확정 주문을 집계한다. 숫자는 JSON 안에서도 문자열로 보존한다. 합계의 `tag`가 `some`이면 `payload.value`를 읽고, `none`이면 해당 주문이 없다. 0원과 구별한다.
 
 [정산 실행 도구](src/tools/정산.ps1)는 호출마다 네 옴니스 원문을 임시 폴더에 빌드한 뒤 기존 [표계산](src/tools/표계산.ps1)을 호출한다. 배포 묶음이나 기존 합산 실행 파일이 필요 없다. `-파일`로 직접 표를 지정하면 `-숫자열`이 필요하고 나머지 열은 선택이다. UTF-8 CSV와 TSV를 확장자로 구별한다. 한 행 최대 1 MiB, 열 4,096개, 묶음 최대 256개다. 다른 파일 형식, 선택된 행의 숫자 오류, 열 개수 불일치, 기존 결과 파일이 있을 때는 새 결과를 확정하지 않는다. 소수와 분수는 단가에 사용할 수 있으며 수량은 정수다.
+
+### 1-3. 빌드와 실행에 쓸 공간을 따로 지정하기
+
+```powershell
+.\build\first\omnis.exe --build-memory 1MiB --run-memory 192MiB --memory-stats run .\examples\systems\메모리예산.omni 모두보관 --arg 144
+.\build\first\omnis.exe --build-memory 1MiB --run-memory 8MiB --memory-stats run .\examples\systems\메모리예산.omni 하나씩 --arg 144
+```
+
+두 명령 모두 `150994944`를 출력한다. 명령 이름 앞에 한도를 지정하면 [빌드·준비와 실행의 관리 메모리 예산](docs/implementation/MEMORY-BUDGET.md)을 나누며, 두 한도를 모두 생략하면 기존 128MiB를 함께 쓴다. `--memory-stats`는 별도 출력으로 측정값을 남긴다. 운영체제가 보는 프로세스 전체 메모리에는 다른 공간도 들어간다.
 
 ## 2. 편집 검증
 

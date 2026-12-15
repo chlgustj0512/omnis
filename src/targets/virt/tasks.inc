@@ -66,6 +66,7 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,VC_BASE,VC_GLOBAL);
         rv_addi(e,T0,0,v->count);
         vc_sd(e,T0,VC_BASE,VC_TASKS);
+        vc_sd(e,T0,VC_BASE,VC_SLOTS);
     }
 
     for(int k=0;k<v->count;k++) {
@@ -82,6 +83,7 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
         if(v->io) {
             rv_sd(e,SP,VC_ROOT);
+            rv_addi(e,T0,0,k+1); rv_sd(e,T0,VC_SERIAL);
             rv_li(e,T0,16000000); rv_sd(e,T0,VC_FUEL);
         }
         rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);

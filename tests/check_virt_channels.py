@@ -10,8 +10,11 @@ from check_refactor import digest, run
 from check_virt import BASE, EX, HEADER, TARGET
 from check_virt_tasks import TRACE, machine, request
 from test_channels import EXAMPLE, TX, fn, match, prog, programs
+from virt_reuse_cases import check_reuse
 
 CHAIN = EX / "systems/작업연결.omni"
+REUSE = EX / "systems/작업재사용.omni"
+KEEP = EX / "systems/작업유지.omni"
 ARM = "const permitted value:propagate(channel.arm(rx))"
 SEND = "const accepted value:propagate(channel.send(tx,false))"
 CLOSE = "const closed0 value:propagate(channel.close(tx))"
@@ -66,6 +69,7 @@ def check_image(path, info):
     assert info["contextBase"] + info["contextBytes"] == ch["base"]
     assert ch["base"] + ch["bytes"] <= info["stackBase"]
     assert (ch["capacity"], ch["taskCapacity"]) == (64, 16)
+    assert (info["contextBytes"], ch["bytes"], ch["reuse"]) == (8192, 8320, "serial-and-scan/1")
     assert len({x["symbol"] for x in ch["literals"]}) == len(ch["literals"])
     sites = {s["pc"]: s for s in ch["sites"]}
     assert len(sites) == len(ch["sites"]) > 0
@@ -84,11 +88,11 @@ def check_image(path, info):
 
 def suite(exe, home, qemu):
     cases = programs()
-    hashes = {p: digest(p) for p in (EXAMPLE, CHAIN)}
+    hashes = {p: digest(p) for p in (EXAMPLE, CHAIN, REUSE, KEEP)}
     total = denied = vm_cases = 0
 
     def check(source, vm, want, names=("main",), *, counters=None, trace=True, us=1000,
-              preempt=False, retry=False):
+              preempt=False, retry=False, witness=None):
         nonlocal total, vm_cases
         total += 1
         if isinstance(source, str):
@@ -119,6 +123,8 @@ def suite(exe, home, qemu):
         lines, events = machine(qemu, out, 6 if error else 0)
         assert events and all((irq, why) == (1, 7) or
                               (irq, why) == (0, 8) and pc in calls for irq, why, pc in events)
+        if witness:
+            witness(info, events)
         if preempt:
             frame = [r for r in info["ranges"] if r.get("function") == "값보내기"]
             assert any(irq and any(r["start"] <= pc < r["end"] for r in frame)
@@ -282,7 +288,9 @@ def suite(exe, home, qemu):
             check("\n".join(functions), None, answers, names, counters=(8, 8, 8, 0, 8))
 
     # Board capacities are intentionally separate from interpreter resources.
-    check(*cases["many"], "FAIL 08 no_space", counters=(64, 1, 64, 0, 64))
+    check(*cases["many"], ok(8, 120), counters=(120, 1, 120, 0, 120))
+    check_reuse(check, ok, REUSE)
+    check(KEEP, "성공(62570)", ok(8, 62570), root, counters=(1, 2, 0, 256, 256))
     check(EXAMPLE, None, "TEXT 보낼 작업을 시작하지 못함", root*16, counters=(16, 16, 0, 0, 0))
     check(CHAIN, None, "TEXT 전달 작업 시작 실패", root*8, counters=(16, 16, 0, 0, 0))
     for fuel in ("-1", "4294967296"):
@@ -306,9 +314,9 @@ def suite(exe, home, qemu):
         assert not out.exists() and bad.read_bytes() == source.encode()
         denied += 1
     assert all(digest(p) == h for p, h in hashes.items())
-    assert (total, vm_cases, denied) == (108, 78, 7), (total, vm_cases, denied)
+    assert (total, vm_cases, denied) == (117, 86, 7), (total, vm_cases, denied)
     print(f"독립 연결 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, 거부 {denied}건과 원본 보존, "
-          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건 통과"
+          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건과 유지 대조 통과"
              if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
 
 

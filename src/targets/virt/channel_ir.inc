@@ -14,7 +14,7 @@ typedef struct VcText {
 typedef struct VirtIO {
     VcSite *first,*last,*cursor;
     VcText *text;
-    int literals,serve,finish,deny,reply,cycle,operation[CH_COUNT];
+    int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
 } VirtIO;
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 

@@ -1,0 +1,162 @@
+/* The scheduler walks physical slots in address order. Reusing a child never
+   changes this order or the root slots used for final reporting. A task's
+   serial (not its slot address) owns each side of a connection. */
+enum { VC_LIVE=15, VC_FRAME=16, VC_TOP=17, VC_SIZE=18, VC_POS=19, VC_STOP=20 };
+_Static_assert(VC_CAP==64 && VT_TRAP==4 && VC_SLEEP==5 && VT_OK==1 &&
+               VT_STRIDE%64==0 && RV_RAM_SIZE%64==0, "virt reuse layout");
+
+static void vc_zero(RvEmit *e,int start,int end,int words) {
+    int at=e->pc;
+    for(int k=0;k<words;k++) vc_sd(e,0,start,k);
+    rv_addi(e,start,start,words*8);
+    RV_OVER(RV_SAME,start,end,rv_j(e,0,at));
+}
+
+/* Called in machine mode with validated argument masks in x14 and x15.
+   Return a clean context in VC_CHILD and the physical index in x27. */
+static void vc_slot(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    virt_label(e,&v->io->slot);
+    vc_ld(e,T0,VC_BASE,VC_TASKS);
+    rv_addi(e,T0,T0,1);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,0)); /* never wrap a task serial */
+    vc_ld(e,27,VC_BASE,VC_SLOTS);
+    rv_addi(e,T0,0,VT_MAX_TASKS);
+    RvLocal full=rv_when(e,RV_SAME,27,T0);
+    rv_i(e,19,VC_CHILD,1,27,9);
+    rv_li(e,T0,VT_CONTEXT);
+    rv_r(e,0,0,VC_CHILD,VC_CHILD,T0);
+    vc_sd(e,T0,VC_CHILD,VT_NEXT);
+    vc_sd(e,VC_CHILD,VC_CHILD,VT_NEXT-VT_STRIDE/8);
+    vc_count(e,VC_SLOTS);
+    rv_i(e,0x67,0,0,RA,0);
+
+    rv_here(e,&full);
+    if(v->count==VT_MAX_TASKS) {
+        vc_failure(e,0);
+        return;
+    }
+    rv_addi(e,27,0,v->count);
+    rv_li(e,VC_CHILD,vt_context(v->count));
+    int scan=e->pc;
+    vc_ld(e,T0,VC_CHILD,VT_DONE);
+    rv_addi(e,T0,T0,-1);
+    rv_i(e,19,T0,3,T0,VT_TRAP); /* terminal 1..4 only, never runnable or asleep */
+    RvLocal found=rv_when(e,RV_DIFFERENT,T0,0);
+    rv_addi(e,27,27,1);
+    rv_addi(e,VC_CHILD,VC_CHILD,VT_STRIDE);
+    rv_addi(e,T0,0,VT_MAX_TASKS);
+    RV_OVER(RV_SAME,27,T0,rv_j(e,0,scan));
+    vc_failure(e,0);
+
+    rv_here(e,&found);
+    vc_ld(e,17,VC_CHILD,VT_NEXT);
+    rv_addi(e,T0,VC_CHILD,0);
+    rv_addi(e,T1,VC_CHILD,VT_STRIDE);
+    vc_zero(e,T0,T1,8);
+    vc_sd(e,17,VC_CHILD,VT_NEXT);
+    /* Erase the entire previous user's window, including inactive frames.
+       Neither bound depends on a stack pointer supplied by that task. */
+    rv_i(e,19,T0,1,27,17);
+    rv_li(e,T1,VIRT_STACK);
+    rv_r(e,0,0,T0,T0,T1);
+    rv_li(e,T1,RV_RAM_SIZE);
+    rv_r(e,0,0,T1,T0,T1);
+    vc_zero(e,T0,T1,8);
+    rv_i(e,0x67,0,0,RA,0);
+}
+
+/* The current board ABI keeps every endpoint in one uncompressed word.
+   Match the full incarnation and slot, including in suspended arguments.
+   An unrelated bit pattern can retain a cell but cannot grant authority. */
+static void vc_mark_words(RvEmit *e,int end) {
+    int word=e->pc;
+    vc_ld(e,VC_ID,VC_POS,0);
+    rv_i(e,19,T0,5,VC_ID,62);
+    rv_addi(e,T1,0,1);
+    RV_OVER(RV_DIFFERENT,T0,T1,
+        vc_index(e);
+        vc_ld(e,T0,VC_CELL,VC_TOKEN);
+        RV_OVER(RV_DIFFERENT,T0,VC_ID,rv_r(e,6,0,VC_LIVE,VC_LIVE,VC_MASK)));
+    rv_addi(e,VC_POS,VC_POS,8);
+    RV_OVER(RV_SAME,VC_POS,end,rv_j(e,0,word));
+}
+
+/* At pressure all user registers have been saved and the only hart is
+   executing this monitor. Inspect only bounded, naturally aligned frames.
+   Do not change the table or the grant masks until the whole scan succeeds. */
+static void vc_reclaim(RvEmit *e) {
+    rv_addi(e,VC_LIVE,0,0);
+    rv_li(e,VC_FRAME,VT_CONTEXT);
+    rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
+    rv_li(e,VC_SIZE,RV_RAM_SIZE);
+    int task=e->pc;
+    vc_ld(e,T0,VC_FRAME,VT_DONE);
+    rv_addi(e,T1,0,VC_SLEEP);
+    RvLocal running=rv_when(e,RV_SAME,T0,0);
+    RvLocal done=rv_when(e,RV_DIFFERENT,T0,T1);
+    rv_here(e,&running);
+    rv_addi(e,VC_POS,VC_FRAME,8);
+    rv_addi(e,VC_STOP,VC_FRAME,8*VT_PC);
+    vc_mark_words(e,VC_STOP);
+    vc_ld(e,VC_POS,VC_FRAME,SP);
+    rv_r(e,0,32,T0,VC_TOP,VC_SIZE);
+    RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_failure(e,CH_SPACE));
+    RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_failure(e,CH_SPACE));
+    rv_i(e,19,T0,7,VC_POS,7);
+    RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_SPACE));
+    RV_OVER(RV_SAME,VC_POS,VC_TOP,vc_mark_words(e,VC_TOP));
+    rv_here(e,&done);
+    rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
+    vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
+    rv_li(e,T0,VT_CONTEXT);
+    RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,task));
+
+    rv_i(e,19,T0,4,VC_LIVE,-1);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,CH_SPACE));
+    vc_sd(e,T0,VC_BASE,VC_FREE);
+    int revoke=e->pc;
+    for(int side=VC_RX;side<=VC_TX;side++) {
+        vc_ld(e,T0,VC_FRAME,side);
+        rv_r(e,7,0,T0,T0,VC_LIVE);
+        vc_sd(e,T0,VC_FRAME,side);
+    }
+    vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
+    rv_li(e,T0,VT_CONTEXT);
+    RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,revoke));
+}
+
+/* Low six bits select a slot. The remaining bits include a non-wrapping
+   serial and a marker outside ordinary small signed and unsigned values. */
+static void vc_allocate(RvEmit *e) {
+    vc_ld(e,VC_ID,VC_BASE,VC_USED);
+    rv_i(e,19,T0,5,VC_ID,56);
+    RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_SPACE));
+    rv_i(e,19,T0,3,VC_ID,VC_CAP);
+    RvLocal fresh=rv_when(e,RV_DIFFERENT,T0,0);
+    vc_ld(e,T0,VC_BASE,VC_FREE);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_reclaim(e));
+    vc_ld(e,T1,VC_BASE,VC_FREE);
+    rv_addi(e,VC_ID,0,0);
+    rv_addi(e,VC_MASK,0,1);
+    int scan=e->pc;
+    rv_r(e,7,0,T0,T1,VC_MASK);
+    RV_OVER(RV_DIFFERENT,T0,0,
+        rv_addi(e,VC_ID,VC_ID,1);
+        rv_i(e,19,VC_MASK,1,VC_MASK,1);
+        rv_j(e,0,scan));
+    rv_r(e,4,0,T1,T1,VC_MASK);
+    vc_sd(e,T1,VC_BASE,VC_FREE);
+
+    rv_here(e,&fresh);
+    vc_index(e);
+    for(int k=0;k<VC_CELL_END;k++) vc_sd(e,0,VC_CELL,k);
+    vc_ld(e,T0,VC_BASE,VC_USED);
+    rv_i(e,19,T0,1,T0,6);
+    rv_li(e,T1,UINT64_C(1)<<62);
+    rv_r(e,6,0,T0,T0,T1);
+    rv_r(e,6,0,VC_ID,VC_ID,T0);
+    vc_sd(e,VC_ID,VC_CELL,VC_TOKEN);
+    rv_ld(e,T0,VC_ROOT);
+    vc_sd(e,T0,VC_CELL,VC_FAMILY);
+}

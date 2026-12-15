@@ -1,10 +1,11 @@
-/* Selected only by explicit --task entries. A repeated root requests
+/* Selected by explicit --task or --uart-in entries. A repeated root requests
    another execution with a fresh context, not another copy of the code. */
 enum { VT_MAX_TASKS=16, VT_LINK=9 };
 typedef struct {
     const char *names[VT_MAX_TASKS];
     int roots[VT_MAX_TASKS],count,slice_us,trace;
     int fatal,trap,dispatch,report,complete,select_next;
+    int uart_in,claim,resume; /* one-based root slot, monitor routine */
     struct VirtIO *io;
 } VirtTasks;
 typedef struct {
@@ -16,6 +17,11 @@ static void vt_option(VirtTasks *v,const char *name) {
     if(!*name || v->count==VT_MAX_TASKS)
         om_fail("E_ARGUMENT","--task에는 입력 없는 시작 함수를 지정하세요. 이 기기에서는 최대 16개까지 실행합니다.");
     v->names[v->count++]=name;
+}
+static void vt_input(VirtTasks *v,const char *name) {
+    if(v->uart_in) om_fail("E_ARGUMENT","이 기기에는 직렬 입력이 하나입니다. --uart-in은 한 번만 지정하세요.");
+    vt_option(v,name);
+    v->uart_in=v->count;
 }
 static int vt_slice(const char *text) {
     int us=0;

@@ -90,7 +90,7 @@ CASES = """1 함수 중단
 """
 
 
-def boot(qemu, image, data, status):
+def boot(qemu, image, data, status, *, options=(), wait_for=b"", max_output=None):
     # The Windows stdio backend may consume a single byte from a pipe.
     # Use a local serial cable, no guest NIC, no disks and no guest firmware.
     with socket.socket() as cable:
@@ -100,7 +100,7 @@ def boot(qemu, image, data, status):
         cmd = [qemu, "-machine", "virt", "-accel", "tcg", "-m", "64M", "-smp", "1",
                "-bios", "none", "-kernel", image.name, "-display", "none", "-monitor", "none",
                "-chardev", f"socket,id=uart,host=127.0.0.1,port={port},nodelay=on",
-               "-serial", "chardev:uart", "-nic", "none", "-no-reboot"]
+               "-serial", "chardev:uart", "-nic", "none", "-no-reboot", *options]
         out = bytearray()
         deadline = monotonic() + (60 if len(data) == 65536 else 20)
         with subprocess.Popen(cmd, cwd=image.parent, stdin=subprocess.DEVNULL,
@@ -109,7 +109,8 @@ def boot(qemu, image, data, status):
                 cable.settimeout(15)
                 with cable.accept()[0] as uart:
                     uart.settimeout(10)
-                    if data:
+                    sent = not wait_for
+                    if data and sent:
                         uart.sendall(data)
                     while True:
                         remaining = deadline - monotonic()
@@ -125,7 +126,11 @@ def boot(qemu, image, data, status):
                         if not chunk:
                             break
                         out.extend(chunk)
-                        assert len(out) <= max(64, len(data))
+                        assert len(out) <= (max_output or max(64, len(data)))
+                        if not sent and wait_for in out:
+                            uart.sendall(data)
+                            sent = True
+                    assert sent, (image.name, wait_for, out[:160])
                 code = proc.wait(timeout=5)
             finally:
                 if proc.poll() is None:

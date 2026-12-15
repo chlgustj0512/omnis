@@ -34,6 +34,15 @@ static void virt_ready(RvEmit *e,int mask) {
         rv_i(e,19,T2,7,T1,30); /* overrun, parity, framing, break */
         RV_OVER(RV_SAME,T2,0,rv_stop(e,RV_BAD));
     }
+    /* Reading status for transmit can also clear receive error bits.
+       Do not silently consume an overrun while printing a trace. */
+    if(mask==32 && e->boot->tasks && e->boot->tasks->uart_in) {
+        rv_i(e,19,T1,7,T1,62);
+        rv_addi(e,T0,0,32);
+        rv_r(e,7,0,T0,T0,T1);
+        RV_OVER(RV_SAME,T0,T1,rv_j(e,0,e->boot->tasks->fatal));
+        rv_li(e,T0,VIRT_UART);
+    }
     rv_i(e,19,T1,7,T1,mask);
     RV_OVER(RV_DIFFERENT,T1,0,rv_j(e,0,poll));
     virt_fence(e);

@@ -122,6 +122,7 @@ static void vw_index(RvEmit *e) {
 }
 enum { VS_DRAIN=7, VS_QUEUED=8, VS_CHILD_FAILED=9 };
 enum { VS_TASK, VS_SCOPE, VS_CLEANUP };
+#include "targets/virt/input.inc"
 #include "targets/virt/reuse.inc"
 #include "targets/virt/issues.inc"
 #include "targets/virt/history.inc"
@@ -289,6 +290,11 @@ static void vc_serve(RvEmit *e) {
         } else {
             rv_ld(e,VC_ID,A0);
             vc_right(e,i->a);
+            /* A derived sender cannot impersonate the device or close its side. */
+            if(e->boot->tasks->uart_in && types[i->a].family==F_CHANNEL_TX) {
+                rv_addi(e,T0,VC_BASE,VC_STRIDE);
+                RV_OVER(RV_DIFFERENT,VC_CELL,T0,vc_failure(e,CH_OWNER));
+            }
             if(i->c!=CH_RECOVER) {
                 vc_ld(e,T0,VC_CELL,types[i->a].family==F_CHANNEL_TX?VC_SENDER:VC_RECEIVER);
                 rv_ld(e,T1,VC_SERIAL);
@@ -427,6 +433,7 @@ static void vc_finish(RvEmit *e) {
 static void vc_quiet(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->io->cycle);
+    if(v->uart_in) vu_idle(e);
     rv_li(e,SP,VT_CONTEXT);
     rv_addi(e,16,0,1);
     rv_addi(e,17,0,0);
@@ -561,6 +568,7 @@ static void vc_summary(RvEmit *e) {
         vc_ld(e,T0,VC_BASE,VW_SLEEPS); virt_hex(e,T0,16);
         virt_string(e,"\n");
     }
+    if(e->boot->tasks->uart_in) vu_summary(e);
     virt_string(e,"OMNIS CHANNEL");
     for(int k=0;k<VC_STATS_END;k++) {
         virt_string(e," ");
@@ -570,6 +578,7 @@ static void vc_summary(RvEmit *e) {
     virt_string(e,"\n");
 }
 static void vc_monitor(RvEmit *e) {
+    if(e->boot->tasks->uart_in) vu_claim(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);
     if(e->boot->tasks->io->scopes) vs_monitor(e);

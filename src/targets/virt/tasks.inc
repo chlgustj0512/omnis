@@ -107,6 +107,7 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
+    if(v->uart_in) vu_seed(e);
     rv_li(e,SP,VT_CONTEXT);
 }
 
@@ -127,11 +128,20 @@ static void vt_dispatch(RvEmit *e) {
     rv_ld(e,T0,VT_WINDOW);
     vt_verified_write(e,VT_LOCAL);
     vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
+    if(v->uart_in) {
+        rv_addi(e,T2,0,0);
+        virt_label(e,&v->resume);
+    }
     vt_write(e,VT_SCRATCH,SP);
     rv_ld(e,T0,VT_PC); vt_write(e,VT_EPC,T0);
     vt_write(e,VT_STATUS,0); /* MPP=U, MIE=0 inside the monitor */
     for(int r=1;r<32;r++) if(r!=SP && r!=T0 && r!=T1 && r!=T2) rv_ld(e,r,r);
 
+    /* A device notification completes another task's receive. Resume
+       the interrupted user with its original deadline. Replacing that
+       turn on every byte could starve a computation under steady input. */
+    RvLocal remaining={0};
+    if(v->uart_in) remaining=rv_when(e,RV_DIFFERENT,T2,0);
     /* Rearm even after a spurious timer interrupt or early completion. */
     rv_li(e,T0,VT_MTIME);
     rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
@@ -141,7 +151,10 @@ static void vt_dispatch(RvEmit *e) {
     rv_r(e,0,0,T0,T0,T1);
     rv_fields(e,FORM_S,0,0,3,T2,T0,0);
     virt_fence(e);
-    rv_addi(e,T0,0,128); vt_write(e,VT_IE,T0);
+    if(v->uart_in) rv_li(e,T0,VU_MEIE|128);
+    else rv_addi(e,T0,0,128);
+    vt_write(e,VT_IE,T0);
+    if(v->uart_in) rv_here(e,&remaining);
     vt_vector(e,v->trap);
     rv_ld(e,T0,T0); rv_ld(e,T1,T1); rv_ld(e,T2,T2);
     rv_ld(e,SP,SP);
@@ -201,6 +214,16 @@ static void vt_trap(RvEmit *e) {
         rv_ld(e,T1,VT_TICKS); rv_addi(e,T1,T1,1); rv_sd(e,T1,VT_TICKS);
         rv_j(e,0,v->select_next));
 
+    if(v->uart_in) {
+        rv_li(e,T1,UINT64_C(0x800000000000000b));
+        RV_OVER(RV_DIFFERENT,T0,T1,
+            rv_li(e,VC_BASE,VC_GLOBAL);
+            vu_count(e,VU_INTERRUPTS);
+            rv_j(e,RA,v->claim);
+            rv_addi(e,T2,0,1);
+            rv_j(e,0,v->resume));
+    }
+
     /* Accept only compiled ecall sites. No call takes a user pointer. */
     rv_addi(e,T1,0,8);
     RvLocal unexpected=rv_when(e,RV_DIFFERENT,T0,T1);
@@ -238,6 +261,7 @@ static void vt_trap(RvEmit *e) {
 static void vt_choose(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->select_next);
+    if(v->uart_in) vu_listen(e);
     rv_addi(e,16,SP,0);
     int scan=e->pc;
     rv_ld(e,SP,VT_NEXT);
@@ -320,6 +344,7 @@ static void vt_kernel(RvEmit *e) {
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
+            if(k+1==v->uart_in) vu_contract(f);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             if(vs_leaf(f->result)) v->io->causes=1;
             if(vi_report(f->result)) v->io->reports=1;

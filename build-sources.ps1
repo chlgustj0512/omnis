@@ -33,6 +33,17 @@ function Write-OmnisInputHeaders([string]$Stage) {
     # Extend just the stage-local copy after the visit hooks have been checked.
     $target=Join-Path $Stage 'core_execute.inc'
     $s=[IO.File]::ReadAllText($target)
+    # Only the virt channel compiler keeps the verified operand types until
+    # it has copied the live endpoints. Other consumers release them as usual.
+    $where='static void verify_depths(CoreFunction *f,int *depths) {'
+    $s=Set-OmnisSourceHook $s $where 'static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {'
+    $where='    release_since(base,base_bytes);
+}
+static void verify_core(CoreFunction *f)'
+    $s=Set-OmnisSourceHook $s $where '    if(keep) *keep=v.entry; else release_since(base,base_bytes);
+}
+static void verify_depths(CoreFunction *f,int *depths) { verify_entries(f,depths,NULL); }
+static void verify_core(CoreFunction *f)'
     $where='static int core_turn(CoreMachine *m,unsigned budget) {'
     $s=Set-OmnisSourceHook $s $where ('#include "value_inputs.inc"'+[char]10+$where)
     $where='case IR_MAKE_LIST: case IR_MAKE_RECORD: case IR_MAKE_COPY: {'
@@ -123,7 +134,13 @@ function Write-OmnisVirtHeaders([string]$Work,[string]$Stage) {
     $where='typedef struct RxLink RxLink;'
     $s=Set-OmnisSourceHook $s $where ($where+[char]10+'#include "targets/virt/options.inc"')
     $where='RvLayout *functions,*layout;'
-    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    VirtBoot *boot;')
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    VirtBoot *boot; int resume;')
+    # Capture the actual return PC, independent of how many reloads follow it.
+    $frames=[IO.File]::ReadAllText((Join-Path $omnisProjectRoot 'src/targets/frames/frames.inc'))
+    $where='rv_j(e,RA,target->start);'
+    $frames=Set-OmnisSourceHook $frames $where ($where+' e->resume=e->pc;')
+    [IO.File]::WriteAllText((Join-Path $Stage 'virt_frames.inc'),$frames,$encoding)
+    $s=Set-OmnisSourceHook $s '#include "targets/frames/frames.inc"' '#include "virt_frames.inc"'
     $where='rv_addi(e,A1,0,reason); rv_fields(e,FORM_I,115,0,0,0,0,1);'
     $s=Set-OmnisSourceHook $s $where 'rv_addi(e,A1,0,reason); if(e->boot) rv_j(e,VT_LINK,e->boot->fault); else rv_fields(e,FORM_I,115,0,0,0,0,1);'
     $where='static void rv_pass(RvEmit *e,int entry) {'
@@ -154,10 +171,11 @@ static void rv_pass(RvEmit *e,int entry) {
     '+$where)
     $where='            for(int j=0;j<f->params;++j) (void)rv_type(f->locals[j]);'
     $s=Set-OmnisSourceHook $s $where ('    '+$where+[char]10+'            }')
-    $s=Set-OmnisSourceHook $s 'state_collect(&e,f,l);' 'if(vc_active(&e)) vc_collect(boot->tasks->io,f,l); else state_collect(&e,f,l);'
+    $s=Set-OmnisSourceHook $s 'verify_depths(f,l->depth);' 'if(vc_active(&e)) vc_collect(boot->tasks->io,f,l); else verify_depths(f,l->depth);'
+    $s=Set-OmnisSourceHook $s 'state_collect(&e,f,l);' 'if(!vc_active(&e)) state_collect(&e,f,l);'
     $s=Set-OmnisSourceHook $s 'state_range(e,i,h);' 'if(vc_active(e)) vc_range(e,i,h); else state_range(e,i,h);'
     $where='    rv_branch_check(!fixups.pending);'
-    $s=Set-OmnisSourceHook $s $where ('    if(vc_active(&e)) core_require(!boot->tasks->io->cursor);'+[char]10+$where)
+    $s=Set-OmnisSourceHook $s $where ('    if(vc_active(&e)) core_require(!boot->tasks->io->cursor && !boot->tasks->io->pending);'+[char]10+$where)
     $s=Set-OmnisSourceHook $s 'rom_file(&e,prefix,size);' 'rom_file(&e,prefix,boot && boot->tasks?vt_end(size):size);'
     $where='static RvEmit rv_make('
     $s=Set-OmnisSourceHook $s $where ($emit+' return rv_emit_target(entry,prefix,exact,NULL); }'+[char]10+$where)
@@ -266,7 +284,7 @@ $script=Set-OmnisSourceHook $script 'Write-OmnisMemoryHeaders $work $stage' 'Wri
 $script=Set-OmnisSourceHook $script 'om_memory_cli(&argc,argv);' 'om_memory_cli(&argc,argv); if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv); if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");'
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'region=(Get-FileHash (Join-Path $source ''trace/region.inc'')).Hash;frames=(Get-FileHash (Join-Path $source ''trace/region_frames.inc'')).Hash;output=(Get-FileHash (Join-Path $source ''trace/region_output.inc'')).Hash;')
 $script=Set-OmnisSourceHook $script 'omnis inspect-region 실행파일.obc 함수' 'omnis build 원본 새파일.elf --rv64-virt [함수] [--uart-block 바이트수] [--stats]\nomnis build 원본 새파일.elf --rv64-virt --task 함수 [--task 함수 ...] [--slice-us 마이크로초] [--trace-switches] [--stats]\nomnis inspect-region 실행파일.obc 함수'
-$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtOptions=(Get-FileHash (Join-Path $source ''targets/virt/options.inc'')).Hash;virtTasks=(Get-FileHash (Join-Path $source ''targets/virt/tasks.inc'')).Hash;virtChannelIR=(Get-FileHash (Join-Path $source ''targets/virt/channel_ir.inc'')).Hash;virtChannels=(Get-FileHash (Join-Path $source ''targets/virt/channels.inc'')).Hash;virtReuse=(Get-FileHash (Join-Path $source ''targets/virt/reuse.inc'')).Hash;')
+$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtOptions=(Get-FileHash (Join-Path $source ''targets/virt/options.inc'')).Hash;virtTasks=(Get-FileHash (Join-Path $source ''targets/virt/tasks.inc'')).Hash;virtChannelIR=(Get-FileHash (Join-Path $source ''targets/virt/channel_ir.inc'')).Hash;virtChannels=(Get-FileHash (Join-Path $source ''targets/virt/channels.inc'')).Hash;virtRoots=(Get-FileHash (Join-Path $source ''targets/virt/roots.inc'')).Hash;virtReuse=(Get-FileHash (Join-Path $source ''targets/virt/reuse.inc'')).Hash;')
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtBoot=(Get-FileHash (Join-Path $source ''targets/virt/boot.inc'')).Hash;virtBuild=(Get-FileHash (Join-Path $source ''targets/virt/build.inc'')).Hash;')
 if ($RegionFaultTests) {
     # Compile a separate fault-injection binary using exactly the same inputs

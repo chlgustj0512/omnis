@@ -69,18 +69,24 @@ static void vc_slot(RvEmit *e) {
 /* The current board ABI keeps every endpoint in one uncompressed word.
    Match the full incarnation and slot, including in suspended arguments.
    An unrelated bit pattern can retain a cell but cannot grant authority. */
-static void vc_mark_words(RvEmit *e,int end) {
-    int word=e->pc;
-    vc_ld(e,VC_ID,VC_POS,0);
+static void vc_mark_value(RvEmit *e) {
     rv_i(e,19,T0,5,VC_ID,62);
     rv_addi(e,T1,0,1);
     RV_OVER(RV_DIFFERENT,T0,T1,
         vc_index(e);
         vc_ld(e,T0,VC_CELL,VC_TOKEN);
         RV_OVER(RV_DIFFERENT,T0,VC_ID,rv_r(e,6,0,VC_LIVE,VC_LIVE,VC_MASK)));
+}
+
+static void vc_mark_words(RvEmit *e,int end) {
+    int word=e->pc;
+    vc_ld(e,VC_ID,VC_POS,0);
+    vc_mark_value(e);
     rv_addi(e,VC_POS,VC_POS,8);
     RV_OVER(RV_SAME,VC_POS,end,rv_j(e,0,word));
 }
+
+#include "targets/virt/roots.inc"
 
 /* At pressure all user registers have been saved and the only hart is
    executing this monitor. Inspect only bounded, naturally aligned frames.
@@ -96,16 +102,13 @@ static void vc_reclaim(RvEmit *e) {
     RvLocal running=rv_when(e,RV_SAME,T0,0);
     RvLocal done=rv_when(e,RV_DIFFERENT,T0,T1);
     rv_here(e,&running);
-    rv_addi(e,VC_POS,VC_FRAME,8);
-    rv_addi(e,VC_STOP,VC_FRAME,8*VT_PC);
-    vc_mark_words(e,VC_STOP);
     vc_ld(e,VC_POS,VC_FRAME,SP);
     rv_r(e,0,32,T0,VC_TOP,VC_SIZE);
     RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_failure(e,CH_SPACE));
     RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_failure(e,CH_SPACE));
     rv_i(e,19,T0,7,VC_POS,7);
     RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_SPACE));
-    RV_OVER(RV_SAME,VC_POS,VC_TOP,vc_mark_words(e,VC_TOP));
+    vc_mark_task(e);
     rv_here(e,&done);
     rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);

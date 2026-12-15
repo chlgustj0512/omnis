@@ -88,7 +88,7 @@ $file = '.\build\first\구간.obc'
 
 ### 1-8. 고정된 공간에서 작업을 반복해 실행하기
 
-[작업재사용.omni](examples/systems/작업재사용.omni)는 매번 새 작업을 시작하고 [작업유지.omni](examples/systems/작업유지.omni)는 한 작업으로 같은 256개 값을 보낸다. [재사용 및 비용 비교 안내](docs/implementation/VIRT-REUSE.md)에서 두 예제를 함께 실행할 수 있다.
+[작업재사용.omni](examples/systems/작업재사용.omni)는 매번 새 작업을 시작하고 [작업유지.omni](examples/systems/작업유지.omni)는 한 작업으로 같은 256개 값을 보낸다. [재사용 및 비용 비교 안내](docs/implementation/VIRT-REUSE.md)에서 두 예제를 함께 실행할 수 있다. [연결 보존 검사](docs/implementation/VIRT-ROOTS.md)는 64개 자리가 모두 찼을 때 다시 쓸 수 있는 자리를 어떻게 확인하는지 설명한다.
 
 ## 2. 편집 검증
 

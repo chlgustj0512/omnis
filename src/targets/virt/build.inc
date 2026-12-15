@@ -48,8 +48,9 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     putchar(']');
     if(!v->io) return;
     printf(",\"channels\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"taskCapacity\":%d,"
-           "\"reuse\":\"serial-and-scan/1\",\"literals\":[",
-           VC_GLOBAL,VC_END-VC_GLOBAL,VC_CAP,VT_MAX_TASKS);
+           "\"reuse\":\"serial-and-scan/1\",\"rootMap\":{\"base\":%u,\"bytes\":%d,\"entries\":%d},\"literals\":[",
+           VC_GLOBAL,VC_END-VC_GLOBAL,VC_CAP,VT_MAX_TASKS,
+           VIRT_BASE+v->io->table,v->io->table_bytes,v->io->entries);
     for(VcText *t=v->io->text;t;t=t->next) {
         printf("%s{\"symbol\":%d,\"text\":",t==v->io->text?"":",",t->id);
         print_core_string(t->value);

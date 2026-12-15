@@ -11,7 +11,17 @@ typedef struct VcText {
     int id;
     struct VcText *next;
 } VcText;
+typedef struct VcRoots {
+    CoreInst *op;
+    struct VcRoots *next;
+    int pc,frame,count;
+    uint32_t before,after;
+    unsigned char slots[];
+} VcRoots;
 typedef struct VirtIO {
+    VcRoots *roots,*tail,*pending;
+    unsigned budget;
+    int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
@@ -25,6 +35,7 @@ static void vc_prepare(VirtTasks *v) {
         if(!f->source) continue;
         for(int j=0;j<f->count;j++) if(f->code[j].op==IR_CHANNEL||f->code[j].op==IR_START) {
             v->io=om_alloc(sizeof(VirtIO));
+            v->io->budget=16000000;
             return;
         }
     }
@@ -74,7 +85,75 @@ static int vc_symbol(VirtIO *io,const char *s,int create) {
     p->id=VC_REASONS+io->literals++; p->value=s; p->next=io->text; io->text=p;
     return p->id;
 }
+/* A suspended function keeps only values that can still carry endpoints.
+   The verified stack types include previously evaluated arguments. An
+   ordinary call saves its prefix to memory, an ECALL leaves x28..x31 live. */
+static int vc_endpoint(Type t) {
+    if(types[t].family==F_RESULT)
+        return channel_end(types[types[t].first].family)||channel_end(types[types[t].second].family);
+    return channel_end(types[t].family);
+}
+static int vc_arguments(CoreInst *i) {
+    if(i->op==IR_CALL) return i->b;
+    if(i->op==IR_START) return i->b+i->c;
+    return i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
+}
+static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
+                     CoreStackType *s,const uint32_t *live) {
+    CoreInst *i=f->code+pc;
+    int call=i->op==IR_CALL,base=l->depth[pc]-vc_arguments(i);
+    core_require(base>=0 && l->frame>0 && l->frame<=2032);
+    unsigned char slots[254];
+    int count=0;
+    uint32_t regs=0;
+    for(int j=0;j<f->slots;j++) {
+        if(live && !(live[j/32]&(UINT32_C(1)<<(j%32)))) continue;
+        if(vc_endpoint(f->locals[j])) slots[count++]=(unsigned char)(1+j);
+    }
+    for(;s;s=s->prev) {
+        int j=s->depth-1;
+        if(j>=base || !vc_endpoint(s->type)) continue;
+        if(!call && j<4) regs|=UINT32_C(1)<<(VREG+j);
+        else slots[count++]=(unsigned char)(l->entry[0]+j);
+    }
+    VcRoots *r=om_alloc(sizeof(*r)+(size_t)count);
+    r->op=i; r->frame=l->frame; r->count=count;
+    memcpy(r->slots,slots,(size_t)count);
+    r->before=r->after=regs;
+    if(i->op==IR_START) {
+        CoreFunction *child=core_functions+i->a;
+        for(int j=0;j<i->b;j++) if(vc_endpoint(child->locals[j]))
+            r->before|=UINT32_C(1)<<(A0+j);
+    } else if(!call) {
+        if(vc_arguments(i)) r->before|=UINT32_C(1)<<A0;
+        if(vc_endpoint(i->type)) r->after|=UINT32_C(1)<<A0;
+    }
+    if(io->tail) io->tail->next=r; else io->roots=r;
+    io->tail=r;
+    io->entries+=call?1:2;
+}
+static void vc_record(RvEmit *e,CoreInst *i,int address) {
+    VirtIO *io=e->boot->tasks->io;
+    VcRoots *r=io->pending;
+    core_require(r && r->op==i && address>0 && !(address&3));
+    if(e->code) core_require(r->pc==address); else r->pc=address;
+    io->pending=r->next;
+}
 static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
+    Allocation *start=allocations;
+    size_t bytes=allocated;
+    CoreStackType **entries=NULL;
+    verify_entries(f,l->depth,&entries);
+    /* Reuse the interpreter's backwards may-read proof, including back
+       edges. On budget exhaustion retain all endpoint-capable locals. */
+    CoreFunction copy=*f;
+    copy.needed_slots=NULL;
+    int words=(f->slots+f->iterators+31)/32;
+    size_t cost=(size_t)f->count*(40+sizeof(uint32_t)*words)+1024;
+    if(words && cost<=8388608 && cost+8388608<=available_bytes() &&
+       !prepare_slot_liveness(&copy,&io->budget,NULL)) copy.needed_slots=NULL;
+    Allocation *end=allocations;
+    size_t end_bytes=allocated;
     for(int j=0;j<f->count;j++) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
@@ -93,12 +172,15 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 Type t=child->locals[n];
                 if(!vc_scalar(t)&&!channel_end(types[t].family)) vc_reject();
             }
-        } else if(i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE) continue;
+        } else if(i->op!=IR_CALL && (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
+        vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL);
+        if(i->op==IR_CALL) continue;
         VcSite *site=om_alloc(sizeof(*site));
         site->op=i;
         if(io->last) io->last->next=site; else io->first=site;
         io->last=site;
     }
+    discard_between(start,bytes,end,end_bytes);
 }
 static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     VirtIO *io=e->boot->tasks->io;
@@ -120,16 +202,21 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         RV_OVER(RV_SAME,12,0,rv_get(e,A0,h-1); rv_epilogue(e));
         return 1;
     }
+    if(i->op==IR_CALL) {
+        rv_call_rule(e,i,h);
+        vc_record(e,i,e->resume);
+        return 1;
+    }
     int base;
     if(i->op==IR_START) {
-        base=h-i->b-i->c;
+        base=h-vc_arguments(i);
         for(int j=0;j<i->b;j++) rv_get(e,A0+i->arg_slots[j],base+j);
         if(i->c) rv_get(e,VC_OFFER,h-1);
     } else if(i->op==IR_CHANNEL) {
         /* Receiver and sender carry the same index. Access rights live in
            the monitor. Error codes already use their text symbol numbers. */
         if(i->c==CH_SENDER||i->c==CH_CODE) return 1;
-        int argc=i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
+        int argc=vc_arguments(i);
         base=h-argc;
         for(int j=0;j<argc;j++) rv_get(e,A0+j,base+j);
     } else return 0;
@@ -137,6 +224,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     core_require(site && site->op==i && base>=0);
     if(e->code) core_require(site->address==e->pc); else site->address=e->pc;
     io->cursor=site->next;
+    vc_record(e,i,e->pc);
     rv_i(e,115,0,0,0,0);
     rv_set(e,base,A0);
     rv_sd(e,12,flags+base);

@@ -11,6 +11,7 @@ from check_virt import BASE, EX, HEADER, TARGET
 from check_virt_tasks import TRACE, machine, request
 from test_channels import EXAMPLE, TX, fn, match, prog, programs
 from virt_reuse_cases import check_reuse
+from virt_roots_cases import check_roots, check_table, one_free
 
 CHAIN = EX / "systems/작업연결.omni"
 REUSE = EX / "systems/작업재사용.omni"
@@ -83,10 +84,11 @@ def check_image(path, info):
         assert row["kind"] == "statement"
         for key in ("id", "path", "line"):
             assert row.get(key) == site.get(key), (row, site)
+    check_table(data, info, BASE-HEADER)
     return calls
 
 
-def suite(exe, home, qemu):
+def suite(exe, home, qemu, positions_only=False):
     cases = programs()
     hashes = {p: digest(p) for p in (EXAMPLE, CHAIN, REUSE, KEEP)}
     total = denied = vm_cases = 0
@@ -167,6 +169,14 @@ def suite(exe, home, qemu):
                 assert lines.pop(0).startswith(f"OMNIS SCHED {k:02x} ")
         assert not lines
         return info
+
+    if positions_only:
+        for missing in range(64):
+            check(one_free(missing), "성공(참)", ok(1, 1), counters=(65, 1, 0, 0, 0))
+        assert total == vm_cases == 64
+        print(f"재사용할 자리 이동 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, "
+              + (f"QEMU 부팅 {total}건 통과" if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
+        return
 
     # All five reachable cell states under each public buffered operation.
     ops = ["arm(rx)", "send(tx,true)", "receive(rx)", "close(rx)", "recover(rx)"]
@@ -290,6 +300,7 @@ def suite(exe, home, qemu):
     # Board capacities are intentionally separate from interpreter resources.
     check(*cases["many"], ok(8, 120), counters=(120, 1, 120, 0, 120))
     check_reuse(check, ok, REUSE)
+    check_roots(check, ok)
     check(KEEP, "성공(62570)", ok(8, 62570), root, counters=(1, 2, 0, 256, 256))
     check(EXAMPLE, None, "TEXT 보낼 작업을 시작하지 못함", root*16, counters=(16, 16, 0, 0, 0))
     check(CHAIN, None, "TEXT 전달 작업 시작 실패", root*8, counters=(16, 16, 0, 0, 0))
@@ -314,9 +325,9 @@ def suite(exe, home, qemu):
         assert not out.exists() and bad.read_bytes() == source.encode()
         denied += 1
     assert all(digest(p) == h for p, h in hashes.items())
-    assert (total, vm_cases, denied) == (117, 86, 7), (total, vm_cases, denied)
+    assert (total, vm_cases, denied) == (130, 99, 7), (total, vm_cases, denied)
     print(f"독립 연결 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, 거부 {denied}건과 원본 보존, "
-          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건과 유지 대조 통과"
+          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건과 유지 대조 통과"
              if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
 
 
@@ -324,7 +335,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--qemu", type=Path)
+    parser.add_argument("--positions-only", action="store_true", help="64개 중 재사용할 자리 한 개를 옮겨 가며 검사")
     args = parser.parse_args()
     with TemporaryDirectory() as folder:
         suite(args.exe.resolve(strict=True), Path(folder),
-              args.qemu.resolve(strict=True) if args.qemu else None)
+              args.qemu.resolve(strict=True) if args.qemu else None, args.positions_only)

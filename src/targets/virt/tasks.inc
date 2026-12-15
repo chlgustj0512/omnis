@@ -275,7 +275,9 @@ static void vt_kernel(RvEmit *e) {
     vt_report(e);
     if(v->io) {
         v->io->cursor=v->io->first;
+        v->io->pending=v->io->roots;
         vc_monitor(e);
+        vc_table(e);
     }
     virt_tx(e);
     /* Keep each 4 KiB page under exactly one permission. Padding decodes

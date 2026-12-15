@@ -153,6 +153,7 @@ static void vi_report_value(RvEmit *e) {
     rv_addi(e,T1,0,VC_REPORT);
     RvLocal report=rv_when(e,RV_SAME,T0,T1);
     virt_string(e," ");
+    vr_prefix(e);
     rv_ld(e,T0,A0); virt_hex(e,T0,16);
     RvLocal skip=rv_when(e,RV_SAME,0,0);
     rv_here(e,&report);

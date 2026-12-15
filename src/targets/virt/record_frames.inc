@@ -1,0 +1,104 @@
+/* Existing frame offsets, live references and the low-word calling
+   convention are unchanged. Allocate extra words only at positions that
+   the verified stack or local types actually use for a wide payload. */
+typedef struct VrSlot { unsigned char start,count; } VrSlot;
+static int vr_extra(VirtIO *io,Type t) {
+    if(!io->words) return 0;
+    if(types[t].family==F_RESULT) {
+        int a=vr_extra(io,types[t].first),b=vr_extra(io,types[t].second);
+        return a>b?a:b;
+    }
+    VrWord *w=io->words+t;
+    return w->bits?(w->bits-w->options-1)/64:0;
+}
+static void vr_frame(VirtIO *io,CoreFunction *f,RvLayout *l,CoreStackType **entries) {
+    if(!io->words) return;
+    int cells=l->entry[0]+f->stack_size;
+    core_require(cells<=254);
+    VrSlot slots[254]={0};
+    for(int j=0;j<f->slots;j++) slots[j+1].count=(unsigned char)vr_extra(io,f->locals[j]);
+    for(int j=0;j<f->count;j++) {
+        CoreStackType *top=entries[j];
+        if(!top) continue;
+        int n=vr_extra(io,top->type),pos=l->entry[0]+top->depth-1;
+        core_require(pos>=l->entry[0] && pos<cells);
+        if(n>slots[pos].count) slots[pos].count=(unsigned char)n;
+    }
+    int size=l->frame/8;
+    for(int k=1;k<cells;k++) if(slots[k].count) {
+        if(size+slots[k].count>254)
+            om_fail("E_VIRT_RECORD_FRAME","%s 함수의 묶음을 보관하면 호출 공간 2032바이트를 넘습니다.",f->source->name);
+        slots[k].start=(unsigned char)size;
+        size+=slots[k].count;
+    }
+    if(size==l->frame/8) return;
+    if(!io->frames) io->frames=om_alloc((size_t)function_count*sizeof(*io->frames));
+    VrSlot *map=om_alloc((size_t)cells*sizeof(*map));
+    memcpy(map,slots,(size_t)cells*sizeof(*map));
+    io->frames[f-core_functions]=map;
+    l->frame=(size+1)/2*16;
+}
+static int vr_at(RvEmit *e,int pos,int n) {
+    VrSlot *map=e->boot->tasks->io->frames[e->layout-e->functions];
+    core_require(map && n>0 && n<=map[pos].count);
+    return map[pos].start+n-1;
+}
+static void vr_move(RvEmit *e,int dst,int src,Type t) {
+    int n=vr_extra(e->boot->tasks->io,t);
+    for(int j=1;j<=n;j++) {
+        rv_ld(e,T0,vr_at(e,src,j));
+        rv_sd(e,T0,vr_at(e,dst,j));
+    }
+}
+static void vr_get(RvEmit *e,int reg,int slot,int lane) {
+    if(lane) rv_ld(e,reg,vr_at(e,e->operands+slot,lane));
+    else rv_get(e,reg,slot);
+}
+static void vr_set(RvEmit *e,int slot,int lane,int reg) {
+    if(lane) rv_sd(e,reg,vr_at(e,e->operands+slot,lane));
+    else rv_set(e,slot,reg);
+}
+/* In user mode SP always lies inside a nonempty frame. Rounding down
+   locates this task's private scratch. The monitor derives it separately
+   from its own context index, never from a user register. */
+static void vr_exchange(RvEmit *e,Type t,int pos,int offset,int write) {
+    int n=vr_extra(e->boot->tasks->io,t);
+    if(!n) return;
+    core_require(offset>=0 && offset+n<=8*VR_EXTRA);
+    VirtIO *io=e->boot->tasks->io;
+    if(offset+n>io->scratch) io->scratch=offset+n;
+    rv_i(e,19,T1,5,SP,17);
+    rv_i(e,19,T1,1,T1,17);
+    for(int j=1;j<=n;j++) {
+        int frame=vr_at(e,pos,j),byte=8*(offset+j-1);
+        if(write) {
+            rv_ld(e,T0,frame);
+            rv_fields(e,FORM_S,0,0,3,T1,T0,byte);
+        } else {
+            rv_i(e,3,T0,3,T1,byte);
+            rv_sd(e,T0,frame);
+        }
+    }
+}
+static int vr_arguments(VirtIO *io,CoreFunction *f,int *offsets) {
+    int size=0;
+    for(int j=0;j<f->params;j++) {
+        if(offsets) offsets[j]=size;
+        size+=vr_extra(io,f->locals[j]);
+    }
+    return size;
+}
+static void vr_inputs(RvEmit *e,CoreFunction *f) {
+    int offsets[8];
+    if(!vr_arguments(e->boot->tasks->io,f,offsets)) return;
+    for(int j=0;j<f->params;j++) vr_exchange(e,f->locals[j],1+j,offsets[j],0);
+}
+static void vr_arguments_out(RvEmit *e,CoreInst *i,int base) {
+    CoreFunction *f=core_functions+i->a;
+    int offsets[8];
+    if(!vr_arguments(e->boot->tasks->io,f,offsets)) return;
+    for(int j=0;j<i->b;j++) {
+        int k=i->arg_slots[j];
+        vr_exchange(e,f->locals[k],e->operands+base+j,offsets[k],1);
+    }
+}

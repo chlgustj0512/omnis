@@ -1,4 +1,4 @@
-"""Compare a guest's actual 64-bit result to the interpreter and independent bit patterns."""
+"""Compare a guest's entire result to the interpreter and independent bit patterns."""
 import argparse
 from collections import Counter
 from itertools import product
@@ -27,17 +27,18 @@ def read_word(report, index, word):
     """Use only published layout information. Check contiguous fields,
     canonical absent payloads, sign extension and nested type identity."""
     schema = report["records"]
-    assert schema["format"] == "word/1" and schema["tag"] == 16
+    assert schema["format"] in ("word/1", "words/1") and schema["tag"] == 16
+    limit = 64 if schema["format"] == "word/1" else 1024
     layouts = {t["type"]: t for t in schema["types"]}
     assert len(layouts) == len(schema["types"])
 
     def unpack(key, data, parents):
         assert key not in parents
         layout = layouts[key]
-        assert 1 <= layout["bits"] <= 64 and 0 <= data < 1 << layout["bits"]
+        assert 1 <= layout["bits"] <= limit and 0 <= data < 1 << layout["bits"]
         fields, pos = [], 0
         for f in layout["fields"]:
-            assert f["offset"] == pos and 0 <= f["presence"] < f["bits"] <= 64
+            assert f["offset"] == pos and 0 <= f["presence"] < f["bits"] <= limit and f["presence"] <= 64
             value = (data >> pos) % (1 << f["bits"])
             pos += f["bits"]
             width = f["bits"]-f["presence"]
@@ -276,6 +277,9 @@ def invalid_cases():
                         ("integer", "E_CHANNEL_TYPE"), ("text", "E_CHANNEL_TYPE"),
                         ("channel.receive_end<boolean>", "E_CHANNEL_TYPE")):
         decl = f"1 record Word\n1-1 field part type:{part}\n1-2 field extra type:boolean\n"
+        if error == "E_VIRT_RECORD_WIDTH":
+            # The old 65- and 66-bit refusals are now positive cases.
+            decl += "".join(f"1-{i+3} field pad{i} type:unsigned<64>\n" for i in range(15))
         yield decl + fn(2, "main", [], "result<boolean,channel.error>",
                         ["const r value:propagate(channel.direct<Word>())", "return channel.close(r)"]), error
     yield ("1 record First\n1-1 field x type:boolean\n2 record Second\n2-1 field x type:boolean\n" +
@@ -309,7 +313,7 @@ def execution_counts(qemu, path, info, expected):
     return user, monitor
 
 
-def compare_fields(exe, home, qemu):
+def compare_fields(exe, home, qemu, pad_bits=58):
     """Cross the high-bit position with all selected field values and operators."""
     truth = ("false", "true", "logic.unknown_value")
     boxes = [None, *product(range(3), (False, True))]
@@ -340,7 +344,7 @@ def compare_fields(exe, home, qemu):
         return f"{left} {op} {right}", 2 if same == 2 else same ^ (op == "!=")
 
     header = ("1 record Header\n1-1 field flag type:logic\n1-2 field valid type:boolean\n"
-              "2 record Container\n2-1 field data0 type:unsigned<58>\n")
+              f"2 record Container\n2-1 field data0 type:unsigned<{pad_bits}>\n")
     fields = ("marker type:logic", "box type:option<Header>")
     total = images = 0
     for first, second in (fields, fields[::-1]):
@@ -365,7 +369,7 @@ def compare_fields(exe, home, qemu):
             images += 1
             total += len(tests)
     assert (images, total) == (332, 5292)
-    print(f"묶음 비교 · 기기 결과 {total:,}건, 일반 실행 {images}건, 두 가지 칸 순서 통과")
+    print(f"묶음 비교 · {pad_bits+6}비트, 기기 결과 {total:,}건, 일반 실행 {images}건, 두 가지 칸 순서 통과")
 
 
 def measure(exe, home, qemu):

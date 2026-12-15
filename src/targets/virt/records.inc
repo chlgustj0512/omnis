@@ -1,13 +1,26 @@
-/* The task ABI has one 64-bit value register and a separate result tag.
-   Keep the complete immutable record in the register. Neither a frame
-   pointer nor any authority can be embedded in a transmitted value. */
-enum { VR_TAG=16 };
+/* A task has 128 KiB. Even at 64 frames of 2032 bytes each, 1024
+   bytes remain below the stack. Reserve that region for transient high
+   words only. A call, spawn, send or return first evaluates all operands.
+   No scratch value must be live across another expression or call. */
+enum { VR_TAG=16, VR_WORDS=16, VR_BITS=64*VR_WORDS, VR_EXTRA=VR_WORDS-1 };
+_Static_assert(MAX_DEPTH*2032+8*VR_EXTRA*8<=RV_RAM_SIZE,"argument area overlaps frames");
 typedef struct VrWord {
-    uint64_t unknown;          /* high bit of each three-valued logic field */
-    unsigned char *offset;
+    uint64_t *unknown; /* allocated only for types containing three-valued logic */
+    uint16_t *offset;
     int bits,options,visiting,height;
     Type leaf;
 } VrWord;
+
+static void vr_append(VrWord *w,const VrWord *part,int offset) {
+    if(!part->unknown) return;
+    if(!w->unknown) w->unknown=om_alloc(sizeof(uint64_t)*VR_WORDS);
+    int shift=offset%64;
+    for(int j=0;j*64<part->bits;j++) {
+        int index=offset/64+j;
+        w->unknown[index]|=part->unknown[j]<<shift;
+        if(shift && index+1<VR_WORDS) w->unknown[index+1]|=part->unknown[j]>>(64-shift);
+    }
+}
 
 static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     if(!io->words) io->words=om_alloc((size_t)type_count*sizeof(VrWord));
@@ -21,7 +34,11 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     w->visiting=1;
     w->leaf=t;
     if(t==TY_BOOLEAN) w->bits=1;
-    else if(t==TY_LOGIC) { w->bits=2; w->unknown=2; }
+    else if(t==TY_LOGIC) {
+        static uint64_t bit=2;
+        w->bits=2;
+        w->unknown=&bit;
+    }
     else if(machine_scalar(t)) w->bits=bit_width(t)?bit_width(t):abs(fixed_bits[t]);
     else if(types[t].family==F_OPTION) {
         VrWord *inner=vr_plan(io,types[t].first,depth+1);
@@ -29,26 +46,29 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->bits=inner->bits+1;
         w->options=inner->options+1;
         w->leaf=inner->leaf;
-        w->unknown=inner->unknown<<1;
+        if(w->options>64)
+            om_fail("E_VIRT_RECORD_WIDTH","선택 표시의 중첩은 이 기기에서 64단계까지 가능합니다.");
+        if(w->bits<=VR_BITS) vr_append(w,inner,1);
     } else if(types[t].family==F_RECORD) {
         CoreRecord *r=core_records+t;
         if(!r->count) w->bits=1; /* unique empty value, encoded as zero */
-        else w->offset=om_alloc((size_t)r->count);
+        else w->offset=om_alloc((size_t)r->count*sizeof(*w->offset));
         for(int j=0;j<r->count;j++) {
             VrWord *part=vr_plan(io,r->fields[j],depth+1);
             if(part->height>=w->height) w->height=part->height+1;
-            if(w->bits+part->bits>64)
-                om_fail("E_VIRT_RECORD_WIDTH","%s 묶음의 %d번째 칸까지 %d비트가 필요합니다. 이 기기의 한 값은 최대 64비트입니다.",
-                        types[t].spelling,j+1,w->bits+part->bits);
-            w->offset[j]=(unsigned char)w->bits;
-            w->unknown|=part->unknown<<w->bits;
+            if(w->bits+part->bits>VR_BITS)
+                om_fail("E_VIRT_RECORD_WIDTH","%s 묶음의 %d번째 칸까지 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
+                        types[t].spelling,j+1,w->bits+part->bits,VR_BITS);
+            w->offset[j]=(uint16_t)w->bits;
+            vr_append(w,part,w->bits);
             w->bits+=part->bits;
         }
     } else om_fail("E_VIRT_CHANNEL","이 기기의 묶음에는 고정 폭 정수, 비트열, 판정, 논리, 선택과 이들로 만든 묶음을 넣을 수 있습니다.");
-    if(w->bits>64)
-        om_fail("E_VIRT_RECORD_WIDTH","%s 값에 %d비트가 필요합니다. 이 기기의 한 값은 최대 64비트입니다.",
-                types[t].spelling,w->bits);
+    if(w->bits>VR_BITS)
+        om_fail("E_VIRT_RECORD_WIDTH","%s 값에 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
+                types[t].spelling,w->bits,VR_BITS);
     core_require(w->bits>0);
+    if(w->bits>io->max_bits) io->max_bits=w->bits;
     w->visiting=0;
     return w;
 }
@@ -66,6 +86,9 @@ static void vr_slice(RvEmit *e,int reg,int offset,int width,int sign) {
     if(left) rv_i(e,19,reg,1,reg,left);
     if(width<64) rv_i(e,19,reg,5,reg,(sign?0x400:0)+64-width);
 }
+
+#include "targets/virt/record_frames.inc"
+#include "targets/virt/record_bits.inc"
 
 /* Options carry a low prefix of presence bits in the packed field. For
    option<option<T>>, 00 is none, 01 is some(none), 11 is some(some).
@@ -107,6 +130,10 @@ static void vr_field(RvEmit *e,VrWord *w,int pos,int slot) {
 static void vr_pack(RvEmit *e,VrWord *words,Type t,int base,int count,const int *slots,int copy) {
     CoreRecord *r=core_records+t;
     VrWord *record=words+t;
+    if(record->bits>64) {
+        vr_assemble(e,words,t,base,count,slots,copy);
+        return;
+    }
     int started=0;
     if(copy) {
         uint64_t keep=vr_low(record->bits);
@@ -135,6 +162,10 @@ static void vr_compare(RvEmit *e,VrWord *w,CoreInst *i,int base) {
     int same=equal(i->primitive,"=");
     if(!same&&!equal(i->primitive,"!="))
         om_fail("E_VIRT_CHANNEL","묶음에는 같음과 다름 비교를 사용하세요.");
+    if(w->bits>64) {
+        vr_compare_many(e,w,base,same);
+        return;
+    }
     if(w->options) {
         vr_read(e,w,base,T0,0);
         vr_read(e,w,base+1,T1,0);
@@ -147,7 +178,7 @@ static void vr_compare(RvEmit *e,VrWord *w,CoreInst *i,int base) {
         /* A definite difference anywhere wins over an unknown elsewhere.
            Ignore both bits of each logic field with an unknown operand. */
         rv_r(e,6,0,T2,T0,T1);
-        rv_li(e,T0,w->unknown);
+        rv_li(e,T0,w->unknown[0]);
         rv_r(e,7,0,T2,T2,T0);
         rv_i(e,19,T0,5,T2,1);
         rv_r(e,6,0,T0,T0,T2);
@@ -171,14 +202,21 @@ static int vr_instruction(RvEmit *e,CoreInst *i,int h) {
             vr_pack(e,words,i->type,h-i->b-copy,i->b,i->arg_slots,copy);
             return 1;
         }
-        case IR_RECORD: rv_set(e,h,0); return 1;
+        case IR_LOAD: vr_move(e,e->operands+h,1+i->a,i->type); return 0;
+        case IR_STORE: vr_move(e,1+i->a,e->operands+h-1,i->type); return 0;
+        case IR_PAYLOAD: vr_move(e,e->operands+h-2,e->operands+h-1,i->type); return 0;
+        case IR_RETURN: vr_exchange(e,i->type,e->operands+h-1,0,1); return 0;
+        case IR_RECORD:
+            for(int j=0;j*64<words[i->type].bits;j++) vr_set(e,h,j,0);
+            return 1;
         case IR_COPY: return 1;
         case IR_PUT:
             if(types[i->b].family!=F_RECORD) return 0;
             vr_pack(e,words,i->b,h-2,1,&i->a,1);
             return 1;
         case IR_FIELD:
-            vr_field(e,words+i->type,words[i->a].offset[i->b],h-1);
+            if(words[i->a].bits>64) vr_extract(e,words+i->type,words[i->a].offset[i->b],h-1);
+            else vr_field(e,words+i->type,words[i->a].offset[i->b],h-1);
             return 1;
         case IR_BINARY:
             if((types[i->a].family==F_RECORD||types[i->a].family==F_OPTION) && words[i->a].bits) {

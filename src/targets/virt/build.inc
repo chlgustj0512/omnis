@@ -38,7 +38,8 @@ static void vr_manifest(const VirtIO *io) {
     for(Type t=FIRST_COMPOUND;t<type_count;t++) {
         VrWord *w=io->words+t;
         if(!w->bits || types[t].family!=F_RECORD) continue;
-        if(!count++) printf(",\"records\":{\"format\":\"word/1\",\"tag\":%d,\"types\":[",VR_TAG);
+        if(!count++) printf(",\"records\":{\"format\":\"%s\",\"tag\":%d,\"types\":[",
+                            io->max_bits>64?"words/1":"word/1",VR_TAG);
         else putchar(',');
         Node *record=record_decls[t];
         printf("{\"type\":%d,\"bits\":%d,\"name\":",t,w->bits);
@@ -61,7 +62,13 @@ static void vr_manifest(const VirtIO *io) {
         }
         fputs("]}",stdout);
     }
-    if(count) fputs("]}",stdout);
+    if(count && io->max_bits>64) {
+        printf("],\"maxBits\":%d,\"scratchBytesPerTask\":%d,"
+               "\"channelWords\":{\"base\":%u,\"stride\":%u,\"bytes\":%u},"
+               "\"ticketWords\":{\"base\":%u,\"stride\":%u,\"bytes\":%u}}",
+               io->max_bits,8*io->scratch,VI_END,8u*io->channel_extra,vr_tickets(io)-VI_END,
+               vr_tickets(io),vr_ticket_stride(io),VC_CAP*vr_ticket_stride(io));
+    } else if(count) fputs("]}",stdout);
 }
 static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     printf(",\"sliceUs\":%d,\"traceSwitches\":%s,\"userBase\":%u,\"userEnd\":%u,"

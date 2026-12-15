@@ -1,4 +1,5 @@
-/* Register-only calls between one compiled program and its monitor. The
+/* Calls between one compiled program and its monitor. The low word and
+   tag travel in registers. Further words use fixed private offsets. The
    operation, element type, child PC and input order are fixed by checked IR.
    There is no service selector or guest memory address in the request. */
 typedef struct VcSite {
@@ -20,6 +21,8 @@ typedef struct VcRoots {
 } VcRoots;
 typedef struct VirtIO {
     struct VrWord *words;
+    struct VrSlot **frames;
+    int max_bits,scratch,channel_extra,direct_extra,ticket_extra;
     VcRoots *roots,*tail,*pending;
     unsigned budget;
     int table,entries,table_bytes;
@@ -90,7 +93,7 @@ static int vc_word(Type t) {
 }
 static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD; }
 static void vc_reject(void) {
-    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 판정, 논리, 정수, 비트열, 글자 기호 또는 한 칸 묶음을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
+    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 판정, 논리, 정수, 비트열, 글자 기호 또는 고정 폭 묶음을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
 }
 static int vc_error(Type t) { return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR; }
 static int vc_failure_type(Type t) {
@@ -107,8 +110,13 @@ static int vc_wait_result(Type t) {
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
     if(kind==F_RECORD) (void)vr_plan(io,t,0);
-    if((channel_end(kind)||kind==F_TASK||kind==F_RESULT) && types[types[t].first].family==F_RECORD)
+    if((channel_end(kind)||kind==F_TASK||kind==F_RESULT) && types[types[t].first].family==F_RECORD) {
         (void)vr_plan(io,types[t].first,0);
+        if(kind==F_TASK && io->tickets) {
+            int n=vr_extra(io,types[t].first);
+            if(n>io->ticket_extra) io->ticket_extra=n;
+        }
+    }
     if(vc_word(t)||vc_error(t)||kind==F_START_ERROR||kind==F_STOP_REASON) return;
     if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
     if(kind==F_OPTION) {
@@ -142,7 +150,7 @@ static void vc_contract(VirtIO *io,CoreFunction *f) {
     for(int j=0;j<f->params;j++) vc_type(io,f->locals[j]);
 }
 /* Preserve every outer result bit on the way back to a root. A child
-   returns one word or an error, possibly relayed through other waits. */
+   returns a value or an error, possibly relayed through other waits. */
 enum { VC_PLAIN, VC_CHECKED, VC_START_RESULT, VC_WAIT_RESULT, VC_NESTED, VC_REPORT };
 /* Low pair first. Each successful result unwraps a symbol-error (1) or
    start-error (2) layer. A task reason has its own encoding after them.
@@ -300,11 +308,22 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
        !prepare_slot_liveness(&copy,&io->budget,NULL)) copy.needed_slots=NULL;
     Allocation *end=allocations;
     size_t end_bytes=allocated;
+    for(int j=0;j<f->count;j++) if(l->depth[j]>=0 && f->code[j].type) {
+        CoreInst *i=f->code+j;
+        location(i->source); current_line=i->line;
+        vc_type(io,i->type);
+        if(i->op==IR_CHANNEL && i->c<=CH_DIRECT) {
+            int *max=i->c==CH_DIRECT?&io->direct_extra:&io->channel_extra;
+            int n=vr_extra(io,i->a);
+            if(n>*max) *max=n;
+        }
+    }
+    location(f->source);
+    vr_frame(io,f,l,entries);
     for(int j=0;j<f->count;j++) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
-        if(i->type) vc_type(io,i->type);
         if((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
@@ -319,7 +338,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
-                    om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 한 칸 묶음, 연결 끝점, 작업표입니다.");
+                    om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 고정 폭 묶음, 연결 끝점, 작업표입니다.");
             }
         } else if(!vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
                   (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
@@ -363,7 +382,9 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         rv_ld(e,12,flags+h-1);
         int nested=rv_checked(types[i->type].first)||rv_checked(types[i->type].second);
         if(nested) rv_i(e,19,T0,7,12,1);
-        RV_OVER(RV_SAME,nested?T0:12,0,rv_get(e,A0,h-1); rv_epilogue(e));
+        RV_OVER(RV_SAME,nested?T0:12,0,
+            vr_exchange(e,types[i->type].second,e->operands+h-1,0,1);
+            rv_get(e,A0,h-1); rv_epilogue(e));
         if(rv_checked(types[i->type].first)) {
             rv_i(e,19,T0,5,12,1);
             rv_sd(e,T0,flags+h-1);
@@ -378,13 +399,16 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         return 1;
     }
     if(i->op==IR_CALL) {
+        vr_arguments_out(e,i,h-i->b);
         rv_call_rule(e,i,h);
+        vr_exchange(e,i->type,e->operands+h-i->b,0,0);
         vc_record(e,i,e->resume);
         return 1;
     }
     int base;
     if(vc_spawn_op(i->op)) {
         base=h-vc_arguments(i);
+        vr_arguments_out(e,i,base);
         for(int j=0;j<i->b;j++) rv_get(e,A0+i->arg_slots[j],base+j);
         if(i->c) rv_get(e,VC_OFFER,h-1);
     } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
@@ -396,6 +420,8 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         if(i->op==IR_CHANNEL && (i->c==CH_SENDER||i->c==CH_CODE)) return 1;
         int argc=vc_arguments(i);
         base=h-argc;
+        if(i->op==IR_CHANNEL && i->c==CH_SEND)
+            vr_exchange(e,types[i->a].first,e->operands+base+1,0,1);
         for(int j=0;j<argc;j++) rv_get(e,A0+j,base+j);
     } else return 0;
     VcSite *site=io->cursor;
@@ -406,6 +432,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     rv_i(e,115,0,0,0,0);
     rv_set(e,base,A0);
     rv_sd(e,12,flags+base);
+    vr_exchange(e,i->type,e->operands+base,0,0);
     return 1;
 }
 static void vc_range(RvEmit *e,CoreInst *i,int h) {

@@ -303,7 +303,7 @@ static void vt_report(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,T0,T1,
         virt_string(e," OK "); vt_field(e,VT_TYPE,2);
         if(v->io && v->io->reports) vi_report_value(e);
-        else { virt_string(e," "); vt_field(e,A0,16); } );
+        else { virt_string(e," "); vr_prefix(e); vt_field(e,A0,16); } );
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,T0,T1,

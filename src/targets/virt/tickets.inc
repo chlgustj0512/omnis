@@ -28,6 +28,7 @@ static void vw_issue(RvEmit *e,Type type) {
     rv_li(e,T1,UINT64_C(1)<<61);
     rv_r(e,6,0,T0,T0,T1);
     rv_r(e,6,0,VC_ID,VC_ID,T0);
+    vr_issue(e,type);
     vc_sd(e,VC_ID,VC_CELL,VW_TOKEN);
     vc_sd(e,VC_ID,VC_CHILD,VW_OUTPUT);
     rv_ld(e,T0,VC_ROOT);
@@ -94,6 +95,7 @@ static void vw_monitor(RvEmit *e) {
     vc_ld(e,T0,VC_CELL,VW_READY);
     RV_OVER(RV_SAME,T0,0,
         if(v->io->scopes) vs_observe(e);
+        vr_ticket(e,0);
         vc_ld(e,T0,VC_CELL,VW_VALUE);
         rv_sd(e,T0,A0);
         vc_ld(e,T0,VC_CELL,VW_FLAG);
@@ -155,6 +157,7 @@ static void vw_complete(RvEmit *e) {
     } else if(v->io->cancels||v->io->scopes) vc_sd(e,0,VC_CELL,VW_PRODUCER);
     vc_sd(e,T0,VC_CELL,VW_VALUE);
     vc_sd(e,T1,VC_CELL,VW_FLAG);
+    vr_ticket(e,1);
     if(v->io->scopes) {
         vc_sd(e,0,VC_CELL,VS_UNREAD);
         rv_ld(e,T0,VS_OWNER);

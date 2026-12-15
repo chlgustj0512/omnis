@@ -124,7 +124,9 @@ enum { VS_DRAIN=7, VS_QUEUED=8, VS_CHILD_FAILED=9 };
 enum { VS_TASK, VS_SCOPE, VS_CLEANUP };
 #include "targets/virt/input.inc"
 #include "targets/virt/reuse.inc"
+static void vr_prefix(RvEmit *e);
 #include "targets/virt/issues.inc"
+#include "targets/virt/record_transfer.inc"
 _Static_assert(VI_END<=VU_LOG,"the diagnostic ring cannot overlap problem records");
 #include "targets/virt/history.inc"
 #include "targets/virt/scopes.inc"
@@ -142,6 +144,7 @@ static void vc_open(RvEmit *e) {
     vc_result(e,VC_ID,0);
 }
 static void vc_take(RvEmit *e) {
+    vr_channel(e,VR_TAKE);
     vc_sd(e,0,VC_CELL,VC_FULL);
     vc_count(e,VC_READ);
     vc_ld(e,T0,VC_CELL,VC_ITEM);
@@ -168,6 +171,7 @@ static void vc_send(RvEmit *e) {
     RvLocal buffered=rv_when(e,RV_SAME,T0,0);
     vc_ld(e,VC_CHILD,VC_CELL,VC_RECV_WAIT);
     RV_OVER(RV_DIFFERENT,VC_CHILD,0,vc_park(e,VC_SEND_WAIT));
+    vr_channel(e,VR_DIRECT);
     rv_ld(e,T0,A1);
     vc_sd(e,T0,VC_CHILD,A0);
     vc_sd(e,0,VC_CHILD,VT_FLAG);
@@ -183,6 +187,7 @@ static void vc_send(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,T0,0,vc_park(e,VC_SEND_WAIT));
     vc_ld(e,T0,VC_CELL,VC_FULL);
     RV_OVER(RV_SAME,T0,0,vc_park(e,VC_SEND_WAIT));
+    vr_channel(e,VR_SEND);
     rv_ld(e,T0,A1);
     vc_sd(e,T0,VC_CELL,VC_ITEM);
     vc_sd(e,0,VC_CELL,VC_PERMIT);
@@ -229,6 +234,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     for(int j=0;j<i->b;j++) {
         rv_ld(e,T0,A0+j); vc_sd(e,T0,VC_CHILD,A0+j);
     }
+    vr_spawn(e,child);
     vt_address(e,T0,e->functions[i->a].start); vc_sd(e,T0,VC_CHILD,VT_PC);
     vt_address(e,T0,v->complete); vc_sd(e,T0,VC_CHILD,RA);
     rv_li(e,T0,VIRT_STACK+RV_RAM_SIZE);
@@ -301,6 +307,11 @@ static void vc_serve(RvEmit *e) {
                 vc_ld(e,T0,VC_CELL,types[i->a].family==F_CHANNEL_TX?VC_SENDER:VC_RECEIVER);
                 rv_ld(e,T1,VC_SERIAL);
                 RV_OVER(RV_SAME,T0,0,RV_OVER(RV_SAME,T0,T1,vc_failure(e,CH_OWNER)));
+            }
+            if((io->channel_extra||io->direct_extra) && (i->c==CH_SEND || i->c==CH_RECEIVE || i->c==CH_RECOVER)) {
+                int n=vr_extra(io,types[i->a].first);
+                core_require(n<=io->channel_extra || n<=io->direct_extra);
+                rv_addi(e,VR_COUNT,0,n);
             }
             rv_j(e,0,io->operation[i->c]);
         }

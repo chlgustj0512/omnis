@@ -229,6 +229,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         if(types[t].family==F_CHANNEL_RX) rv_r(e,6,0,14,14,VC_MASK);
     }
     rv_j(e,RA,v->io->slot);
+    if(v->disk) vd_new_task(e);
     if(v->io->tickets) vc_sd(e,13,VC_CHILD,VW_GRANT);
     vc_sd(e,14,VC_CHILD,VC_RX);
     vc_sd(e,15,VC_CHILD,VC_TX);
@@ -583,6 +584,7 @@ static void vc_summary(RvEmit *e) {
         vc_ld(e,T0,VC_BASE,VW_SLEEPS); virt_hex(e,T0,16);
         virt_string(e,"\n");
     }
+    if(e->boot->tasks->disk) vd_summary(e);
     if(e->boot->tasks->uart_in) vu_summary(e);
     if(e->boot->tasks->uart_out) vu_sent(e);
     virt_string(e,"OMNIS CHANNEL");
@@ -595,6 +597,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     if(vt_serial(e->boot->tasks)) vu_claim(e);
+    if(e->boot->tasks->disk) vd_monitor(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);
     if(e->boot->tasks->io->scopes) vs_monitor(e);

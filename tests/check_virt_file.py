@@ -134,7 +134,7 @@ def measure(exe, home, qemu):
             print(json.dumps(dict(mode=mode, size=size, checksum=value, bytes=info["bytes"], samples=counts)))
 
 
-def stress(exe, home, qemu):
+def stress(exe, home, qemu, *, flag=FILE, prepare=pack, attach=options):
     # Vary scheduling and rendezvous independently. The same data must
     # arrive once, in order, followed by exactly one end envelope.
     rng = random.Random(20261216)
@@ -153,17 +153,17 @@ def stress(exe, home, qemu):
         images = []
         for us in (100, 1000000):
             image = home / f"{mode}{us}.elf"
-            info = json.loads(run(exe, "build", src, image, TARGET, FILE, "주함수", "--slice-us", us, "--stats", TRACE))
+            info = json.loads(run(exe, "build", src, image, TARGET, flag, "주함수", "--slice-us", us, "--stats", TRACE))
             check_image(image, info)
             images.append(image)
         for index, data in enumerate(samples):
             raw, blob = home / f"{mode}{index}.dat", home / f"{mode}{index}.bin"
             raw.write_bytes(data)
-            assert pack(raw, blob) == len(data)
+            assert prepare(raw, blob) == len(data)
             value = checksum(data)
             assert run(exe, "run", src, "--read-file", raw) == f"성공(성공({value}))"
             for image in images:
-                rows = boot(qemu, image, b"", 0, options=options(blob), max_output=65536).decode().splitlines()
+                rows = boot(qemu, image, b"", 0, options=attach(blob), max_output=65536).decode().splitlines()
                 assert f"OMNIS TASK 01 {ok(8, value)}" in rows, (image, index, rows[-8:])
                 counts, = [r for r in rows if r.startswith("OMNIS CHANNEL ")]
                 used, created, sent, handed, read, _ = [int(x, 16) for x in counts.split()[2:]]

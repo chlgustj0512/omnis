@@ -57,6 +57,8 @@ static void vf_error(RvEmit *e,int code) {
     vc_result(e,T0,1);
 }
 
+#include "targets/virt/disk.inc"
+
 /* A read-only snapshot has no cursor, close failure or OS handle. Its
    reader lives for the issuing scope. The non-reused serial, not the
    physical context number, identifies that lifetime to descendants. */
@@ -90,19 +92,32 @@ static void vf_read(RvEmit *e,int chunk) {
     vf_reader(e);
     rv_ld(e,16,A1);
     RV_OVER(RV_AT_LEAST,16,0,vf_error(e,FILE_BAD_OFFSET));
-    rv_li(e,17,VF_DATA);
-    rv_i(e,3,18,6,17,-8);
+    int disk=e->boot->tasks->disk;
+    if(disk) {
+        rv_li(e,VD_Q,VD_BASE);
+        vc_ld(e,18,VD_Q,VD_LENGTH);
+    } else {
+        rv_li(e,17,VF_DATA);
+        rv_i(e,3,18,6,17,-8);
+    }
     rv_r(e,3,0,T0,16,18);
     RV_OVER(RV_DIFFERENT,T0,0,vc_result(e,0,2)); /* ok(none) */
     if(chunk) {
         rv_r(e,0,32,18,18,16);
         rv_li(e,T0,FILE_CHUNK_LIMIT);
         RV_OVER(RV_AT_LEAST,T0,18,rv_addi(e,18,T0,0));
+        if(disk) vd_window(e,16,18,-1,0);
         rv_i(e,19,16,1,16,VF_LENGTH);
         rv_r(e,6,0,T0,16,18);
     } else {
-        rv_r(e,0,0,17,17,16);
-        rv_i(e,3,T0,4,17,0);
+        if(disk) {
+            rv_addi(e,18,0,1);
+            vd_window(e,16,18,-1,0);
+            rv_i(e,3,T0,4,VD_VIEW,0);
+        } else {
+            rv_r(e,0,0,17,17,16);
+            rv_i(e,3,T0,4,17,0);
+        }
     }
     vc_result(e,T0,0);
 }
@@ -117,11 +132,16 @@ static void vf_slice(RvEmit *e,int arg,int start,int length) {
     RV_OVER(RV_DIFFERENT,length,0,rv_j(e,0,deny));
     rv_li(e,T0,FILE_CHUNK_LIMIT);
     RV_OVER(RV_AT_LEAST,T0,length,rv_j(e,0,deny));
-    rv_li(e,T0,VF_DATA);
-    rv_i(e,3,T1,6,T0,-8);
+    if(e->boot->tasks->disk) {
+        rv_li(e,T0,VD_BASE);
+        vc_ld(e,T1,T0,VD_LENGTH);
+    } else {
+        rv_li(e,T0,VF_DATA);
+        rv_i(e,3,T1,6,T0,-8);
+    }
     rv_r(e,0,0,20,start,length);
     RV_OVER(RV_AT_LEAST,T1,20,rv_j(e,0,deny));
-    rv_r(e,0,0,start,start,T0);
+    if(!e->boot->tasks->disk) rv_r(e,0,0,start,start,T0);
 }
 
 /* Pure byte access resumes with the original timer deadline. It cannot
@@ -156,7 +176,11 @@ static void vf_request(RvEmit *e,CoreInst *i) {
             rv_r(e,3,0,T0,18,17); /* unsigned also rejects negative indexes */
             RV_OVER(RV_DIFFERENT,T0,0,vf_value(e,0,1));
             rv_r(e,0,0,16,16,18);
-            rv_i(e,3,T0,4,16,0);
+            if(v->disk) {
+                rv_addi(e,17,0,1);
+                vd_window(e,16,17,-1,1);
+                rv_i(e,3,T0,4,VD_VIEW,0);
+            } else rv_i(e,3,T0,4,16,0);
             vf_value(e,T0,0);
         } else {
             core_require(i->op==IR_BINARY);
@@ -165,6 +189,12 @@ static void vf_request(RvEmit *e,CoreInst *i) {
                 om_fail("E_VIRT_FILE","조각은 같음과 다름만 비교할 수 있습니다.");
             vf_slice(e,A1,18,19);
             RvLocal lengths=rv_when(e,RV_DIFFERENT,17,19);
+            if(v->disk) {
+                vd_window(e,16,17,0,1);
+                rv_addi(e,16,VD_VIEW,0);
+                vd_window(e,18,19,2,1);
+                rv_addi(e,18,VD_VIEW,0);
+            }
             int loop=e->pc;
             rv_i(e,3,T0,4,16,0);
             rv_i(e,3,T1,4,18,0);

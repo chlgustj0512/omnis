@@ -28,7 +28,7 @@ typedef struct VirtIO {
     int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
-    int tickets,reserve,wait,extended,cancels,cancel,files;
+    int tickets,reserve,wait,extended,cancels,cancel,files,disk;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
@@ -73,6 +73,7 @@ static const char *vf_site(CoreInst *i) {
     }
     return NULL;
 }
+static int vc_symbol(VirtIO *io,const char *s,int create);
 static void vc_prepare(VirtTasks *v) {
     int active=0,receipts=0,cancels=0,scopes=0,issues=0;
     for(int k=0;k<function_count;k++) {
@@ -99,6 +100,8 @@ static void vc_prepare(VirtTasks *v) {
     if(active||receipts||vt_serial(v)||v->file_in) {
         v->io=om_alloc(sizeof(VirtIO));
         v->io->files=!!v->file_in;
+        v->io->disk=v->disk;
+        if(v->disk) (void)vc_symbol(v->io,file_error_code(FILE_READ_FAILED),1);
         v->io->budget=16000000;
         v->io->tickets=receipts;
         v->io->cancels=cancels;

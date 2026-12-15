@@ -6,6 +6,7 @@ typedef struct {
     int roots[VT_MAX_TASKS],count,slice_us,trace;
     int fatal,trap,dispatch,report,complete,select_next;
     int uart_in,uart_out,file_in,claim,resume; /* one-based root slot, monitor routine */
+    int disk,submit,poll,ensure,disk_fault,disk_bad;
     struct VirtIO *io;
 } VirtTasks;
 typedef struct {
@@ -25,8 +26,9 @@ static void vt_port(VirtTasks *v,const char *name,int input,int output) {
     if(input) v->uart_in=v->count;
     if(output) v->uart_out=v->count;
 }
-static void vt_file(VirtTasks *v,const char *name) {
-    if(v->file_in) om_fail("E_ARGUMENT","--file-in은 한 시작 작업에만 지정하세요.");
+static void vt_file(VirtTasks *v,const char *name,int disk) {
+    if(v->file_in) om_fail("E_ARGUMENT","--file-in 또는 --disk-in 중 하나만 한 시작 작업에 지정하세요.");
+    v->disk=disk;
     vt_option(v,name);
     v->file_in=v->count;
 }

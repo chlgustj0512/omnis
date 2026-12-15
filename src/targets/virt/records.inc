@@ -40,7 +40,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->unknown=&bit;
     }
     else if(io->files && types[t].family==F_FILE_CHUNK) {
-        w->bits=VF_BITS;
+        w->bits=io->disk?64:VF_BITS;
         w->chunk=1;
     }
     else if(machine_scalar(t)) w->bits=bit_width(t)?bit_width(t):abs(fixed_bits[t]);

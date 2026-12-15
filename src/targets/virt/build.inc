@@ -93,7 +93,13 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         putchar('}');
     }
     putchar(']');
-    if(v->file_in)
+    if(v->disk)
+        printf(",\"diskIn\":{\"slot\":%d,\"format\":\"omdisk/1\",\"readOnly\":true,"
+               "\"limitBytes\":%llu,\"chunkBytes\":%d,\"lengthBits\":%d,"
+               "\"base\":%u,\"controlBytes\":%u,\"cacheBytes\":%u}",
+               v->file_in,(unsigned long long)VD_LIMIT,FILE_CHUNK_LIMIT,VF_LENGTH,
+               VD_BASE,VD_CONTROL,VD_CACHE);
+    else if(v->file_in)
         printf(",\"fileIn\":{\"slot\":%d,\"format\":\"omfile/1\",\"base\":%u,\"limitBytes\":%u,"
                "\"chunkBytes\":%d,\"lengthBits\":%d}",
                v->file_in,VF_BASE,VF_LIMIT,FILE_CHUNK_LIMIT,VF_LENGTH);

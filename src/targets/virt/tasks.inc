@@ -108,7 +108,8 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     if(vt_serial(v)) vu_seed(e);
-    if(v->file_in) vf_seed(e);
+    if(v->disk) vd_seed(e);
+    else if(v->file_in) vf_seed(e);
     rv_li(e,SP,VT_CONTEXT);
 }
 
@@ -261,6 +262,7 @@ static void vt_trap(RvEmit *e) {
 static void vt_choose(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->select_next);
+    if(v->disk) rv_j(e,RA,v->poll);
     if(vt_serial(v)) vu_listen(e);
     rv_addi(e,16,SP,0);
     int scan=e->pc;
@@ -268,8 +270,16 @@ static void vt_choose(RvEmit *e) {
     rv_ld(e,T0,VT_DONE);
     RvLocal live=rv_when(e,RV_SAME,T0,0);
     RV_OVER(RV_SAME,SP,16,rv_j(e,0,scan));
+    if(v->disk) {
+        /* A device completion can wake a sleeping task. While all are
+           asleep, keep servicing the disk before cycle detection or WFI. */
+        rv_li(e,T0,VD_BASE);
+        vc_ld(e,T0,T0,VD_BUSY);
+        RV_OVER(RV_SAME,T0,0,rv_j(e,0,v->select_next));
+    }
     rv_j(e,0,v->io?v->io->cycle:v->report);
     rv_here(e,&live);
+    if(v->disk) vd_dispatch(e);
     if(v->io) {
         vt_read(e,T0,VT_CAUSE);
         rv_addi(e,T1,0,8);
@@ -350,7 +360,7 @@ static void vt_kernel(RvEmit *e) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
             if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE))
-                om_fail("E_VIRT_FILE","--file-in 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.");
+                om_fail("E_VIRT_FILE","%s 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.",v->disk?"--disk-in":"--file-in");
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             if(vs_leaf(f->result)) v->io->causes=1;

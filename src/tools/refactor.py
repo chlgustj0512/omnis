@@ -50,6 +50,7 @@ def cli():
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
+    p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
@@ -75,9 +76,9 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
-    a.usage = a.usage or a.no_growth
+    a.usage = a.usage or a.no_growth or a.unbox_inputs
     if a.usage and a.action in ("explore", "assist"):
-        p.error("--usage와 --no-growth는 변경 전후에 실행 예시를 검사할 때만 사용합니다.")
+        p.error("--usage, --unbox-inputs와 --no-growth는 변경 전후에 실행 예시를 검사할 때만 사용합니다.")
     if a.more and a.action != "value":
         p.error("이 작업에는 추가 항목을 지정할 수 없습니다.")
     a.more = [normalize("NFC", item) for item in a.more]
@@ -248,7 +249,8 @@ class Project:
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
                                     getattr(a, "order", None), getattr(a, "drop", None),
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
-                                    getattr(a, "usage", False), getattr(a, "no_growth", False)]))
+                                    getattr(a, "usage", False), getattr(a, "no_growth", False),
+                                    getattr(a, "unbox_inputs", False)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -418,13 +420,17 @@ class Project:
         invariant(data["imageSha256"] == image_hash)
         invariant([[r["entry"], *r["args"]] for r in data["results"]] == cases)
         if measure:
-            usage = data.get("usage", {})
-            frequency, samples = usage.get("ticksPerSecond"), usage.get("samples")
-            require(type(frequency) is int and frequency > 0 and isinstance(samples, list)
-                    and len(samples) == len(cases) and all(
-                        isinstance(row, dict) and all(type(row.get(k)) is int and row[k] >= 0
-                                                      for k in (*COUNTERS, "ticks")) for row in samples),
-                    "E_USAGE 실행 예시별 측정 기록이 불완전합니다.")
+            usage = checked_usage(data, len(cases))
+            if getattr(self.a, "unbox_inputs", False):
+                trial = json.loads(self.run("run-many", image, "--expect", image_hash,
+                                            "--usage", "--unbox-inputs", *args[1:]))
+                require(trial["imageSha256"] == image_hash and data["results"] == trial["results"],
+                        "E_UNBOX 같은 파일의 기본 실행과 포장 생략 실행이 다릅니다.")
+                trial_usage = checked_usage(trial, len(cases), unbox=True)
+                require(all(x["instructions"] == y["instructions"] and y["unboxedInputs"] <= y["instructions"]
+                            for x, y in zip(usage["samples"], trial_usage["samples"])),
+                        "E_UNBOX 실행 명령 수 또는 포장 생략 횟수가 맞지 않습니다.")
+                usage = dict(trial_usage, standard=usage)
             self.usage[directory][app] = dict(usage, imageSha256=image_hash, imageBytes=image.stat().st_size)
         return data["results"]
 
@@ -647,6 +653,19 @@ class Project:
 COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모리 최고치(바이트)", "collections": "회수 횟수"}
 
 
+def checked_usage(data, count, unbox=False):
+    usage = data.get("usage", {})
+    frequency, samples = usage.get("ticksPerSecond"), usage.get("samples")
+    keys = [*COUNTERS, "ticks"]
+    if unbox:
+        keys.append("unboxedInputs")
+    require(type(frequency) is int and frequency > 0 and isinstance(samples, list)
+            and len(samples) == count and all(
+                isinstance(row, dict) and all(type(row.get(k)) is int and row[k] >= 0 for k in keys)
+                for row in samples), "E_USAGE 실행 예시별 측정 기록이 불완전합니다.")
+    return usage
+
+
 def compare_usage(report, strict=False, show=False):
     usage = report["usage"]
     invariant(usage["before"].keys() == usage["after"].keys())
@@ -658,13 +677,25 @@ def compare_usage(report, strict=False, show=False):
             print(f'{app}  ·  실행 명령 파일(.obc) {old["imageBytes"]} → {new["imageBytes"]}바이트')
         for i, (x, y) in enumerate(zip(old["samples"], new["samples"]), 1):
             case = f'{app} 예시 {i} {results[i-1]["entry"]}'
-            for key, name in COUNTERS.items():
-                require(not strict or y[key] <= x[key], f'E_GROWTH {case} · {name} {x[key]} → {y[key]}')
+            if strict:
+                comparisons = [("", x, y)]
+                if "standard" in new:
+                    comparisons.append(("기본 실행 ", old["standard"]["samples"][i-1],
+                                        new["standard"]["samples"][i-1]))
+                for mode, start, end in comparisons:
+                    for key, name in COUNTERS.items():
+                        require(end[key] <= start[key],
+                                f'E_GROWTH {case} · {mode}{name} {start[key]} → {end[key]}')
             if show:
                 stats = " · ".join(f'{label} {x[k]} → {y[k]}' for k, label in COUNTERS.items())
                 t0 = x["ticks"] * 1e6 / old["ticksPerSecond"]
                 t1 = y["ticks"] * 1e6 / new["ticksPerSecond"]
                 print(f'{case}  ·  {stats} · 한 번 실행 {t0:.2f} → {t1:.2f}μs')
+                if "standard" in new:
+                    normal = new["standard"]["samples"][i-1]
+                    print(f'  최종본 포장 생략 {y["unboxedInputs"]}회 · 같은 파일의 기본 실행 → 실험 '
+                          f'관리 메모리 {normal["gcPeakBytes"]} → {y["gcPeakBytes"]}바이트 '
+                          f'· 회수 {normal["collections"]} → {y["collections"]}회')
 
 
 def report_step(report):

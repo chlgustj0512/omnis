@@ -59,6 +59,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_VALUE_TYPE_TEST' }
     python -B -X utf8 -u tests/check_usage.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_USAGE_TEST' }
+    python -B -X utf8 -u tests/check_unbox_inputs.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_INPUT_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_block.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_BLOCK_TEST' }
     python -B -X utf8 -u tests/check_explore.py --exe $runner

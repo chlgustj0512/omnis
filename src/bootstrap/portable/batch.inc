@@ -7,6 +7,9 @@
 typedef struct {
     LARGE_INTEGER time;
     unsigned long instructions;
+#ifdef OM_VALUE_INPUTS
+    unsigned long unboxed;
+#endif
     size_t peak, collections;
 } BatchUsage;
 static BatchUsage batch_usage_rows[OM_ITEM_LIMIT];
@@ -15,6 +18,9 @@ static void batch_start(int k) {
     if(k!=batch_measured||k>=OM_ITEM_LIMIT) om_fail("E_INTERNAL","실행 측정 순서가 다릅니다.");
     BatchUsage *row=&batch_usage_rows[k];
     row->instructions=obc_dispatches;
+#ifdef OM_VALUE_INPUTS
+    row->unboxed=om_inputs_count;
+#endif
     if(!QueryPerformanceCounter(&row->time)) om_fail("E_CLOCK","실행 시간을 읽을 수 없습니다.");
 }
 static void batch_end(void) {
@@ -25,6 +31,9 @@ static void batch_end(void) {
         om_fail("E_INTERNAL","실행 측정값이 거꾸로 갔습니다.");
     row->time.QuadPart=end.QuadPart-row->time.QuadPart;
     row->instructions=obc_dispatches-row->instructions;
+#ifdef OM_VALUE_INPUTS
+    row->unboxed=om_inputs_count-row->unboxed;
+#endif
     row->peak=gc_stats.peak;
     row->collections=gc_stats.cycles;
 }
@@ -37,9 +46,16 @@ static void batch_emit_usage(Buffer *out,int count) {
     append(out,line);
     for(int i=0;i<count;i++) {
         BatchUsage *row=&batch_usage_rows[i];
-        snprintf(line,sizeof(line),"%s{\"ticks\":%lld,\"instructions\":%lu,\"gcPeakBytes\":%zu,\"collections\":%zu}",
+        snprintf(line,sizeof(line),"%s{\"ticks\":%lld,\"instructions\":%lu,\"gcPeakBytes\":%zu,\"collections\":%zu",
                  i?",":"",row->time.QuadPart,row->instructions,row->peak,row->collections);
         append(out,line);
+#ifdef OM_VALUE_INPUTS
+        if(om_inputs_active) {
+            append(out,",\"unboxedInputs\":");
+            integer_text(out,(int)row->unboxed);
+        }
+#endif
+        append(out,"}");
     }
     append(out,"]}");
 }
@@ -48,6 +64,9 @@ static _Noreturn void batch_usage(void) {
     om_fail("E_ARGUMENT","omnis run-many 파일.obc [--expect 파일지문] "
 #ifdef OM_PROBE_OBSERVERS
             "[--usage] "
+#endif
+#ifdef OM_VALUE_INPUTS
+            "[--unbox-inputs] "
 #endif
             "--case 함수 [--arg 값 ...] [--case 함수 ...]");
 }
@@ -64,6 +83,10 @@ static int portable_batch(int argc,wchar_t **argv) {
 #ifdef OM_PROBE_OBSERVERS
     int measure=at<argc&&!wcscmp(argv[at],L"--usage");
     if(measure) ++at;
+#endif
+#ifdef OM_VALUE_INPUTS
+    int unbox=at<argc&&!wcscmp(argv[at],L"--unbox-inputs");
+    if(unbox) ++at;
 #endif
     Probes *batch=om_alloc(sizeof(*batch));
     while(at<argc) {
@@ -93,6 +116,9 @@ static int portable_batch(int argc,wchar_t **argv) {
         if(functions[fn].params!=r->argc)
             om_fail("E_ENTRY","%d번째 검산의 입력 수가 맞지 않습니다.",i+1);
     }
+#ifdef OM_VALUE_INPUTS
+    if(unbox) om_input_prepare();
+#endif
 #ifdef OM_PROBE_OBSERVERS
     if(measure) {
         batch_measured=0;
@@ -125,6 +151,9 @@ static int portable_batch(int argc,wchar_t **argv) {
     append(&out,"]");
 #ifdef OM_PROBE_OBSERVERS
     if(measure) batch_emit_usage(&out,batch->count);
+#endif
+#ifdef OM_VALUE_INPUTS
+    om_inputs_active=0;
 #endif
     append(&out,"}");
     if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","묶음 실행 결과를 출력하지 못했습니다.");

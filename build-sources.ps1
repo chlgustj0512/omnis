@@ -28,7 +28,22 @@ $end=$base.LastIndexOf('& ([scriptblock]::Create($script))', [StringComparison]:
 if ($begin -lt 0 -or $end -le $begin) { throw 'E_SOURCES_SCRIPT' }
 . ([scriptblock]::Create($base.Substring($begin,$end-$begin)))
 
+function Write-OmnisInputHeaders([string]$Stage) {
+    # The original executor is a sealed input of the previous generation.
+    # Extend just the stage-local copy after the visit hooks have been checked.
+    $target=Join-Path $Stage 'core_execute.inc'
+    $s=[IO.File]::ReadAllText($target)
+    $where='static int core_turn(CoreMachine *m,unsigned budget) {'
+    $s=Set-OmnisSourceHook $s $where ('#include "value_inputs.inc"'+[char]10+$where)
+    $where='case IR_MAKE_LIST: case IR_MAKE_RECORD: case IR_MAKE_COPY: {'
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'                if(om_inputs_active && i->op==IR_MAKE_RECORD && sp>0 && om_input_pack(f,pc,i,&stack[sp-1])) break;')
+    $where='case IR_FIELD: stack[sp-1]=stack[sp-1].storage->items[i->b]; break;'
+    $s=Set-OmnisSourceHook $s $where 'case IR_FIELD: stack[sp-1]=om_input_field(stack[sp-1],i); break;'
+    [IO.File]::WriteAllText($target,$s,[Text.UTF8Encoding]::new($false))
+}
+$script=Set-OmnisSourceHook $script 'Write-OmnisVisitHeaders $work $stage' 'Write-OmnisVisitHeaders $work $stage; Write-OmnisInputHeaders $stage'
 $script=Set-OmnisSourceHook $script '#include "transform.inc"''' '#include "transform.inc"''+[char]10+''#include "value_sources.inc"'''
 $script=Set-OmnisSourceHook $script 'int transformed=stream_command' 'int sources=value_sources_command(argc,argv); if(sources>=0) return sources; int transformed=stream_command'
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'sources=(Get-FileHash (Join-Path $source ''trace/value_sources.inc'')).Hash;')
+$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'inputs=(Get-FileHash (Join-Path $source ''trace/value_inputs.inc'')).Hash;')
 & ([scriptblock]::Create($script)) -Destination $Destination -Prepared $Prepared -ZigPath $ZigPath

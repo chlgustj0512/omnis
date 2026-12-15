@@ -164,8 +164,7 @@ def rejected():
     # Invalid ticket, an unsupported request, and a shape which would
     # require passing discriminants in a child's argument registers.
     bad_handle = entry(WAIT, ["return task.wait(1)"])
-    cancel = WORK + entry("result<boolean,task.start_error>", [
-        "const h value:propagate(task.start(work(n:1000)))", "return ok(task.cancel(h))"])
+    scope = work().replace("task.start(", "task.scope(")
     compound = WORK + fn(2, "child", [("ticket", "result<task<integer,text>,task.start_error>")],
                          "result<boolean,text>", [
         match("ticket", ["return ok(false)"], ["return ok(true)"])]) + fn(
@@ -177,7 +176,7 @@ def rejected():
     array = fn(1, "items", [], "result<list<integer>,text>", ["return ok([1,2])"]) + entry(
         COMBINED.replace("integer", "list<integer>"), [
             "const h value:propagate(task.start(items()))", "return ok(task.wait(h))"])
-    return [(bad_handle, "E_TASK_TYPE"), (cancel, "E_VIRT_CHANNEL"),
+    return [(bad_handle, "E_TASK_TYPE"), (scope, "E_VIRT_CHANNEL"),
             (compound, "E_VIRT_CHANNEL"), (array, "E_VIRT_CHANNEL")]
 
 
@@ -253,4 +252,4 @@ def check_tickets(check, ok, home, exe, run):
     test(blocked_producer(), "성공(37)", ok(9, 37), 459, 456, names=("main",)*3,
          counts=(3, 459, 0, 3, 3), us=100)
     test(channel_wait(), "성공(41)", ok(9, 41), 2, 1, counts=(1, 2, 0, 1, 1))
-    check(channel_wait(True), "E_TASK_CYCLE", "E_TASK_CYCLE", cycle=("wait", "send"))
+    check(channel_wait(True), "E_TASK_CYCLE", "E_TASK_CYCLE", cycle={1: "wait", 2: "send"})

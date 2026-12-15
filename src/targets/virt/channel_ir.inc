@@ -24,21 +24,22 @@ typedef struct VirtIO {
     int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
-    int tickets,reserve,wait,extended;
+    int tickets,reserve,wait,extended,cancels,cancel;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
 } VirtIO;
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
 static int vc_active(const RvEmit *e) { return e->boot&&e->boot->tasks&&e->boot->tasks->io; }
 static void vc_prepare(VirtTasks *v) {
-    int active=0,receipts=0;
+    int active=0,receipts=0,cancels=0;
     for(int k=0;k<function_count;k++) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
         for(int j=0;j<f->count;j++) {
             CoreInst *i=f->code+j;
-            if(i->op==IR_CHANNEL||i->op==IR_START||i->op==IR_WAIT) active=1;
-            if(i->op==IR_WAIT) receipts=1;
+            if(i->op==IR_CHANNEL||i->op==IR_START) active=1;
+            if(i->op==IR_WAIT||i->op==IR_CANCEL) receipts=1;
+            if(i->op==IR_CANCEL) cancels=1;
             if(i->op==IR_START) {
                 CoreFunction *child=core_functions+i->a;
                 for(int n=0;n<child->params;n++)
@@ -46,23 +47,27 @@ static void vc_prepare(VirtTasks *v) {
             }
         }
     }
-    if(active) {
+    if(active||receipts) {
         v->io=om_alloc(sizeof(VirtIO));
         v->io->budget=16000000;
         v->io->tickets=receipts;
+        v->io->cancels=cancels;
     }
 }
 
 static int vc_scalar(Type t) {
-    return t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || machine_scalar(t);
+    return t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || t==TY_TEXT || machine_scalar(t);
 }
-static int vc_wire(Type t) { return vc_scalar(t) && t!=TY_INTEGER; }
+static int vc_wire(Type t) { return vc_scalar(t) && t!=TY_INTEGER && t!=TY_TEXT; }
 static void vc_reject(void) {
-    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값은 판정, 논리, 정수 또는 비트열이어야 합니다. 연결에 보내는 정수는 폭을 지정하세요.");
+    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값은 판정, 논리, 정수, 비트열 또는 글자 기호여야 합니다. 연결에 보내는 정수는 폭을 지정하세요.");
 }
 static int vc_error(Type t) { return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR; }
 static int vc_failure_type(Type t) {
-    while(types[t].family==F_TASK_REASON) t=types[t].first;
+    for(int n=0;types[t].family==F_TASK_REASON;n++) {
+        if(n>=31) om_fail("E_RV_DEPTH","가상 기기의 작업 사유는 31단계까지 전달할 수 있습니다.");
+        t=types[t].first;
+    }
     return vc_error(t);
 }
 static int vc_wait_result(Type t) {
@@ -76,7 +81,15 @@ static void vc_type(Type t) {
     if(kind==F_TASK && vc_scalar(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
-    if(kind==F_RESULT && types[types[t].second].family==F_START_ERROR && vc_wait_result(types[t].first)) return;
+    if(kind==F_RESULT && types[types[t].first].family==F_RESULT) {
+        for(int n=0;types[types[t].first].family==F_RESULT;n++) {
+            if(n>=16) om_fail("E_RV_DEPTH","가상 기기의 겹친 결과가 16단계를 넘었습니다.");
+            if(!vc_error(types[t].second)&&types[types[t].second].family!=F_START_ERROR) vc_reject();
+            t=types[t].first;
+        }
+        vc_type(t);
+        return;
+    }
     if(kind==F_RESULT && !rv_checked(types[t].first) && !rv_checked(types[t].second)) {
         vc_type(types[t].first); vc_type(types[t].second);
         return;
@@ -90,16 +103,32 @@ static void vc_contract(CoreFunction *f) {
 /* Preserve every outer result bit on the way back to a root. A child
    returns a scalar or an error, possibly relayed through other waits. */
 enum { VC_PLAIN, VC_CHECKED, VC_START_RESULT, VC_WAIT_RESULT, VC_NESTED };
+/* Low pair first. Each successful result unwraps a symbol-error (1) or
+   start-error (2) layer. A task reason has its own encoding after them.
+   The monitor only needs this description for nested root returns. */
+static unsigned vc_layers(Type t) {
+    unsigned mask=0;
+    for(int n=0;types[t].family==F_RESULT && !vc_wait_result(t);n++) {
+        Type error=types[t].second;
+        if(n>=16) om_fail("E_RV_DEPTH","가상 기기의 시작 함수는 결과 포장을 16단계까지 돌려줄 수 있습니다.");
+        if(!vc_error(error)&&types[error].family!=F_START_ERROR) vc_reject();
+        mask|=(vc_error(error)?1u:2u)<<(2*n);
+        t=types[t].first;
+    }
+    if(!vc_wait_result(t)&&!vc_scalar(t)) vc_reject();
+    return mask;
+}
 static int vc_shape(Type t) {
     if(vc_scalar(t)) return VC_PLAIN;
     if(vc_wait_result(t)) return VC_WAIT_RESULT;
     if(types[t].family==F_RESULT) {
         Type first=types[t].first,second=types[t].second;
-        if(vc_scalar(first) && vc_error(second)) return VC_CHECKED;
-        if(types[second].family==F_START_ERROR) {
-            if(vc_scalar(first)) return VC_START_RESULT;
-            if(vc_wait_result(first)) return VC_NESTED;
+        if(types[first].family==F_RESULT) {
+            (void)vc_layers(t);
+            return VC_NESTED;
         }
+        if(vc_scalar(first) && vc_error(second)) return VC_CHECKED;
+        if(vc_scalar(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
     }
     vc_reject();
     return 0;
@@ -109,7 +138,9 @@ static int vc_shape(Type t) {
 static unsigned vc_levels(Type t) {
     int shape=vc_shape(t);
     if(shape!=VC_WAIT_RESULT && shape!=VC_NESTED) return 0;
-    Type reason=types[shape==VC_NESTED?types[t].first:t].second;
+    while(types[types[t].first].family==F_RESULT) t=types[t].first;
+    if(!vc_wait_result(t)) return 0;
+    Type reason=types[t].second;
     unsigned levels=0;
     while(types[reason].family==F_TASK_REASON) {
         ++levels;
@@ -122,7 +153,8 @@ static int vc_tag(Type t) {
     int shape=vc_shape(t);
     if(shape==VC_PLAIN) return rv_type(t);
     Type inner=types[t].first;
-    if(shape==VC_NESTED) inner=types[inner].first;
+    while(types[inner].family==F_RESULT) inner=types[inner].first;
+    if(inner==TY_TEXT) return ST_TEXT;
     if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type(inner);
     if(bit_width(inner)) return 127+bit_width(inner);
     return rv_unsigned(inner)?RV_URESULT:RV_RESULT;
@@ -148,7 +180,7 @@ static int vc_reference(Type t) {
     return channel_end(types[t].family)||types[t].family==F_TASK;
 }
 static int vc_arguments(CoreInst *i) {
-    if(i->op==IR_WAIT) return 1;
+    if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
     if(i->op==IR_CALL) return i->b;
     if(i->op==IR_START) return i->b+i->c;
     return i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
@@ -214,11 +246,11 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
-        if(i->op==IR_SCOPE||i->op==IR_CLEANUP||i->op==IR_CANCEL)
-            om_fail("E_VIRT_CHANNEL","이 기기에서 작업 구역과 취소 요청은 아직 지원하지 않습니다.");
+        if(i->op==IR_SCOPE||i->op==IR_CLEANUP)
+            om_fail("E_VIRT_CHANNEL","이 기기에서 작업 구역과 정리 등록은 아직 지원하지 않습니다.");
         if(i->type) vc_type(i->type);
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
-            om_fail("E_VIRT_CHANNEL","이 기기에서 글자는 오류 사유와 같음 비교에만 쓸 수 있습니다.");
+            om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(i->op==IR_CONST&&i->type==TY_TEXT) (void)vc_symbol(io,i->literal->text,1);
         if(i->op==IR_START) {
             CoreFunction *child=core_functions+i->a;
@@ -231,7 +263,8 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 if(!vc_scalar(t)&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 연결 끝점, 작업표입니다.");
             }
-        } else if(i->op!=IR_CALL && i->op!=IR_WAIT && (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
+        } else if(i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
+                  (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
         vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL);
         if(i->op==IR_CALL) continue;
         VcSite *site=om_alloc(sizeof(*site));
@@ -290,7 +323,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         base=h-vc_arguments(i);
         for(int j=0;j<i->b;j++) rv_get(e,A0+i->arg_slots[j],base+j);
         if(i->c) rv_get(e,VC_OFFER,h-1);
-    } else if(i->op==IR_WAIT) {
+    } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
         base=h-1;
         rv_get(e,A0,base);
     } else if(i->op==IR_CHANNEL) {

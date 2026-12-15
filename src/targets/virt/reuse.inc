@@ -40,6 +40,10 @@ static void vc_slot(RvEmit *e) {
     rv_li(e,VC_CHILD,vt_context(v->count));
     int scan=e->pc;
     vc_ld(e,T0,VC_CHILD,VT_DONE);
+    if(v->io->cancels) {
+        rv_addi(e,T1,0,VW_CANCELLED);
+        RV_OVER(RV_DIFFERENT,T0,T1,rv_addi(e,T0,0,VT_OK));
+    }
     rv_addi(e,T0,T0,-1);
     rv_i(e,19,T0,3,T0,VT_TRAP); /* terminal 1..4 only, never runnable or asleep */
     RvLocal found=rv_when(e,RV_DIFFERENT,T0,0);

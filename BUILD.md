@@ -92,6 +92,10 @@ $file = '.\build\first\구간.obc'
 
 [작업표 기다림 안내](docs/implementation/VIRT-TICKETS.md)에는 [저녁 준비](examples/tasks/저녁준비.omni)와 [작업표 공유](examples/systems/작업표공유.omni)를 같은 가상 기기에서 시험한 결과가 있다. 작업표 공유 예제의 검산값은 2,502,500이다.
 
+### 1-9. 원하는 값만 받고 취소하기
+
+[첫값만받기.omni](examples/systems/첫값만받기.omni)는 37을 받은 뒤 99를 보내려는 작업을 취소한다. [취소 안내](docs/implementation/VIRT-CANCEL.md)에서 일반 실행기와 가상 기기를 비교할 수 있다. 전환 간격 20가지를 쓰는 추가 검사에는 `--cancel-slices`를 지정한다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

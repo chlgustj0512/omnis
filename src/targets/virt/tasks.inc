@@ -87,6 +87,10 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
         if(v->io) {
             rv_sd(e,SP,VC_ROOT);
+            if(vc_shape(f->result)==VC_NESTED) {
+                rv_li(e,T0,vc_layers(f->result));
+                rv_sd(e,T0,VW_LAYERS);
+            }
             unsigned levels=vc_levels(f->result);
             if(levels) {
                 rv_li(e,T0,levels);
@@ -104,6 +108,13 @@ static void vt_seed(RvEmit *e) {
 static void vt_dispatch(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->dispatch);
+    if(v->io && v->io->cancels) {
+        rv_ld(e,T0,VW_CANCEL);
+        RV_OVER(RV_SAME,T0,0,
+            rv_addi(e,T0,0,VW_CANCELLED);
+            rv_sd(e,T0,VT_DONE);
+            rv_j(e,0,v->io->finish));
+    }
     rv_ld(e,T0,VT_WINDOW);
     vt_verified_write(e,VT_LOCAL);
     vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
@@ -137,16 +148,20 @@ static void vt_done(RvEmit *e,int state) {
 /* Root results use the same low-bit-first discriminants as state_open.
    An inner error under outer success must never be reported as success. */
 static void vw_terminal(RvEmit *e) {
-    rv_ld(e,T0,VW_LEVELS);
-    RvLocal plain=rv_when(e,RV_SAME,T0,0);
-    rv_ld(e,T1,VT_CHECKED);
-    rv_addi(e,VC_ID,0,VC_NESTED);
+    rv_ld(e,VC_ID,VW_LAYERS);
     rv_addi(e,VC_MASK,VT_FLAG,0);
-    RvLocal direct=rv_when(e,RV_DIFFERENT,T1,VC_ID);
+    int layer=e->pc;
+    RvLocal direct=rv_when(e,RV_SAME,VC_ID,0);
+    rv_addi(e,T1,0,1);
+    RV_OVER(RV_DIFFERENT,VC_MASK,T1,vt_done(e,VT_FAIL));
     rv_i(e,19,T1,7,VC_MASK,1);
     RvLocal outer=rv_when(e,RV_DIFFERENT,T1,0);
     rv_i(e,19,VC_MASK,5,VC_MASK,1);
+    rv_i(e,19,VC_ID,5,VC_ID,2);
+    rv_j(e,0,layer);
     rv_here(e,&direct);
+    rv_ld(e,T0,VW_LEVELS);
+    RvLocal plain=rv_when(e,RV_SAME,T0,0);
     /* Besides the low error bit, at most one bit may identify the
        level where the producer stopped. Reject impossible shapes. */
     rv_addi(e,VC_MASK,VC_MASK,-1);

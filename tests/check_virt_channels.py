@@ -13,6 +13,7 @@ from test_channels import EXAMPLE, TX, fn, match, prog, programs
 from virt_reuse_cases import check_reuse
 from virt_roots_cases import check_roots, check_table, one_free
 from virt_ticket_cases import check_tickets, rejected
+from virt_cancel_cases import check_cancel, check_cancel_slices, layers
 
 CHAIN = EX / "systems/작업연결.omni"
 REUSE = EX / "systems/작업재사용.omni"
@@ -94,13 +95,13 @@ def check_image(path, info):
     return calls
 
 
-def suite(exe, home, qemu, positions_only=False):
+def suite(exe, home, qemu, positions_only=False, cancel_slices=False):
     cases = programs()
     hashes = {p: digest(p) for p in (EXAMPLE, CHAIN, REUSE, KEEP)}
     total = denied = vm_cases = 0
 
     def check(source, vm, want, names=("main",), *, counters=None, trace=True, us=1000,
-              preempt=False, retry=False, witness=None, waits=None, cycle=None):
+              preempt=False, retry=False, witness=None, waits=None, cycle=None, cancels=None):
         nonlocal total, vm_cases
         total += 1
         if isinstance(source, str):
@@ -131,6 +132,10 @@ def suite(exe, home, qemu, positions_only=False):
         lines, events = machine(qemu, out, 6 if error else 0)
         assert events and all((irq, why) == (1, 7) or
                               (irq, why) == (0, 8) and pc in calls for irq, why, pc in events)
+        if callable(want):
+            # Determine the expected race winner from QEMU's own log
+            # before inspecting the counters or the program result.
+            want, cancels = want(info, events)
         if witness:
             witness(info, events)
         if preempt:
@@ -142,11 +147,12 @@ def suite(exe, home, qemu, positions_only=False):
             visits = [pc for irq, _, pc in events if not irq and pc in sends]
             assert len(sends) == 2 and visits == [sends[0], sends[1], sends[1]]
         if want == CYCLE:
-            assert len(lines) == (len(cycle) if cycle else len(names))
-            for k, line in enumerate(lines, 1):
+            expected = cycle or dict.fromkeys(range(1, len(names)+1))
+            assert len(lines) == len(expected)
+            for (slot, op), line in zip(expected.items(), lines, strict=True):
                 prefix, pc = line.rsplit(" ", 1)
-                assert prefix == f"OMNIS ERR E_TASK_CYCLE {k:02x}"
-                ops = (cycle[k-1],) if cycle else ("send", "receive")
+                assert prefix == f"OMNIS ERR E_TASK_CYCLE {slot:02x}"
+                ops = (op,) if op else ("send", "receive")
                 assert int(pc, 16) in {s["pc"] for s in info["channels"]["sites"] if s["operation"] in ops}
             return info
         if trace:
@@ -158,11 +164,19 @@ def suite(exe, home, qemu, positions_only=False):
                 row = lines.pop().split()
                 assert row[:2] == ["OMNIS", "WAIT"] and len(row) == 4
                 reads, slept = (int(n, 16) for n in row[2:])
-                assert reads == waits[0] and slept <= reads + waits[2]
+                # A reader can be cancelled at WAIT before its second visit.
+                assert reads == waits[0] and slept <= reads + waits[2] + (cancels[2] if cancels else 0)
                 if waits[1] is not None:
                     assert slept == waits[1], (total, slept, waits)
                 sites = {s["pc"] for s in info["channels"]["sites"] if s["operation"] == "wait"}
                 assert sum(not irq and pc in sites for irq, _, pc in events) == reads + slept + waits[2]
+            if cancels is not None:
+                assert waits is not None
+                row = lines.pop().split()
+                assert row[:2] == ["OMNIS", "CANCEL"]
+                assert tuple(int(n, 16) for n in row[2:]) == cancels, (total, row, cancels)
+                sites = {s["pc"] for s in info["channels"]["sites"] if s["operation"] == "cancel"}
+                assert sites and sum(not irq and pc in sites for irq, _, pc in events) == cancels[0]
             if counters:
                 assert actual[:5] == counters, (total, actual, counters)
                 if counters[1] > len(names) and counters[4] > 1:
@@ -181,12 +195,20 @@ def suite(exe, home, qemu, positions_only=False):
         answers = [want] * len(names) if isinstance(want, str) else want
         assert len(answers) == len(names)
         for k, answer in enumerate(answers, 1):
-            assert lines.pop(0) == f"OMNIS TASK {k:02x} {answer}", (total, src, answer)
+            line = lines.pop(0)
+            assert line == f"OMNIS TASK {k:02x} {answer}", (total, src, answer, line)
             if trace:
                 assert lines.pop(0).startswith(f"OMNIS SCHED {k:02x} ")
         assert not lines
         return info
 
+    if cancel_slices:
+        assert qemu
+        accepted, late = check_cancel_slices(check, ok)
+        assert total == vm_cases == 80 and accepted + late == 20
+        print(f"취소 순서 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, QEMU 부팅 {total}건, "
+              f"전환 간격 20종, 먼저 접수 {accepted}건, 완료 후 거절 {late}건 통과")
+        return
     if positions_only:
         for missing in range(64):
             check(one_free(missing), "성공(참)", ok(1, 1), counters=(65, 1, 0, 0, 0))
@@ -328,6 +350,9 @@ def suite(exe, home, qemu, positions_only=False):
     check_reuse(check, ok, REUSE)
     check_roots(check, ok)
     check_tickets(check, ok, home, exe, run)
+    before_cancel = total
+    check_cancel(check, ok, home, exe, run, cases)
+    cancel_cases = total - before_cancel
     check(KEEP, "성공(62570)", ok(8, 62570), root, counters=(1, 2, 0, 256, 256))
     check(EXAMPLE, None, "TEXT 보낼 작업을 시작하지 못함", root*16, counters=(16, 16, 0, 0, 0))
     check(CHAIN, None, "TEXT 전달 작업 시작 실패", root*8, counters=(16, 16, 0, 0, 0))
@@ -344,7 +369,8 @@ def suite(exe, home, qemu, positions_only=False):
         (prog(["return ok(true)"], item="integer"), "E_CHANNEL_TYPE"),
         (prog(["const forgotten value:channel.send(tx,true)", "return ok(true)"]), "E_UNHANDLED"),
         (cases["record-keeps-endpoint"][0], "E_VIRT_CHANNEL"),
-        (cases["buffered-cancel"][0], "E_VIRT_CHANNEL"),
+        (fn(1, "main", [], "boolean", ["return task.cancel(1)"]), "E_TASK_TYPE"),
+        (layers(17, True), "E_RV_DEPTH"),
     ]:
         bad = home / "bad.omni"
         bad.write_bytes(source.encode())
@@ -353,9 +379,9 @@ def suite(exe, home, qemu, positions_only=False):
         assert not out.exists() and bad.read_bytes() == source.encode()
         denied += 1
     assert all(digest(p) == h for p, h in hashes.items())
-    assert (total, vm_cases, denied) == (197, 142, 11), (total, vm_cases, denied)
+    assert (total, vm_cases, denied, cancel_cases) == (233, 178, 12, 36), (total, vm_cases, denied, cancel_cases)
     print(f"독립 연결 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, 거부 {denied}건과 원본 보존, "
-          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 연결·작업표 각 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건, 작업표 67건과 유지 대조 통과"
+          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 연결·작업표 각 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건, 작업표 67건, 취소와 겹친 결과 {cancel_cases}건과 유지 대조 통과"
              if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
 
 
@@ -363,8 +389,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--qemu", type=Path)
-    parser.add_argument("--positions-only", action="store_true", help="64개 중 재사용할 자리 한 개를 옮겨 가며 검사")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--positions-only", action="store_true", help="64개 중 재사용할 자리 한 개를 옮겨 가며 검사")
+    mode.add_argument("--cancel-slices", action="store_true", help="전환 간격에 따른 취소와 완료 순서 대조")
     args = parser.parse_args()
+    if args.cancel_slices and not args.qemu:
+        parser.error("--cancel-slices에는 --qemu가 필요합니다.")
     with TemporaryDirectory() as folder:
         suite(args.exe.resolve(strict=True), Path(folder),
-              args.qemu.resolve(strict=True) if args.qemu else None, args.positions_only)
+              args.qemu.resolve(strict=True) if args.qemu else None, args.positions_only, args.cancel_slices)

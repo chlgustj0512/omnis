@@ -1,6 +1,6 @@
 /* A ticket denotes one completion, independent of the producer's reusable
    context. The producer, every parked reader and every live copy keep the
-   cell. A child inherits read rights only for explicit ticket arguments. */
+   cell. Only explicit ticket arguments grant the child access to a ticket. */
 static void vw_right(RvEmit *e,int arg,Type type) {
     int deny=e->boot->tasks->io->deny;
     rv_ld(e,VC_ID,arg);
@@ -35,14 +35,44 @@ static void vw_issue(RvEmit *e,Type type) {
     rv_li(e,T0,(unsigned)type);
     vc_sd(e,T0,VC_CELL,VW_TYPE);
     for(int k=VW_READY;k<VW_FIELDS;k++) vc_sd(e,0,VC_CELL,k);
+    if(e->boot->tasks->io->cancels) vc_sd(e,VC_CHILD,VC_CELL,VW_PRODUCER);
     rv_ld(e,T0,VW_GRANT);
     rv_r(e,6,0,T0,T0,VC_MASK);
     rv_sd(e,T0,VW_GRANT);
     vc_result(e,VC_ID,0);
 }
 
+/* vw_right has checked the full serial, root, grant and type. The owner
+   address comes only from vw_issue and is removed before slot reuse.
+   Close immediately, even for a blocked producer. Defer publication to
+   the next scheduler turn, as the seed interpreter does. */
+static void vw_cancel(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    virt_label(e,&v->io->cancel);
+    vc_count(e,VW_REQUESTS);
+    vc_ld(e,T0,VC_CELL,VW_READY);
+    RV_OVER(RV_SAME,T0,0,vc_constant(e,0,0));
+    vc_ld(e,VC_CHILD,VC_CELL,VW_PRODUCER);
+    RV_OVER(RV_DIFFERENT,VC_CHILD,0,rv_j(e,0,v->fatal));
+    vc_ld(e,T0,VC_CHILD,VW_OUTPUT);
+    RV_OVER(RV_SAME,T0,VC_ID,rv_j(e,0,v->fatal));
+    vc_ld(e,T0,VC_CHILD,VW_CANCEL);
+    RV_OVER(RV_SAME,T0,0,vc_constant(e,0,0));
+    rv_addi(e,T0,0,1);
+    vc_sd(e,T0,VC_CHILD,VW_CANCEL);
+    vc_sd(e,0,VC_CHILD,VW_PENDING);
+    vc_sd(e,0,VC_CHILD,VC_RETRY);
+    vc_sd(e,0,VC_CHILD,VT_DONE);
+    vc_count(e,VW_ACCEPTED);
+    vc_ld(e,18,VC_CHILD,VC_SERIAL);
+    rv_addi(e,17,0,CH_CANCELLED);
+    vc_close_owned(e);
+    vc_constant(e,1,0);
+}
+
 static void vw_monitor(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
+    if(v->io->cancels) vw_cancel(e);
     virt_label(e,&v->io->reserve);
     vc_ld(e,T0,VC_BASE,VC_TASKS);
     rv_addi(e,T0,T0,1);
@@ -68,7 +98,7 @@ static void vw_monitor(RvEmit *e) {
     rv_j(e,0,v->select_next);
 }
 
-/* x16 carries VT_OK, VT_FAIL or a checked resource stop. Faults have
+/* x16 carries VT_OK, VT_FAIL, cancellation or a checked resource stop. Faults have
    already been redirected to the root. Publish once, then wake all readers
    at WAIT itself. Like the interpreter, charge the resumed read without
    evaluating the ticket expression again. Its saved A0 is still a root. */
@@ -93,6 +123,13 @@ static void vw_complete(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,16,T2,
         rv_addi(e,T0,0,STOP_RESOURCE);
         rv_addi(e,T1,0,3)); /* err(stopped(resource)) */
+    if(v->io->cancels) {
+        rv_addi(e,T2,0,VW_CANCELLED);
+        RV_OVER(RV_DIFFERENT,16,T2,
+            rv_addi(e,T0,0,STOP_CANCELLED);
+            rv_addi(e,T1,0,3));
+        vc_sd(e,0,VC_CELL,VW_PRODUCER);
+    }
     vc_sd(e,T0,VC_CELL,VW_VALUE);
     vc_sd(e,T1,VC_CELL,VW_FLAG);
     rv_addi(e,T0,0,1);

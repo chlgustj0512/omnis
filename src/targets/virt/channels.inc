@@ -2,9 +2,12 @@
    is a checked serial and slot, never a load/store address. Each side
    uses a grant mask revoked at reclamation before the slot is reissued. */
 #define VC_GLOBAL (VT_CONTEXT+VT_MAX_TASKS*VT_STRIDE)
-enum { VC_CAP=64, VC_STRIDE=128, VC_SLEEP=5 };
-enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VW_GRANT, VW_OUTPUT, VW_PENDING, VW_LEVELS, VC_TASK_END };
-enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END, VC_SLOTS=VC_STATS_END, VC_FREE, VW_FREE, VW_READS, VW_SLEEPS, VC_GLOBAL_END };
+enum { VC_CAP=64, VC_STRIDE=128, VC_SLEEP=5, VW_CANCELLED=6 };
+enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VW_GRANT, VW_OUTPUT, VW_PENDING,
+       VW_LEVELS, VW_LAYERS, VW_CANCEL, VC_TASK_END };
+enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END,
+       VC_SLOTS=VC_STATS_END, VC_FREE, VW_FREE, VW_READS, VW_SLEEPS,
+       VW_REQUESTS, VW_ACCEPTED, VW_STOPPED, VC_GLOBAL_END };
 enum {
     VC_ELEMENT, VC_DIRECT, VC_SENDER, VC_RECEIVER, VC_SEND_WAIT, VC_RECV_WAIT,
     VC_PERMIT, VC_FULL, VC_ITEM, VC_CLOSED, VC_TOKEN, VC_FAMILY, VC_CELL_END
@@ -83,10 +86,30 @@ static void vc_shut(RvEmit *e,int reason) {
     vc_wake(e,VC_RECV_WAIT);
 }
 
+/* The first close wins. A committed buffered value outlives either peer.
+   x17 holds the close reason, x18 the owner's serial. */
+static void vc_close_owned(RvEmit *e) {
+    rv_addi(e,VC_CELL,VC_BASE,VC_STRIDE);
+    rv_li(e,VC_CHILD,VC_END);
+    int cell=e->pc;
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RvLocal closed=rv_when(e,RV_DIFFERENT,T0,0);
+    vc_ld(e,T0,VC_CELL,VC_SENDER);
+    vc_ld(e,T1,VC_CELL,VC_RECEIVER);
+    RvLocal mine=rv_when(e,RV_SAME,T0,18);
+    RvLocal other=rv_when(e,RV_DIFFERENT,T1,18);
+    rv_here(e,&mine);
+    vc_shut(e,17);
+    rv_here(e,&other);
+    rv_here(e,&closed);
+    rv_addi(e,VC_CELL,VC_CELL,VC_STRIDE);
+    RV_OVER(RV_SAME,VC_CELL,VC_CHILD,rv_j(e,0,cell));
+}
+
 #define VW_BASE VC_END
 #define VW_END (VW_BASE+VC_CAP*64)
-enum { VW_TOKEN, VW_ROOT, VW_TYPE, VW_READY, VW_VALUE, VW_FLAG, VW_FIELDS };
-_Static_assert(VW_END<VIRT_STACK && VW_FIELDS<=8,"ticket storage");
+enum { VW_TOKEN, VW_ROOT, VW_TYPE, VW_READY, VW_VALUE, VW_FLAG, VW_FIELDS, VW_PRODUCER=VW_FIELDS };
+_Static_assert(VW_END<VIRT_STACK && VW_PRODUCER<8,"ticket storage");
 static void vw_index(RvEmit *e) {
     rv_i(e,19,VC_CELL,7,VC_ID,VC_CAP-1);
     rv_i(e,19,VC_CELL,1,VC_CELL,6);
@@ -244,9 +267,9 @@ static void vc_serve(RvEmit *e) {
         RvLocal other=rv_when(e,RV_DIFFERENT,T1,T2);
         CoreInst *i=s->op;
         if(i->op==IR_START) vc_spawn(e,i);
-        else if(i->op==IR_WAIT) {
+        else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
             vw_right(e,A0,i->a);
-            rv_j(e,0,io->wait);
+            rv_j(e,0,i->op==IR_WAIT?io->wait:io->cancel);
         }
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
@@ -308,7 +331,6 @@ static void vc_serve(RvEmit *e) {
     rv_j(e,0,e->boot->tasks->select_next);
 }
 
-/* The first close wins. A committed buffered value outlives either peer. */
 static void vc_finish(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->io->finish);
@@ -319,6 +341,11 @@ static void vc_finish(RvEmit *e) {
        root already returned. End this family without touching other roots. */
     rv_ld(e,VC_CHILD,VC_ROOT);
     RvLocal root=rv_when(e,RV_SAME,VC_CHILD,SP);
+    RvLocal cancelled={0};
+    if(v->io->cancels) {
+        rv_addi(e,T0,0,VW_CANCELLED);
+        cancelled=rv_when(e,RV_SAME,16,T0);
+    }
     rv_addi(e,T0,0,VT_FAIL);
     RvLocal normal=rv_when(e,RV_AT_LEAST,T0,16);
     rv_ld(e,T1,VT_REASON);
@@ -333,28 +360,31 @@ static void vc_finish(RvEmit *e) {
     rv_here(e,&limit);
     rv_here(e,&normal);
     rv_here(e,&root);
+    if(v->io->cancels) rv_here(e,&cancelled);
     if(v->io->tickets) vw_complete(e);
+    if(v->io->cancels) {
+        /* The request already closed all owned ends. Publish on the
+           producer's turn, without re-entering its user instructions. */
+        rv_addi(e,T0,0,VW_CANCELLED);
+        RV_OVER(RV_DIFFERENT,16,T0,vc_count(e,VW_STOPPED); rv_j(e,0,v->select_next));
+    }
+    if(v->io->extended) {
+        /* An inner error in ok(err(...)) remains visible in VT_DONE.
+           For closing channels and supervising children the outer call
+           succeeded. No worker returns a nested success payload. */
+        rv_addi(e,T0,0,VT_FAIL);
+        RV_OVER(RV_DIFFERENT,16,T0,
+            rv_ld(e,T0,VT_FLAG);
+            rv_i(e,19,T0,7,T0,1);
+            RV_OVER(RV_DIFFERENT,T0,0,rv_addi(e,16,0,VT_OK)));
+    }
     rv_addi(e,17,0,CH_LIMITED);
     rv_addi(e,T0,0,VT_OK);
     RV_OVER(RV_DIFFERENT,16,T0,rv_addi(e,17,0,CH_CLOSED));
     rv_addi(e,T0,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,16,T0,rv_addi(e,17,0,CH_FAILED));
     rv_ld(e,18,VC_SERIAL);
-    rv_addi(e,VC_CELL,VC_BASE,VC_STRIDE);
-    rv_li(e,VC_CHILD,VC_END);
-    int cell=e->pc;
-    vc_ld(e,T0,VC_CELL,VC_CLOSED);
-    RvLocal closed=rv_when(e,RV_DIFFERENT,T0,0);
-    vc_ld(e,T0,VC_CELL,VC_SENDER);
-    vc_ld(e,T1,VC_CELL,VC_RECEIVER);
-    RvLocal mine=rv_when(e,RV_SAME,T0,18);
-    RvLocal other=rv_when(e,RV_DIFFERENT,T1,18);
-    rv_here(e,&mine);
-    vc_shut(e,17);
-    rv_here(e,&other);
-    rv_here(e,&closed);
-    rv_addi(e,VC_CELL,VC_CELL,VC_STRIDE);
-    RV_OVER(RV_SAME,VC_CELL,VC_CHILD,rv_j(e,0,cell));
+    vc_close_owned(e);
 
     /* Failed roots stop their own remaining descendants. A different
        root never receives one of their endpoints. */
@@ -423,8 +453,15 @@ static void vc_reason(RvEmit *e) {
     RvLocal plain=rv_when(e,RV_SAME,VC_MATCH,T1);
     rv_addi(e,T1,0,VC_WAIT_RESULT);
     RvLocal wait=rv_when(e,RV_SAME,VC_MATCH,T1);
+    rv_addi(e,T1,0,VC_START_RESULT);
+    RvLocal start=rv_when(e,RV_SAME,VC_MATCH,T1);
+    rv_ld(e,VC_MATCH,VW_LAYERS);
+    int layer=e->pc;
     rv_addi(e,T1,0,1);
     RvLocal nested=rv_when(e,RV_DIFFERENT,VC_OWNER,T1);
+    rv_i(e,19,T0,7,VC_MATCH,3);
+    RvLocal symbol=rv_when(e,RV_SAME,T0,T1);
+    rv_here(e,&start);
     rv_ld(e,VC_ID,A0);
     RV_OVER(RV_DIFFERENT,VC_ID,0,virt_string(e," START no_space"));
     RV_OVER(RV_SAME,VC_ID,0,virt_string(e," START bad_budget"));
@@ -432,12 +469,23 @@ static void vc_reason(RvEmit *e) {
 
     rv_here(e,&nested);
     rv_i(e,19,VC_OWNER,5,VC_OWNER,1);
+    rv_i(e,19,VC_MATCH,5,VC_MATCH,2);
+    RV_OVER(RV_SAME,VC_MATCH,0,virt_string(e," INNER"); rv_j(e,0,layer));
     rv_here(e,&wait);
     rv_ld(e,VC_MASK,VW_LEVELS);
     int level=e->pc;
     rv_addi(e,T1,0,3);
     RvLocal failed=rv_when(e,RV_DIFFERENT,VC_OWNER,T1);
-    virt_string(e," STOP resource");
+    if(e->boot->tasks->io->cancels) {
+        rv_ld(e,VC_ID,A0);
+        rv_addi(e,T1,0,STOP_CANCELLED);
+        RvLocal resource=rv_when(e,RV_DIFFERENT,VC_ID,T1);
+        virt_string(e," STOP cancelled");
+        RvLocal reported=rv_when(e,RV_SAME,0,0);
+        rv_here(e,&resource);
+        virt_string(e," STOP resource");
+        rv_here(e,&reported);
+    } else virt_string(e," STOP resource");
     RvLocal stop_done=rv_when(e,RV_SAME,0,0);
     rv_here(e,&failed);
     virt_string(e," EXEC");
@@ -447,6 +495,7 @@ static void vc_reason(RvEmit *e) {
     rv_addi(e,T1,0,1);
     RV_OVER(RV_SAME,VC_MASK,T1,rv_j(e,0,level));
     rv_here(e,&plain);
+    rv_here(e,&symbol);
     vc_symbol_reason(e);
     rv_here(e,&stop_done);
     rv_here(e,&start_done);
@@ -454,6 +503,15 @@ static void vc_reason(RvEmit *e) {
 
 static void vc_summary(RvEmit *e) {
     rv_li(e,VC_BASE,VC_GLOBAL);
+    if(e->boot->tasks->io->cancels) {
+        virt_string(e,"OMNIS CANCEL");
+        for(int k=VW_REQUESTS;k<=VW_STOPPED;k++) {
+            virt_string(e," ");
+            vc_ld(e,T0,VC_BASE,k);
+            virt_hex(e,T0,16);
+        }
+        virt_string(e,"\n");
+    }
     if(e->boot->tasks->io->tickets) {
         virt_string(e,"OMNIS WAIT ");
         vc_ld(e,T0,VC_BASE,VW_READS); virt_hex(e,T0,16);

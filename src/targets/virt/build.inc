@@ -53,6 +53,15 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     if(!v->io) return;
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
+    for(int k=0;k<v->count;k++) if(vc_tag(core_functions[v->roots[k]].result)==ST_TEXT) {
+        fputs(",\"textSymbols\":[",stdout);
+        for(int i=0;i<VC_REASONS;i++) {
+            if(i) putchar(',');
+            print_core_string(i?channel_errors[i]:"E_RANGE");
+        }
+        putchar(']');
+        break;
+    }
     printf(",\"channels\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"taskCapacity\":%d,"
            "\"reuse\":\"serial-and-scan/1\",\"rootMap\":{\"base\":%u,\"bytes\":%d,\"entries\":%d},\"literals\":[",
            VC_GLOBAL,VC_END-VC_GLOBAL,VC_CAP,VT_MAX_TASKS,
@@ -66,7 +75,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     for(VcSite *s=v->io->first;s;s=s->next) {
         CoreInst *i=s->op;
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
-               i->op==IR_START?"start":i->op==IR_WAIT?"wait":channel_ops[i->c]);
+               i->op==IR_START?"start":i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":channel_ops[i->c]);
         print_origin(i->source,i->line);
         putchar('}');
     }

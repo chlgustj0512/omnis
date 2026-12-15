@@ -39,7 +39,7 @@ static void vc_table(RvEmit *e) {
 /* Only table addresses originate in the monitor. User PCs and saved
    return addresses are lookup keys, never dereferenced. The stack window
    was checked before entry. Each matched frame must fit before any read. */
-static void vc_mark_task(RvEmit *e) {
+static void vc_mark_task(RvEmit *e,int ticket) {
     VirtTasks *v=e->boot->tasks;
     enum { KEY=3, TABLE=4, LO=8, HI=9, MID=10, ROW=11, NEXT=12, LIST=13, LEFT=14 };
     vt_address(e,TABLE,v->io->table);
@@ -69,9 +69,9 @@ static void vc_mark_task(RvEmit *e) {
        the original snapshot, including argument registers of unstarted tasks. */
     rv_addi(e,VC_POS,VC_FRAME,8);
     rv_addi(e,VC_STOP,VC_FRAME,8*VT_PC);
-    vc_mark_words(e,VC_STOP);
+    vc_mark_words(e,VC_STOP,ticket);
     vc_ld(e,VC_POS,VC_FRAME,SP);
-    RV_OVER(RV_SAME,VC_POS,VC_TOP,vc_mark_words(e,VC_TOP));
+    RV_OVER(RV_SAME,VC_POS,VC_TOP,vc_mark_words(e,VC_TOP,ticket));
     RvLocal scanned=rv_when(e,RV_SAME,0,0);
 
     rv_here(e,&fits);
@@ -80,7 +80,7 @@ static void vc_mark_task(RvEmit *e) {
     RvLocal no_regs=rv_when(e,RV_SAME,LEFT,0);
     int reg=e->pc;
     rv_i(e,19,T0,7,LEFT,1);
-    RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,LIST,0); vc_mark_value(e));
+    RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,LIST,0); vc_mark_value(e,ticket));
     rv_addi(e,LIST,LIST,8);
     rv_i(e,19,LEFT,5,LEFT,1);
     RV_OVER(RV_SAME,LEFT,0,rv_j(e,0,reg));
@@ -94,7 +94,7 @@ static void vc_mark_task(RvEmit *e) {
     rv_i(e,19,T0,1,T0,3);
     rv_r(e,0,0,T0,T0,VC_POS);
     vc_ld(e,VC_ID,T0,0);
-    vc_mark_value(e);
+    vc_mark_value(e,ticket);
     rv_addi(e,LIST,LIST,1);
     rv_addi(e,LEFT,LEFT,-1);
     RV_OVER(RV_SAME,LEFT,0,rv_j(e,0,slot));

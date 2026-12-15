@@ -41,12 +41,18 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"slot\":%d,\"entry\":%u,\"stackBase\":%u,\"stackBytes\":%u,\"name\":",
                k?",":"",k+1,VIRT_BASE+e->functions[fn].start,vt_stack(k),RV_RAM_SIZE);
         print_core_string(v->names[k]);
+        if(v->io && (v->io->extended||v->io->tickets)) {
+            fputs(",\"result\":",stdout);
+            print_core_string(types[core_functions[fn].result].spelling);
+        }
         printf(",\"unit\":%d,",n->unit);
         print_origin(n,n->line);
         putchar('}');
     }
     putchar(']');
     if(!v->io) return;
+    if(v->io->tickets)
+        printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
     printf(",\"channels\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"taskCapacity\":%d,"
            "\"reuse\":\"serial-and-scan/1\",\"rootMap\":{\"base\":%u,\"bytes\":%d,\"entries\":%d},\"literals\":[",
            VC_GLOBAL,VC_END-VC_GLOBAL,VC_CAP,VT_MAX_TASKS,
@@ -60,7 +66,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     for(VcSite *s=v->io->first;s;s=s->next) {
         CoreInst *i=s->op;
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
-               i->op==IR_START?"start":channel_ops[i->c]);
+               i->op==IR_START?"start":i->op==IR_WAIT?"wait":channel_ops[i->c]);
         print_origin(i->source,i->line);
         putchar('}');
     }

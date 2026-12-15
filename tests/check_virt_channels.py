@@ -12,6 +12,7 @@ from check_virt_tasks import TRACE, machine, request
 from test_channels import EXAMPLE, TX, fn, match, prog, programs
 from virt_reuse_cases import check_reuse
 from virt_roots_cases import check_roots, check_table, one_free
+from virt_ticket_cases import check_tickets, rejected
 
 CHAIN = EX / "systems/작업연결.omni"
 REUSE = EX / "systems/작업재사용.omni"
@@ -71,6 +72,11 @@ def check_image(path, info):
     assert ch["base"] + ch["bytes"] <= info["stackBase"]
     assert (ch["capacity"], ch["taskCapacity"]) == (64, 16)
     assert (info["contextBytes"], ch["bytes"], ch["reuse"]) == (8192, 8320, "serial-and-scan/1")
+    if "tickets" in info:
+        t = info["tickets"]
+        assert t == {"base": ch["base"]+ch["bytes"], "bytes": 4096, "capacity": 64}
+        assert t["base"] + t["bytes"] <= info["stackBase"]
+        assert all(task["result"] for task in info["tasks"])
     assert len({x["symbol"] for x in ch["literals"]}) == len(ch["literals"])
     sites = {s["pc"]: s for s in ch["sites"]}
     assert len(sites) == len(ch["sites"]) > 0
@@ -94,7 +100,7 @@ def suite(exe, home, qemu, positions_only=False):
     total = denied = vm_cases = 0
 
     def check(source, vm, want, names=("main",), *, counters=None, trace=True, us=1000,
-              preempt=False, retry=False, witness=None):
+              preempt=False, retry=False, witness=None, waits=None, cycle=None):
         nonlocal total, vm_cases
         total += 1
         if isinstance(source, str):
@@ -136,17 +142,27 @@ def suite(exe, home, qemu, positions_only=False):
             visits = [pc for irq, _, pc in events if not irq and pc in sends]
             assert len(sends) == 2 and visits == [sends[0], sends[1], sends[1]]
         if want == CYCLE:
-            assert len(lines) == len(names)
+            assert len(lines) == (len(cycle) if cycle else len(names))
             for k, line in enumerate(lines, 1):
                 prefix, pc = line.rsplit(" ", 1)
                 assert prefix == f"OMNIS ERR E_TASK_CYCLE {k:02x}"
-                assert int(pc, 16) in {s["pc"] for s in info["channels"]["sites"]
-                                       if s["operation"] in ("send", "receive")}
+                ops = (cycle[k-1],) if cycle else ("send", "receive")
+                assert int(pc, 16) in {s["pc"] for s in info["channels"]["sites"] if s["operation"] in ops}
             return info
         if trace:
             counts = lines.pop().split()
             assert counts[:2] == ["OMNIS", "CHANNEL"] and len(counts) == 8
             actual = tuple(int(x, 16) for x in counts[2:])
+            if waits is not None:
+                assert "tickets" in info
+                row = lines.pop().split()
+                assert row[:2] == ["OMNIS", "WAIT"] and len(row) == 4
+                reads, slept = (int(n, 16) for n in row[2:])
+                assert reads == waits[0] and slept <= reads + waits[2]
+                if waits[1] is not None:
+                    assert slept == waits[1], (total, slept, waits)
+                sites = {s["pc"] for s in info["channels"]["sites"] if s["operation"] == "wait"}
+                assert sum(not irq and pc in sites for irq, _, pc in events) == reads + slept + waits[2]
             if counters:
                 assert actual[:5] == counters, (total, actual, counters)
                 if counters[1] > len(names) and counters[4] > 1:
@@ -158,9 +174,10 @@ def suite(exe, home, qemu, positions_only=False):
             assert fault["function"] == "worker" and fault["path"] == "1-3-2-1"
             assert lines[2] == "OMNIS TASK 02 " + ok(0, 19)
             return info
-        if isinstance(want, str) and want.startswith("TEXT "):
-            t, = [x for x in info["channels"]["literals"] if x["text"] == want[5:]]
-            want = f'FAIL 08 TEXT {t["symbol"]:016x}'
+        if isinstance(want, str) and "TEXT " in want:
+            prefix, literal = want.split("TEXT ", 1)
+            t, = [x for x in info["channels"]["literals"] if x["text"] == literal]
+            want = f'{prefix or "FAIL 08 "}TEXT {t["symbol"]:016x}'
         answers = [want] * len(names) if isinstance(want, str) else want
         assert len(answers) == len(names)
         for k, answer in enumerate(answers, 1):
@@ -281,7 +298,7 @@ def suite(exe, home, qemu, positions_only=False):
     # Exercise sign extension at the most negative value of every width.
     for kind in ("unsigned", "signed", "bits"):
         for start in range(1, 65, 8):
-            functions, names, answers = [], [], []
+            functions, names, answers, ticket_functions = [], [], [], []
             for k, width in enumerate(range(start, start+8), 1):
                 item = f"{kind}<{width}>"
                 value = -(1 << (width-1)) if kind == "signed" else (1 << width)-1
@@ -292,15 +309,25 @@ def suite(exe, home, qemu, positions_only=False):
                     "const tx value:channel.sender(rx)", ARM,
                     f"const sent value:propagate(channel.send(tx,{expr}))",
                     "return channel.receive(rx)"]))
+                # The same word must also survive the producer's return,
+                # completion table and two levels of checked result.
+                ticket_functions.append(fn(2*k-1, f"make{width}", [], f"result<{item},text>",
+                                           [f"return ok({expr})"]))
+                ticket_functions.append(fn(2*k, name, [],
+                                           f"result<result<{item},task_reason<text>>,task.start_error>", [
+                    f"const h value:propagate(task.start(make{width}()))", "return ok(task.wait(h))"]))
                 names.append(name)
                 tag = {"bits": 127+width, "signed": 8, "unsigned": 9}[kind]
                 answers.append(ok(tag, value))
             check("\n".join(functions), None, answers, names, counters=(8, 8, 8, 0, 8))
+            check("\n".join(ticket_functions), None, answers, names, counters=(0, 16, 0, 0, 0),
+                  waits=(8, None, 0), us=100)
 
     # Board capacities are intentionally separate from interpreter resources.
     check(*cases["many"], ok(8, 120), counters=(120, 1, 120, 0, 120))
     check_reuse(check, ok, REUSE)
     check_roots(check, ok)
+    check_tickets(check, ok, home, exe, run)
     check(KEEP, "성공(62570)", ok(8, 62570), root, counters=(1, 2, 0, 256, 256))
     check(EXAMPLE, None, "TEXT 보낼 작업을 시작하지 못함", root*16, counters=(16, 16, 0, 0, 0))
     check(CHAIN, None, "TEXT 전달 작업 시작 실패", root*8, counters=(16, 16, 0, 0, 0))
@@ -310,6 +337,7 @@ def suite(exe, home, qemu, positions_only=False):
               root, counters=(1, 1, 0, 0, 0))
 
     for source, why in [
+        *rejected(),
         (prog(["return channel.send(rx,true)"]), "E_CHANNEL_TYPE"),
         (prog(["return channel.receive(tx)"]), "E_CHANNEL_TYPE"),
         (prog(["return channel.send(tx,3)"]), "E_CHANNEL_TYPE"),
@@ -325,9 +353,9 @@ def suite(exe, home, qemu, positions_only=False):
         assert not out.exists() and bad.read_bytes() == source.encode()
         denied += 1
     assert all(digest(p) == h for p, h in hashes.items())
-    assert (total, vm_cases, denied) == (130, 99, 7), (total, vm_cases, denied)
+    assert (total, vm_cases, denied) == (197, 142, 11), (total, vm_cases, denied)
     print(f"독립 연결 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, 거부 {denied}건과 원본 보존, "
-          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건과 유지 대조 통과"
+          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 연결·작업표 각 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건, 작업표 67건과 유지 대조 통과"
              if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
 
 

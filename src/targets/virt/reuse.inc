@@ -69,19 +69,19 @@ static void vc_slot(RvEmit *e) {
 /* The current board ABI keeps every endpoint in one uncompressed word.
    Match the full incarnation and slot, including in suspended arguments.
    An unrelated bit pattern can retain a cell but cannot grant authority. */
-static void vc_mark_value(RvEmit *e) {
-    rv_i(e,19,T0,5,VC_ID,62);
+static void vc_mark_value(RvEmit *e,int ticket) {
+    rv_i(e,19,T0,5,VC_ID,ticket?61:62);
     rv_addi(e,T1,0,1);
     RV_OVER(RV_DIFFERENT,T0,T1,
-        vc_index(e);
-        vc_ld(e,T0,VC_CELL,VC_TOKEN);
+        if(ticket) vw_index(e); else vc_index(e);
+        vc_ld(e,T0,VC_CELL,ticket?VW_TOKEN:VC_TOKEN);
         RV_OVER(RV_DIFFERENT,T0,VC_ID,rv_r(e,6,0,VC_LIVE,VC_LIVE,VC_MASK)));
 }
 
-static void vc_mark_words(RvEmit *e,int end) {
+static void vc_mark_words(RvEmit *e,int end,int ticket) {
     int word=e->pc;
     vc_ld(e,VC_ID,VC_POS,0);
-    vc_mark_value(e);
+    vc_mark_value(e,ticket);
     rv_addi(e,VC_POS,VC_POS,8);
     RV_OVER(RV_SAME,VC_POS,end,rv_j(e,0,word));
 }
@@ -91,7 +91,7 @@ static void vc_mark_words(RvEmit *e,int end) {
 /* At pressure all user registers have been saved and the only hart is
    executing this monitor. Inspect only bounded, naturally aligned frames.
    Do not change the table or the grant masks until the whole scan succeeds. */
-static void vc_reclaim(RvEmit *e) {
+static void vc_reclaim(RvEmit *e,int ticket) {
     rv_addi(e,VC_LIVE,0,0);
     rv_li(e,VC_FRAME,VT_CONTEXT);
     rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
@@ -104,11 +104,16 @@ static void vc_reclaim(RvEmit *e) {
     rv_here(e,&running);
     vc_ld(e,VC_POS,VC_FRAME,SP);
     rv_r(e,0,32,T0,VC_TOP,VC_SIZE);
-    RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_failure(e,CH_SPACE));
-    RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_failure(e,CH_SPACE));
+    RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_failure(e,ticket?0:CH_SPACE));
+    RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_failure(e,ticket?0:CH_SPACE));
     rv_i(e,19,T0,7,VC_POS,7);
-    RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_SPACE));
-    vc_mark_task(e);
+    RV_OVER(RV_SAME,T0,0,vc_failure(e,ticket?0:CH_SPACE));
+    if(ticket) {
+        /* Every producer owns its reserved result until it finishes. */
+        vc_ld(e,VC_ID,VC_FRAME,VW_OUTPUT);
+        vc_mark_value(e,1);
+    }
+    vc_mark_task(e,ticket);
     rv_here(e,&done);
     rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
@@ -116,10 +121,10 @@ static void vc_reclaim(RvEmit *e) {
     RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,task));
 
     rv_i(e,19,T0,4,VC_LIVE,-1);
-    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,CH_SPACE));
-    vc_sd(e,T0,VC_BASE,VC_FREE);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,ticket?0:CH_SPACE));
+    vc_sd(e,T0,VC_BASE,ticket?VW_FREE:VC_FREE);
     int revoke=e->pc;
-    for(int side=VC_RX;side<=VC_TX;side++) {
+    for(int side=ticket?VW_GRANT:VC_RX;side<=(ticket?VW_GRANT:VC_TX);side++) {
         vc_ld(e,T0,VC_FRAME,side);
         rv_r(e,7,0,T0,T0,VC_LIVE);
         vc_sd(e,T0,VC_FRAME,side);
@@ -127,6 +132,21 @@ static void vc_reclaim(RvEmit *e) {
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
     rv_li(e,T0,VT_CONTEXT);
     RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,revoke));
+}
+
+/* Remove the lowest available slot only after capacity checks succeed. */
+static void vc_pick(RvEmit *e,int key) {
+    vc_ld(e,T1,VC_BASE,key);
+    rv_addi(e,VC_ID,0,0);
+    rv_addi(e,VC_MASK,0,1);
+    int scan=e->pc;
+    rv_r(e,7,0,T0,T1,VC_MASK);
+    RV_OVER(RV_DIFFERENT,T0,0,
+        rv_addi(e,VC_ID,VC_ID,1);
+        rv_i(e,19,VC_MASK,1,VC_MASK,1);
+        rv_j(e,0,scan));
+    rv_r(e,4,0,T1,T1,VC_MASK);
+    vc_sd(e,T1,VC_BASE,key);
 }
 
 /* Low six bits select a slot. The remaining bits include a non-wrapping
@@ -138,19 +158,8 @@ static void vc_allocate(RvEmit *e) {
     rv_i(e,19,T0,3,VC_ID,VC_CAP);
     RvLocal fresh=rv_when(e,RV_DIFFERENT,T0,0);
     vc_ld(e,T0,VC_BASE,VC_FREE);
-    RV_OVER(RV_DIFFERENT,T0,0,vc_reclaim(e));
-    vc_ld(e,T1,VC_BASE,VC_FREE);
-    rv_addi(e,VC_ID,0,0);
-    rv_addi(e,VC_MASK,0,1);
-    int scan=e->pc;
-    rv_r(e,7,0,T0,T1,VC_MASK);
-    RV_OVER(RV_DIFFERENT,T0,0,
-        rv_addi(e,VC_ID,VC_ID,1);
-        rv_i(e,19,VC_MASK,1,VC_MASK,1);
-        rv_j(e,0,scan));
-    rv_r(e,4,0,T1,T1,VC_MASK);
-    vc_sd(e,T1,VC_BASE,VC_FREE);
-
+    RV_OVER(RV_DIFFERENT,T0,0,vc_reclaim(e,0));
+    vc_pick(e,VC_FREE);
     rv_here(e,&fresh);
     vc_index(e);
     for(int k=0;k<VC_CELL_END;k++) vc_sd(e,0,VC_CELL,k);

@@ -90,6 +90,8 @@ $file = '.\build\first\구간.obc'
 
 [작업재사용.omni](examples/systems/작업재사용.omni)는 매번 새 작업을 시작하고 [작업유지.omni](examples/systems/작업유지.omni)는 한 작업으로 같은 256개 값을 보낸다. [재사용 및 비용 비교 안내](docs/implementation/VIRT-REUSE.md)에서 두 예제를 함께 실행할 수 있다. [연결 보존 검사](docs/implementation/VIRT-ROOTS.md)는 64개 자리가 모두 찼을 때 다시 쓸 수 있는 자리를 어떻게 확인하는지 설명한다.
 
+[작업표 기다림 안내](docs/implementation/VIRT-TICKETS.md)에는 [저녁 준비](examples/tasks/저녁준비.omni)와 [작업표 공유](examples/systems/작업표공유.omni)를 같은 가상 기기에서 시험한 결과가 있다. 작업표 공유 예제의 검산값은 2,502,500이다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

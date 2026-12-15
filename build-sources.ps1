@@ -131,6 +131,12 @@ function Write-OmnisVirtHeaders([string]$Work,[string]$Stage) {
     $s+=[char]10+'static void compile_core(int entry) { compile_core_roots(entry,NULL,0); }'+[char]10
     [IO.File]::WriteAllText((Join-Path $Stage 'core_ir.inc'),$s,$encoding)
     $s=[IO.File]::ReadAllText((Join-Path $Work 'rv64.inc'))
+    # A wait failure has its own variant (execution error or stop).
+    # Reuse the ordinary checked calling convention and nested flag bits.
+    $fixed=[IO.File]::ReadAllText((Join-Path $Work 'rv_fixed.inc'))
+    $fixed=Set-OmnisSourceHook $fixed 'kind==F_OBSERVATION||kind==F_RESULT;' 'kind==F_OBSERVATION||kind==F_RESULT||kind==F_TASK_REASON;'
+    [IO.File]::WriteAllText((Join-Path $Stage 'virt_fixed.inc'),$fixed,$encoding)
+    $s=Set-OmnisSourceHook $s '#include "rv_fixed.inc"' '#include "virt_fixed.inc"'
     $where='typedef struct RxLink RxLink;'
     $s=Set-OmnisSourceHook $s $where ($where+[char]10+'#include "targets/virt/options.inc"')
     $where='RvLayout *functions,*layout;'
@@ -284,7 +290,7 @@ $script=Set-OmnisSourceHook $script 'Write-OmnisMemoryHeaders $work $stage' 'Wri
 $script=Set-OmnisSourceHook $script 'om_memory_cli(&argc,argv);' 'om_memory_cli(&argc,argv); if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv); if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");'
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'region=(Get-FileHash (Join-Path $source ''trace/region.inc'')).Hash;frames=(Get-FileHash (Join-Path $source ''trace/region_frames.inc'')).Hash;output=(Get-FileHash (Join-Path $source ''trace/region_output.inc'')).Hash;')
 $script=Set-OmnisSourceHook $script 'omnis inspect-region 실행파일.obc 함수' 'omnis build 원본 새파일.elf --rv64-virt [함수] [--uart-block 바이트수] [--stats]\nomnis build 원본 새파일.elf --rv64-virt --task 함수 [--task 함수 ...] [--slice-us 마이크로초] [--trace-switches] [--stats]\nomnis inspect-region 실행파일.obc 함수'
-$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtOptions=(Get-FileHash (Join-Path $source ''targets/virt/options.inc'')).Hash;virtTasks=(Get-FileHash (Join-Path $source ''targets/virt/tasks.inc'')).Hash;virtChannelIR=(Get-FileHash (Join-Path $source ''targets/virt/channel_ir.inc'')).Hash;virtChannels=(Get-FileHash (Join-Path $source ''targets/virt/channels.inc'')).Hash;virtRoots=(Get-FileHash (Join-Path $source ''targets/virt/roots.inc'')).Hash;virtReuse=(Get-FileHash (Join-Path $source ''targets/virt/reuse.inc'')).Hash;')
+$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtOptions=(Get-FileHash (Join-Path $source ''targets/virt/options.inc'')).Hash;virtTasks=(Get-FileHash (Join-Path $source ''targets/virt/tasks.inc'')).Hash;virtChannelIR=(Get-FileHash (Join-Path $source ''targets/virt/channel_ir.inc'')).Hash;virtChannels=(Get-FileHash (Join-Path $source ''targets/virt/channels.inc'')).Hash;virtTickets=(Get-FileHash (Join-Path $source ''targets/virt/tickets.inc'')).Hash;virtRoots=(Get-FileHash (Join-Path $source ''targets/virt/roots.inc'')).Hash;virtReuse=(Get-FileHash (Join-Path $source ''targets/virt/reuse.inc'')).Hash;')
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'virtBoot=(Get-FileHash (Join-Path $source ''targets/virt/boot.inc'')).Hash;virtBuild=(Get-FileHash (Join-Path $source ''targets/virt/build.inc'')).Hash;')
 if ($RegionFaultTests) {
     # Compile a separate fault-injection binary using exactly the same inputs

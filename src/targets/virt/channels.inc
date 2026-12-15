@@ -3,8 +3,8 @@
    uses a grant mask revoked at reclamation before the slot is reissued. */
 #define VC_GLOBAL (VT_CONTEXT+VT_MAX_TASKS*VT_STRIDE)
 enum { VC_CAP=64, VC_STRIDE=128, VC_SLEEP=5 };
-enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VC_TASK_END };
-enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END, VC_SLOTS=VC_STATS_END, VC_FREE, VC_GLOBAL_END };
+enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VW_GRANT, VW_OUTPUT, VW_PENDING, VW_LEVELS, VC_TASK_END };
+enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END, VC_SLOTS=VC_STATS_END, VC_FREE, VW_FREE, VW_READS, VW_SLEEPS, VC_GLOBAL_END };
 enum {
     VC_ELEMENT, VC_DIRECT, VC_SENDER, VC_RECEIVER, VC_SEND_WAIT, VC_RECV_WAIT,
     VC_PERMIT, VC_FULL, VC_ITEM, VC_CLOSED, VC_TOKEN, VC_FAMILY, VC_CELL_END
@@ -83,7 +83,20 @@ static void vc_shut(RvEmit *e,int reason) {
     vc_wake(e,VC_RECV_WAIT);
 }
 
+#define VW_BASE VC_END
+#define VW_END (VW_BASE+VC_CAP*64)
+enum { VW_TOKEN, VW_ROOT, VW_TYPE, VW_READY, VW_VALUE, VW_FLAG, VW_FIELDS };
+_Static_assert(VW_END<VIRT_STACK && VW_FIELDS<=8,"ticket storage");
+static void vw_index(RvEmit *e) {
+    rv_i(e,19,VC_CELL,7,VC_ID,VC_CAP-1);
+    rv_i(e,19,VC_CELL,1,VC_CELL,6);
+    rv_li(e,T0,VW_BASE);
+    rv_r(e,0,0,VC_CELL,VC_CELL,T0);
+    rv_addi(e,VC_MASK,0,1);
+    rv_r(e,1,0,VC_MASK,VC_MASK,VC_ID);
+}
 #include "targets/virt/reuse.inc"
+#include "targets/virt/tickets.inc"
 
 static void vc_open(RvEmit *e) {
     vc_allocate(e);
@@ -155,10 +168,20 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         rv_i(e,19,T0,5,T0,32);
         RV_OVER(RV_SAME,T0,0,vc_failure(e,1));
     }
+    if(v->io->tickets) {
+        rv_j(e,RA,v->io->reserve);
+        rv_addi(e,13,0,0);
+    }
     rv_addi(e,14,0,0);
     rv_addi(e,15,0,0);
     for(int j=0;j<i->b;j++) {
         Type t=child->locals[j];
+        if(types[t].family==F_TASK) {
+            core_require(v->io->tickets);
+            vw_right(e,A0+j,t);
+            rv_r(e,6,0,13,13,VC_MASK);
+            continue;
+        }
         if(!channel_end(types[t].family)) continue;
         rv_ld(e,VC_ID,A0+j);
         vc_right(e,t);
@@ -166,6 +189,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         if(types[t].family==F_CHANNEL_RX) rv_r(e,6,0,14,14,VC_MASK);
     }
     rv_j(e,RA,v->io->slot);
+    if(v->io->tickets) vc_sd(e,13,VC_CHILD,VW_GRANT);
     vc_sd(e,14,VC_CHILD,VC_RX);
     vc_sd(e,15,VC_CHILD,VC_TX);
     for(int j=0;j<i->b;j++) {
@@ -186,18 +210,24 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     if(i->c) rv_ld(e,T0,VC_OFFER); else rv_li(e,T0,TASK_DEFAULT_FUEL);
     vc_sd(e,T0,VC_CHILD,VC_FUEL);
     rv_addi(e,T0,0,vc_tag(child->result)); vc_sd(e,T0,VC_CHILD,VT_TYPE);
-    rv_addi(e,T0,0,rv_checked(child->result)); vc_sd(e,T0,VC_CHILD,VT_CHECKED);
+    rv_addi(e,T0,0,vc_shape(child->result)); vc_sd(e,T0,VC_CHILD,VT_CHECKED);
+    unsigned levels=vc_levels(child->result);
+    if(levels) {
+        rv_li(e,T0,levels);
+        vc_sd(e,T0,VC_CHILD,VW_LEVELS);
+    }
     rv_ld(e,T0,VC_ROOT); vc_sd(e,T0,VC_CHILD,VC_ROOT);
     vc_count(e,VC_TASKS);
     vc_sd(e,T0,VC_CHILD,VC_SERIAL);
-    vc_result(e,T0,0);
+    if(v->io->tickets) vw_issue(e,types[i->type].first);
+    else vc_result(e,T0,0);
 }
 
 static void vc_serve(RvEmit *e) {
     VirtIO *io=e->boot->tasks->io;
     virt_label(e,&io->serve);
     rv_li(e,VC_BASE,VC_GLOBAL);
-    /* A resumed send or buffered receive executes its channel instruction
+    /* A resumed send, buffered receive or wait executes its request
        once more. Never rerun the source expressions or charge timer traps. */
     rv_ld(e,T0,VC_RETRY);
     RvLocal fresh=rv_when(e,RV_SAME,T0,0);
@@ -214,6 +244,10 @@ static void vc_serve(RvEmit *e) {
         RvLocal other=rv_when(e,RV_DIFFERENT,T1,T2);
         CoreInst *i=s->op;
         if(i->op==IR_START) vc_spawn(e,i);
+        else if(i->op==IR_WAIT) {
+            vw_right(e,A0,i->a);
+            rv_j(e,0,io->wait);
+        }
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
             rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);
@@ -299,6 +333,7 @@ static void vc_finish(RvEmit *e) {
     rv_here(e,&limit);
     rv_here(e,&normal);
     rv_here(e,&root);
+    if(v->io->tickets) vw_complete(e);
     rv_addi(e,17,0,CH_LIMITED);
     rv_addi(e,T0,0,VT_OK);
     RV_OVER(RV_DIFFERENT,16,T0,rv_addi(e,17,0,CH_CLOSED));
@@ -370,7 +405,7 @@ static void vc_quiet(RvEmit *e) {
     rv_j(e,0,v->report);
 }
 
-static void vc_reason(RvEmit *e) {
+static void vc_symbol_reason(RvEmit *e) {
     virt_string(e," ");
     rv_ld(e,VC_ID,A0);
     for(int j=0;j<VC_REASONS;j++) {
@@ -380,8 +415,52 @@ static void vc_reason(RvEmit *e) {
     rv_i(e,19,T0,3,VC_ID,VC_REASONS);
     RV_OVER(RV_DIFFERENT,T0,0,virt_string(e,"TEXT "); virt_hex(e,VC_ID,16));
 }
+static void vc_reason(RvEmit *e) {
+    if(!e->boot->tasks->io->extended) { vc_symbol_reason(e); return; }
+    rv_ld(e,VC_MATCH,VT_CHECKED);
+    rv_ld(e,VC_OWNER,VT_FLAG);
+    rv_addi(e,T1,0,VC_CHECKED);
+    RvLocal plain=rv_when(e,RV_SAME,VC_MATCH,T1);
+    rv_addi(e,T1,0,VC_WAIT_RESULT);
+    RvLocal wait=rv_when(e,RV_SAME,VC_MATCH,T1);
+    rv_addi(e,T1,0,1);
+    RvLocal nested=rv_when(e,RV_DIFFERENT,VC_OWNER,T1);
+    rv_ld(e,VC_ID,A0);
+    RV_OVER(RV_DIFFERENT,VC_ID,0,virt_string(e," START no_space"));
+    RV_OVER(RV_SAME,VC_ID,0,virt_string(e," START bad_budget"));
+    RvLocal start_done=rv_when(e,RV_SAME,0,0);
+
+    rv_here(e,&nested);
+    rv_i(e,19,VC_OWNER,5,VC_OWNER,1);
+    rv_here(e,&wait);
+    rv_ld(e,VC_MASK,VW_LEVELS);
+    int level=e->pc;
+    rv_addi(e,T1,0,3);
+    RvLocal failed=rv_when(e,RV_DIFFERENT,VC_OWNER,T1);
+    virt_string(e," STOP resource");
+    RvLocal stop_done=rv_when(e,RV_SAME,0,0);
+    rv_here(e,&failed);
+    virt_string(e," EXEC");
+    rv_i(e,19,VC_OWNER,5,VC_OWNER,1);
+    rv_i(e,19,VC_OWNER,6,VC_OWNER,1);
+    rv_i(e,19,VC_MASK,5,VC_MASK,1);
+    rv_addi(e,T1,0,1);
+    RV_OVER(RV_SAME,VC_MASK,T1,rv_j(e,0,level));
+    rv_here(e,&plain);
+    vc_symbol_reason(e);
+    rv_here(e,&stop_done);
+    rv_here(e,&start_done);
+}
+
 static void vc_summary(RvEmit *e) {
     rv_li(e,VC_BASE,VC_GLOBAL);
+    if(e->boot->tasks->io->tickets) {
+        virt_string(e,"OMNIS WAIT ");
+        vc_ld(e,T0,VC_BASE,VW_READS); virt_hex(e,T0,16);
+        virt_string(e," ");
+        vc_ld(e,T0,VC_BASE,VW_SLEEPS); virt_hex(e,T0,16);
+        virt_string(e,"\n");
+    }
     virt_string(e,"OMNIS CHANNEL");
     for(int k=0;k<VC_STATS_END;k++) {
         virt_string(e," ");
@@ -392,6 +471,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     vc_slot(e);
+    if(e->boot->tasks->io->tickets) vw_monitor(e);
     vc_serve(e);
     vc_finish(e);
     vc_quiet(e);

@@ -127,7 +127,8 @@ def check_table(data, info, image_origin):
             assert not arg_bits & ~(0xff << 10)
         else:
             assert arg_bits == (0 if opening else 1 << 10)
-        assert after[0] & 0x0fffffff == (1 << 10 if opening else 0)
+        result_ref = opening or (op == "start" and "tickets" in info)
+        assert after[0] & 0x0fffffff == (1 << 10 if result_ref else 0)
 
 
 def check_roots(check, ok):

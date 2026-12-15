@@ -57,7 +57,7 @@ static void vt_code_bound(RvEmit *e,int csr,int offset) {
 static void vt_seed(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     rv_li(e,SP,VT_CONTEXT);
-    rv_li(e,T1,v->io?VC_END:vt_context(v->count));
+    rv_li(e,T1,v->io?(v->io->tickets?VW_END:VC_END):vt_context(v->count));
     int clear=e->pc;
     rv_sd(e,0,0);
     rv_addi(e,SP,SP,8);
@@ -67,6 +67,10 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->count);
         vc_sd(e,T0,VC_BASE,VC_TASKS);
         vc_sd(e,T0,VC_BASE,VC_SLOTS);
+        if(v->io->tickets) {
+            rv_addi(e,T0,0,-1);
+            vc_sd(e,T0,VC_BASE,VW_FREE);
+        }
     }
 
     for(int k=0;k<v->count;k++) {
@@ -83,11 +87,16 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
         if(v->io) {
             rv_sd(e,SP,VC_ROOT);
+            unsigned levels=vc_levels(f->result);
+            if(levels) {
+                rv_li(e,T0,levels);
+                rv_sd(e,T0,VW_LEVELS);
+            }
             rv_addi(e,T0,0,k+1); rv_sd(e,T0,VC_SERIAL);
             rv_li(e,T0,16000000); rv_sd(e,T0,VC_FUEL);
         }
         rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
-        rv_addi(e,T0,0,rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
+        rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     rv_li(e,SP,VT_CONTEXT);
 }
@@ -125,6 +134,34 @@ static void vt_done(RvEmit *e,int state) {
     VirtTasks *v=e->boot->tasks;
     rv_j(e,0,v->io?v->io->finish:v->select_next);
 }
+/* Root results use the same low-bit-first discriminants as state_open.
+   An inner error under outer success must never be reported as success. */
+static void vw_terminal(RvEmit *e) {
+    rv_ld(e,T0,VW_LEVELS);
+    RvLocal plain=rv_when(e,RV_SAME,T0,0);
+    rv_ld(e,T1,VT_CHECKED);
+    rv_addi(e,VC_ID,0,VC_NESTED);
+    rv_addi(e,VC_MASK,VT_FLAG,0);
+    RvLocal direct=rv_when(e,RV_DIFFERENT,T1,VC_ID);
+    rv_i(e,19,T1,7,VC_MASK,1);
+    RvLocal outer=rv_when(e,RV_DIFFERENT,T1,0);
+    rv_i(e,19,VC_MASK,5,VC_MASK,1);
+    rv_here(e,&direct);
+    /* Besides the low error bit, at most one bit may identify the
+       level where the producer stopped. Reject impossible shapes. */
+    rv_addi(e,VC_MASK,VC_MASK,-1);
+    rv_i(e,19,T1,7,VC_MASK,1);
+    RvLocal invalid=rv_when(e,RV_DIFFERENT,T1,0);
+    rv_addi(e,T1,VC_MASK,-1);
+    rv_r(e,7,0,T1,T1,VC_MASK);
+    RvLocal multiple=rv_when(e,RV_DIFFERENT,T1,0);
+    rv_r(e,3,0,T1,T0,VC_MASK); /* unsigned upper bound */
+    RV_OVER(RV_DIFFERENT,T1,0,vt_done(e,VT_FAIL));
+    rv_here(e,&multiple);
+    rv_here(e,&invalid);
+    rv_here(e,&outer);
+    rv_here(e,&plain);
+}
 static void vt_trap(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->trap);
@@ -150,6 +187,7 @@ static void vt_trap(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,VT_FLAG,0,vt_done(e,VT_OK));
     rv_addi(e,T1,0,1);
     RV_OVER(RV_DIFFERENT,VT_FLAG,T1,vt_done(e,VT_FAIL));
+    if(v->io && (v->io->extended||v->io->tickets)) vw_terminal(e);
     rv_addi(e,A1,0,RV_BAD);
     rv_sd(e,A1,VT_REASON); rv_sd(e,T2,VT_AT);
     vt_done(e,VT_ERROR);
@@ -249,7 +287,9 @@ static void vt_kernel(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
-        if(v->io) (void)vc_tag(f->result); else virt_contract(e,f);
+        if(v->io) {
+            if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
+        } else virt_contract(e,f);
         if(types[f->result].family==F_ARRAY)
             om_fail("E_RV_TYPE","독립 작업의 반환값으로 배열의 한 칸을 선택하세요.");
     }

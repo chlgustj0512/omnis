@@ -23,7 +23,7 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
 
-[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
+[자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [값 자료형 검사](tests/check_value_types.py), [실행 비용 검사](tests/check_usage.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
@@ -215,6 +215,14 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 
 ```powershell
 .\refactor.ps1 examples/refactor/04-구간.omni block 합계 반복..추가 가격계산 --case 주함수 --case 합계 '[2,-1]' 10 --case 합계 '[10,-1]' 10 --show
+```
+
+[같은 정수인 단가와 수량](docs/implementation/VALUE-TYPES.md)을 구별한다. 첫 명령으로 영향을 조회하고 다음 명령에서 주문과 청구를 함께 바꾼다. `--usage`로 [실행 비용](docs/implementation/USAGE.md)을 비교할 수 있다. `--no-growth`를 선택하면 실행 명령 수, 관측한 관리 메모리 최고치, 회수 횟수가 한 예시에서라도 늘 때 사본을 내놓지 않는다. 이전 실행기를 보관 중이면 새 폴더에 빌드한 뒤 `--exe`로 새 실행기를 지정한다.
+
+```powershell
+$p = 'examples/refactor/08-값의종류.omni'
+.\refactor.ps1 $p explore 주문 --member 단가
+.\refactor.ps1 $p value 주문 단가=원화 수량=개수값 메모=비고 --then value 청구 단가=@원화 수량=@개수값 --case 주함수 --case 청구 300 2 --usage --show
 ```
 
 [할인 예제](examples/refactor/07-합치기.omni)에서 `주문`의 `합계`를 계산하는 자리만 골라 `할인액`의 본문을 넣는다. 마지막의 `합계`를 생략하면 주문 안의 두 호출에 모두 적용한다. [함수 합치기와 이전 ID 보존](docs/implementation/INLINE.md)

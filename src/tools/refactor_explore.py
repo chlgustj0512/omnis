@@ -6,6 +6,7 @@ from refactor_ops import Refusal, children, descend, expressions, index, label, 
 from refactor_block import Flow, HEADS, STATEMENTS
 from refactor_scope import identity
 from refactor_inline import call_index
+import refactor_value
 
 
 def function_root(project, file, fn, rows):
@@ -191,7 +192,11 @@ def detail(project):
 
 def explore(project):
     project.build(project.base, project.work/"review.obc", project.app, project.lock)
-    if getattr(project.a, "request", None):
+    if getattr(project.a, "member", None):
+        file, doc, path, owner = project.subject(value=True)
+        _, _, info = refactor_value.analyze(project, path, doc, owner, project.a.member)
+        view = dict(file=file, member=info)
+    elif getattr(project.a, "request", None):
         from refactor_assist import requested_name
         helper = requested_name(project.a.request, project.a.new_name)
         catalog, intent = overview(project, helper=helper)
@@ -212,6 +217,8 @@ def explore(project):
             print("  직접 호출  " + ", ".join(fn["calls"]))
     if "source" in view:
         print(view["source"])
+    if "member" in view:
+        refactor_value.describe(view["member"])
     if "incoming" in view:
         print(f'같은 패키지에서 이 함수를 부르는 문장 {len(view["incoming"])}개 · 합치기 가능 여부는 별도 검사')
         for row in view["incoming"]:

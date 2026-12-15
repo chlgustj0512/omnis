@@ -387,7 +387,7 @@ class Edit:
                     separate=[a["attributes"]["name"] for a in args if a["id"] in separate])
 
     def adapt(self, impl, args, signature, reads, pack, unpack, unread):
-        """Share one entry, caller migration and inverse check for both signature changes."""
+        """Share entry, caller migration and inverse check across input changes."""
         original = self.fn["id"]
         parts = children(self.nodes, self.fn)
         output = parts[len(args)]
@@ -436,11 +436,26 @@ class Edit:
         invariant(delegated[:2] == ["call", original] and len(delegated[2]) == len(arg_ids)
                   and dict(delegated[2]) == {k: ["ref", k] for k in arg_ids})
         body = restored[core]["children"]
-        edges = index(self.original)[original]["children"][start:]
+        old = index(self.original)
+        edges = old[original]["children"][start:]
         invariant([c["id"] for c in body] == signature + [result] + [c["id"] for c in edges])
         restored[original]["children"] = prefix + edges
         self.conclude(restored)
+        # Count every call but list its original enclosing function only once.
+        # A single statement can contain several nested calls.
+        changed, kept = set(sites), set(forwarded)
+        callers, unchanged = [], []
+        for key in self.original["roots"]:
+            owner = old[key]
+            if owner["kind"] != "function":
+                continue
+            ids = {n["id"] for n in descend(old, owner)}
+            if changed.intersection(ids):
+                callers.append(key)
+            if kept.intersection(ids):
+                unchanged.append(label(owner))
         return dict(function=label(self.fn), helper=label(self.nodes[core]), calls=len(sites),
+                    callerIds=callers, callers=[label(old[k]) for k in callers], forwardedCallers=unchanged,
                     sites=sites, forwardedSites=forwarded, retainedEntry=True)
 
 

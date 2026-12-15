@@ -15,13 +15,20 @@ typedef struct {
 } OmVisits;
 
 static OmVisits *om_visits;
+/* Optional observers bracket the same verified call, outside the dispatch loop.
+   They never inspect values and need no per-instruction tracing table. */
+#define OM_PROBE_OBSERVERS 1
+static void (*om_before_probe)(int);
+static void (*om_after_probe)(void);
 static void om_visit_begin(int k) {
+    if(om_before_probe) om_before_probe(k);
     if(!om_visits) return;
     if(om_visits->sample || k!=om_visits->finished || k!=om_visits->started)
         om_fail("E_INTERNAL","입력 예시의 기록 순서가 맞지 않습니다.");
     om_visits->sample=++om_visits->started;
 }
 static void om_visit_end(void) {
+    if(om_after_probe) om_after_probe();
     if(!om_visits) return;
     if(!om_visits->sample || om_visits->sample!=om_visits->finished+1)
         om_fail("E_INTERNAL","실행 경로를 닫을 수 없습니다.");

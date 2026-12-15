@@ -11,10 +11,11 @@ from tempfile import TemporaryDirectory
 from unicodedata import normalize
 
 from refactor_ops import (Edit, Refusal, descend, encode, function, has_effect_primitive,
-                          index, invariant, label, move_module, require, serialize)
+                          index, invariant, move_module, require, serialize)
 from refactor_block import Block, NUMBER
 from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
+import refactor_value
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,10 +29,11 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "inline", "move"])
-    p.add_argument("target", nargs="?", default="", help="함수, 소속::함수 또는 옮길 모듈의 별명")
-    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, 이동 목적지 별명")
-    p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장")
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "inline", "value", "move"])
+    p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
+    p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
+    p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장, value의 다음 항목=자료형")
+    p.add_argument("more", nargs="*", metavar="항목=자료형", help="value에서 함께 지정할 항목들. 기존 묶음은 항목=@이름")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
@@ -47,9 +49,12 @@ def cli():
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
+    p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
+    p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
     p.add_argument("--seen", help="explore로 살펴본 원문과 직접 연결 패키지의 조회 지문")
+    p.add_argument("--member", help="explore에서 칸 또는 입력 이름으로 자료형 변경 범위 확인")
     p.add_argument("--callers", action="store_true", help="explore 함수에서 이 함수를 부르는 같은 패키지의 문장 찾기")
     p.add_argument("--choices", action="store_true", help="explore 함수에서 입출력과 문장 분리 후보도 보기")
     p.add_argument("--expect", help="앞서 확인한 원본·요청 지문")
@@ -70,6 +75,12 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    a.usage = a.usage or a.no_growth
+    if a.usage and a.action in ("explore", "assist"):
+        p.error("--usage와 --no-growth는 변경 전후에 실행 예시를 검사할 때만 사용합니다.")
+    if a.more and a.action != "value":
+        p.error("이 작업에는 추가 항목을 지정할 수 없습니다.")
+    a.more = [normalize("NFC", item) for item in a.more]
     if a.bundle_as is not None or a.move_to is not None:
         if a.action != "guide" or any(v is not None and not v.strip() for v in (a.bundle_as, a.move_to)):
             p.error("--bundle-as와 --move-to는 guide 전용이며 이름을 지정해야 합니다.")
@@ -81,6 +92,10 @@ def cli():
         p.error("--page는 guide에서 1 이상의 정수로 지정하세요.")
     if a.pick is not None and a.action != "guide":
         p.error("--pick은 guide 전용입니다.")
+    if a.member is not None:
+        if a.action != "explore" or not a.target or not a.member.strip() or a.callers or a.choices:
+            p.error("explore 함수또는묶음 --member 입력또는칸 형식으로 지정하세요.")
+        a.member = normalize("NFC", a.member)
     if a.callers and (a.action != "explore" or not a.target):
         p.error("--callers는 explore 다음에 함수 이름을 지정하세요.")
     if a.guard and a.action != "assist":
@@ -126,10 +141,13 @@ def cli():
     sizes = {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,),
              "bundle": (3, 4), "signature": (3,), "inline": (3, 4), "move": (3,) if a.lock else ()}
     for step in steps:
+        if step[0] == "value" and len(step) >= 3:
+            continue
         if len(step) not in sizes.get(step[0], ()):
             p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | "
                     "signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | "
-                    "inline 합칠함수 호출함수 [문장] | move 출발별명 도착별명 --lock 잠금")
+                    "inline 합칠함수 호출함수 [문장] | value 함수또는묶음 항목=자료형 ... | "
+                    "move 출발별명 도착별명 --lock 잠금")
     if a.remove_helper and sum(step[0] == "inline" for step in steps) != 1:
         p.error("--remove-helper에는 inline 단계 하나가 필요합니다.")
     signatures = sum(step[0] == "signature" for step in steps)
@@ -179,6 +197,8 @@ class Project:
         self.saved = set()
         self.generated = {}
         self.views = {}
+        self.usage = {self.base: {}, self.after: {}}
+        self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
         self.declarations = {}  # original source rows, scoped to this immutable input snapshot
         require(a.source.suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
@@ -206,7 +226,8 @@ class Project:
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
-                 Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"))
+                 Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
+                 Path(__file__).with_name("refactor_value.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -226,7 +247,8 @@ class Project:
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
                                     getattr(a, "order", None), getattr(a, "drop", None),
-                                    getattr(a, "remove_helper", False)]))
+                                    getattr(a, "remove_helper", False), getattr(a, "more", []),
+                                    getattr(a, "usage", False), getattr(a, "no_growth", False)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -385,13 +407,25 @@ class Project:
 
     def run_cases(self, directory, image, app, lock, cases):
         self.build(directory, image, app, lock)
-        args = []
+        measure = getattr(self.a, "usage", False)
+        args = ["--usage"] if measure else []
         for name, *values in cases:
             args += ["--case", name]
             for val in values:
                 args += ["--arg", val]
-        data = json.loads(self.run("run-many", image, "--expect", digest(image.read_bytes()), *args))
+        image_hash = digest(image.read_bytes())
+        data = json.loads(self.run("run-many", image, "--expect", image_hash, *args))
+        invariant(data["imageSha256"] == image_hash)
         invariant([[r["entry"], *r["args"]] for r in data["results"]] == cases)
+        if measure:
+            usage = data.get("usage", {})
+            frequency, samples = usage.get("ticksPerSecond"), usage.get("samples")
+            require(type(frequency) is int and frequency > 0 and isinstance(samples, list)
+                    and len(samples) == len(cases) and all(
+                        isinstance(row, dict) and all(type(row.get(k)) is int and row[k] >= 0
+                                                      for k in (*COUNTERS, "ticks")) for row in samples),
+                    "E_USAGE 실행 예시별 측정 기록이 불완전합니다.")
+            self.usage[directory][app] = dict(usage, imageSha256=image_hash, imageBytes=image.stat().st_size)
         return data["results"]
 
     def alias(self, name):
@@ -444,7 +478,7 @@ class Project:
         require(result["selected"]["id"] == uid and result["effects"] == [],
                 "E_EFFECT 파일·동시 작업의 실행 순서가 관련된 함수는 처리하지 않습니다.")
 
-    def subject(self):
+    def subject(self, value=False):
         a = self.a
         module, _, name = a.target.rpartition("::")
         file = self.app
@@ -452,7 +486,8 @@ class Project:
             link = self.alias(module)
             file, module = self.libs[identity(link)], link["module"]
         doc, path = self.read(file)
-        fn = function(doc, name, module or None)
+        select = refactor_value.declaration if value else function
+        fn = select(doc, name, module or None)
         return file, doc, path, fn
 
     def edit_function(self, previous=None):
@@ -512,26 +547,13 @@ class Project:
                 info = edit.signature(a.item, order=a.order, drop=a.drop)
             else:
                 info = edit.bundle(a.item, a.name or fn["attributes"]["name"] + "구현", getattr(a, "fields", None))
-            # Includes calls nested in arguments and calls in branches never run by a case.
-            nodes = index(edit.original)
-            sites, kept = set(info["sites"]), set(info["forwardedSites"])
-            callers, forwarded = [], []
-            for key in edit.original["roots"]:
-                owner = nodes[key]
-                ids = {n["id"] for n in descend(nodes, owner)}
-                if sites.intersection(ids):
-                    callers.append(owner)
-                if kept.intersection(ids):
-                    forwarded.append(label(owner))
-            info["callers"] = [label(n) for n in callers]
-            info["forwardedCallers"] = forwarded
             # ONS packages are closed. In the absence of *any* effect primitive in
             # this package there is no need to launch effects once per caller.
             # When in doubt fall back to the compiler's transitive effect graph.
             if has_effect_primitive(edit.original):
-                for caller in callers:
-                    if caller["id"] != fn["id"]:
-                        self.pure(path, caller["id"])
+                for uid in info["callerIds"]:
+                    if uid != fn["id"]:
+                        self.pure(path, uid)
         candidate = self.write(file, doc)
         removed = info.get("removedIds", [])
         self.pure(candidate, info["callerIds"][0] if removed else fn["id"])
@@ -566,7 +588,12 @@ class Project:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
             baseline = previous["consumers"]
-        info = self.move() if self.a.action == "move" else self.edit_function(previous)
+        if self.a.action == "move":
+            info = self.move()
+        elif self.a.action == "value":
+            info = refactor_value.apply(self)
+        else:
+            info = self.edit_function(previous)
         invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         for path, data in self.snapshots.items():
             key = self.keys[path]
@@ -591,9 +618,14 @@ class Project:
         files = manifest(self.after)
         # Equal sample values alone cannot authorize extra edits to a consumer.
         require(files == (self.checked | self.generated), "E_SCOPE 검사한 변경 범위 밖에서 사본이 달라졌습니다.")
-        return dict(operation=self.a.action, basis=self.basis, change=info, consumers=consumers, results=after, views=self.views,
-                    compilerCalls=self.commands, target=self.a.target, item=self.a.item,
-                    before=self.checked, after=files, changed=sorted(k for k in files if files[k] != self.checked[k]))
+        report = dict(operation=self.a.action, basis=self.basis, change=info, consumers=consumers,
+                      results=after, views=self.views, compilerCalls=self.commands, target=self.a.target,
+                      item=self.a.item, before=self.checked, after=files,
+                      changed=sorted(k for k in files if files[k] != self.checked[k]))
+        if getattr(self.a, "usage", False):
+            initial = previous["usage"]["after"] if previous else self.usage[self.base]
+            report["usage"] = dict(before=initial, after=self.usage[self.after])
+        return report
 
     def freshness(self):
         if self.inventory_bytes is not None:
@@ -610,6 +642,29 @@ class Project:
             invariant(manifest(self.after) == report["after"])
             # Windows rename fails for an existing target, including an empty directory.
             self.after.rename(dest)
+
+
+COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모리 최고치(바이트)", "collections": "회수 횟수"}
+
+
+def compare_usage(report, strict=False, show=False):
+    usage = report["usage"]
+    invariant(usage["before"].keys() == usage["after"].keys())
+    for app, old in usage["before"].items():
+        new = usage["after"][app]
+        results = report["consumers"].get(app, report["results"])
+        invariant(len(old["samples"]) == len(new["samples"]) == len(results))
+        if show:
+            print(f'{app}  ·  실행 명령 파일(.obc) {old["imageBytes"]} → {new["imageBytes"]}바이트')
+        for i, (x, y) in enumerate(zip(old["samples"], new["samples"]), 1):
+            case = f'{app} 예시 {i} {results[i-1]["entry"]}'
+            for key, name in COUNTERS.items():
+                require(not strict or y[key] <= x[key], f'E_GROWTH {case} · {name} {x[key]} → {y[key]}')
+            if show:
+                stats = " · ".join(f'{label} {x[k]} → {y[k]}' for k, label in COUNTERS.items())
+                t0 = x["ticks"] * 1e6 / old["ticksPerSecond"]
+                t1 = y["ticks"] * 1e6 / new["ticksPerSecond"]
+                print(f'{case}  ·  {stats} · 한 번 실행 {t0:.2f} → {t1:.2f}μs')
 
 
 def report_step(report):
@@ -636,6 +691,13 @@ def report_step(report):
         if info["tailSuggestion"]:
             print(f'참고  바로 뒤의 반환까지 함께 옮기려면 {info["tailSuggestion"]} 범위를 검토하세요.'
                   ' 새 함수에서 최종값을 바로 돌려줄 수 있습니다. 이 대안은 별도로 검증해야 합니다.')
+    elif report["operation"] == "value":
+        for member in info["members"]:
+            refactor_value.describe(member)
+            action = "기존 자료형 사용" if member["shared"] else "새 자료형 생성"
+            print(f'{action}  {member["valueType"]}  ·  그대로 전달 {member["passedThrough"]}곳')
+        if "helper" in info:
+            print(f'{info["function"]} → {info["helper"]}  ·  내부 호출 {info["calls"]}곳 변경, 기존 입구 유지')
     elif report["operation"] == "inline":
         print(f'{info["function"]} 본문을 함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳에 합쳤습니다.')
         print("변경한 함수  " + ", ".join(info["callers"]))
@@ -685,7 +747,8 @@ def prepare(original):
         nxt = copy(a)
         nxt.seen, nxt.pick, nxt.request = None, None, None
         nxt.action, nxt.target, nxt.item = step[:3]
-        nxt.name = step[3] if len(step) == 4 else None
+        nxt.name = step[3] if len(step) >= 4 else None
+        nxt.more = step[4:]
         nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
         if project.lock:
             nxt.lock = project.after/project.lock
@@ -708,6 +771,10 @@ def prepare(original):
     report["retainedPins"] = original.pinned
     report["consumerLocks"] = {app: name for app, (name, _) in original.consumers.items()}
     report["packageCopies"] = original.copies
+    if getattr(a, "usage", False):
+        report["usage"] = dict(before=steps[0]["usage"]["before"], after=steps[-1]["usage"]["after"])
+        invariant(set(report["usage"]["before"]) == set(report["consumers"]) | {original.app})
+        compare_usage(report, strict=a.no_growth)
     report["unchecked"] = ["externalConsumers", "stringReferences", "generatedFiles", "otherInputs"]
     return project, report
 
@@ -726,6 +793,8 @@ def display_report(report):
         report_step(step)
     print("변경 파일  " + (", ".join(report["changed"]) or "없음 · 모든 파일이 원본과 같습니다."))
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
+    if "usage" in report:
+        compare_usage(report, show=True)
     for app, results in report["consumers"].items():
         print(f"함께 검사한 앱  {app} · 실행 결과와 상태 {len(results)}건 일치")
     for name, ids in report["retainedPins"].items():

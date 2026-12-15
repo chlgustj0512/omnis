@@ -1,8 +1,55 @@
 /* A verified image, a list of independent data-only calls, one atomic report.
    Reuse the goal/probe evaluator, including its typed result serialization.
    No effectful images or file grants. No results printed on a failing case. */
+#ifdef OM_PROBE_OBSERVERS
+/* Observe only run_prepared_entry. The GC counters also include the prepared
+   input values. Never restart the image-wide instruction budget for a sample. */
+typedef struct {
+    LARGE_INTEGER time;
+    unsigned long instructions;
+    size_t peak, collections;
+} BatchUsage;
+static BatchUsage batch_usage_rows[OM_ITEM_LIMIT];
+static int batch_measured;
+static void batch_start(int k) {
+    if(k!=batch_measured||k>=OM_ITEM_LIMIT) om_fail("E_INTERNAL","실행 측정 순서가 다릅니다.");
+    BatchUsage *row=&batch_usage_rows[k];
+    row->instructions=obc_dispatches;
+    if(!QueryPerformanceCounter(&row->time)) om_fail("E_CLOCK","실행 시간을 읽을 수 없습니다.");
+}
+static void batch_end(void) {
+    LARGE_INTEGER end;
+    if(!QueryPerformanceCounter(&end)) om_fail("E_CLOCK","실행 시간을 읽을 수 없습니다.");
+    BatchUsage *row=&batch_usage_rows[batch_measured++];
+    if(end.QuadPart<row->time.QuadPart || obc_dispatches<row->instructions)
+        om_fail("E_INTERNAL","실행 측정값이 거꾸로 갔습니다.");
+    row->time.QuadPart=end.QuadPart-row->time.QuadPart;
+    row->instructions=obc_dispatches-row->instructions;
+    row->peak=gc_stats.peak;
+    row->collections=gc_stats.cycles;
+}
+static void batch_emit_usage(Buffer *out,int count) {
+    LARGE_INTEGER freq;
+    if(count!=batch_measured || !QueryPerformanceFrequency(&freq) || freq.QuadPart<=0)
+        om_fail("E_CLOCK","측정 횟수 또는 시계 주파수를 확인할 수 없습니다.");
+    char line[192];
+    snprintf(line,sizeof(line),",\"usage\":{\"ticksPerSecond\":%lld,\"samples\":[",freq.QuadPart);
+    append(out,line);
+    for(int i=0;i<count;i++) {
+        BatchUsage *row=&batch_usage_rows[i];
+        snprintf(line,sizeof(line),"%s{\"ticks\":%lld,\"instructions\":%lu,\"gcPeakBytes\":%zu,\"collections\":%zu}",
+                 i?",":"",row->time.QuadPart,row->instructions,row->peak,row->collections);
+        append(out,line);
+    }
+    append(out,"]}");
+}
+#endif
 static _Noreturn void batch_usage(void) {
-    om_fail("E_ARGUMENT","omnis run-many 파일.obc [--expect 파일지문] --case 함수 [--arg 값 ...] [--case 함수 ...]");
+    om_fail("E_ARGUMENT","omnis run-many 파일.obc [--expect 파일지문] "
+#ifdef OM_PROBE_OBSERVERS
+            "[--usage] "
+#endif
+            "--case 함수 [--arg 값 ...] [--case 함수 ...]");
 }
 static int portable_batch(int argc,wchar_t **argv) {
     if(argc<5) batch_usage();
@@ -14,6 +61,10 @@ static int portable_batch(int argc,wchar_t **argv) {
         expected=utf8(argv[at+1]);
         at+=2;
     }
+#ifdef OM_PROBE_OBSERVERS
+    int measure=at<argc&&!wcscmp(argv[at],L"--usage");
+    if(measure) ++at;
+#endif
     Probes *batch=om_alloc(sizeof(*batch));
     while(at<argc) {
         if(wcscmp(argv[at++],L"--case")||at>=argc||!*argv[at]||!wcsncmp(argv[at],L"--",2)) batch_usage();
@@ -42,7 +93,18 @@ static int portable_batch(int argc,wchar_t **argv) {
         if(functions[fn].params!=r->argc)
             om_fail("E_ENTRY","%d번째 검산의 입력 수가 맞지 않습니다.",i+1);
     }
+#ifdef OM_PROBE_OBSERVERS
+    if(measure) {
+        batch_measured=0;
+        om_before_probe=batch_start;
+        om_after_probe=batch_end;
+    }
+#endif
     probes_run(batch,0);
+#ifdef OM_PROBE_OBSERVERS
+    om_before_probe=NULL;
+    om_after_probe=NULL;
+#endif
     Buffer out={0};
     append(&out,"{\"format\":\"omnis-batch/1\",\"imageSha256\":");json_string(&out,hash);
     append(&out,",\"results\":[");
@@ -60,7 +122,11 @@ static int portable_batch(int argc,wchar_t **argv) {
         append(&out,",\"state\":");json_string(&out,project_hash(r->state));
         append(&out,"}");
     }
-    append(&out,"]}");
+    append(&out,"]");
+#ifdef OM_PROBE_OBSERVERS
+    if(measure) batch_emit_usage(&out,batch->count);
+#endif
+    append(&out,"}");
     if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","묶음 실행 결과를 출력하지 못했습니다.");
     return 0;
 }

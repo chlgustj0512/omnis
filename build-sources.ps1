@@ -1,6 +1,6 @@
 #requires -Version 7.3
 [CmdletBinding()]
-param([string]$Destination,[string]$Prepared,
+param([string]$Destination,[string]$Prepared,[switch]$RegionFaultTests,
     [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'))
 
 $ErrorActionPreference='Stop'
@@ -78,7 +78,7 @@ function Write-OmnisMemoryHeaders([string]$Work,[string]$Stage) {
         $s=Set-OmnisSourceHook $s $where ('#include "memory_budget.inc"'+[char]10+'static size_t available_bytes(void) { return om_available('+$reserved+'); }')
         $s=Set-OmnisSourceHook $s 'bytes>MEMORY_LIMIT-sizeof(Allocation)' 'bytes>SIZE_MAX-sizeof(Allocation)'
         $where='allocated+=p->bytes;'
-        $s=Set-OmnisSourceHook $s $where ($where+' om_memory_sample();')
+        $s=Set-OmnisSourceHook $s $where ($where+' om_memory_sample(p->bytes);')
         $s=Set-OmnisSourceHook $s '    gc_begin();' ('    om_memory_begin();'+[char]10+'    gc_begin();')
         foreach ($guard in 'if(bytes>SIZE_MAX-sizeof(Allocation))','if(bytes+sizeof(Allocation)>room_for(bytes+sizeof(Allocation)))') {
             $legacy='"씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."'
@@ -101,4 +101,70 @@ $script=Set-OmnisSourceHook $script '(Join-Path $work ''address_vm.c'')' '(Join-
 $script=Set-OmnisSourceHook $script '#include "value_sources.inc"''' '#include "value_sources.inc"''+[char]10+''#include "memory_cli.inc"'''
 $script=Set-OmnisSourceHook $script '$dispatch=$checked+' '$dispatch=$checked+[char]10+''    om_memory_cli(&argc,argv);''+'
 $script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'memory=(Get-FileHash (Join-Path $source ''trace/memory_budget.inc'')).Hash;memoryCli=(Get-FileHash (Join-Path $source ''trace/memory_cli.inc'')).Hash;')
+function Write-OmnisRegionHeaders([string]$Work,[string]$Stage) {
+    # Preserve relative includes within the sealed release. The new gate is
+    # installed only in this stage and runs before publication of the image.
+    foreach ($path in 'seed/main.c','bootstrap/portable/board.c','bootstrap/portable/board.inc',
+                       'bootstrap/lower/expr_link.c','bootstrap/lower/standalone.inc') {
+        $inputFile=Join-Path $Work "stage/$path"
+        $outputFile=Join-Path $Stage "stage/$path"
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputFile))
+        [IO.File]::Copy($inputFile,$outputFile)
+    }
+    $encoding=[Text.UTF8Encoding]::new($false)
+    $target=Join-Path $Stage 'stage/bootstrap/lower/standalone.inc'
+    $s=[IO.File]::ReadAllText($target)
+    $where='static int standalone_build(int argc,wchar_t **argv) {'
+    $s=Set-OmnisSourceHook $s $where ('#include "region.inc"'+[char]10+$where+[char]10+'    int region_count=0; char **regions=NULL;')
+    $where='else if(!wcscmp(arg,L"--task-entry") && !task_entry) task_entry=v;'
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'        else if(!wcscmp(arg,L"--require-region") && *v && !wcscmp(argv[1],L"build")) {
+            if(!regions) regions=om_alloc((size_t)argc*sizeof(*regions));
+            regions[region_count++]=v;
+        }')
+    $where='if((flow&&(circuit||rv64))||(task_entry&&!flow))'
+    $s=Set-OmnisSourceHook $s $where ('if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");'+[char]10+'    '+$where)
+    $where='publish_bytes(output,image.data,(DWORD)image.length,0,0);'
+    $s=Set-OmnisSourceHook $s $where ('Buffer region_report={0};'+[char]10+'    if(region_count) region_report=om_region_build(image,source_path,region_count,regions);'+[char]10+'    '+$where)
+    $where='if(flow) printf(",\"taskFlow\":%s",review.data);'
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    if(region_count) printf(",\"region\":%s",region_report.data);')
+    [IO.File]::WriteAllText($target,$s,$encoding)
+
+    $s=[IO.File]::ReadAllText((Join-Path $Work 'gc.inc'))
+    $where='static void gc_collect(void) {'
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");')
+    [IO.File]::WriteAllText((Join-Path $Stage 'region_gc.inc'),$s,$encoding)
+    $target=Join-Path $Stage 'gates_front.inc'
+    $s=[IO.File]::ReadAllText($target)
+    $s=Set-OmnisSourceHook $s '#include "gc.inc"' '#include "region_gc.inc"'
+    $where='void *om_alloc(size_t bytes) {'
+    $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");')
+    [IO.File]::WriteAllText($target,$s,$encoding)
+
+    $target=Join-Path $Stage 'core_execute.inc'
+    $s=[IO.File]::ReadAllText($target)
+    $where='static Value run_core_args(int fn,const Value *args,const int *slots) {'
+    $s=Set-OmnisSourceHook $s $where ('#include "region_frames.inc"'+[char]10+$where)
+    $where='    core_enter(&main_machine,fn,args,slots);'
+    $s=Set-OmnisSourceHook $s $where ('    if(om_region_reserved) om_region_enter(args,core_functions[fn].params);'+[char]10+$where)
+    $where='    Value result=main_machine.result;'
+    $s=Set-OmnisSourceHook $s $where ('    if(om_region_reserved) om_region_leave();'+[char]10+$where)
+    [IO.File]::WriteAllText($target,$s,$encoding)
+}
+$script=Set-OmnisSourceHook $script 'Write-OmnisMemoryHeaders $work $stage' 'Write-OmnisMemoryHeaders $work $stage; Write-OmnisRegionHeaders $work $stage'
+$script=Set-OmnisSourceHook $script 'om_memory_cli(&argc,argv);' 'om_memory_cli(&argc,argv); if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv); if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");'
+$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'region=(Get-FileHash (Join-Path $source ''trace/region.inc'')).Hash;frames=(Get-FileHash (Join-Path $source ''trace/region_frames.inc'')).Hash;')
+if ($RegionFaultTests) {
+    # Compile a separate fault-injection binary using exactly the same inputs
+    # except for the test wrapper of the prepared frame entry.
+    $where='if ($LASTEXITCODE) {throw "E_COMPILE $name"}'
+    $line=@($script.Split([char]10) | Where-Object { $_.TrimStart().StartsWith('& $ZigPath @flags ') })
+    if ($line.Count -ne 1) { throw 'E_REGION_TEST_COMMAND' }
+    $test=Set-OmnisSourceHook $line[0] '"-I$stage"' '"-I$faults" "-I$stage"'
+    $test=Set-OmnisSourceHook $test '-o $exe' '-o (Join-Path $dest ''region-faults.exe'')'
+    $script=Set-OmnisSourceHook $script $where ($where+[char]10+'        if ($name -eq ''second'') {
+            $faults=Join-Path $omnisProjectRoot ''tests/region-faults''
+    '+$test+'
+            if ($LASTEXITCODE) { throw "E_REGION_TEST_COMPILE" }
+        }')
+}
 & ([scriptblock]::Create($script)) -Destination $Destination -Prepared $Prepared -ZigPath $ZigPath

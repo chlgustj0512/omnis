@@ -4,6 +4,7 @@
    channels, individual data structures and verifier internals. */
 typedef struct {
     size_t build_limit, run_limit, build_peak, run_peak, run_base;
+    size_t allocations, allocated_bytes;
     unsigned runs;
     int enabled, split, executing, report;
 } OmMemory;
@@ -11,6 +12,8 @@ typedef struct {
 extern OmMemory om_memory;
 #else
 OmMemory om_memory;
+static int om_region_running;
+static size_t om_region_reserved;
 #endif
 static OmMemory *om_policy;
 
@@ -29,8 +32,12 @@ static size_t om_available(size_t reserved) {
     if(used>=limit || reserved>=limit-used) return 0;
     return limit-used-reserved;
 }
-static void om_memory_sample(void) {
+static void om_memory_sample(size_t request) {
     if(!om_policy) return;
+    if(request && om_policy->report) {
+        ++om_policy->allocations;
+        om_policy->allocated_bytes+=request;
+    }
     size_t current=allocated;
     size_t *peak=&om_policy->build_peak;
     if(om_policy->executing) {
@@ -46,6 +53,17 @@ static void om_memory_begin(void) {
     om_policy->run_base=allocated;
     om_policy->executing=1;
     ++om_policy->runs;
+#ifndef OMNIS_GENERATOR_EXPORT
+    /* Reused frames live across samples. Charge the reservation once to
+       the shared heap and include it in each separate run allowance. */
+    if(om_region_reserved) {
+        if(om_region_reserved>allocated) om_fail("E_INTERNAL","계산 구간의 예약 공간이 사라졌습니다.");
+        if(om_policy->split && om_region_reserved>om_policy->run_limit)
+            om_fail("E_RESOURCE","계산 구간의 예약 공간이 실행 메모리 예산을 넘었습니다 (--run-memory).");
+        om_policy->run_base-=om_region_reserved;
+        om_memory_sample(0);
+    }
+#endif
 }
 static const char *om_memory_reason(const char *legacy) {
     if(!om_policy || !om_policy->split) return legacy;
@@ -62,6 +80,6 @@ static void om_memory_finish_case(void) {
     if(om_policy->split && (allocated>om_policy->build_limit ||
        retained_code_bytes+readback_reserved>om_policy->build_limit-allocated))
         om_fail("E_RESOURCE","검산 결과가 빌드·준비 메모리 예산을 넘었습니다 (--build-memory).");
-    om_memory_sample();
+    om_memory_sample(0);
 }
 #endif

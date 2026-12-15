@@ -18,7 +18,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     python -B -X utf8 -c 'import sys; assert sys.version_info >= (3,11); print(sys.version)'
     if ($LASTEXITCODE) { throw 'E_PYTHON Python 3.11 이상이 필요합니다.' }
-    & ./build-sources.ps1 -Destination $dest -ZigPath $zig
+    & ./build-sources.ps1 -Destination $dest -ZigPath $zig -RegionFaultTests
     $meta=Get-Content -Raw -LiteralPath (Join-Path $dest 'rebuild.json') | ConvertFrom-Json
     $stages=foreach ($file in 'first/omnis.exe','second/omnis.exe','omnis.exe') {
         (Get-FileHash -LiteralPath (Join-Path $dest $file)).Hash
@@ -63,6 +63,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_INPUT_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_memory_budget.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_MEMORY_BUDGET_TEST' }
+    python -B -X utf8 -u tests/check_regions.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
+    if ($LASTEXITCODE) { throw 'E_REGION_TEST' }
     python -B -X utf8 -u tests/check_block.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_BLOCK_TEST' }
     python -B -X utf8 -u tests/check_explore.py --exe $runner

@@ -11,6 +11,9 @@ typedef struct {
     unsigned long unboxed;
 #endif
     size_t peak, collections;
+#ifdef OM_REGION_FRAMES
+    size_t allocations, bytes;
+#endif
 } BatchUsage;
 static BatchUsage batch_usage_rows[OM_ITEM_LIMIT];
 static int batch_measured;
@@ -18,6 +21,10 @@ static void batch_start(int k) {
     if(k!=batch_measured||k>=OM_ITEM_LIMIT) om_fail("E_INTERNAL","실행 측정 순서가 다릅니다.");
     BatchUsage *row=&batch_usage_rows[k];
     row->instructions=obc_dispatches;
+#ifdef OM_REGION_FRAMES
+    row->allocations=om_memory.allocations;
+    row->bytes=om_memory.allocated_bytes;
+#endif
 #ifdef OM_VALUE_INPUTS
     row->unboxed=om_inputs_count;
 #endif
@@ -31,6 +38,10 @@ static void batch_end(void) {
         om_fail("E_INTERNAL","실행 측정값이 거꾸로 갔습니다.");
     row->time.QuadPart=end.QuadPart-row->time.QuadPart;
     row->instructions=obc_dispatches-row->instructions;
+#ifdef OM_REGION_FRAMES
+    row->allocations=om_memory.allocations-row->allocations;
+    row->bytes=om_memory.allocated_bytes-row->bytes;
+#endif
 #ifdef OM_VALUE_INPUTS
     row->unboxed=om_inputs_count-row->unboxed;
 #endif
@@ -49,6 +60,13 @@ static void batch_emit_usage(Buffer *out,int count) {
         snprintf(line,sizeof(line),"%s{\"ticks\":%lld,\"instructions\":%lu,\"gcPeakBytes\":%zu,\"collections\":%zu",
                  i?",":"",row->time.QuadPart,row->instructions,row->peak,row->collections);
         append(out,line);
+#ifdef OM_REGION_FRAMES
+        if(om_memory.report) {
+            snprintf(line,sizeof(line),",\"allocations\":%zu,\"allocatedBytes\":%zu",
+                     row->allocations,row->bytes);
+            append(out,line);
+        }
+#endif
 #ifdef OM_VALUE_INPUTS
         if(om_inputs_active) {
             append(out,",\"unboxedInputs\":");
@@ -66,7 +84,11 @@ static _Noreturn void batch_usage(void) {
             "[--usage] "
 #endif
 #ifdef OM_VALUE_INPUTS
+#ifdef OM_REGION_FRAMES
+            "[--unbox-inputs | --region] "
+#else
             "[--unbox-inputs] "
+#endif
 #endif
             "--case 함수 [--arg 값 ...] [--case 함수 ...]");
 }
@@ -87,6 +109,15 @@ static int portable_batch(int argc,wchar_t **argv) {
 #ifdef OM_VALUE_INPUTS
     int unbox=at<argc&&!wcscmp(argv[at],L"--unbox-inputs");
     if(unbox) ++at;
+#endif
+#ifdef OM_REGION_FRAMES
+    int region=at<argc && !wcscmp(argv[at],L"--region");
+    if(region) {
+        if(unbox) batch_usage();
+        ++at;
+    }
+    OmRegionPlan plan={0};
+    int entries[OM_ITEM_LIMIT];
 #endif
     Probes *batch=om_alloc(sizeof(*batch));
     while(at<argc) {
@@ -113,11 +144,21 @@ static int portable_batch(int argc,wchar_t **argv) {
     for(int i=0;i<batch->count;++i) {
         Probe *r=batch->rows+i;
         int fn=find_callable(r->entry);
+#ifdef OM_REGION_FRAMES
+        if(region) entries[i]=fn;
+#endif
         if(functions[fn].params!=r->argc)
             om_fail("E_ENTRY","%d번째 검산의 입력 수가 맞지 않습니다.",i+1);
     }
 #ifdef OM_VALUE_INPUTS
     if(unbox) om_input_prepare();
+#endif
+#ifdef OM_REGION_FRAMES
+    if(region) {
+        om_region_plan(&plan,entries,batch->count);
+        om_region_require(&plan);
+        om_region_reserve(&plan.space);
+    }
 #endif
 #ifdef OM_PROBE_OBSERVERS
     if(measure) {
@@ -151,6 +192,16 @@ static int portable_batch(int argc,wchar_t **argv) {
     append(&out,"]");
 #ifdef OM_PROBE_OBSERVERS
     if(measure) batch_emit_usage(&out,batch->count);
+#endif
+#ifdef OM_REGION_FRAMES
+    if(region) {
+        core_require(om_region_pool.completed==batch->count && !om_region_running);
+        append(&out,",\"region\":");
+        om_region_summary(&out,&plan);
+        append(&out,",\"guardedCalls\":");
+        integer_text(&out,om_region_pool.completed);
+        append(&out,"}");
+    }
 #endif
 #ifdef OM_VALUE_INPUTS
     om_inputs_active=0;

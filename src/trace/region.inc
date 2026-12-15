@@ -1,0 +1,289 @@
+/* Preflight is over the verified instructions in the actual image. The
+   source effect graph cannot see frame sizes or numeric promotion. Even
+   untaken branches count. Never infer safety from a successful sample. */
+enum {
+    RG_STORAGE,RG_NUMBER,RG_COMPARE,RG_WAIT,RG_IO,RG_TASK,RG_CHANNEL,
+    RG_RECURSION,RG_DEPTH,RG_UNSUPPORTED,RG_IMAGE,RG_COUNT,RG_OK=-1
+};
+static const char *const om_region_reason[RG_COUNT]={
+    "storage","number","comparison","wait","file","task","channel",
+    "recursion","depth","unsupported","batchEffects"
+};
+static const char *const om_region_explain[RG_COUNT]={
+    "값을 담을 공간을 새로 확보할 수 있습니다.",
+    "정확한 수가 커지면 추가 공간이 필요합니다.",
+    "비교 과정의 추가 공간 사용을 배제할 수 없습니다.",
+    "작업 결과를 기다릴 수 있습니다.",
+    "파일이나 외부 자원을 다룹니다.",
+    "작업 생성이나 일정 관리가 필요합니다.",
+    "통신 연결에서 공간을 쓰거나 기다릴 수 있습니다.",
+    "재귀 호출의 공간 상한을 확인할 수 없습니다.",
+    "호출 경로가 실행기의 깊이 한도를 넘습니다.",
+    "아직 공간 사용을 판정할 수 없는 명령입니다.",
+    "묶음 실행은 작업·외부 자원이 있는 실행 파일을 받지 않습니다."
+};
+
+static int om_region_element(Type t) {
+    /* some_item uses an inline value unless the item already carries a tag. */
+    switch(types[t].family) {
+        case F_PLAIN: case F_RECORD: case F_LIST: case F_ARRAY: return RG_OK;
+        default: return RG_STORAGE;
+    }
+}
+static int om_region_operation(const CoreInst *i) {
+    switch(i->op) {
+        case IR_TICK: case IR_CONST: case IR_LOAD: case IR_STORE: case IR_DROP:
+        case IR_SHORT: case IR_CALL: case IR_RETURN: case IR_JUMP: case IR_BRANCH:
+        case IR_TAG_BRANCH: case IR_PROPAGATE: case IR_FIELD: case IR_ITER_INIT:
+        case IR_ITER_NEXT: case IR_END: return RG_OK;
+        case IR_UNARY:
+            switch(i->b) {
+                case EX_FIXED: case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: return RG_OK;
+                case EX_TEXT_JOIN: case EX_TEXT_DECODE: return RG_STORAGE;
+                default: return RG_UNSUPPORTED;
+            }
+        case IR_BINARY:
+            switch(i->c) {
+                case EX_FIXED: case EX_TEXT_AT: return RG_OK;
+                case EX_AT: return om_region_element(types[i->a].first);
+                case EX_APPEND: return RG_STORAGE;
+                case EX_STRUCTURE_EQUAL: return RG_COMPARE;
+                case EX_BINARY:
+                    if(fixed(i->a) || bit_width(i->a) || truth_type(i->a) || i->a==TY_TEXT)
+                        return RG_OK;
+                    if(precedence(i->primitive)==30)
+                        return i->a==TY_INTEGER && i->b==TY_INTEGER ? RG_OK : RG_COMPARE;
+                    return numeric(i->a)?RG_NUMBER:RG_UNSUPPORTED;
+                default: return RG_UNSUPPORTED;
+            }
+        case IR_ARRAY_OP:
+            switch(i->b) {
+                case ARR_GET: case ARR_TO: case ARR_FROM: case ARR_LENGTH: return RG_OK;
+                case ARR_AT: return om_region_element(types[i->a].first);
+                default: return RG_UNSUPPORTED;
+            }
+        case IR_MAKE_LIST: return i->a?RG_STORAGE:RG_OK;
+        case IR_MAKE_VARIANT: return payload_type(i->type,i->a)?RG_STORAGE:RG_OK;
+        case IR_MAKE_RECORD: case IR_MAKE_COPY: case IR_LIST_REPLACE: return RG_STORAGE;
+        case IR_START: case IR_SCOPE: case IR_CLEANUP: case IR_CANCEL: case IR_CANCELLED:
+        case IR_ISSUES: case IR_REASON: case IR_ISSUE_ID: case IR_CHILD_FAILED:
+        case IR_IS_CLEANUP: return RG_TASK;
+        case IR_WAIT: return RG_WAIT;
+        case IR_CHANNEL: return RG_CHANNEL;
+        case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE:
+        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_CHUNK_LENGTH:
+        case IR_CHUNK_AT: return RG_IO;
+        default: return RG_UNSUPPORTED;
+    }
+}
+
+typedef struct {
+    int state, next, parent, via;
+    uint64_t depths;
+} OmRegionNode;
+typedef struct { int count, fn, pc; } OmRegionFinding;
+typedef struct {
+    OmRegionSpace space;
+    OmRegionNode *nodes;
+    int *order,*stack;
+    int scanned, instructions, backward, blocked;
+    OmRegionFinding findings[RG_COUNT];
+} OmRegionPlan;
+static void om_region_note(OmRegionPlan *plan,int reason,int fn,int pc) {
+    if(reason==RG_OK) return;
+    OmRegionFinding *item=plan->findings+reason;
+    if(!item->count++) { item->fn=fn; item->pc=pc; }
+    plan->blocked=1;
+}
+static int om_region_backward(const CoreInst *i,int pc) {
+    switch(i->op) {
+        case IR_JUMP: return i->a<=pc;
+        case IR_SHORT: return i->b<=pc;
+        case IR_BRANCH: return i->a<=pc || i->b<=pc || i->c<=pc;
+        case IR_TAG_BRANCH: return i->a<=pc || i->b<=pc;
+        case IR_ITER_NEXT: return i->c<=pc;
+        default: return 0;
+    }
+}
+/* Iterative postorder. A diamond is visited once, a cycle is rejected,
+   and a path longer than the host call limit cannot exhaust the C stack. */
+static void om_region_visit(OmRegionPlan *p,int root) {
+    OmRegionNode *start=p->nodes+root;
+    start->depths|=1;
+    if(start->state) return;
+    start->parent=-1;
+    start->state=1;
+    int top=0;
+    p->stack[0]=root;
+    while(top>=0) {
+        int fn=p->stack[top];
+        OmRegionNode *slot=p->nodes+fn;
+        const CoreFunction *f=core_functions+fn;
+        if(slot->next==f->count) {
+            slot->state=2;
+            p->order[p->scanned++]=fn;
+            --top;
+            continue;
+        }
+        int pc=slot->next++;
+        const CoreInst *i=f->code+pc;
+        ++p->instructions;
+        p->backward+=om_region_backward(i,pc);
+        om_region_note(p,om_region_operation(i),fn,pc);
+        if(!core_calls_function(i->op)) continue;
+        OmRegionNode *to=p->nodes+i->a;
+        if(to->state==1) om_region_note(p,RG_RECURSION,fn,pc);
+        if(to->state) continue;
+        to->state=1;
+        to->parent=fn;
+        to->via=pc;
+        p->stack[++top]=i->a;
+    }
+}
+static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
+    _Static_assert(MAX_DEPTH==64,"update the depth set");
+    core_require(loaded_obc && count>0);
+    size_t n=(size_t)function_count;
+    p->nodes=om_alloc(n*sizeof(*p->nodes));
+    p->order=om_alloc(n*sizeof(int));
+    p->stack=om_alloc(n*sizeof(int));
+    for(int k=0;k<count;++k) om_region_visit(p,entries[k]);
+    if(task_types_present() || scope_features_present()) om_region_note(p,RG_IMAGE,-1,-1);
+    if(p->findings[RG_RECURSION].count) return;
+    /* Reverse postorder propagates every possible depth from every root.
+       At the same depth only one callee is live. Maxima for value slots
+       and iterator state can come from different functions. */
+    OmRegionSpace *s=&p->space;
+    for(int k=p->scanned;k--;) {
+        int fn=p->order[k];
+        const CoreFunction *f=core_functions+fn;
+        uint64_t mask=p->nodes[fn].depths;
+        int values=f->slots+f->stack_size+1;
+        for(int d=0;d<MAX_DEPTH;++d) if(mask&(UINT64_C(1)<<d)) {
+            if(s->depth<d+1) s->depth=d+1;
+            if(s->values[d]<values) s->values[d]=values;
+            if(s->loops[d]<f->iterators) s->loops[d]=f->iterators;
+        }
+        for(int pc=0;pc<f->count;++pc) {
+            const CoreInst *i=f->code+pc;
+            if(!core_calls_function(i->op)) continue;
+            if(mask>>63) om_region_note(p,RG_DEPTH,fn,pc);
+            p->nodes[i->a].depths|=mask<<1;
+        }
+    }
+    for(int d=0;d<s->depth;++d) {
+        s->bytes+=sizeof(Allocation)+(size_t)s->values[d]*sizeof(Value);
+        if(s->loops[d]) s->bytes+=sizeof(Allocation)+(size_t)s->loops[d]*sizeof(CoreIterator);
+    }
+}
+static void om_region_require(const OmRegionPlan *p) {
+    for(int k=0;k<RG_COUNT;++k) {
+        const OmRegionFinding *w=&p->findings[k];
+        if(!w->count) continue;
+        const char *name="";
+        if(w->fn>=0) {
+            const CoreInst *i=core_functions[w->fn].code+w->pc;
+            location(i->source); current_line=i->line;
+            name=functions[w->fn].name;
+        }
+        om_fail("E_REGION","%s [%s] %s",name,om_region_reason[k],om_region_explain[k]);
+    }
+}
+static void om_region_summary(Buffer *out,const OmRegionPlan *p) {
+    char text[256];
+    snprintf(text,sizeof(text),"{\"format\":\"omnis-region/1\",\"eligible\":%s,"
+             "\"functions\":%d,\"instructions\":%d,\"backwardBranches\":%d",
+             p->blocked?"false":"true",p->scanned,p->instructions,p->backward);
+    append(out,text);
+    if(!p->blocked) {
+        snprintf(text,sizeof(text),",\"maxDepth\":%d,\"frameBytes\":%zu",p->space.depth,p->space.bytes);
+        append(out,text);
+    }
+}
+static void om_region_report(Buffer *out,OmRegionPlan *p,int fn,const char *hash) {
+    om_region_summary(out,p);
+    append(out,",\"imageSha256\":"); json_string(out,hash);
+    append(out,",\"entry\":"); tf_location(out,fn,-1);
+    append(out,",\"findings\":[");
+    int emitted=0;
+    for(int k=0;k<RG_COUNT;++k) {
+        OmRegionFinding *w=&p->findings[k];
+        if(!w->count) continue;
+        if(emitted++) append(out,",");
+        append(out,"{\"reason\":"); json_string(out,om_region_reason[k]);
+        append(out,",\"detail\":"); json_string(out,om_region_explain[k]);
+        if(w->fn<0) { append(out,",\"scope\":\"image\"}"); continue; }
+        const CoreInst *op=core_functions[w->fn].code+w->pc;
+        append(out,",\"sites\":"); integer_text(out,w->count);
+        append(out,",\"operation\":"); json_string(out,core_names[op->op]);
+        if(op->op==IR_BINARY || op->op==IR_UNARY) {
+            append(out,",\"operator\":"); json_string(out,op->primitive);
+        }
+        if(op->op==IR_CHANNEL) {
+            append(out,",\"channel\":"); json_string(out,channel_ops[op->c]);
+        }
+        if(core_calls_function(op->op)) {
+            append(out,",\"callee\":"); tf_location(out,op->a,-1);
+        }
+        append(out,",\"line\":"); integer_text(out,op->line);
+        append(out,",\"route\":[");
+        int length=0;
+        for(int at=w->fn;p->nodes[at].parent>=0;at=p->nodes[at].parent)
+            p->stack[length++]=at;
+        while(length) {
+            OmRegionNode *step=p->nodes+p->stack[--length];
+            tf_location(out,step->parent,step->via);
+            append(out,",");
+        }
+        tf_location(out,w->fn,w->pc);
+        append(out,"]}");
+    }
+    append(out,"]}");
+}
+static int om_region_inspect(int argc,wchar_t **argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    atexit(cleanup);
+    if((argc!=4 && !(argc==6 && !wcscmp(argv[4],L"--expect"))) ||
+       !*argv[3] || !wcsncmp(argv[3],L"--",2))
+        om_fail("E_ARGUMENT","omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]");
+    const char *path=utf8(argv[2]);
+    tool_document_location(path);
+    size_t size;
+    const char *image=read_file_bytes(path,ONS_LIMIT,&size);
+    const char *hash=revision_hash(image,size);
+    if(argc==6 && !equal(hash,utf8(argv[5]))) om_fail("E_EXPECT","검사할 실행 파일의 지문이 다릅니다.");
+    open_standalone_checker(NULL,NULL);
+    load_obc(image,size);
+    int fn=find_callable(utf8(argv[3]));
+    OmRegionPlan plan={0};
+    om_region_plan(&plan,&fn,1);
+    Buffer out={0};
+    om_region_report(&out,&plan,fn,hash);
+    if(puts(out.data)==EOF || fflush(stdout)) om_fail("E_IO","계산 구간 검사 결과를 출력할 수 없습니다.");
+    return 0;
+}
+static Buffer om_region_build(Buffer image,const char *source_path,int count,char **names) {
+    /* Decode the bytes about to be published, not a pre-link function list. */
+    reset_document();
+    prepare_commands=NULL;
+    active_lock=NULL;
+    core_function_count=0;
+    obc_proof_work=steps=0;
+    tool_document_location(source_path);
+    load_obc(image.data,image.length);
+    int *entries=om_alloc((size_t)count*sizeof(int));
+    for(int k=0;k<count;++k) entries[k]=find_callable(names[k]);
+    OmRegionPlan plan={0};
+    om_region_plan(&plan,entries,count);
+    om_region_require(&plan);
+    Buffer report={0};
+    om_region_summary(&report,&plan);
+    append(&report,",\"imageSha256\":"); json_string(&report,revision_hash(image.data,image.length));
+    append(&report,",\"entries\":[");
+    for(int k=0;k<count;++k) {
+        if(k) append(&report,",");
+        tf_location(&report,entries[k],-1);
+    }
+    append(&report,"]}");
+    return report;
+}

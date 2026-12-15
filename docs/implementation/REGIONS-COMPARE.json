@@ -1,0 +1,48 @@
+{
+  "previous": "b96449dc99ef65a3b4caa504c6d37d866fd093d85645e4da4e6107080a7728bc",
+  "current": "550a13b073a50e47ca78caa8cd48996acf7e14899b03460f3e140dcfae6eddfc",
+  "counts": {
+    "sources": 93,
+    "identicalImages": 76,
+    "entries": 166,
+    "ordinaryResults": 56,
+    "threeWayResults": 15,
+    "needsArguments": 13,
+    "ineligible": 138
+  },
+  "excluded": {
+    "examples/circuits/패드점수.omni": "E_NAME",
+    "examples/data/결제요약.omni": "E_UNSUPPORTED",
+    "examples/data/이전확인.omni": "E_NAME",
+    "examples/data/이체.omni": "E_UNSUPPORTED",
+    "examples/data/저장장부.omni": "E_UNSUPPORTED",
+    "examples/data/주문명단.omni": "E_NAME",
+    "examples/data/주문장부.omni": "E_UNSUPPORTED",
+    "examples/data/주문쪽.omni": "E_UNSUPPORTED",
+    "examples/effects/안내판.omni": "E_NAME",
+    "examples/imports/시작.omni": "E_UNSUPPORTED",
+    "examples/modules/시작.omni": "E_NAME",
+    "examples/package/시작.omni": "E_NAME",
+    "examples/refactor/가게/가게.omni": "E_NAME",
+    "examples/refactor/정산/가게.omni": "E_NAME",
+    "examples/upgrades/안내판.omni": "E_NAME",
+    "examples/upgrades/전광판.omni": "E_NAME",
+    "examples/values/원문찾기.omni": "E_NAME"
+  },
+  "ordinaryErrors": {
+    "E_ENTRY": 53,
+    "E_BATCH_EFFECT": 56,
+    "E_ZERO_DIVIDE": 1
+  },
+  "blockers": {
+    "storage": 96,
+    "number": 67,
+    "batchEffects": 56,
+    "file": 29,
+    "wait": 21,
+    "task": 26,
+    "channel": 9,
+    "comparison": 4,
+    "recursion": 2
+  }
+}

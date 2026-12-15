@@ -1,0 +1,532 @@
+{
+  "format": "omnis-region-study/1",
+  "runner": "550a13b073a50e47ca78caa8cd48996acf7e14899b03460f3e140dcfae6eddfc",
+  "source": "994eaa7d28d17f95835ec9fb7e0ff4dbb5c05b60e1fef1da7f7a7797aa7bfac9",
+  "image": "6e2a0b2743ad30a110d18bbadf6135eb8dd0de81e296d78acf647d635198bff9",
+  "studies": [
+    {
+      "entry": "최대진폭",
+      "samples": 32,
+      "itemsPerSample": 64,
+      "counters": {
+        "plain": {
+          "memory": {
+            "format": "omnis-memory/1",
+            "split": false,
+            "buildLimitBytes": 134217728,
+            "runLimitBytes": 134217728,
+            "buildPeakBytes": 2592952,
+            "runPeakBytes": 7427,
+            "runsStarted": 32
+          },
+          "region": null,
+          "allocations": 96,
+          "allocatedBytes": 41472,
+          "instructions": 85012,
+          "collections": 0,
+          "sampleGcPeakBytes": 6984
+        },
+        "region": {
+          "memory": {
+            "format": "omnis-memory/1",
+            "split": false,
+            "buildLimitBytes": 134217728,
+            "runLimitBytes": 134217728,
+            "buildPeakBytes": 2594520,
+            "runPeakBytes": 7427,
+            "runsStarted": 32
+          },
+          "region": {
+            "format": "omnis-region/1",
+            "eligible": true,
+            "functions": 2,
+            "instructions": 73,
+            "backwardBranches": 2,
+            "maxDepth": 2,
+            "frameBytes": 1296,
+            "guardedCalls": 32
+          },
+          "allocations": 0,
+          "allocatedBytes": 0,
+          "instructions": 85012,
+          "collections": 0,
+          "sampleGcPeakBytes": 5688
+        }
+      },
+      "summary": {
+        "plain": {
+          "batchMedianUs": 1230.95,
+          "processMedianMs": 50.502
+        },
+        "region": {
+          "batchMedianUs": 1202.7,
+          "processMedianMs": 49.641
+        }
+      },
+      "pairs": [
+        {
+          "plain": {
+            "process": {
+              "ms": 53.711,
+              "peakWorkingSet": 23355392,
+              "peakCommit": 22269952
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12970
+          },
+          "region": {
+            "process": {
+              "ms": 54.515,
+              "peakWorkingSet": 23392256,
+              "peakCommit": 22290432
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12713
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 48.649,
+              "peakWorkingSet": 23396352,
+              "peakCommit": 22298624
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11314
+          },
+          "plain": {
+            "process": {
+              "ms": 51.681,
+              "peakWorkingSet": 23461888,
+              "peakCommit": 22372352
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12677
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 50.353,
+              "peakWorkingSet": 23375872,
+              "peakCommit": 22298624
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11899
+          },
+          "region": {
+            "process": {
+              "ms": 53.455,
+              "peakWorkingSet": 23388160,
+              "peakCommit": 22286336
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 13157
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 48.917,
+              "peakWorkingSet": 23388160,
+              "peakCommit": 22286336
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11718
+          },
+          "plain": {
+            "process": {
+              "ms": 47.822,
+              "peakWorkingSet": 23367680,
+              "peakCommit": 22274048
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11307
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 48.143,
+              "peakWorkingSet": 23375872,
+              "peakCommit": 22286336
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12377
+          },
+          "region": {
+            "process": {
+              "ms": 49.1,
+              "peakWorkingSet": 23388160,
+              "peakCommit": 22286336
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12183
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 50.037,
+              "peakWorkingSet": 23404544,
+              "peakCommit": 22306816
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11871
+          },
+          "plain": {
+            "process": {
+              "ms": 49.383,
+              "peakWorkingSet": 23363584,
+              "peakCommit": 22278144
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11975
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 48.178,
+              "peakWorkingSet": 23363584,
+              "peakCommit": 22274048
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11760
+          },
+          "region": {
+            "process": {
+              "ms": 49.428,
+              "peakWorkingSet": 23388160,
+              "peakCommit": 22286336
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12426
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 50.753,
+              "peakWorkingSet": 23416832,
+              "peakCommit": 22290432
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12936
+          },
+          "plain": {
+            "process": {
+              "ms": 52.464,
+              "peakWorkingSet": 23404544,
+              "peakCommit": 22274048
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12354
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 50.651,
+              "peakWorkingSet": 23404544,
+              "peakCommit": 22274048
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 13526
+          },
+          "region": {
+            "process": {
+              "ms": 49.664,
+              "peakWorkingSet": 23162880,
+              "peakCommit": 22294528
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11764
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 49.617,
+              "peakWorkingSet": 23158784,
+              "peakCommit": 22290432
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 11587
+          },
+          "plain": {
+            "process": {
+              "ms": 52.32,
+              "peakWorkingSet": 23138304,
+              "peakCommit": 22274048
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 12265
+          }
+        }
+      ]
+    },
+    {
+      "entry": "이동결과",
+      "samples": 32,
+      "itemsPerSample": 64,
+      "counters": {
+        "plain": {
+          "memory": {
+            "format": "omnis-memory/1",
+            "split": false,
+            "buildLimitBytes": 134217728,
+            "runLimitBytes": 134217728,
+            "buildPeakBytes": 2386842,
+            "runPeakBytes": 7451,
+            "runsStarted": 32
+          },
+          "region": null,
+          "allocations": 96,
+          "allocatedBytes": 41472,
+          "instructions": 39360,
+          "collections": 0,
+          "sampleGcPeakBytes": 6984
+        },
+        "region": {
+          "memory": {
+            "format": "omnis-memory/1",
+            "split": false,
+            "buildLimitBytes": 134217728,
+            "runLimitBytes": 134217728,
+            "buildPeakBytes": 2388410,
+            "runPeakBytes": 7451,
+            "runsStarted": 32
+          },
+          "region": {
+            "format": "omnis-region/1",
+            "eligible": true,
+            "functions": 2,
+            "instructions": 33,
+            "backwardBranches": 1,
+            "maxDepth": 2,
+            "frameBytes": 1296,
+            "guardedCalls": 32
+          },
+          "allocations": 0,
+          "allocatedBytes": 0,
+          "instructions": 39360,
+          "collections": 0,
+          "sampleGcPeakBytes": 5688
+        }
+      },
+      "summary": {
+        "plain": {
+          "batchMedianUs": 262.05,
+          "processMedianMs": 49.186
+        },
+        "region": {
+          "batchMedianUs": 251.95,
+          "processMedianMs": 49.407
+        }
+      },
+      "pairs": [
+        {
+          "plain": {
+            "process": {
+              "ms": 51.126,
+              "peakWorkingSet": 23040000,
+              "peakCommit": 22179840
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2637
+          },
+          "region": {
+            "process": {
+              "ms": 57.259,
+              "peakWorkingSet": 23097344,
+              "peakCommit": 22220800
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2544
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 50.222,
+              "peakWorkingSet": 23097344,
+              "peakCommit": 22220800
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2378
+          },
+          "plain": {
+            "process": {
+              "ms": 50.19,
+              "peakWorkingSet": 22986752,
+              "peakCommit": 22106112
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 3010
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 61.455,
+              "peakWorkingSet": 23085056,
+              "peakCommit": 22220800
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2701
+          },
+          "region": {
+            "process": {
+              "ms": 51.475,
+              "peakWorkingSet": 23089152,
+              "peakCommit": 22228992
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2557
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 47.42,
+              "peakWorkingSet": 23195648,
+              "peakCommit": 22224896
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2428
+          },
+          "plain": {
+            "process": {
+              "ms": 49.735,
+              "peakWorkingSet": 23187456,
+              "peakCommit": 22216704
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2566
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 48.603,
+              "peakWorkingSet": 23191552,
+              "peakCommit": 22228992
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2867
+          },
+          "region": {
+            "process": {
+              "ms": 48.748,
+              "peakWorkingSet": 23244800,
+              "peakCommit": 22224896
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2495
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 51.229,
+              "peakWorkingSet": 23289856,
+              "peakCommit": 22261760
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2305
+          },
+          "plain": {
+            "process": {
+              "ms": 48.914,
+              "peakWorkingSet": 23240704,
+              "peakCommit": 22224896
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2604
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 47.658,
+              "peakWorkingSet": 23224320,
+              "peakCommit": 22118400
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2397
+          },
+          "region": {
+            "process": {
+              "ms": 49.601,
+              "peakWorkingSet": 23330816,
+              "peakCommit": 22220800
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2550
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 48.444,
+              "peakWorkingSet": 23326720,
+              "peakCommit": 22224896
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2564
+          },
+          "plain": {
+            "process": {
+              "ms": 48.949,
+              "peakWorkingSet": 23318528,
+              "peakCommit": 22220800
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2374
+          }
+        },
+        {
+          "plain": {
+            "process": {
+              "ms": 49.424,
+              "peakWorkingSet": 23318528,
+              "peakCommit": 22228992
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 3448
+          },
+          "region": {
+            "process": {
+              "ms": 49.214,
+              "peakWorkingSet": 23334912,
+              "peakCommit": 22224896
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2364
+          }
+        },
+        {
+          "region": {
+            "process": {
+              "ms": 47.398,
+              "peakWorkingSet": 23212032,
+              "peakCommit": 22110208
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 3002
+          },
+          "plain": {
+            "process": {
+              "ms": 47.689,
+              "peakWorkingSet": 23224320,
+              "peakCommit": 22118400
+            },
+            "ticksPerSecond": 10000000,
+            "ticks": 2497
+          }
+        }
+      ]
+    }
+  ]
+}

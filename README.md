@@ -43,6 +43,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [작업과 기다림](examples/tasks/저녁준비.omni), [게임 입력](examples/tasks/게임입력전달.omni), [덧셈 회로](examples/circuits/한자리덧셈.omni) | 소프트웨어로 예제를 실행합니다. 일부 프로그램은 기계어와 회로로 변환해 시험했습니다. 실물 칩 검증은 남아 있습니다. |
 | [여러 곳을 함께 고치기](docs/implementation/REFACTOR.md) | `guide`로 [인화 예제](examples/refactor/05-값의출처.omni)의 여러 후보 중 실제로 옮길 계산을 고르고 사본을 저장합니다. `explore`로 함수와 분리 후보를 살펴보고 `assist --direct`로 옮길 계산과 남길 계산을 대조할 수 있습니다. 로컬 AI 제안에도 `--guard`로 이 검사를 적용할 수 있습니다. 함수 분리와 [합치기](docs/implementation/INLINE.md), 입력 묶기, [쓰지 않는 입력 제외와 순서 변경](docs/implementation/REFACTOR.md#9-3-1-15--쓰지-않는-입력을-빼고-순서-바꾸기), 패키지 간 모듈 이동을 한 요청으로 처리합니다. `--workspace`로 폴더가 다른 앱을 찾아 앱마다 지켜야 할 결과를 확인하고, 폴더 구조를 유지한 사본을 만듭니다. |
 | [단가와 수량 구별하기](docs/implementation/VALUE-TYPES.md) | 같은 정수여도 섞어 쓰면 안 되는 값을 구분합니다. 입력이나 칸을 선택하면 관련 호출·생성·복사를 함께 고칩니다. |
+| [계산 구간 검사](docs/implementation/REGIONS.md) | 하위 함수의 추가 할당·작업 대기·파일 사용 가능성을 찾습니다. [소리와 위치 계산](examples/systems/계산구간.omni)에서 미리 확보한 공간을 여러 호출에 재사용합니다. |
 | [빌드와 실행 메모리](docs/implementation/MEMORY-BUDGET.md) | 두 단계의 메모리 한도를 따로 지정할 수 있습니다. [144MiB 예제](examples/systems/메모리예산.omni)로 한꺼번에 보관하는 경우와 나누어 처리하는 경우를 비교합니다. |
 | [구조 변경의 실행 비용](docs/implementation/USAGE.md) | 실행 결과와 함께 명령 수, 관리 메모리, 회수 횟수와 시간을 확인합니다. [소리와 위치 예제](examples/refactor/09-주기계산.omni)로 반복 비용을 비교하고 [입력 포장 생략](docs/implementation/INPUTS.md)을 시험합니다. |
 | [편집 실습](examples/review/자리요금.omni) | 원본을 보존하고 허용 위치와 예시를 검사해 사본을 만듭니다. 사용자의 의도와 일치하는지는 별도로 평가합니다. |

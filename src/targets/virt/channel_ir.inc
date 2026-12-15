@@ -28,11 +28,16 @@ typedef struct VirtIO {
     int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
-    int tickets,reserve,wait,extended,cancels,cancel;
+    int tickets,reserve,wait,extended,cancels,cancel,files;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
 } VirtIO;
+/* Immutable slices carry a relative byte offset and a nonzero length.
+   Even a 4096-byte slice fits in a single channel word. */
+enum { VF_OFFSET=24, VF_LENGTH=13, VF_BITS=VF_OFFSET+VF_LENGTH };
+#define VF_LIMIT (1u<<VF_OFFSET)
+_Static_assert(FILE_CHUNK_LIMIT==(1<<(VF_LENGTH-1)),"file slice encoding");
 #include "targets/virt/records.inc"
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
@@ -51,6 +56,19 @@ static const char *vi_inspect(CoreInst *i) {
         case IR_ISSUE_ID: return "issue_id";
         case IR_UNARY: if(i->b==EX_LENGTH && vi_list(i->a)) return "length"; break;
         case IR_BINARY: if(i->c==EX_AT && vi_list(i->a)) return "at"; break;
+        default: break;
+    }
+    return NULL;
+}
+static const char *vf_site(CoreInst *i) {
+    switch(i->op) {
+        case IR_FILE_OPEN: return "file.open_read";
+        case IR_FILE_BYTE: return "file.byte_at";
+        case IR_FILE_CHUNK: return "file.read_chunk";
+        case IR_CHUNK_AT: return "file.chunk_at";
+        case IR_BINARY:
+            if(types[i->a].family==F_FILE_CHUNK) return "file.compare";
+            break;
         default: break;
     }
     return NULL;
@@ -78,8 +96,9 @@ static void vc_prepare(VirtTasks *v) {
         }
     }
     if(issues) scopes=receipts=1;
-    if(active||receipts||vt_serial(v)) {
+    if(active||receipts||vt_serial(v)||v->file_in) {
         v->io=om_alloc(sizeof(VirtIO));
+        v->io->files=!!v->file_in;
         v->io->budget=16000000;
         v->io->tickets=receipts;
         v->io->cancels=cancels;
@@ -91,11 +110,13 @@ static void vc_prepare(VirtTasks *v) {
 static int vc_word(Type t) {
     return t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || t==TY_TEXT || machine_scalar(t) || types[t].family==F_RECORD;
 }
-static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD; }
+static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK; }
 static void vc_reject(void) {
     om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 판정, 논리, 정수, 비트열, 글자 기호 또는 고정 폭 묶음을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
 }
-static int vc_error(Type t) { return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR; }
+static int vc_error(Type t) {
+    return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR || types[t].family==F_FILE_ERROR;
+}
 static int vc_failure_type(Type t) {
     for(int n=0;types[t].family==F_TASK_REASON;n++) {
         if(n>=31) om_fail("E_RV_DEPTH","가상 기기의 작업 사유는 31단계까지 전달할 수 있습니다.");
@@ -109,6 +130,15 @@ static int vc_wait_result(Type t) {
 }
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
+    if(io->files) {
+        if(kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK) return;
+        if(kind==F_OPTION && types[t].first==TY_INTEGER) return;
+        if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
+           types[types[t].first].family==F_OPTION) {
+            vc_type(io,types[t].first);
+            return;
+        }
+    }
     if(kind==F_RECORD) (void)vr_plan(io,t,0);
     if((channel_end(kind)||kind==F_TASK||kind==F_RESULT) && types[types[t].first].family==F_RECORD) {
         (void)vr_plan(io,types[t].first,0);
@@ -126,7 +156,8 @@ static void vc_type(VirtIO *io,Type t) {
         (void)vr_plan(io,t,0);
         return;
     }
-    if(channel_end(kind) && vc_wire(types[t].first)) return;
+    if(channel_end(kind) && vc_wire(types[t].first) &&
+       (io->files||types[types[t].first].family!=F_FILE_CHUNK)) return;
     if(kind==F_TASK && vc_word(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
@@ -245,6 +276,7 @@ static int vc_reference(Type t) {
            types[t].family==F_ISSUE||vi_list(t);
 }
 static int vc_arguments(CoreInst *i) {
+    if(vf_site(i)) return i->op==IR_FILE_OPEN?1:2;
     if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
     if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
     if(i->op==IR_CALL) return i->b;
@@ -279,7 +311,7 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
         for(int j=0;j<i->b;j++) if(vc_reference(child->locals[j]))
             r->before|=UINT32_C(1)<<(A0+j);
     } else if(!call) {
-        if(vc_arguments(i)) r->before|=UINT32_C(1)<<A0;
+        if(vc_arguments(i) && !vf_site(i)) r->before|=UINT32_C(1)<<A0;
         if(vc_reference(i->type)) r->after|=UINT32_C(1)<<A0;
     }
     if(io->tail) io->tail->next=r; else io->roots=r;
@@ -311,6 +343,8 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     for(int j=0;j<f->count;j++) if(l->depth[j]>=0 && f->code[j].type) {
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
+        if(io->files && (i->op==IR_FILE_RECEIVE||i->op==IR_FILE_MOVE))
+            om_fail("E_VIRT_FILE","이 기기는 읽기표의 소유 구역 이전을 지원하지 않습니다.");
         vc_type(io,i->type);
         if(i->op==IR_CHANNEL && i->c<=CH_DIRECT) {
             int *max=i->c==CH_DIRECT?&io->direct_extra:&io->channel_extra;
@@ -328,6 +362,16 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
+        if(vf_site(i)) {
+            if(!io->files) om_fail("E_VIRT_FILE","파일 입력에는 --file-in 시작함수가 필요합니다.");
+            if(i->op==IR_FILE_OPEN) (void)vc_symbol(io,file_error_code(FILE_NO_SCOPE),1);
+            if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK) {
+                (void)vc_symbol(io,file_error_code(FILE_EXPIRED),1);
+                (void)vc_symbol(io,file_error_code(FILE_BAD_OFFSET),1);
+            }
+        }
+        if(i->op==IR_BINARY && types[i->a].family==F_FILE_READER)
+            om_fail("E_VIRT_FILE","기기에서는 읽기표 자체를 비교할 수 없습니다.");
         if(i->op==IR_CONST&&i->type==TY_TEXT) (void)vc_symbol(io,i->literal->text,1);
         if(vc_spawn_op(i->op)) {
             CoreFunction *child=core_functions+i->a;
@@ -337,10 +381,11 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
             for(int n=0;n<i->b;n++) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
+                if(io->files && (kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK)) continue;
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 고정 폭 묶음, 연결 끝점, 작업표입니다.");
             }
-        } else if(!vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
+        } else if(!vf_site(i) && !vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
                   (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
         vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL);
         if(i->op==IR_CALL) continue;
@@ -357,6 +402,20 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     rv_addi(e,VC_FUEL,VC_FUEL,-1);
     rv_guard(e,RV_AT_LEAST,VC_FUEL,0,RV_LIMIT);
     if(vr_instruction(e,i,h)) return 1;
+    if(io->files) {
+        if(i->op==IR_FILE_CODE) return 1; /* file errors are text symbols */
+        if(i->op==IR_FILE_OS_CODE) {
+            state_flag(e,flags+h-1,variants[V_NONE].side);
+            rv_set(e,h-1,0);
+            return 1;
+        }
+        if(i->op==IR_CHUNK_LENGTH) {
+            rv_get(e,T0,h-1);
+            vr_slice(e,T0,0,VF_LENGTH,0);
+            rv_set(e,h-1,T0);
+            return 1;
+        }
+    }
     if(i->op==IR_MAKE_VARIANT && i->a==V_NONE) {
         state_flag(e,flags+h,variants[V_NONE].side);
         rv_set(e,h,0);
@@ -414,7 +473,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
         base=h-1;
         rv_get(e,A0,base);
-    } else if(i->op==IR_CHANNEL||vi_inspect(i)) {
+    } else if(i->op==IR_CHANNEL||vi_inspect(i)||vf_site(i)) {
         /* Receiver and sender carry the same index. Access rights live in
            the monitor. Error codes already use their text symbol numbers. */
         if(i->op==IR_CHANNEL && (i->c==CH_SENDER||i->c==CH_CODE)) return 1;

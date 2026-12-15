@@ -108,6 +108,7 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     if(vt_serial(v)) vu_seed(e);
+    if(v->file_in) vf_seed(e);
     rv_li(e,SP,VT_CONTEXT);
 }
 
@@ -128,7 +129,7 @@ static void vt_dispatch(RvEmit *e) {
     rv_ld(e,T0,VT_WINDOW);
     vt_verified_write(e,VT_LOCAL);
     vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
-    if(vt_serial(v)) {
+    if(vt_serial(v)||v->file_in) {
         rv_addi(e,T2,0,0);
         virt_label(e,&v->resume);
     }
@@ -137,11 +138,10 @@ static void vt_dispatch(RvEmit *e) {
     vt_write(e,VT_STATUS,0); /* MPP=U, MIE=0 inside the monitor */
     for(int r=1;r<32;r++) if(r!=SP && r!=T0 && r!=T1 && r!=T2) rv_ld(e,r,r);
 
-    /* A device notification completes another task's receive. Resume
-       the interrupted user with its original deadline. Replacing that
-       turn on every byte could starve a computation under steady input. */
+    /* Resume after an interrupt or a pure slice lookup with the original
+       deadline. Rearming on every byte could starve other computations. */
     RvLocal remaining={0};
-    if(vt_serial(v)) remaining=rv_when(e,RV_DIFFERENT,T2,0);
+    if(vt_serial(v)||v->file_in) remaining=rv_when(e,RV_DIFFERENT,T2,0);
     /* Rearm even after a spurious timer interrupt or early completion. */
     rv_li(e,T0,VT_MTIME);
     rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
@@ -154,7 +154,7 @@ static void vt_dispatch(RvEmit *e) {
     if(vt_serial(v)) rv_li(e,T0,VU_MEIE|128);
     else rv_addi(e,T0,0,128);
     vt_write(e,VT_IE,T0);
-    if(vt_serial(v)) rv_here(e,&remaining);
+    if(vt_serial(v)||v->file_in) rv_here(e,&remaining);
     vt_vector(e,v->trap);
     rv_ld(e,T0,T0); rv_ld(e,T1,T1); rv_ld(e,T2,T2);
     rv_ld(e,SP,SP);
@@ -349,6 +349,8 @@ static void vt_kernel(RvEmit *e) {
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
+            if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE))
+                om_fail("E_VIRT_FILE","--file-in 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.");
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             if(vs_leaf(f->result)) v->io->causes=1;

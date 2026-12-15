@@ -131,6 +131,7 @@ _Static_assert(VI_END<=VU_LOG,"the diagnostic ring cannot overlap problem record
 #include "targets/virt/history.inc"
 #include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
+#include "targets/virt/file.inc"
 
 static void vc_open(RvEmit *e) {
     vc_allocate(e);
@@ -291,6 +292,7 @@ static void vc_serve(RvEmit *e) {
             rv_j(e,0,i->op==IR_WAIT?io->wait:io->cancel);
         }
         else if(vi_inspect(i)) vi_query(e,i);
+        else if(vf_site(i)) vf_request(e,i);
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
             rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);

@@ -292,11 +292,11 @@ def invalid_cases():
                "const w value:Hidden(h:r)", "return channel.close(w.h)"])), "E_VIRT_CHANNEL"
 
 
-def execution_counts(qemu, path, info, expected):
+def execution_counts(qemu, path, info, expected, *, boot_options=ICOUNT):
     """Count QEMU translation-block entries, split at every guest instruction.
     Restrict PCs to the generated image. No inference about real CPU timing."""
     log = path.with_suffix(".log")
-    options = (*ICOUNT, "-d", "exec,nochain", "-D", log.name)
+    options = (*boot_options, "-d", "exec,nochain", "-D", log.name)
     data = boot(qemu, path, b"", 0, options=options, max_output=16384, one_instruction=True)
     assert f"OMNIS TASK 01 {ok(8, expected)}" in data.decode().splitlines()
     counts = Counter()

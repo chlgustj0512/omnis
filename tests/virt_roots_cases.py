@@ -125,6 +125,10 @@ def check_table(data, info, image_origin):
         arg_bits = before[0] & 0x0fffffff
         if op in ("start", "scope", "cleanup"):
             assert not arg_bits & ~(0xff << 10)
+        elif op in ("file.open_read", "file.byte_at", "file.read_chunk", "file.chunk_at", "file.compare"):
+            # Neither a snapshot offset nor a scope serial is a recyclable
+            # channel, ticket or report. Numeric collisions must not pin one.
+            assert "fileIn" in info and arg_bits == 0
         else:
             assert arg_bits == (0 if opening else 1 << 10)
         result_ref = (opening or op in ("issues", "children", "at") or

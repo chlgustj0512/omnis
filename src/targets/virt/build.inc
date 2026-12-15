@@ -51,6 +51,7 @@ static void vr_manifest(const VirtIO *io) {
             VrWord *f=io->words+n->declared;
             Type leaf=f->leaf;
             const char *kind=types[leaf].family==F_RECORD?"record":leaf==TY_LOGIC?"logic":
+                types[leaf].family==F_FILE_CHUNK?"fileChunk":
                 leaf==TY_BOOLEAN?"boolean":bit_width(leaf)?"bits":rv_unsigned(leaf)?"unsigned":"signed";
             printf("%s{\"name\":",n==record->child?"":",");
             print_core_string(n->name);
@@ -92,6 +93,10 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         putchar('}');
     }
     putchar(']');
+    if(v->file_in)
+        printf(",\"fileIn\":{\"slot\":%d,\"format\":\"omfile/1\",\"base\":%u,\"limitBytes\":%u,"
+               "\"chunkBytes\":%d,\"lengthBits\":%d}",
+               v->file_in,VF_BASE,VF_LIMIT,FILE_CHUNK_LIMIT,VF_LENGTH);
     if(v->uart_in)
         printf(",\"uartIn\":{\"slot\":%d,\"channel\":0,\"irq\":%d,\"width\":8,\"mode\":\"direct\"}",
                v->uart_in,VU_IRQ);
@@ -142,7 +147,8 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         CoreInst *i=s->op;
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
                i->op==IR_START?"start":i->op==IR_SCOPE?"scope":i->op==IR_CLEANUP?"cleanup":
-               i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):channel_ops[i->c]);
+               i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):
+               vf_site(i)?vf_site(i):channel_ops[i->c]);
         if(i->op==IR_CHANNEL) {
             Type element=i->c<=CH_DIRECT?i->a:types[i->a].first;
             if(types[element].family==F_RECORD) printf("\"record\":%d,",element);
@@ -160,7 +166,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
         if(name||block) om_fail("E_ARGUMENT","작업 목록과 단일 시작 함수 또는 --uart-block을 함께 지정할 수 없습니다.");
         if(!v->slice_us) v->slice_us=1000;
         for(int k=0;k<v->count;k++)
-            v->roots[k]=(k+1==v->uart_in || k+1==v->uart_out)
+            v->roots[k]=(k+1==v->uart_in || k+1==v->uart_out || k+1==v->file_in)
                        ?find_callable(v->names[k]):find_entry(v->names[k]);
         boot.tasks=v;
         entry=v->roots[0];

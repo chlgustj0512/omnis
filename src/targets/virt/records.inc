@@ -7,7 +7,7 @@ _Static_assert(MAX_DEPTH*2032+8*VR_EXTRA*8<=RV_RAM_SIZE,"argument area overlaps 
 typedef struct VrWord {
     uint64_t *unknown; /* allocated only for types containing three-valued logic */
     uint16_t *offset;
-    int bits,options,visiting,height;
+    int bits,options,visiting,height,chunk;
     Type leaf;
 } VrWord;
 
@@ -39,6 +39,10 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->bits=2;
         w->unknown=&bit;
     }
+    else if(io->files && types[t].family==F_FILE_CHUNK) {
+        w->bits=VF_BITS;
+        w->chunk=1;
+    }
     else if(machine_scalar(t)) w->bits=bit_width(t)?bit_width(t):abs(fixed_bits[t]);
     else if(types[t].family==F_OPTION) {
         VrWord *inner=vr_plan(io,types[t].first,depth+1);
@@ -46,6 +50,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->bits=inner->bits+1;
         w->options=inner->options+1;
         w->leaf=inner->leaf;
+        w->chunk=inner->chunk;
         if(w->options>64)
             om_fail("E_VIRT_RECORD_WIDTH","선택 표시의 중첩은 이 기기에서 64단계까지 가능합니다.");
         if(w->bits<=VR_BITS) vr_append(w,inner,1);
@@ -55,6 +60,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         else w->offset=om_alloc((size_t)r->count*sizeof(*w->offset));
         for(int j=0;j<r->count;j++) {
             VrWord *part=vr_plan(io,r->fields[j],depth+1);
+            w->chunk|=part->chunk;
             if(part->height>=w->height) w->height=part->height+1;
             if(w->bits+part->bits>VR_BITS)
                 om_fail("E_VIRT_RECORD_WIDTH","%s 묶음의 %d번째 칸까지 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
@@ -159,6 +165,8 @@ static void vr_pack(RvEmit *e,VrWord *words,Type t,int base,int count,const int 
     rv_set(e,base,started?T0:0);
 }
 static void vr_compare(RvEmit *e,VrWord *w,CoreInst *i,int base) {
+    if(w->chunk)
+        om_fail("E_VIRT_FILE","조각을 포함한 묶음이나 선택 전체의 비교는 아직 지원하지 않습니다. 조각을 꺼내 직접 비교하세요.");
     int same=equal(i->primitive,"=");
     if(!same&&!equal(i->primitive,"!="))
         om_fail("E_VIRT_CHANNEL","묶음에는 같음과 다름 비교를 사용하세요.");

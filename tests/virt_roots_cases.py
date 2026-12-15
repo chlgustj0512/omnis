@@ -125,13 +125,20 @@ def check_table(data, info, image_origin):
         arg_bits = before[0] & 0x0fffffff
         if op in ("start", "scope", "cleanup"):
             assert not arg_bits & ~(0xff << 10)
+        elif op.startswith("list."):
+            expected_args = {"list.make": 0, "list.next": 1, "list.append": 1, "list.compare": 3,
+                             "list.at": 1, "list.replace": 1}
+            assert "lists" in info and arg_bits == expected_args[op] << 10
         elif op in ("file.open_read", "file.byte_at", "file.read_chunk", "file.chunk_at", "file.compare"):
             # Neither a snapshot offset nor a scope serial is a recyclable
             # channel, ticket or report. Numeric collisions must not pin one.
             assert ("fileIn" in info) != ("diskIn" in info) and arg_bits == 0
         else:
             assert arg_bits == (0 if opening else 1 << 10)
-        result_ref = (opening or op in ("issues", "children", "at") or
+        list_wait = op == "wait" and any(
+            site["pc"] == pc and site.get("listResult") for site in info["channels"]["sites"])
+        result_ref = (opening or list_wait or op in ("issues", "children", "at") or
+                      op in ("list.make", "list.append", "list.replace") or
                       (op in ("start", "scope") and "tickets" in info))
         assert after[0] & 0x0fffffff == (1 << 10 if result_ref else 0)
 

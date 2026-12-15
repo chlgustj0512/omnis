@@ -132,6 +132,7 @@ _Static_assert(VI_END<=VU_LOG,"the diagnostic ring cannot overlap problem record
 #include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
 #include "targets/virt/file.inc"
+#include "targets/virt/lists.inc"
 
 static void vc_open(RvEmit *e) {
     vc_allocate(e);
@@ -294,6 +295,7 @@ static void vc_serve(RvEmit *e) {
         }
         else if(vi_inspect(i)) vi_query(e,i);
         else if(vf_site(i)) vf_request(e,i);
+        else if(vl_site(i)) vl_request(e,s);
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
             rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);
@@ -584,6 +586,7 @@ static void vc_summary(RvEmit *e) {
         vc_ld(e,T0,VC_BASE,VW_SLEEPS); virt_hex(e,T0,16);
         virt_string(e,"\n");
     }
+    if(e->boot->tasks->io->lists) vl_summary(e);
     if(e->boot->tasks->disk) vd_summary(e);
     if(e->boot->tasks->uart_in) vu_summary(e);
     if(e->boot->tasks->uart_out) vu_sent(e);
@@ -597,6 +600,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     if(vt_serial(e->boot->tasks)) vu_claim(e);
+    if(e->boot->tasks->io->lists) { vl_allocator(e); vl_report(e); }
     if(e->boot->tasks->disk) vd_monitor(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);

@@ -1,0 +1,36 @@
+/* One immutable prefix per value. The backing tail can grow exactly
+   once at a given length. A write into a visible prefix always forks.
+   Token bits: tag | serial | length (13) | slot (6). Zero is empty. */
+#define VL_BASE 0x82200000u
+#define VL_DATA (VL_BASE+4096)
+#define VL_MAGIC (UINT64_C(0x1c10)<<48)
+enum { VL_FREE, VL_ALLOC, VL_EXTEND, VL_FORK, VL_SCANS, VL_COPIED, VL_END };
+enum { VL_KEY, VL_USED, VL_ROOT, VL_TYPE };
+enum { VL_HANDLE=8, VL_ADDR=18, VL_SIZE=19, VL_CELL=20, VL_CTRL=27 };
+_Static_assert(VC_CAP==64 && VL_MAX==(1<<(VL_COUNT-1)) && VL_END<=8 &&
+               64+VC_CAP*32<=4096 && VL_DATA+VC_CAP*VL_MAX*8<=0x84000000u,
+               "bounded list storage");
+static void vl_meta(RvEmit *e,int dest,int id) {
+    rv_i(e,19,dest,7,id,63);
+    rv_i(e,19,dest,1,dest,5);
+    rv_li(e,T0,VL_BASE+64);
+    rv_r(e,0,0,dest,dest,T0);
+}
+static void vl_key(RvEmit *e,int dest,int id) {
+    rv_li(e,T0,~(UINT64_C(8191)<<6));
+    rv_r(e,7,0,dest,id,T0);
+}
+/* Only intact tokens can retain storage. A timer snapshot may keep a
+   coincident integer for one more collection, never make it a list. */
+static void vl_mark(RvEmit *e) {
+    rv_i(e,19,T0,5,VC_ID,48);
+    rv_li(e,T1,VL_MAGIC>>48);
+    RV_OVER(RV_DIFFERENT,T0,T1,
+        vl_meta(e,VC_CELL,VC_ID);
+        vl_key(e,VC_MASK,VC_ID);
+        vc_ld(e,T0,VC_CELL,VL_KEY);
+        RV_OVER(RV_DIFFERENT,T0,VC_MASK,
+            rv_addi(e,VC_MASK,0,1);
+            rv_r(e,1,0,VC_MASK,VC_MASK,VC_ID);
+            rv_r(e,6,0,VC_LIVE,VC_LIVE,VC_MASK)));
+}

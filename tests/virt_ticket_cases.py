@@ -160,6 +160,13 @@ def depth():
         "const h value:propagate(task.start(recur(n:0)))", "return ok(task.wait(h))"])
 
 
+def list_ticket(nested=False):
+    kind, value = ("list<list<integer>>", "[[1],[2]]") if nested else ("list<integer>", "[1,2]")
+    return fn(1, "items", [], f"result<{kind},text>", [f"return ok({value})"]) + entry(
+        COMBINED.replace("integer", kind), [
+            "const h value:propagate(task.start(items()))", "return ok(task.wait(h))"])
+
+
 def rejected():
     # Invalid ticket, an unsupported request, and a shape which would
     # require passing discriminants in a child's argument registers.
@@ -173,9 +180,9 @@ def rejected():
             match("task.start(child(ticket:saved))", [
                 match("saved", ["return false"], ["return false"], "h0", "e0")
             ], [match("saved", ["return false"], ["return true"], "h1", "e1")])])
-    array = fn(1, "items", [], "result<list<integer>,text>", ["return ok([1,2])"]) + entry(
-        COMBINED.replace("integer", "list<integer>"), [
-            "const h value:propagate(task.start(items()))", "return ok(task.wait(h))"])
+    # A scalar list now survives task.wait. A list of lists still requires
+    # a different storage layout and must be rejected on this target.
+    array = list_ticket(nested=True)
     return [(bad_handle, "E_TASK_TYPE"), (scope, "E_TASK_TYPE"),
             (compound, "E_VIRT_CHANNEL"), (array, "E_VIRT_CHANNEL")]
 

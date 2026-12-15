@@ -4,7 +4,7 @@
    There is no service selector or guest memory address in the request. */
 typedef struct VcSite {
     CoreInst *op;
-    int address;
+    int address,data;
     struct VcSite *next;
 } VcSite;
 typedef struct VcText {
@@ -28,6 +28,7 @@ typedef struct VirtIO {
     int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
+    int lists,list_shift,list_take,list_limit,list_report,list_printed;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
@@ -39,6 +40,7 @@ enum { VF_OFFSET=24, VF_LENGTH=13, VF_BITS=VF_OFFSET+VF_LENGTH };
 #define VF_LIMIT (1u<<VF_OFFSET)
 _Static_assert(FILE_CHUNK_LIMIT==(1<<(VF_LENGTH-1)),"file slice encoding");
 #include "targets/virt/records.inc"
+#include "targets/virt/list_ir.inc"
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
 static int vc_active(const RvEmit *e) { return e->boot&&e->boot->tasks&&e->boot->tasks->io; }
@@ -75,7 +77,7 @@ static const char *vf_site(CoreInst *i) {
 }
 static int vc_symbol(VirtIO *io,const char *s,int create);
 static void vc_prepare(VirtTasks *v) {
-    int active=0,receipts=0,cancels=0,scopes=0,issues=0;
+    int active=0,receipts=0,cancels=0,scopes=0,issues=0,lists=0,shift=0;
     for(int k=0;k<function_count;k++) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
@@ -84,6 +86,12 @@ static void vc_prepare(VirtTasks *v) {
         for(int j=0;j<f->count;j++) {
             CoreInst *i=f->code+j;
             if(vi_inspect(i)) issues=1;
+            Type seq=vl_list(i->type)?i->type:vl_type(i);
+            if(seq) {
+                active=lists=1;
+                int n=vl_width(types[seq].first);
+                if(n>shift) shift=n;
+            }
             if(i->op==IR_CHANNEL||i->op==IR_START||i->op==IR_FIELD||
                i->op==IR_MAKE_RECORD||i->op==IR_RECORD) active=1;
             if(i->op==IR_WAIT||i->op==IR_CANCEL) receipts=1;
@@ -99,6 +107,7 @@ static void vc_prepare(VirtTasks *v) {
     if(issues) scopes=receipts=1;
     if(active||receipts||vt_serial(v)||v->file_in) {
         v->io=om_alloc(sizeof(VirtIO));
+        v->io->lists=lists; v->io->list_shift=shift;
         v->io->files=!!v->file_in;
         v->io->disk=v->disk;
         if(v->disk) (void)vc_symbol(v->io,file_error_code(FILE_READ_FAILED),1);
@@ -111,7 +120,7 @@ static void vc_prepare(VirtTasks *v) {
 }
 
 static int vc_word(Type t) {
-    return t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || t==TY_TEXT || machine_scalar(t) || types[t].family==F_RECORD;
+    return vl_list(t) || t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || t==TY_TEXT || machine_scalar(t) || types[t].family==F_RECORD;
 }
 static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK; }
 static void vc_reject(void) {
@@ -154,6 +163,7 @@ static void vc_type(VirtIO *io,Type t) {
     if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
     if(kind==F_OPTION) {
         Type inner=types[t].first;
+        if(vl_list(inner)||(io->lists && inner==TY_INTEGER)) return;
         if(vi_list(inner)||types[inner].family==F_ISSUE||
            (types[inner].family==F_TASK_REASON&&vc_failure_type(inner))) return;
         (void)vr_plan(io,t,0);
@@ -236,6 +246,7 @@ static unsigned vc_levels(Type t) {
 static int vc_tag(Type t) {
     int shape=vc_shape(t);
     if(shape==VC_REPORT) return 15;
+    if(vl_result(t)) return VL_TAG;
     if(vr_result(t)) return VR_TAG;
     if(shape==VC_PLAIN) return rv_type(t);
     Type inner=types[t].first;
@@ -276,9 +287,10 @@ static int vc_reference(Type t) {
         return vc_reference(types[t].first)||vc_reference(types[t].second);
     if(types[t].family==F_OPTION) return vc_reference(types[t].first);
     return channel_end(types[t].family)||types[t].family==F_TASK||
-           types[t].family==F_ISSUE||vi_list(t);
+           types[t].family==F_ISSUE||vi_list(t)||vl_list(t);
 }
 static int vc_arguments(CoreInst *i) {
+    if(vl_site(i)) return vl_arguments(i);
     if(vf_site(i)) return i->op==IR_FILE_OPEN?1:2;
     if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
     if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
@@ -287,7 +299,7 @@ static int vc_arguments(CoreInst *i) {
     return i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
 }
 static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
-                     CoreStackType *s,const uint32_t *live) {
+                     CoreStackType *s,const uint32_t *live,const unsigned char *seq) {
     CoreInst *i=f->code+pc;
     int call=i->op==IR_CALL,base=l->depth[pc]-vc_arguments(i);
     core_require(base>=0 && l->frame>0 && l->frame<=2032);
@@ -297,6 +309,11 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
     for(int j=0;j<f->slots;j++) {
         if(live && !(live[j/32]&(UINT32_C(1)<<(j%32)))) continue;
         if(vc_reference(f->locals[j])) slots[count++]=(unsigned char)(1+j);
+    }
+    if(seq) for(int j=0;j<f->iterators;j++) if(seq[j]) {
+        int slot=f->slots+j;
+        if(!live || (live[slot/32]&(UINT32_C(1)<<(slot%32))))
+            slots[count++]=(unsigned char)(1+slot);
     }
     for(;s;s=s->prev) {
         int j=s->depth-1;
@@ -313,6 +330,11 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
         if(io->tickets && i->op!=IR_CLEANUP) r->after|=UINT32_C(1)<<A0;
         for(int j=0;j<i->b;j++) if(vc_reference(child->locals[j]))
             r->before|=UINT32_C(1)<<(A0+j);
+    } else if(vl_site(i)) {
+        if(i->op!=IR_MAKE_LIST) r->before|=UINT32_C(1)<<A0;
+        if(i->op==IR_BINARY && vl_list(i->b)) r->before|=UINT32_C(1)<<A1;
+        if(i->op==IR_PUT || (i->op!=IR_ITER_NEXT && vc_reference(i->type)))
+            r->after|=UINT32_C(1)<<A0;
     } else if(!call) {
         if(vc_arguments(i) && !vf_site(i)) r->before|=UINT32_C(1)<<A0;
         if(vc_reference(i->type)) r->after|=UINT32_C(1)<<A0;
@@ -341,6 +363,14 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     size_t cost=(size_t)f->count*(40+sizeof(uint32_t)*words)+1024;
     if(words && cost<=8388608 && cost+8388608<=available_bytes() &&
        !prepare_slot_liveness(&copy,&io->budget,NULL)) copy.needed_slots=NULL;
+    unsigned char *seq=NULL;
+    if(io->lists && f->iterators) for(int j=0;j<f->count;j++) {
+        CoreInst *i=f->code+j;
+        if(l->depth[j]>=0 && i->op==IR_ITER_INIT && vl_list(i->type)) {
+            if(!seq) seq=om_alloc((size_t)f->iterators);
+            seq[i->a]=1;
+        }
+    }
     Allocation *end=allocations;
     size_t end_bytes=allocated;
     for(int j=0;j<f->count;j++) if(l->depth[j]>=0 && f->code[j].type) {
@@ -357,12 +387,15 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     }
     location(f->source);
     vr_frame(io,f,l,entries);
+    if(seq) vl_frame(f,l);
     for(int j=0;j<f->count;j++) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
-        if((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) ||
+        if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
+        if(i->op==IR_BINARY && types[i->a].family==F_OPTION && vl_list(types[i->a].first))
+            om_fail("E_VIRT_LIST","선택 안의 목록을 먼저 대조해 꺼내세요.");
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(vf_site(i)) {
@@ -388,22 +421,25 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 고정 폭 묶음, 연결 끝점, 작업표입니다.");
             }
-        } else if(!vf_site(i) && !vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
+        } else if(!vl_site(i) && !vf_site(i) && !vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
                   (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
-        vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL);
+        vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL,seq);
         if(i->op==IR_CALL) continue;
         VcSite *site=om_alloc(sizeof(*site));
         site->op=i;
+        if(i->op==IR_MAKE_LIST) site->data=l->entry[0]+l->depth[j]-i->a;
         if(io->last) io->last->next=site; else io->first=site;
         io->last=site;
     }
     discard_between(start,bytes,end,end_bytes);
 }
+#include "targets/virt/list_code.inc"
 static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     VirtIO *io=e->boot->tasks->io;
     int flags=e->layout->shadow+e->operands;
     rv_addi(e,VC_FUEL,VC_FUEL,-1);
     rv_guard(e,RV_AT_LEAST,VC_FUEL,0,RV_LIMIT);
+    if(io->lists && vl_instruction(e,i,h)) return 1;
     if(vr_instruction(e,i,h)) return 1;
     if(io->files) {
         if(i->op==IR_FILE_CODE) return 1; /* file errors are text symbols */

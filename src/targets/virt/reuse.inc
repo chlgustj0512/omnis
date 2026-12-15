@@ -73,11 +73,13 @@ static void vc_slot(RvEmit *e) {
 /* The current board ABI keeps every endpoint in one uncompressed word.
    Match the full incarnation and slot, including in suspended arguments.
    An unrelated bit pattern can retain a cell but cannot grant authority. */
-enum { VC_HISTORY=2, VI_LINK=27, VI_PENDING=30, VI_COLLECT=31 };
+enum { VC_HISTORY=2, VC_LIST=3, VC_LIST_TICKETS=4, VI_LINK=27, VI_PENDING=30, VI_COLLECT=31 };
 static void vi_task_roots(RvEmit *e);
 static void vi_result_root(RvEmit *e);
 
+#include "targets/virt/list_memory.inc"
 static void vc_mark_value(RvEmit *e,int ticket) {
+    if(ticket==VC_LIST) { vl_mark(e); return; }
     if(ticket==VC_HISTORY) {
         /* Issue tokens use the high bit. An unrelated signed payload
            must also match the complete serial and the owning root. */
@@ -106,7 +108,8 @@ static void vc_mark_words(RvEmit *e,int end,int ticket) {
    executing this monitor. Inspect only bounded, naturally aligned frames.
    Do not change the table or the grant masks until the whole scan succeeds. */
 static void vc_bad_frame(RvEmit *e,int ticket) {
-    if(ticket==VC_HISTORY) rv_j(e,0,e->boot->tasks->io->discard);
+    if(ticket==VC_LIST || ticket==VC_LIST_TICKETS) rv_j(e,0,e->boot->tasks->io->list_limit);
+    else if(ticket==VC_HISTORY) rv_j(e,0,e->boot->tasks->io->discard);
     else vc_failure(e,ticket?0:CH_SPACE);
 }
 
@@ -117,6 +120,20 @@ static void vc_scan(RvEmit *e,int ticket) {
     rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
     rv_li(e,VC_SIZE,RV_RAM_SIZE);
     int task=e->pc;
+    if(ticket==VC_LIST) {
+        /* Root return values remain visible until final reporting. Scope
+           results can also be waiting for their last deferred child. */
+        rv_li(e,T0,vt_context(e->boot->tasks->count));
+        RvLocal child=rv_when(e,RV_AT_LEAST,VC_FRAME,T0);
+        vc_ld(e,T0,VC_FRAME,VT_DONE);
+        rv_addi(e,T1,0,VT_OK);
+        RV_OVER(RV_DIFFERENT,T0,T1,vc_ld(e,VC_ID,VC_FRAME,A0); vl_mark(e));
+        rv_here(e,&child);
+        if(e->boot->tasks->io->scopes) {
+            vc_ld(e,T0,VC_FRAME,VS_EXIT);
+            RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,VC_FRAME,A0); vl_mark(e));
+        }
+    }
     if(ticket==VC_HISTORY && e->boot->tasks->io->reports)
         RV_OVER(RV_SAME,VI_COLLECT,0,vi_result_root(e));
     vc_ld(e,T0,VC_FRAME,VT_DONE);
@@ -139,7 +156,7 @@ static void vc_scan(RvEmit *e,int ticket) {
     rv_i(e,19,T0,7,VC_POS,7);
     RV_OVER(RV_SAME,T0,0,vc_bad_frame(e,ticket));
     if(ticket==VC_HISTORY) RV_OVER(RV_SAME,VI_COLLECT,0,vi_task_roots(e));
-    if(ticket) {
+    if(ticket && ticket!=VC_LIST) {
         /* Every producer owns its reserved result until it finishes. */
         vc_ld(e,VC_ID,VC_FRAME,VW_OUTPUT);
         vc_mark_value(e,1);

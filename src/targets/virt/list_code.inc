@@ -1,0 +1,55 @@
+/* ECALL returns at the original timer deadline. No expression, including
+   an element of a literal, is evaluated a second time. */
+static int vl_instruction(RvEmit *e,CoreInst *i,int h) {
+    VirtIO *io=e->boot->tasks->io;
+    CoreFunction *f=core_functions+(e->layout-e->functions);
+    if((i->op==IR_LIST||i->op==IR_MAKE_LIST) && vl_list(i->type) &&
+       (i->op==IR_LIST||!i->a)) {
+        rv_set(e,h,0);
+        return 1;
+    }
+    if(i->op==IR_UNARY && i->b==EX_LENGTH && vl_list(i->a)) {
+        rv_get(e,T0,h-1);
+        vl_length(e,T0);
+        rv_set(e,h-1,T0);
+        return 1;
+    }
+    if(i->op==IR_ITER_INIT && vl_list(i->type)) {
+        rv_get(e,T0,h-1);
+        rv_sd(e,T0,1+f->slots+i->a);
+        rv_sd(e,0,vl_position(e,f,i->a));
+        return 1;
+    }
+    if(!vl_site(i)) return 0;
+    VcSite *site=io->cursor;
+    int base=h-vl_arguments(i);
+    core_require(site && site->op==i && base>=0);
+    if(i->op==IR_MAKE_LIST) {
+        /* The verifier knows the exact offsets and element count. Spill
+           only the register prefix. The monitor checks the stack window. */
+        core_require(site->data==e->operands+base);
+        for(int j=base;j<h && j<4;j++) rv_sd(e,VREG+j,e->operands+j);
+    } else if(i->op==IR_ITER_NEXT) {
+        int slot=1+f->slots+i->a,idx=vl_position(e,f,i->a);
+        rv_ld(e,A0,slot);
+        rv_ld(e,A1,idx);
+        rv_addi(e,T0,A0,0);
+        vl_length(e,T0);
+        RV_OVER(RV_DIFFERENT,T0,A1,rv_sd(e,0,slot); rv_goto(e,i->c));
+        rv_addi(e,A1,A1,1);
+        rv_sd(e,A1,idx);
+    } else {
+        for(int j=0;j<h-base;j++) rv_get(e,A0+j,base+j);
+    }
+    if(e->code) core_require(site->address==e->pc);
+    else site->address=e->pc;
+    io->cursor=site->next;
+    vc_record(e,i,e->pc);
+    rv_i(e,115,0,0,0,0);
+    if(i->op==IR_ITER_NEXT) rv_sd(e,A0,1+i->b);
+    else {
+        rv_set(e,base,A0);
+        if(rv_checked(i->type)) rv_sd(e,12,e->layout->shadow+e->operands+base);
+    }
+    return 1;
+}

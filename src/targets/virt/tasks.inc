@@ -67,6 +67,7 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->count);
         vc_sd(e,T0,VC_BASE,VC_TASKS);
         vc_sd(e,T0,VC_BASE,VC_SLOTS);
+        if(v->io->lists) vl_seed(e);
         if(v->io->issues) vi_seed(e);
         if(v->io->tickets) {
             rv_addi(e,T0,0,-1);
@@ -130,7 +131,7 @@ static void vt_dispatch(RvEmit *e) {
     rv_ld(e,T0,VT_WINDOW);
     vt_verified_write(e,VT_LOCAL);
     vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
-    if(vt_serial(v)||v->file_in) {
+    if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) {
         rv_addi(e,T2,0,0);
         virt_label(e,&v->resume);
     }
@@ -142,7 +143,7 @@ static void vt_dispatch(RvEmit *e) {
     /* Resume after an interrupt or a pure slice lookup with the original
        deadline. Rearming on every byte could starve other computations. */
     RvLocal remaining={0};
-    if(vt_serial(v)||v->file_in) remaining=rv_when(e,RV_DIFFERENT,T2,0);
+    if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) remaining=rv_when(e,RV_DIFFERENT,T2,0);
     /* Rearm even after a spurious timer interrupt or early completion. */
     rv_li(e,T0,VT_MTIME);
     rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
@@ -155,7 +156,7 @@ static void vt_dispatch(RvEmit *e) {
     if(vt_serial(v)) rv_li(e,T0,VU_MEIE|128);
     else rv_addi(e,T0,0,128);
     vt_write(e,VT_IE,T0);
-    if(vt_serial(v)||v->file_in) rv_here(e,&remaining);
+    if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) rv_here(e,&remaining);
     vt_vector(e,v->trap);
     rv_ld(e,T0,T0); rv_ld(e,T1,T1); rv_ld(e,T2,T2);
     rv_ld(e,SP,SP);
@@ -312,8 +313,14 @@ static void vt_report(RvEmit *e) {
     rv_addi(e,T1,0,VT_OK);
     RV_OVER(RV_DIFFERENT,T0,T1,
         virt_string(e," OK "); vt_field(e,VT_TYPE,2);
+        if(v->io && v->io->lists) {
+            rv_ld(e,T0,VT_TYPE);
+            rv_addi(e,T1,0,VL_TAG);
+            RV_OVER(RV_DIFFERENT,T0,T1,rv_j(e,0,v->io->list_report));
+        }
         if(v->io && v->io->reports) vi_report_value(e);
-        else { virt_string(e," "); vr_prefix(e); vt_field(e,A0,16); } );
+        else { virt_string(e," "); vr_prefix(e); vt_field(e,A0,16); }
+        if(v->io && v->io->lists) virt_label(e,&v->io->list_printed); );
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,T0,T1,

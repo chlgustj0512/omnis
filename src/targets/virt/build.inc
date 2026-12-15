@@ -84,7 +84,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         print_core_string(v->names[k]);
         Type record=v->io?vr_result(core_functions[fn].result):0;
         if(record) printf(",\"record\":%d",record);
-        if(v->io && (record||v->io->extended||v->io->tickets)) {
+        if(v->io && (record||v->io->extended||v->io->tickets||v->io->lists)) {
             fputs(",\"result\":",stdout);
             print_core_string(types[core_functions[fn].result].spelling);
         }
@@ -113,6 +113,10 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
                v->uart_out,!!v->uart_in,VU_IRQ,RV_BAD,VU_LOG,VU_LOG_SIZE);
     if(!v->io) return;
     vr_manifest(v->io);
+    if(v->io->lists)
+        printf(",\"lists\":{\"base\":%u,\"controlBytes\":%u,\"capacity\":%d,\"maxItems\":%d,"
+               "\"slotBytes\":%d,\"reuse\":\"prefix-and-scan/1\"}",
+               VL_BASE,VL_DATA-VL_BASE,VC_CAP,VL_MAX,VL_MAX<<v->io->list_shift);
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
     if(v->io->issues) {
@@ -154,7 +158,8 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
                i->op==IR_START?"start":i->op==IR_SCOPE?"scope":i->op==IR_CLEANUP?"cleanup":
                i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):
-               vf_site(i)?vf_site(i):channel_ops[i->c]);
+               vf_site(i)?vf_site(i):vl_site(i)?vl_site(i):channel_ops[i->c]);
+        if(i->op==IR_WAIT && vl_result(i->type)) fputs("\"listResult\":true,",stdout);
         if(i->op==IR_CHANNEL) {
             Type element=i->c<=CH_DIRECT?i->a:types[i->a].first;
             if(types[element].family==F_RECORD) printf("\"record\":%d,",element);

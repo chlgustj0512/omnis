@@ -126,9 +126,9 @@ def check_table(data, info, image_origin):
         if op in ("start", "scope", "cleanup"):
             assert not arg_bits & ~(0xff << 10)
         else:
-            no_ref = opening or op in ("children", "length", "at", "is_cleanup", "reason", "issue_id")
-            assert arg_bits == (0 if no_ref else 1 << 10)
-        result_ref = opening or (op in ("start", "scope") and "tickets" in info)
+            assert arg_bits == (0 if opening else 1 << 10)
+        result_ref = (opening or op in ("issues", "children", "at") or
+                      (op in ("start", "scope") and "tickets" in info))
         assert after[0] & 0x0fffffff == (1 << 10 if result_ref else 0)
 
 

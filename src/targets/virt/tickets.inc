@@ -83,7 +83,11 @@ static void vw_monitor(RvEmit *e) {
     rv_i(e,19,T0,5,T0,55);
     RV_OVER(RV_SAME,T0,0,vc_failure(e,0));
     vc_ld(e,T0,VC_BASE,VW_FREE);
-    RV_OVER(RV_DIFFERENT,T0,0,vc_reclaim(e,1));
+    if(v->io->issues) {
+        RV_OVER(RV_DIFFERENT,T0,0,
+            rv_addi(e,VI_COLLECT,0,0);
+            rv_j(e,0,v->io->scan));
+    } else RV_OVER(RV_DIFFERENT,T0,0,vc_reclaim(e,1));
     rv_i(e,0x67,0,0,RA,0);
 
     virt_label(e,&v->io->wait);

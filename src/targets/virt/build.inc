@@ -54,7 +54,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
     if(v->io->issues) {
-        printf(",\"issues\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"types\":[",
+        printf(",\"issues\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"reuse\":\"reachable/1\",\"types\":[",
                VI_BASE,VI_END-VI_BASE,VI_MAX);
         unsigned char *seen=om_alloc((size_t)type_count);
         int emitted=0;

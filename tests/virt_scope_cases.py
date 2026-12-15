@@ -10,11 +10,13 @@ DONE, FAILED, LIMIT, CANCELLED, CHILD_FAILED = 1, 2, 3, 6, 9
 def read_scope_trace(lines, info, roots):
     """Verify counts, publication ordering, LIFO, and reachable diagnostics."""
     live, closed, known, deferred, events, issues = set(), set(), {}, {}, [], {}
+    history = []
     by_type = {}
     if "issues" in info:
         table = info["issues"]
         tickets = info["tickets"]
         assert table["base"] == tickets["base"] + tickets["bytes"]
+        assert table["reuse"] == "reachable/1"
         assert table["capacity"] == 256 and table["bytes"] == 256*64+16*8
         assert table["base"] + table["bytes"] <= info["stackBase"]
         by_type = {t["id"]: t["name"] for t in table["types"]}
@@ -22,11 +24,18 @@ def read_scope_trace(lines, info, roots):
     literals = {t["symbol"]: t["text"] for t in info["channels"]["literals"]}
     keep = []
     for line in lines:
+        if line.startswith("OMNIS HISTORY "):
+            retained, pending = (int(x, 16) for x in line.split()[2:])
+            waiting = sum(len(stack) for stack in deferred.values())
+            assert pending == waiting + sum(known[s][0] != 0 for s in live)
+            assert retained + pending <= table["capacity"]
+            history.append((retained, pending))
+            continue
         if line.startswith("OMNIS ISSUE "):
             root, index, number, cleanup, typ, flag, value, nested, peer = (
                 int(x, 16) for x in line.split()[2:])
             assert 1 <= root <= roots and 1 <= index <= 256 and index not in issues
-            assert cleanup in (0, 1) and flag & 1 and nested < index and (not peer or peer > index)
+            assert cleanup in (0, 1) and flag & 1 and nested <= 256 and peer <= 256
             if flag == 1 and by_type[typ] in ("글자", "text"):
                 value = literals[value] if value in literals else info["textSymbols"][value]
             issues[index] = root, number, cleanup, by_type[typ], flag, value, nested, peer
@@ -68,8 +77,21 @@ def read_scope_trace(lines, info, roots):
                 live.remove(serial)
         events.append((event, serial, parent, status, errors))
     assert not live and not any(deferred.values())
+    # Reused indices need not be increasing. Reconstruct the entire
+    # ordered tree, rejecting missing, repeated and cross-root links.
+    seen = set()
+    for root in range(1, roots+1):
+        keys = [key for key, record in issues.items() if record[0] == root]
+        pending = keys[:1]
+        for key in keys:
+            assert pending.pop() == key and key not in seen
+            seen.add(key)
+            nested, peer = issues[key][-2:]
+            pending.extend(link for link in (peer, nested) if link)
+        assert not pending
+    assert len(seen) == len(issues)
     lines[:] = keep
-    return events, issues
+    return events, issues, history
 
 
 WORKER_FN = WORK.replace("1-", "7-").replace("1 function", "7 function")
@@ -150,12 +172,11 @@ def keep_ticket():
         '@-2-2 경우 패턴:실패(e)\n@-2-2-1 return ok(-1)', RETURN]) + main_program()
 
 
-def check_scopes(check, ok, home, exe, run):
-    from test_channels import choose
-
+def scope_checker(check):
     def test(source, vm, answer, *, reads=1, cancels=None, ends=None, records=None, names=("main",),
-             us=1000000, trace=True, order=(), tasks=None, witness=None):
-        def verify(events, issues):
+             us=1000000, trace=True, order=(), tasks=None, witness=None, scans=()):
+        def verify(events, issues, history):
+            assert history == list(scans), (history, scans)
             if trace:
                 actual = {s: status for event, s, _, status, _ in events if event == PUBLISH}
                 if ends is not None:
@@ -178,6 +199,12 @@ def check_scopes(check, ok, home, exe, run):
         return check(source, vm, answer, names, groups=verify, us=us, trace=trace, witness=witness,
                      waits=(reads, None, 0), cancels=cancels)
 
+    return test
+
+
+def check_scopes(check, ok, home, exe, run):
+    from test_channels import choose
+    test = scope_checker(check)
     root = ("주함수",)
     success = "성공(성공(9))"
     child = "성공(실패(작업중단(하위작업실패)))"
@@ -329,5 +356,5 @@ def check_scopes(check, ok, home, exe, run):
     # Board-only bound. Confirm refusal *and* the retained prefix, without
     # claiming the interpreter has the same history capacity.
     test(many(257) + main_program(extra=["const seen value:task.issues(g)"]), None,
-         "FAIL 08 EXEC START no_space", reads=257, tasks=257)
-    test(many(257) + query("return list.length(items)", None), None, ok(8, 256), reads=257, tasks=257)
+         "FAIL 08 EXEC START no_space", reads=257, tasks=257, scans=[(256, 0)])
+    test(many(257) + query("return list.length(items)", None), None, ok(8, 256), reads=257, tasks=257, scans=[(256, 0)])

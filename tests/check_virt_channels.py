@@ -13,6 +13,7 @@ from test_channels import EXAMPLE, TX, fn, match, prog, programs
 from virt_reuse_cases import check_reuse
 from virt_roots_cases import check_roots, check_table, one_free
 from virt_scope_cases import check_scopes, read_scope_trace
+from virt_history_cases import check_history
 from virt_ticket_cases import check_tickets, rejected
 from virt_cancel_cases import check_cancel, check_cancel_slices, layers
 
@@ -356,6 +357,9 @@ def suite(exe, home, qemu, positions_only=False, cancel_slices=False):
     before_scope = total
     check_scopes(check, ok, home, exe, run)
     scope_cases = total - before_scope
+    before_history = total
+    check_history(check, ok)
+    history_cases = total - before_history
     before_cancel = total
     check_cancel(check, ok, home, exe, run, cases)
     cancel_cases = total - before_cancel
@@ -385,10 +389,10 @@ def suite(exe, home, qemu, positions_only=False, cancel_slices=False):
         assert not out.exists() and bad.read_bytes() == source.encode()
         denied += 1
     assert all(digest(p) == h for p, h in hashes.items())
-    counts = total, vm_cases, denied, cancel_cases, scope_cases
-    assert counts == (297, 239, 12, 36, 64), counts
+    counts = total, vm_cases, denied, cancel_cases, scope_cases, history_cases
+    assert counts == (316, 257, 12, 36, 64, 19), counts
     print(f"독립 연결 · 파일 {total}개 재현, 일반 실행 {vm_cases}건, 거부 {denied}건과 원본 보존, "
-          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 연결·작업표 각 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건, 작업표 67건, 취소와 겹친 결과 {cancel_cases}건, 구역과 정리 {scope_cases}건과 유지 대조 통과"
+          + (f"QEMU 부팅 {total}건, 상태 전이 25건, 폭 경계 연결·작업표 각 192건, 검산 {checksum}, 전달 32조합 수신 {reads}건, 재사용 8건, 참조 보존 13건, 작업표 67건, 취소와 겹친 결과 {cancel_cases}건, 구역과 정리 {scope_cases}건, 문제 기록 재사용 {history_cases}건과 유지 대조 통과"
              if qemu else "QEMU 미지정, 가상 기기 실행 미실시"))
 
 

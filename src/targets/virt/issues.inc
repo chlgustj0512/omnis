@@ -1,6 +1,6 @@
-/* Failure links live longer than both task slots and tickets. Handles are
-   one-based indices, never user-supplied pointers. Each root has its own
-   admission sequence, independent of interleaved work in other roots. */
+/* Links in the private table are one-based. User values carry a list/item
+   tag, the issuing root's task serial and a zero-based slot. A recycled
+   slot alone can never name its new contents. */
 enum { VI_MAX=256, VI_ROOT=0, VI_ID, VI_KIND, VI_TYPE, VI_FLAG, VI_VALUE, VI_HEAD, VI_NEXT };
 enum { VI_SEQUENCE=VS_LINK, VI_SERIAL=VS_LEAF };
 #define VI_BASE VW_END
@@ -18,12 +18,45 @@ static void vi_index(RvEmit *e,int index) {
 static void vi_read(RvEmit *e,int deny) {
     rv_addi(e,T0,0,1);
     RV_OVER(RV_AT_LEAST,VC_ID,T0,rv_j(e,0,deny));
-    vc_ld(e,T0,VC_BASE,VS_USED);
+    rv_addi(e,T0,0,VI_MAX);
     RV_OVER(RV_AT_LEAST,T0,VC_ID,rv_j(e,0,deny));
     vi_index(e,VC_ID);
     vc_ld(e,T0,VC_CELL,VI_ROOT);
     rv_ld(e,T1,VC_ROOT);
     RV_OVER(RV_SAME,T0,T1,rv_j(e,0,deny));
+}
+
+enum { VI_LIST_TAG=2, VI_ITEM_TAG=3 };
+_Static_assert(VI_MAX==256, "eight bit report slot");
+
+/* Decode an external handle into VC_ID and VC_CELL. A scan tests both
+   tags, then treats a matching word as a possible reference only. */
+static void vi_decode(RvEmit *e,int frame,int tag,int deny) {
+    rv_i(e,19,T0,5,VC_ID,62);
+    rv_addi(e,T1,0,tag?tag:VI_LIST_TAG);
+    RV_OVER(tag?RV_SAME:RV_AT_LEAST,T0,T1,rv_j(e,0,deny));
+    rv_i(e,19,VC_MASK,1,VC_ID,2);
+    rv_i(e,19,VC_MASK,5,VC_MASK,10);
+    rv_i(e,19,VC_ID,7,VC_ID,255);
+    rv_addi(e,VC_ID,VC_ID,1);
+    vi_index(e,VC_ID);
+    vc_ld(e,T0,VC_CELL,VI_ROOT);
+    vc_ld(e,T1,frame,VC_ROOT);
+    RV_OVER(RV_SAME,T0,T1,rv_j(e,0,deny));
+    vc_ld(e,T0,VC_CELL,VI_ID);
+    RV_OVER(RV_SAME,T0,VC_MASK,rv_j(e,0,deny));
+}
+static void vi_export(RvEmit *e,int tag) {
+    RvLocal empty=rv_when(e,RV_SAME,VC_ID,0);
+    vi_read(e,e->boot->tasks->fatal);
+    vc_ld(e,T0,VC_CELL,VI_ID);
+    rv_i(e,19,T0,1,T0,8);
+    rv_addi(e,VC_ID,VC_ID,-1);
+    rv_r(e,6,0,VC_ID,VC_ID,T0);
+    rv_li(e,T0,(uint64_t)tag<<62);
+    rv_r(e,6,0,VC_ID,VC_ID,T0);
+    rv_here(e,&empty);
+    vc_result(e,VC_ID,0);
 }
 
 /* Every admission under a scope reserves one link. Success releases the
@@ -36,11 +69,12 @@ static void vi_record(RvEmit *e) {
     vc_sd(e,T0,VC_BASE,VS_RESERVED);
     RvLocal done=rv_when(e,RV_SAME,0,0);
     rv_here(e,&failed);
-    vc_count(e,VS_USED);
-    rv_addi(e,VC_ID,T0,0);
-    rv_addi(e,T1,0,VI_MAX);
-    RV_OVER(RV_AT_LEAST,T1,VC_ID,rv_j(e,0,e->boot->tasks->fatal));
+    vc_ld(e,VC_ID,VC_BASE,VI_FREE);
+    RV_OVER(RV_DIFFERENT,VC_ID,0,rv_j(e,0,e->boot->tasks->fatal));
     vi_index(e,VC_ID);
+    vc_ld(e,T0,VC_CELL,VI_NEXT);
+    vc_sd(e,T0,VC_BASE,VI_FREE);
+    vc_sd(e,0,VC_CELL,VI_NEXT);
     rv_ld(e,T0,VC_ROOT); vc_sd(e,T0,VC_CELL,VI_ROOT);
     rv_ld(e,T0,VI_SERIAL); vc_sd(e,T0,VC_CELL,VI_ID);
     rv_ld(e,T0,VS_KIND);
@@ -65,19 +99,20 @@ static void vi_query(RvEmit *e,CoreInst *i) {
         vw_right(e,A0,i->a);
         vc_ld(e,T0,VC_CELL,VW_READY);
         RV_OVER(RV_DIFFERENT,T0,0,vc_constant(e,0,1)); /* none until ready */
-        vc_ld(e,T0,VC_CELL,VW_PRODUCER);
-        vc_result(e,T0,0); /* some(empty) has a zero head */
+        vc_ld(e,VC_ID,VC_CELL,VW_PRODUCER);
+        vi_export(e,VI_LIST_TAG); /* some(empty) has a zero head */
         return;
     }
     rv_ld(e,VC_ID,A0);
     if(i->op==IR_BINARY||i->op==IR_UNARY) {
+        RV_OVER(RV_SAME,VC_ID,0,vi_decode(e,SP,VI_LIST_TAG,io->deny));
         rv_addi(e,VC_MATCH,0,0);
         if(i->op==IR_BINARY) rv_ld(e,VC_OWNER,A1);
         int next=e->pc;
         RvLocal end=rv_when(e,RV_SAME,VC_ID,0);
         vi_read(e,io->deny);
         rv_addi(e,VC_MATCH,VC_MATCH,1);
-        if(i->op==IR_BINARY) RV_OVER(RV_DIFFERENT,VC_MATCH,VC_OWNER,vc_result(e,VC_ID,0));
+        if(i->op==IR_BINARY) RV_OVER(RV_DIFFERENT,VC_MATCH,VC_OWNER,vi_export(e,VI_ITEM_TAG));
         vc_ld(e,VC_ID,VC_CELL,VI_NEXT);
         rv_j(e,0,next);
         rv_here(e,&end);
@@ -85,8 +120,11 @@ static void vi_query(RvEmit *e,CoreInst *i) {
         else vc_result(e,VC_MATCH,0);
         return;
     }
-    vi_read(e,io->deny);
-    if(i->op==IR_REASON) {
+    vi_decode(e,SP,VI_ITEM_TAG,io->deny);
+    if(i->op==IR_ISSUES) {
+        vc_ld(e,VC_ID,VC_CELL,VI_HEAD);
+        vi_export(e,VI_LIST_TAG);
+    } else if(i->op==IR_REASON) {
         /* Stop reasons are independent of E. All execution failures
            require the exact error type, including nested task reasons. */
         vc_ld(e,T2,VC_CELL,VI_FLAG);
@@ -101,7 +139,7 @@ static void vi_query(RvEmit *e,CoreInst *i) {
         rv_sd(e,T0,A0);
         rv_j(e,0,io->reply);
     } else {
-        vc_ld(e,T0,VC_CELL,i->op==IR_ISSUES?VI_HEAD:i->op==IR_ISSUE_ID?VI_ID:VI_KIND);
+        vc_ld(e,T0,VC_CELL,i->op==IR_ISSUE_ID?VI_ID:VI_KIND);
         vc_result(e,T0,0);
     }
 }
@@ -126,6 +164,7 @@ static void vi_report_value(RvEmit *e) {
     virt_string(e," LIST");
     rv_ld(e,VC_ID,A0);
     rv_li(e,VC_BASE,VC_GLOBAL);
+    RV_OVER(RV_SAME,VC_ID,0,vi_decode(e,SP,VI_LIST_TAG,v->fatal));
     rv_li(e,VC_MATCH,VI_STACK);
     int next=e->pc;
     RvLocal visit=rv_when(e,RV_DIFFERENT,VC_ID,0);

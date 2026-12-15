@@ -26,6 +26,7 @@ typedef struct VirtIO {
     VcText *text;
     int tickets,reserve,wait,extended,cancels,cancel;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
+    int collect,scan,discard,retain,chain,reports;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
 } VirtIO;
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
@@ -215,13 +216,15 @@ static int vc_symbol(VirtIO *io,const char *s,int create) {
     p->id=VC_REASONS+io->literals++; p->value=s; p->next=io->text; io->text=p;
     return p->id;
 }
-/* A suspended function keeps values that can still carry endpoints or tickets.
+/* A suspended function keeps endpoints, tickets, issue lists and items.
    The verified stack types include previously evaluated arguments. An
    ordinary call saves its prefix to memory, an ECALL leaves x28..x31 live. */
 static int vc_reference(Type t) {
     if(types[t].family==F_RESULT)
         return vc_reference(types[t].first)||vc_reference(types[t].second);
-    return channel_end(types[t].family)||types[t].family==F_TASK;
+    if(types[t].family==F_OPTION) return vc_reference(types[t].first);
+    return channel_end(types[t].family)||types[t].family==F_TASK||
+           types[t].family==F_ISSUE||vi_list(t);
 }
 static int vc_arguments(CoreInst *i) {
     if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
@@ -258,8 +261,7 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
         for(int j=0;j<i->b;j++) if(vc_reference(child->locals[j]))
             r->before|=UINT32_C(1)<<(A0+j);
     } else if(!call) {
-        if(vc_arguments(i)&&(!vi_inspect(i)||(i->op==IR_ISSUES&&types[i->a].family==F_TASK)))
-            r->before|=UINT32_C(1)<<A0;
+        if(vc_arguments(i)) r->before|=UINT32_C(1)<<A0;
         if(vc_reference(i->type)) r->after|=UINT32_C(1)<<A0;
     }
     if(io->tail) io->tail->next=r; else io->roots=r;

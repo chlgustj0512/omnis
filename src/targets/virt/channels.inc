@@ -9,7 +9,7 @@ enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VW_GRANT, VW_OUTPUT, V
        VS_HEAD, VS_TAIL, VS_TYPE, VS_LEAF, VC_TASK_END };
 enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END,
        VC_SLOTS=VC_STATS_END, VC_FREE, VW_FREE, VW_READS, VW_SLEEPS,
-       VW_REQUESTS, VW_ACCEPTED, VW_STOPPED, VS_RESERVED, VS_USED, VC_GLOBAL_END };
+       VW_REQUESTS, VW_ACCEPTED, VW_STOPPED, VS_RESERVED, VI_FREE, VC_GLOBAL_END };
 enum {
     VC_ELEMENT, VC_DIRECT, VC_SENDER, VC_RECEIVER, VC_SEND_WAIT, VC_RECV_WAIT,
     VC_PERMIT, VC_FULL, VC_ITEM, VC_CLOSED, VC_TOKEN, VC_FAMILY, VC_CELL_END
@@ -124,6 +124,7 @@ enum { VS_DRAIN=7, VS_QUEUED=8, VS_CHILD_FAILED=9 };
 enum { VS_TASK, VS_SCOPE, VS_CLEANUP };
 #include "targets/virt/reuse.inc"
 #include "targets/virt/issues.inc"
+#include "targets/virt/history.inc"
 #include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
 
@@ -466,7 +467,7 @@ static void vc_reason(RvEmit *e) {
     RvLocal wait=rv_when(e,RV_SAME,VC_MATCH,T1);
     rv_addi(e,T1,0,VC_START_RESULT);
     RvLocal start=rv_when(e,RV_SAME,VC_MATCH,T1);
-    if(e->boot->tasks->io->issues) {
+    if(e->boot->tasks->io->reports) {
         rv_addi(e,T1,0,VC_REPORT);
         RV_OVER(RV_DIFFERENT,VC_MATCH,T1,rv_j(e,0,e->boot->tasks->io->start_error));
     }
@@ -477,7 +478,7 @@ static void vc_reason(RvEmit *e) {
     rv_i(e,19,T0,7,VC_MATCH,3);
     RvLocal symbol=rv_when(e,RV_SAME,T0,T1);
     rv_here(e,&start);
-    if(e->boot->tasks->io->causes||e->boot->tasks->io->issues) virt_label(e,&e->boot->tasks->io->start_error);
+    if(e->boot->tasks->io->causes||e->boot->tasks->io->reports) virt_label(e,&e->boot->tasks->io->start_error);
     rv_ld(e,VC_ID,A0);
     RV_OVER(RV_DIFFERENT,VC_ID,0,virt_string(e," START no_space"));
     if(e->boot->tasks->io->scopes) {
@@ -570,6 +571,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     vc_slot(e);
+    if(e->boot->tasks->io->issues) vi_monitor(e);
     if(e->boot->tasks->io->scopes) vs_monitor(e);
     if(e->boot->tasks->io->tickets) vw_monitor(e);
     vc_serve(e);

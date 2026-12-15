@@ -37,11 +37,17 @@ static void vs_events(RvEmit *e) {
 
 static void vs_check(RvEmit *e,CoreInst *i) {
     if(e->boot->tasks->io->issues) {
+        /* A report token has 54 bits of non-wrapping root-local serial. */
+        rv_ld(e,T0,VC_ROOT);
+        vc_ld(e,T0,T0,VI_SEQUENCE);
+        rv_addi(e,T0,T0,1);
+        rv_i(e,19,T0,5,T0,54);
+        RV_OVER(RV_SAME,T0,0,vc_failure(e,0));
         vs_owner(e,VC_OWNER);
         RV_OVER(RV_SAME,VC_OWNER,0,
             vc_ld(e,T0,VC_BASE,VS_RESERVED);
             rv_addi(e,T1,0,VI_MAX);
-            RV_OVER(RV_DIFFERENT,T0,T1,vc_failure(e,0)));
+            RV_OVER(RV_DIFFERENT,T0,T1,rv_j(e,RA,e->boot->tasks->io->collect)));
     }
     if(i->op==IR_CLEANUP) {
         vs_owner(e,T1);

@@ -73,7 +73,17 @@ static void vc_slot(RvEmit *e) {
 /* The current board ABI keeps every endpoint in one uncompressed word.
    Match the full incarnation and slot, including in suspended arguments.
    An unrelated bit pattern can retain a cell but cannot grant authority. */
+enum { VC_HISTORY=2, VI_LINK=27, VI_PENDING=30, VI_COLLECT=31 };
+static void vi_task_roots(RvEmit *e);
+static void vi_result_root(RvEmit *e);
+
 static void vc_mark_value(RvEmit *e,int ticket) {
+    if(ticket==VC_HISTORY) {
+        /* Issue tokens use the high bit. An unrelated signed payload
+           must also match the complete serial and the owning root. */
+        RV_OVER(RV_SAME,VI_COLLECT,0,
+            RV_OVER(RV_AT_LEAST,VC_ID,0,rv_j(e,VI_LINK,e->boot->tasks->io->retain)));
+    }
     rv_i(e,19,T0,5,VC_ID,ticket?61:62);
     rv_addi(e,T1,0,1);
     RV_OVER(RV_DIFFERENT,T0,T1,
@@ -95,12 +105,19 @@ static void vc_mark_words(RvEmit *e,int end,int ticket) {
 /* At pressure all user registers have been saved and the only hart is
    executing this monitor. Inspect only bounded, naturally aligned frames.
    Do not change the table or the grant masks until the whole scan succeeds. */
-static void vc_reclaim(RvEmit *e,int ticket) {
+static void vc_bad_frame(RvEmit *e,int ticket) {
+    if(ticket==VC_HISTORY) rv_j(e,0,e->boot->tasks->io->discard);
+    else vc_failure(e,ticket?0:CH_SPACE);
+}
+
+static void vc_scan(RvEmit *e,int ticket) {
     rv_addi(e,VC_LIVE,0,0);
     rv_li(e,VC_FRAME,VT_CONTEXT);
     rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
     rv_li(e,VC_SIZE,RV_RAM_SIZE);
     int task=e->pc;
+    if(ticket==VC_HISTORY && e->boot->tasks->io->reports)
+        RV_OVER(RV_SAME,VI_COLLECT,0,vi_result_root(e));
     vc_ld(e,T0,VC_FRAME,VT_DONE);
     if(e->boot->tasks->io->scopes) {
         /* A deferred call still owns its arguments. A draining body
@@ -116,10 +133,11 @@ static void vc_reclaim(RvEmit *e,int ticket) {
     rv_here(e,&running);
     vc_ld(e,VC_POS,VC_FRAME,SP);
     rv_r(e,0,32,T0,VC_TOP,VC_SIZE);
-    RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_failure(e,ticket?0:CH_SPACE));
-    RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_failure(e,ticket?0:CH_SPACE));
+    RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_bad_frame(e,ticket));
+    RV_OVER(RV_AT_LEAST,VC_TOP,VC_POS,vc_bad_frame(e,ticket));
     rv_i(e,19,T0,7,VC_POS,7);
-    RV_OVER(RV_SAME,T0,0,vc_failure(e,ticket?0:CH_SPACE));
+    RV_OVER(RV_SAME,T0,0,vc_bad_frame(e,ticket));
+    if(ticket==VC_HISTORY) RV_OVER(RV_SAME,VI_COLLECT,0,vi_task_roots(e));
     if(ticket) {
         /* Every producer owns its reserved result until it finishes. */
         vc_ld(e,VC_ID,VC_FRAME,VW_OUTPUT);
@@ -134,9 +152,13 @@ static void vc_reclaim(RvEmit *e,int ticket) {
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
     rv_li(e,T0,VT_CONTEXT);
     RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,task));
+}
 
+static void vc_release(RvEmit *e,int ticket) {
     rv_i(e,19,T0,4,VC_LIVE,-1);
-    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,ticket?0:CH_SPACE));
+    /* A cleanup needs a history entry even if all tickets are in use.
+       It never requests a ticket itself. */
+    if(ticket!=VC_HISTORY) RV_OVER(RV_DIFFERENT,T0,0,vc_bad_frame(e,ticket));
     vc_sd(e,T0,VC_BASE,ticket?VW_FREE:VC_FREE);
     int revoke=e->pc;
     for(int side=ticket?VW_GRANT:VC_RX;side<=(ticket?VW_GRANT:VC_TX);side++) {
@@ -147,6 +169,11 @@ static void vc_reclaim(RvEmit *e,int ticket) {
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
     rv_li(e,T0,VT_CONTEXT);
     RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,revoke));
+}
+
+static void vc_reclaim(RvEmit *e,int ticket) {
+    vc_scan(e,ticket);
+    vc_release(e,ticket);
 }
 
 /* Remove the lowest available slot only after capacity checks succeed. */

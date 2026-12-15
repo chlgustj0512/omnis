@@ -78,6 +78,39 @@ static void batch_emit_usage(Buffer *out,int count) {
     append(out,"]}");
 }
 #endif
+#ifdef OM_REGION_FRAMES
+/* Reserve a single result area for the largest proved input. Only owned
+   text and state snapshots survive each probe, so the next call can reuse it. */
+static void batch_bound_outputs(OmRegionPlan *plan,const Probes *batch,const int *entries) {
+    if(!plan->outputs) return;
+    OmRegionSpace *space=&plan->space;
+    om_region_cases=om_alloc((size_t)batch->count*sizeof(*om_region_cases));
+    for(int k=0;k<batch->count;++k) {
+        const Probe *r=batch->rows+k;
+        int fn=entries[k];
+        OmRegionCase *row=om_region_cases+k;
+        row->input=plan->nodes[fn].output_input;
+        if(!row->input) continue;
+        unsigned long start=steps;
+        for(int i=0;i<r->argc;++i)
+            row->literals[i]=entry_data(r->args[i],functions[fn].inputs[i]->declared);
+        row->cost=steps-start;
+        steps=start;
+        const Expr *source=row->literals[row->input-1];
+        if(source->kind!=EX_LIST) om_fail("E_ENTRY_DATA","결과 개수를 계산할 목록 입력이 필요합니다.");
+        row->length=source->length;
+        row->result=core_functions[fn].result;
+        if(row->length) {
+            size_t size=om_region_cell_bytes(row->result);
+            if(row->length>MEMORY_LIMIT/size || row->length>=(1u<<27))
+                om_fail("E_RESOURCE","결과 목록이 한 목록의 저장 한도를 넘었습니다.");
+            size_t bytes=sizeof(Allocation)+sizeof(ListStorage)+(size_t)row->length*size;
+            if(bytes>space->output_bytes) space->output_bytes=bytes;
+        }
+        if(row->length>space->capacity) space->capacity=row->length;
+    }
+}
+#endif
 static _Noreturn void batch_usage(void) {
     om_fail("E_ARGUMENT","omnis run-many 파일.obc [--expect 파일지문] "
 #ifdef OM_PROBE_OBSERVERS
@@ -157,6 +190,7 @@ static int portable_batch(int argc,wchar_t **argv) {
     if(region) {
         om_region_plan(&plan,entries,batch->count);
         om_region_require(&plan);
+        batch_bound_outputs(&plan,batch,entries);
         om_region_reserve(&plan.space);
     }
 #endif
@@ -198,6 +232,12 @@ static int portable_batch(int argc,wchar_t **argv) {
         core_require(om_region_pool.completed==batch->count && !om_region_running);
         append(&out,",\"region\":");
         om_region_summary(&out,&plan);
+        if(plan.outputs) {
+            char row[160];
+            snprintf(row,sizeof(row),",\"outputCapacity\":%u,\"outputBytes\":%zu,\"outputItems\":%zu",
+                     plan.space.capacity,plan.space.output_bytes,om_region_items);
+            append(&out,row);
+        }
         append(&out,",\"guardedCalls\":");
         integer_text(&out,om_region_pool.completed);
         append(&out,"}");

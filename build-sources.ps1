@@ -89,6 +89,11 @@ function Write-OmnisMemoryHeaders([string]$Work,[string]$Stage) {
     }
     $s=[IO.File]::ReadAllText((Join-Path $Work 'flat_list.inc'))
     $s=Set-OmnisSourceHook $s 'om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");' 'om_fail("E_RESOURCE","%s",om_memory_reason("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));'
+    $where='if(!s->packed) return s->items[index];'
+    $s=Set-OmnisSourceHook $s $where ($where+'
+#ifdef OM_REGION_CELLS
+    if(s==om_region_result) return om_region_unpack(list,index);
+#endif')
     [IO.File]::WriteAllText((Join-Path $Stage 'flat_list.inc'),$s,[Text.UTF8Encoding]::new($false))
     $target=Join-Path $Stage 'dense_probes.inc'
     $s=[IO.File]::ReadAllText($target)
@@ -132,16 +137,40 @@ function Write-OmnisRegionHeaders([string]$Work,[string]$Stage) {
     $s=[IO.File]::ReadAllText((Join-Path $Work 'gc.inc'))
     $where='static void gc_collect(void) {'
     $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");')
+    # The reused list lives before gc_base. Register its ordinary allocation
+    # header for tracing child values after return, never for sweeping.
+    $where='    for(Allocation *a=allocations;a!=gc_base;a=a->next) {
+        unsigned h=gc_hash(a+1);
+        a->bucket=gc_buckets[h]; gc_buckets[h]=a;
+        a->mark=a->queued=a->visible=a->scanned=0;
+    }'
+    $s=Set-OmnisSourceHook $s $where '    for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
+    if(om_region_result) om_gc_index((Allocation *)om_region_result-1);'
+    $s=Set-OmnisSourceHook $s 'static void gc_collect(void) {' 'static void om_gc_index(Allocation *a) {
+    unsigned h=gc_hash(a+1);
+    a->bucket=gc_buckets[h]; gc_buckets[h]=a;
+    a->mark=a->queued=a->visible=a->scanned=0;
+}
+static void gc_collect(void) {'
     [IO.File]::WriteAllText((Join-Path $Stage 'region_gc.inc'),$s,$encoding)
     $target=Join-Path $Stage 'gates_front.inc'
     $s=[IO.File]::ReadAllText($target)
     $s=Set-OmnisSourceHook $s '#include "gc.inc"' '#include "region_gc.inc"'
+    $s=Set-OmnisSourceHook $s '#include "flat_list.inc"' '#define OM_REGION_CELLS 1
+static ListStorage *om_region_result;
+static Value om_region_unpack(Value list,unsigned index);
+#include "flat_list.inc"'
     $where='void *om_alloc(size_t bytes) {'
     $s=Set-OmnisSourceHook $s $where ($where+[char]10+'    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");')
     [IO.File]::WriteAllText($target,$s,$encoding)
 
     $target=Join-Path $Stage 'core_execute.inc'
     $s=[IO.File]::ReadAllText($target)
+    $where='static int core_turn(CoreMachine *m,unsigned budget) {'
+    $s=Set-OmnisSourceHook $s $where ('static Value om_region_append(Value list,Value item);'+[char]10+$where)
+    $where='stack[sp-1]=binary_value((ExprKind)i->c,i->primitive,t,stack[sp-1],right);'
+    $s=Set-OmnisSourceHook $s $where ('if(om_region_running && i->c==EX_APPEND) stack[sp-1]=om_region_append(stack[sp-1],right);
+                else '+$where)
     $where='static Value run_core_args(int fn,const Value *args,const int *slots) {'
     $s=Set-OmnisSourceHook $s $where ('#include "region_frames.inc"'+[char]10+$where)
     $where='    core_enter(&main_machine,fn,args,slots);'
@@ -149,10 +178,16 @@ function Write-OmnisRegionHeaders([string]$Work,[string]$Stage) {
     $where='    Value result=main_machine.result;'
     $s=Set-OmnisSourceHook $s $where ('    if(om_region_reserved) om_region_leave();'+[char]10+$where)
     [IO.File]::WriteAllText($target,$s,$encoding)
+
+    $target=Join-Path $Stage 'dense_probes.inc'
+    $s=[IO.File]::ReadAllText($target)
+    $s=Set-OmnisSourceHook $s 'literals[i]=entry_data(r->args[i],f->inputs[i]->declared);' 'literals[i]=om_region_cases && om_region_cases[k].input ? om_region_literal(k,i) :
+                        entry_data(r->args[i],f->inputs[i]->declared);'
+    [IO.File]::WriteAllText($target,$s,$encoding)
 }
 $script=Set-OmnisSourceHook $script 'Write-OmnisMemoryHeaders $work $stage' 'Write-OmnisMemoryHeaders $work $stage; Write-OmnisRegionHeaders $work $stage'
 $script=Set-OmnisSourceHook $script 'om_memory_cli(&argc,argv);' 'om_memory_cli(&argc,argv); if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv); if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");'
-$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'region=(Get-FileHash (Join-Path $source ''trace/region.inc'')).Hash;frames=(Get-FileHash (Join-Path $source ''trace/region_frames.inc'')).Hash;')
+$script=Set-OmnisSourceHook $script "format='omnis-trace-build/1';" ("format='omnis-trace-build/1';"+'region=(Get-FileHash (Join-Path $source ''trace/region.inc'')).Hash;frames=(Get-FileHash (Join-Path $source ''trace/region_frames.inc'')).Hash;output=(Get-FileHash (Join-Path $source ''trace/region_output.inc'')).Hash;')
 if ($RegionFaultTests) {
     # Compile a separate fault-injection binary using exactly the same inputs
     # except for the test wrapper of the prepared frame entry.

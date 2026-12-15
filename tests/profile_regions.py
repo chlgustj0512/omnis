@@ -26,8 +26,8 @@ def inputs(name):
     return command(cases), expected
 
 
-def compare_blocks(w, exe, image, name):
-    args, expected = inputs(name)
+def compare_blocks(w, exe, image, name, make_inputs=inputs):
+    args, expected = make_inputs(name)
     sha = digest(image)
     base = ["--memory-stats", "run-many", image, "--expect", sha, "--usage"]
     counters, reference, trials = {}, None, []
@@ -39,10 +39,12 @@ def compare_blocks(w, exe, image, name):
             assert code == 0, err
             doc, memory = json.loads(out), json.loads(err)
             assert doc["imageSha256"] == sha
-            assert [int(r["value"]) for r in doc["results"]] == expected
+            assert [json.loads(r["value"]) for r in doc["results"]] == expected
             report = doc.pop("region", None)
             if prefix:
                 assert report["guardedCalls"] == len(expected)
+                if isinstance(expected[0], list):
+                    assert report["outputItems"] == sum(map(len, expected))
             else:
                 assert report is None
             usage = doc.pop("usage")

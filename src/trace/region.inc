@@ -77,8 +77,10 @@ static int om_region_operation(const CoreInst *i) {
     }
 }
 
+#include "region_output.inc"
 typedef struct {
-    int state, next, parent, via;
+    int16_t state, output_input;
+    int next, parent, via;
     uint64_t depths;
 } OmRegionNode;
 typedef struct { int count, fn, pc; } OmRegionFinding;
@@ -86,7 +88,7 @@ typedef struct {
     OmRegionSpace space;
     OmRegionNode *nodes;
     int *order,*stack;
-    int scanned, instructions, backward, blocked;
+    int scanned, instructions, backward, blocked, outputs;
     OmRegionFinding findings[RG_COUNT];
 } OmRegionPlan;
 static void om_region_note(OmRegionPlan *plan,int reason,int fn,int pc) {
@@ -129,9 +131,12 @@ static void om_region_visit(OmRegionPlan *p,int root) {
         const CoreInst *i=f->code+pc;
         ++p->instructions;
         p->backward+=om_region_backward(i,pc);
-        om_region_note(p,om_region_operation(i),fn,pc);
+        if(!(slot->output_input && i->op==IR_BINARY && i->c==EX_APPEND))
+            om_region_note(p,om_region_operation(i),fn,pc);
         if(!core_calls_function(i->op)) continue;
         OmRegionNode *to=p->nodes+i->a;
+        /* A callee could run repeatedly while another prefix is live. */
+        if(to->output_input) om_region_note(p,RG_STORAGE,fn,pc);
         if(to->state==1) om_region_note(p,RG_RECURSION,fn,pc);
         if(to->state) continue;
         to->state=1;
@@ -147,6 +152,16 @@ static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
     p->nodes=om_alloc(n*sizeof(*p->nodes));
     p->order=om_alloc(n*sizeof(int));
     p->stack=om_alloc(n*sizeof(int));
+    for(int k=0;k<count;++k) {
+        OmRegionNode *root=p->nodes+entries[k];
+        if(!root->state) {
+            /* Mark duplicate entries before traversing the call graph. */
+            root->output_input=(int16_t)om_region_output_input(core_functions+entries[k]);
+            p->outputs+=root->output_input!=0;
+            root->state=-1;
+        }
+    }
+    for(int k=0;k<count;++k) p->nodes[entries[k]].state=0;
     for(int k=0;k<count;++k) om_region_visit(p,entries[k]);
     if(task_types_present() || scope_features_present()) om_region_note(p,RG_IMAGE,-1,-1);
     if(p->findings[RG_RECURSION].count) return;
@@ -198,12 +213,23 @@ static void om_region_summary(Buffer *out,const OmRegionPlan *p) {
     if(!p->blocked) {
         snprintf(text,sizeof(text),",\"maxDepth\":%d,\"frameBytes\":%zu",p->space.depth,p->space.bytes);
         append(out,text);
+        if(p->outputs) {
+            snprintf(text,sizeof(text),",\"outputEntries\":%d,\"outputHeaderBytes\":%zu",
+                     p->outputs,sizeof(Allocation)+sizeof(ListStorage));
+            append(out,text);
+        }
     }
 }
 static void om_region_report(Buffer *out,OmRegionPlan *p,int fn,const char *hash) {
     om_region_summary(out,p);
     append(out,",\"imageSha256\":"); json_string(out,hash);
     append(out,",\"entry\":"); tf_location(out,fn,-1);
+    if(p->nodes[fn].output_input) {
+        append(out,",\"outputBoundByInput\":");
+        integer_text(out,p->nodes[fn].output_input);
+        append(out,",\"outputItemBytes\":");
+        integer_text(out,(int)om_region_cell_bytes(core_functions[fn].result));
+    }
     append(out,",\"findings\":[");
     int emitted=0;
     for(int k=0;k<RG_COUNT;++k) {

@@ -20,9 +20,10 @@ def failure(p):
     return p.returncode, code[0].decode()
 
 
-def compare(folder, previous, current):
+def compare(folder, previous, current, compare_plans=False):
     paths = subprocess.check_output(["git", "ls-files", "-z", "examples/*.omni"], cwd=ROOT)
     stats, excluded, rejected, blockers = Counter(), {}, Counter(), Counter()
+    gained, lost = [], []
     for k, source in enumerate(paths.decode().rstrip("\0").split("\0")):
         path = ROOT/source
         stats["sources"] += 1
@@ -41,6 +42,14 @@ def compare(folder, previous, current):
         for name in re.findall(r"(?m)^\d+ (?:함수|function) (\w+)[ \t]*\r?$", text):
             stats["entries"] += 1
             report = json.loads(run(current, "inspect-region", new, name))
+            if compare_plans:
+                prior = json.loads(run(previous, "inspect-region", old, name))
+                assert prior["imageSha256"] == report["imageSha256"]
+                stats["previousEligible"] += int(prior["eligible"])
+                stats["currentEligible"] += int(report["eligible"])
+                if prior["eligible"] != report["eligible"]:
+                    changes = gained if report["eligible"] else lost
+                    changes.append(dict(source=source, entry=name))
             p = invoke(previous, "run-many", old, "--case", name)
             q = invoke(current, "run-many", new, "--case", name)
             if p.returncode or q.returncode:
@@ -60,8 +69,11 @@ def compare(folder, previous, current):
                 assert guarded.pop("region")["guardedCalls"] == 1 and guarded == json.loads(q.stdout)
                 stats["threeWayResults"] += 1
     assert stats["threeWayResults"] and stats["ineligible"] and stats["identicalImages"]
-    return dict(previous=digest(previous), current=digest(current), counts=stats,
-                excluded=excluded, ordinaryErrors=rejected, blockers=blockers)
+    result = dict(previous=digest(previous), current=digest(current), counts=stats,
+                  excluded=excluded, ordinaryErrors=rejected, blockers=blockers)
+    if compare_plans:
+        result.update(gained=gained, lost=lost)
+    return result
 
 
 if __name__ == "__main__":
@@ -70,7 +82,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--compare-plans", action="store_true",
+                        help="Also inspect eligibility if both runners support inspect-region")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="판본 비교 ") as tmp:
-        result = compare(Path(tmp), args.baseline.resolve(strict=True), args.exe.resolve(strict=True))
+        result = compare(Path(tmp), args.baseline.resolve(strict=True), args.exe.resolve(strict=True),
+                         args.compare_plans)
         print(json.dumps(result, ensure_ascii=False, indent=2))

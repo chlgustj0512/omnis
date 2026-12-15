@@ -65,6 +65,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_MEMORY_BUDGET_TEST' }
     python -B -X utf8 -u tests/check_regions.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
     if ($LASTEXITCODE) { throw 'E_REGION_TEST' }
+    python -B -X utf8 -u tests/check_outputs.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
+    if ($LASTEXITCODE) { throw 'E_OUTPUT_TEST' }
     python -B -X utf8 -u tests/check_block.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_BLOCK_TEST' }
     python -B -X utf8 -u tests/check_explore.py --exe $runner

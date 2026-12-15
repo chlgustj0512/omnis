@@ -126,7 +126,10 @@ def rejected(w, exe, saved):
     data = read(package)
     saved_package = digest(package)
     problems = findings(exe, image, "소리블록")
-    assert problems["storage"]["operator"] == "append" and problems["number"]["operator"] == "*"
+    # This append is bounded by input 1. The exact product still prevents
+    # reservation. Non-bounded append sites are checked by check_outputs.py.
+    assert inspect(exe, image, "소리블록")["outputBoundByInput"] == 1
+    assert "storage" not in problems and problems["number"]["operator"] == "*"
     route = problems["number"]["route"]
     assert [x["function"] for x in route] == ["소리블록", "증폭"]
     assert route[-1]["id"] == sub(data, named(data, "증폭"))[-1]["id"]

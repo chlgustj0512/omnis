@@ -52,14 +52,21 @@ static void vt_code_bound(RvEmit *e,int csr,int offset) {
     rv_i(e,19,T0,5,T0,2);
     vt_verified_write(e,csr);
 }
+#include "targets/virt/channels.inc"
+
 static void vt_seed(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     rv_li(e,SP,VT_CONTEXT);
-    rv_li(e,T1,vt_context(v->count));
+    rv_li(e,T1,v->io?VC_END:vt_context(v->count));
     int clear=e->pc;
     rv_sd(e,0,0);
     rv_addi(e,SP,SP,8);
     RV_OVER(RV_SAME,SP,T1,rv_j(e,0,clear));
+    if(v->io) {
+        rv_li(e,VC_BASE,VC_GLOBAL);
+        rv_addi(e,T0,0,v->count);
+        vc_sd(e,T0,VC_BASE,VC_TASKS);
+    }
 
     for(int k=0;k<v->count;k++) {
         int fn=v->roots[k];
@@ -73,7 +80,11 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,vt_context((k+1)%v->count)); rv_sd(e,T0,VT_NEXT);
         rv_li(e,T0,1000000-steps); rv_sd(e,T0,BUDGET);
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
-        rv_addi(e,T0,0,rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
+        if(v->io) {
+            rv_sd(e,SP,VC_ROOT);
+            rv_li(e,T0,16000000); rv_sd(e,T0,VC_FUEL);
+        }
+        rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
         rv_addi(e,T0,0,rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     rv_li(e,SP,VT_CONTEXT);
@@ -109,7 +120,8 @@ static void vt_dispatch(RvEmit *e) {
 static void vt_done(RvEmit *e,int state) {
     rv_addi(e,T1,0,state);
     rv_sd(e,T1,VT_DONE);
-    rv_j(e,0,e->boot->tasks->select_next);
+    VirtTasks *v=e->boot->tasks;
+    rv_j(e,0,v->io?v->io->finish:v->select_next);
 }
 static void vt_trap(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
@@ -126,8 +138,7 @@ static void vt_trap(RvEmit *e) {
         rv_ld(e,T1,VT_TICKS); rv_addi(e,T1,T1,1); rv_sd(e,T1,VT_TICKS);
         rv_j(e,0,v->select_next));
 
-    /* Only two user ecall sites implement the ABI. Neither takes a user
-       pointer. All other exceptions end just the interrupted task. */
+    /* Accept only compiled ecall sites. No call takes a user pointer. */
     rv_addi(e,T1,0,8);
     RvLocal unexpected=rv_when(e,RV_DIFFERENT,T0,T1);
     vt_address(e,T1,v->complete);
@@ -145,6 +156,7 @@ static void vt_trap(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,T2,T1,
         rv_addi(e,T1,VT_LINK,-4); rv_sd(e,T1,VT_AT);
         rv_sd(e,A1,VT_REASON); vt_done(e,VT_ERROR));
+    if(v->io) rv_j(e,0,v->io->serve);
     rv_here(e,&unexpected);
     rv_sd(e,T0,VT_REASON); rv_sd(e,T2,VT_AT);
     vt_done(e,VT_TRAP);
@@ -161,8 +173,13 @@ static void vt_choose(RvEmit *e) {
     rv_ld(e,T0,VT_DONE);
     RvLocal live=rv_when(e,RV_SAME,T0,0);
     RV_OVER(RV_SAME,SP,16,rv_j(e,0,scan));
-    rv_j(e,0,v->report);
+    rv_j(e,0,v->io?v->io->cycle:v->report);
     rv_here(e,&live);
+    if(v->io) {
+        vt_read(e,T0,VT_CAUSE);
+        rv_addi(e,T1,0,8);
+        RV_OVER(RV_DIFFERENT,T0,T1,rv_j(e,0,v->dispatch));
+    }
     rv_i(e,3,T0,3,16,8*VT_DONE);
     RV_OVER(RV_SAME,SP,16,
         RV_OVER(RV_DIFFERENT,T0,0,
@@ -195,7 +212,7 @@ static void vt_report(RvEmit *e) {
     rv_addi(e,T1,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,T0,T1,
         virt_string(e," FAIL "); vt_field(e,VT_TYPE,2);
-        virt_string(e," E_RANGE"));
+        if(v->io) vc_reason(e); else virt_string(e," E_RANGE"));
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RvLocal skip=rv_when(e,RV_AT_LEAST,T1,T0);
@@ -219,6 +236,7 @@ static void vt_report(RvEmit *e) {
     rv_addi(e,16,16,1);
     rv_addi(e,T0,0,v->count+1);
     RV_OVER(RV_SAME,16,T0,rv_j(e,0,line));
+    if(v->io && v->trace) vc_summary(e);
     RV_OVER(RV_DIFFERENT,17,0,virt_finish(e,0));
     virt_label(e,&v->fatal);
     rv_addi(e,A1,0,RV_BAD);
@@ -229,7 +247,7 @@ static void vt_kernel(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
-        virt_contract(e,f);
+        if(v->io) (void)vc_tag(f->result); else virt_contract(e,f);
         if(types[f->result].family==F_ARRAY)
             om_fail("E_RV_TYPE","독립 작업의 반환값으로 배열의 한 칸을 선택하세요.");
     }
@@ -253,6 +271,10 @@ static void vt_kernel(RvEmit *e) {
     vt_trap(e);
     vt_choose(e);
     vt_report(e);
+    if(v->io) {
+        v->io->cursor=v->io->first;
+        vc_monitor(e);
+    }
     virt_tx(e);
     /* Keep each 4 KiB page under exactly one permission. Padding decodes
        as illegal instructions and can never contain kernel or stack bytes. */

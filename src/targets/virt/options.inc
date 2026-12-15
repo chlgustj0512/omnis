@@ -5,6 +5,7 @@ typedef struct {
     const char *names[VT_MAX_TASKS];
     int roots[VT_MAX_TASKS],count,slice_us,trace;
     int fatal,trap,dispatch,report,complete,select_next;
+    struct VirtIO *io;
 } VirtTasks;
 typedef struct {
     int block,tx,fault;

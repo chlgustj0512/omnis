@@ -1,0 +1,394 @@
+/* All shared state stays in the monitor's PMP-excluded table. A user value
+   is a checked index, never a load/store address. One 64-bit mask per side
+   per task is enough for this board's 64 non-recycled connections. */
+#define VC_GLOBAL (VT_CONTEXT+VT_MAX_TASKS*VT_STRIDE)
+enum { VC_CAP=64, VC_STRIDE=128, VC_SLEEP=5 };
+enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_TASK_END };
+enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_GLOBAL_END };
+enum {
+    VC_ELEMENT, VC_DIRECT, VC_SENDER, VC_RECEIVER, VC_SEND_WAIT, VC_RECV_WAIT,
+    VC_PERMIT, VC_FULL, VC_ITEM, VC_CLOSED, VC_CELL_END
+};
+enum { VC_CHILD=20, VC_ID=21, VC_MATCH=22, VC_OWNER=23, VC_MASK=24, VC_CELL=25, VC_BASE=26 };
+#define VC_END (VC_GLOBAL+(VC_CAP+1)*VC_STRIDE)
+_Static_assert(VC_END<VIRT_STACK && VC_TASK_END*8<=VT_STRIDE && VC_CAP==64 &&
+               VC_CELL_END*8<=VC_STRIDE && VC_GLOBAL_END*8<=VC_STRIDE &&
+               VT_STRIDE==512 && VC_STRIDE==128 && RV_RAM_SIZE==(1u<<17),
+               "channel storage and address shifts");
+
+static void vc_ld(RvEmit *e,int dest,int base,int slot) { rv_i(e,3,dest,3,base,8*slot); }
+static void vc_sd(RvEmit *e,int reg,int base,int slot) { rv_fields(e,FORM_S,0,0,3,base,reg,8*slot); }
+static void vc_count(RvEmit *e,int key) {
+    vc_ld(e,T0,VC_BASE,key);
+    rv_addi(e,T0,T0,1);
+    vc_sd(e,T0,VC_BASE,key);
+}
+static void vc_result(RvEmit *e,int value,int failed) {
+    rv_sd(e,value,A0);
+    rv_addi(e,T1,0,failed);
+    rv_sd(e,T1,VT_FLAG);
+    rv_j(e,0,e->boot->tasks->io->reply);
+}
+static void vc_constant(RvEmit *e,int value,int failed) {
+    rv_addi(e,T0,0,value);
+    vc_result(e,T0,failed);
+}
+static void vc_failure(RvEmit *e,int reason) { vc_constant(e,reason,1); }
+static void vc_advance(RvEmit *e,int task) {
+    vc_ld(e,T0,task,VT_PC);
+    rv_addi(e,T0,T0,4);
+    vc_sd(e,T0,task,VT_PC);
+}
+static void vc_index(RvEmit *e) {
+    rv_i(e,19,VC_CELL,1,VC_ID,7);
+    rv_r(e,0,0,VC_CELL,VC_CELL,VC_BASE);
+    rv_addi(e,VC_CELL,VC_CELL,VC_STRIDE);
+    rv_addi(e,VC_MASK,0,1);
+    rv_r(e,1,0,VC_MASK,VC_MASK,VC_ID);
+}
+static void vc_right(RvEmit *e,Type endpoint) {
+    VirtIO *io=e->boot->tasks->io;
+    vc_ld(e,T0,VC_BASE,VC_USED);
+    rv_r(e,3,0,T0,VC_ID,T0); /* unsigned index < used */
+    RV_OVER(RV_DIFFERENT,T0,0,rv_j(e,0,io->deny));
+    vc_index(e);
+    rv_ld(e,T0,types[endpoint].family==F_CHANNEL_RX?VC_RX:VC_TX);
+    rv_r(e,7,0,T0,T0,VC_MASK);
+    RV_OVER(RV_DIFFERENT,T0,0,rv_j(e,0,io->deny));
+    vc_ld(e,T0,VC_CELL,VC_ELEMENT);
+    rv_li(e,T1,(unsigned)types[endpoint].first);
+    RV_OVER(RV_SAME,T0,T1,rv_j(e,0,io->deny));
+}
+
+/* Park at the ecall itself. Re-entry uses the saved operands, not the
+   expressions that computed them. A direct handoff advances both PCs. */
+static void vc_park(RvEmit *e,int side) {
+    vc_sd(e,SP,VC_CELL,side);
+    rv_sd(e,SP,VC_RETRY);
+    rv_addi(e,T0,0,VC_SLEEP); rv_sd(e,T0,VT_DONE);
+    vc_count(e,VC_PARKS);
+    rv_j(e,0,e->boot->tasks->select_next);
+}
+static void vc_wake(RvEmit *e,int side) {
+    vc_ld(e,T0,VC_CELL,side);
+    RV_OVER(RV_SAME,T0,0,
+        vc_sd(e,0,T0,VT_DONE);
+        vc_sd(e,0,VC_CELL,side));
+}
+static void vc_shut(RvEmit *e,int reason) {
+    vc_sd(e,reason,VC_CELL,VC_CLOSED);
+    vc_sd(e,0,VC_CELL,VC_PERMIT);
+    vc_wake(e,VC_SEND_WAIT);
+    vc_wake(e,VC_RECV_WAIT);
+}
+
+static void vc_open(RvEmit *e) {
+    vc_ld(e,VC_ID,VC_BASE,VC_USED);
+    rv_addi(e,T0,0,VC_CAP);
+    RvLocal room=rv_when(e,RV_DIFFERENT,VC_ID,T0);
+    vc_failure(e,CH_SPACE);
+    rv_here(e,&room);
+    vc_index(e);
+    vc_sd(e,VC_MATCH,VC_CELL,VC_ELEMENT);
+    vc_sd(e,VC_OWNER,VC_CELL,VC_DIRECT);
+    vc_count(e,VC_USED);
+    for(int side=VC_RX;side<=VC_TX;side++) {
+        rv_ld(e,T0,side);
+        rv_r(e,6,0,T0,T0,VC_MASK); rv_sd(e,T0,side);
+    }
+    vc_result(e,VC_ID,0);
+}
+static void vc_take(RvEmit *e) {
+    vc_sd(e,0,VC_CELL,VC_FULL);
+    vc_count(e,VC_READ);
+    vc_ld(e,T0,VC_CELL,VC_ITEM);
+    vc_sd(e,0,VC_CELL,VC_ITEM);
+    vc_result(e,T0,0);
+}
+static void vc_receive(RvEmit *e) {
+    vc_ld(e,T0,VC_CELL,VC_FULL);
+    RV_OVER(RV_SAME,T0,0,vc_take(e));
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RV_OVER(RV_SAME,T0,0,vc_result(e,T0,1));
+    vc_sd(e,SP,VC_CELL,VC_RECEIVER);
+    vc_ld(e,T0,VC_CELL,VC_DIRECT);
+    RV_OVER(RV_DIFFERENT,T0,0,
+        rv_addi(e,T0,0,1);
+        vc_sd(e,T0,VC_CELL,VC_PERMIT));
+    vc_wake(e,VC_SEND_WAIT);
+    vc_park(e,VC_RECV_WAIT);
+}
+static void vc_send(RvEmit *e) {
+    vc_sd(e,SP,VC_CELL,VC_SENDER);
+    vc_ld(e,T0,VC_CELL,VC_DIRECT);
+    RvLocal buffered=rv_when(e,RV_SAME,T0,0);
+    vc_ld(e,VC_CHILD,VC_CELL,VC_RECV_WAIT);
+    RV_OVER(RV_DIFFERENT,VC_CHILD,0,vc_park(e,VC_SEND_WAIT));
+    rv_ld(e,T0,A1);
+    vc_sd(e,T0,VC_CHILD,A0);
+    vc_sd(e,0,VC_CHILD,VT_FLAG);
+    vc_sd(e,0,VC_CHILD,VC_RETRY);
+    vc_advance(e,VC_CHILD);
+    vc_wake(e,VC_RECV_WAIT);
+    vc_count(e,VC_HANDOFF);
+    vc_count(e,VC_READ);
+    vc_constant(e,1,0);
+
+    rv_here(e,&buffered);
+    vc_ld(e,T0,VC_CELL,VC_PERMIT);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_park(e,VC_SEND_WAIT));
+    vc_ld(e,T0,VC_CELL,VC_FULL);
+    RV_OVER(RV_SAME,T0,0,vc_park(e,VC_SEND_WAIT));
+    rv_ld(e,T0,A1);
+    vc_sd(e,T0,VC_CELL,VC_ITEM);
+    vc_sd(e,0,VC_CELL,VC_PERMIT);
+    rv_addi(e,T0,0,1); vc_sd(e,T0,VC_CELL,VC_FULL);
+    vc_wake(e,VC_RECV_WAIT);
+    vc_count(e,VC_ACCEPT);
+    vc_constant(e,1,0);
+}
+
+/* Only after checking every capability may we publish a child. The next
+   slot is zero-filled at boot and will never be reissued on this board. */
+static void vc_spawn(RvEmit *e,CoreInst *i) {
+    VirtTasks *v=e->boot->tasks;
+    CoreFunction *child=core_functions+i->a;
+    if(i->c) {
+        rv_ld(e,T0,VC_OFFER);
+        rv_i(e,19,T0,5,T0,32);
+        RV_OVER(RV_SAME,T0,0,vc_failure(e,1));
+    }
+    vc_ld(e,27,VC_BASE,VC_TASKS);
+    rv_addi(e,T0,0,VT_MAX_TASKS);
+    RV_OVER(RV_DIFFERENT,27,T0,vc_failure(e,0));
+    rv_addi(e,14,0,0);
+    rv_addi(e,15,0,0);
+    for(int j=0;j<i->b;j++) {
+        Type t=child->locals[j];
+        if(!channel_end(types[t].family)) continue;
+        rv_ld(e,VC_ID,A0+j);
+        vc_right(e,t);
+        rv_r(e,6,0,15,15,VC_MASK);
+        if(types[t].family==F_CHANNEL_RX) rv_r(e,6,0,14,14,VC_MASK);
+    }
+    rv_i(e,19,VC_CHILD,1,27,9);
+    rv_li(e,T0,VT_CONTEXT);
+    rv_r(e,0,0,VC_CHILD,VC_CHILD,T0);
+    vc_sd(e,14,VC_CHILD,VC_RX);
+    vc_sd(e,15,VC_CHILD,VC_TX);
+    for(int j=0;j<i->b;j++) {
+        rv_ld(e,T0,A0+j); vc_sd(e,T0,VC_CHILD,A0+j);
+    }
+    vt_address(e,T0,e->functions[i->a].start); vc_sd(e,T0,VC_CHILD,VT_PC);
+    vt_address(e,T0,v->complete); vc_sd(e,T0,VC_CHILD,RA);
+    rv_li(e,T0,VIRT_STACK+RV_RAM_SIZE);
+    rv_i(e,19,T1,1,27,17);
+    rv_r(e,0,0,T0,T0,T1);
+    vc_sd(e,T0,VC_CHILD,SP);
+    rv_li(e,T0,(VIRT_STACK>>2)|((RV_RAM_SIZE>>3)-1));
+    rv_i(e,19,T1,1,27,15);
+    rv_r(e,0,0,T0,T0,T1);
+    vc_sd(e,T0,VC_CHILD,VT_WINDOW);
+    rv_li(e,T0,1000000); vc_sd(e,T0,VC_CHILD,BUDGET);
+    rv_li(e,T0,MAX_DEPTH); vc_sd(e,T0,VC_CHILD,DEPTH);
+    if(i->c) rv_ld(e,T0,VC_OFFER); else rv_li(e,T0,TASK_DEFAULT_FUEL);
+    vc_sd(e,T0,VC_CHILD,VC_FUEL);
+    rv_addi(e,T0,0,vc_tag(child->result)); vc_sd(e,T0,VC_CHILD,VT_TYPE);
+    rv_addi(e,T0,0,rv_checked(child->result)); vc_sd(e,T0,VC_CHILD,VT_CHECKED);
+    rv_ld(e,T0,VC_ROOT); vc_sd(e,T0,VC_CHILD,VC_ROOT);
+    rv_li(e,T0,VT_CONTEXT); vc_sd(e,T0,VC_CHILD,VT_NEXT);
+    vc_sd(e,VC_CHILD,VC_CHILD,VT_NEXT-VT_STRIDE/8); /* old tail */
+    vc_count(e,VC_TASKS);
+    vc_result(e,T0,0);
+}
+
+static void vc_serve(RvEmit *e) {
+    VirtIO *io=e->boot->tasks->io;
+    virt_label(e,&io->serve);
+    rv_li(e,VC_BASE,VC_GLOBAL);
+    /* A resumed send or buffered receive executes its channel instruction
+       once more. Never rerun the source expressions or charge timer traps. */
+    rv_ld(e,T0,VC_RETRY);
+    RvLocal fresh=rv_when(e,RV_SAME,T0,0);
+    rv_sd(e,0,VC_RETRY);
+    rv_ld(e,T0,VC_FUEL);
+    RV_OVER(RV_DIFFERENT,T0,0,
+        rv_addi(e,T1,0,RV_LIMIT); rv_sd(e,T1,VT_REASON); rv_sd(e,T2,VT_AT);
+        rv_addi(e,T1,0,VT_ERROR); rv_sd(e,T1,VT_DONE);
+        rv_j(e,0,io->finish));
+    rv_addi(e,T0,T0,-1); rv_sd(e,T0,VC_FUEL);
+    rv_here(e,&fresh);
+    for(VcSite *s=io->first;s;s=s->next) {
+        vt_address(e,T1,s->address);
+        RvLocal other=rv_when(e,RV_DIFFERENT,T1,T2);
+        CoreInst *i=s->op;
+        if(i->op==IR_START) vc_spawn(e,i);
+        else if(i->c<=CH_DIRECT) {
+            rv_li(e,VC_MATCH,(unsigned)i->a);
+            rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);
+            rv_j(e,0,io->operation[CH_OPEN]);
+        } else {
+            rv_ld(e,VC_ID,A0);
+            vc_right(e,i->a);
+            if(i->c!=CH_RECOVER) {
+                vc_ld(e,T0,VC_CELL,types[i->a].family==F_CHANNEL_TX?VC_SENDER:VC_RECEIVER);
+                RV_OVER(RV_SAME,T0,0,RV_OVER(RV_SAME,T0,SP,vc_failure(e,CH_OWNER)));
+            }
+            rv_j(e,0,io->operation[i->c]);
+        }
+        rv_here(e,&other);
+    }
+    virt_label(e,&io->deny);
+    vt_read(e,T0,VT_CAUSE);
+    rv_sd(e,T0,VT_REASON); rv_sd(e,T2,VT_AT);
+    rv_addi(e,T0,0,VT_TRAP); rv_sd(e,T0,VT_DONE);
+    rv_j(e,0,io->finish);
+
+    virt_label(e,&io->operation[CH_OPEN]);
+    vc_open(e);
+    virt_label(e,&io->operation[CH_RECEIVE]);
+    vc_receive(e);
+    virt_label(e,&io->operation[CH_CLOSE]);
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RV_OVER(RV_SAME,T0,0,vc_constant(e,0,0));
+    rv_addi(e,T1,0,CH_CLOSED);
+    vc_shut(e,T1);
+    vc_constant(e,1,0);
+    virt_label(e,&io->operation[CH_RECOVER]);
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,CH_STILL_OPEN));
+    vc_ld(e,T0,VC_CELL,VC_FULL);
+    RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,CH_EMPTY));
+    vc_take(e);
+
+    virt_label(e,&io->operation[CH_ARM]);
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RV_OVER(RV_SAME,T0,0,vc_result(e,T0,1));
+    vc_ld(e,T0,VC_CELL,VC_DIRECT);
+    RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_NEEDS_RECEIVE));
+    vc_sd(e,SP,VC_CELL,VC_RECEIVER);
+    vc_ld(e,T0,VC_CELL,VC_FULL);
+    RV_OVER(RV_SAME,T0,0,vc_failure(e,CH_FULL));
+    rv_addi(e,T0,0,1); vc_sd(e,T0,VC_CELL,VC_PERMIT);
+    vc_wake(e,VC_SEND_WAIT);
+    vc_constant(e,1,0);
+    virt_label(e,&io->operation[CH_SEND]);
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RV_OVER(RV_SAME,T0,0,vc_result(e,T0,1));
+    vc_send(e);
+
+    virt_label(e,&io->reply);
+    vc_advance(e,SP);
+    rv_j(e,0,e->boot->tasks->select_next);
+}
+
+/* The first close wins. A committed buffered value outlives either peer. */
+static void vc_finish(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    virt_label(e,&v->io->finish);
+    rv_li(e,VC_BASE,VC_GLOBAL);
+    rv_ld(e,16,VT_DONE);
+    /* An unhandled machine fault is not a recoverable peer budget limit.
+       Carry the child's original cause and PC to its root, even if that
+       root already returned. End this family without touching other roots. */
+    rv_ld(e,VC_CHILD,VC_ROOT);
+    RvLocal root=rv_when(e,RV_SAME,VC_CHILD,SP);
+    rv_addi(e,T0,0,VT_FAIL);
+    RvLocal normal=rv_when(e,RV_AT_LEAST,T0,16);
+    rv_ld(e,T1,VT_REASON);
+    rv_addi(e,T0,0,VT_TRAP);
+    RvLocal trap=rv_when(e,RV_SAME,16,T0);
+    rv_addi(e,T0,0,RV_LIMIT);
+    RvLocal limit=rv_when(e,RV_SAME,T1,T0);
+    rv_here(e,&trap);
+    rv_ld(e,T0,VT_AT);
+    rv_addi(e,SP,VC_CHILD,0);
+    rv_sd(e,T0,VT_AT); rv_sd(e,T1,VT_REASON); rv_sd(e,16,VT_DONE);
+    rv_here(e,&limit);
+    rv_here(e,&normal);
+    rv_here(e,&root);
+    rv_addi(e,17,0,CH_LIMITED);
+    rv_addi(e,T0,0,VT_OK);
+    RV_OVER(RV_DIFFERENT,16,T0,rv_addi(e,17,0,CH_CLOSED));
+    rv_addi(e,T0,0,VT_FAIL);
+    RV_OVER(RV_DIFFERENT,16,T0,rv_addi(e,17,0,CH_FAILED));
+    rv_addi(e,VC_CELL,VC_BASE,VC_STRIDE);
+    rv_li(e,VC_CHILD,VC_END);
+    int cell=e->pc;
+    vc_ld(e,T0,VC_CELL,VC_CLOSED);
+    RvLocal closed=rv_when(e,RV_DIFFERENT,T0,0);
+    vc_ld(e,T0,VC_CELL,VC_SENDER);
+    vc_ld(e,T1,VC_CELL,VC_RECEIVER);
+    RvLocal mine=rv_when(e,RV_SAME,T0,SP);
+    RvLocal other=rv_when(e,RV_DIFFERENT,T1,SP);
+    rv_here(e,&mine);
+    vc_shut(e,17);
+    rv_here(e,&other);
+    rv_here(e,&closed);
+    rv_addi(e,VC_CELL,VC_CELL,VC_STRIDE);
+    RV_OVER(RV_SAME,VC_CELL,VC_CHILD,rv_j(e,0,cell));
+
+    /* Failed roots stop their own remaining descendants. A different
+       root never receives one of their endpoints. */
+    rv_ld(e,T0,VC_ROOT);
+    RV_OVER(RV_SAME,T0,SP,rv_j(e,0,v->select_next));
+    rv_addi(e,T0,0,VT_OK);
+    RV_OVER(RV_DIFFERENT,16,T0,rv_j(e,0,v->select_next));
+    rv_ld(e,VC_CHILD,VT_NEXT);
+    int scan=e->pc;
+    RV_OVER(RV_DIFFERENT,VC_CHILD,SP,rv_j(e,0,v->select_next));
+    vc_ld(e,T0,VC_CHILD,VC_ROOT);
+    RV_OVER(RV_DIFFERENT,T0,SP,
+        rv_addi(e,T0,0,VT_OK); vc_sd(e,T0,VC_CHILD,VT_DONE));
+    vc_ld(e,VC_CHILD,VC_CHILD,VT_NEXT);
+    rv_j(e,0,scan);
+}
+
+static void vc_quiet(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    virt_label(e,&v->io->cycle);
+    rv_li(e,SP,VT_CONTEXT);
+    rv_addi(e,16,0,1);
+    rv_addi(e,17,0,0);
+    int scan=e->pc;
+    rv_ld(e,T0,VT_DONE);
+    rv_addi(e,T1,0,VC_SLEEP);
+    RV_OVER(RV_DIFFERENT,T0,T1,
+        rv_addi(e,17,0,1);
+        virt_string(e,"OMNIS ERR E_TASK_CYCLE ");
+        virt_hex(e,16,2);
+        virt_string(e," "); rv_ld(e,T0,VT_PC); virt_hex(e,T0,16);
+        virt_string(e,"\n"));
+    rv_ld(e,SP,VT_NEXT);
+    rv_addi(e,16,16,1);
+    rv_li(e,T0,VT_CONTEXT);
+    RV_OVER(RV_SAME,SP,T0,rv_j(e,0,scan));
+    RV_OVER(RV_SAME,17,0,rv_j(e,0,v->fatal));
+    rv_j(e,0,v->report);
+}
+
+static void vc_reason(RvEmit *e) {
+    virt_string(e," ");
+    rv_ld(e,VC_ID,A0);
+    for(int j=0;j<VC_REASONS;j++) {
+        rv_addi(e,T0,0,j);
+        RV_OVER(RV_DIFFERENT,T0,VC_ID,virt_string(e,j?channel_errors[j]:"E_RANGE"));
+    }
+    rv_i(e,19,T0,3,VC_ID,VC_REASONS);
+    RV_OVER(RV_DIFFERENT,T0,0,virt_string(e,"TEXT "); virt_hex(e,VC_ID,16));
+}
+static void vc_summary(RvEmit *e) {
+    rv_li(e,VC_BASE,VC_GLOBAL);
+    virt_string(e,"OMNIS CHANNEL");
+    for(int k=0;k<VC_GLOBAL_END;k++) {
+        virt_string(e," ");
+        vc_ld(e,T0,VC_BASE,k);
+        virt_hex(e,T0,16);
+    }
+    virt_string(e,"\n");
+}
+static void vc_monitor(RvEmit *e) {
+    vc_serve(e);
+    vc_finish(e);
+    vc_quiet(e);
+}

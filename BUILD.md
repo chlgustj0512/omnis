@@ -78,6 +78,14 @@ $file = '.\build\first\구간.obc'
 
 [작업 전환 안내](docs/implementation/VIRT-TASKS.md)에 가상 기기 실행 명령, 계산값과 전환 횟수, 메모리 보호 시험의 범위가 있다. 각 작업은 입력 없는 함수에서 시작한다. 직렬 입력은 1-5의 단일 실행 경로를 사용한다.
 
+### 1-7. 실행 중 작업을 시작하고 값 건네기
+
+~~~powershell
+.\build\first\omnis.exe build .\examples\systems\작업연결.omni .\build\channels.elf --rv64-virt --task 주함수 --trace-switches --stats
+~~~
+
+[작업 간 연결 안내](docs/implementation/VIRT-CHANNELS.md)의 예제는 256개 값을 한 칸과 직접 전달로 차례로 보낸다. 일반 실행과 가상 기기에서 각각 검산값 62,570을 확인한다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

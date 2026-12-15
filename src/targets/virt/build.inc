@@ -34,7 +34,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     printf(",\"sliceUs\":%d,\"traceSwitches\":%s,\"userBase\":%u,\"userEnd\":%u,"
            "\"contextBase\":%u,\"contextBytes\":%u,\"tasks\":[",
            v->slice_us,v->trace?"true":"false",VIRT_BASE+v->complete,VIRT_BASE+vt_end(e->pc),
-           VT_CONTEXT,(unsigned)v->count*VT_STRIDE);
+           VT_CONTEXT,(unsigned)(v->io?VT_MAX_TASKS:v->count)*VT_STRIDE);
     for(int k=0;k<v->count;k++) {
         int fn=v->roots[k];
         Node *n=core_functions[fn].source;
@@ -46,6 +46,23 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         putchar('}');
     }
     putchar(']');
+    if(!v->io) return;
+    printf(",\"channels\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d,\"taskCapacity\":%d,\"literals\":[",
+           VC_GLOBAL,VC_END-VC_GLOBAL,VC_CAP,VT_MAX_TASKS);
+    for(VcText *t=v->io->text;t;t=t->next) {
+        printf("%s{\"symbol\":%d,\"text\":",t==v->io->text?"":",",t->id);
+        print_core_string(t->value);
+        putchar('}');
+    }
+    fputs("],\"sites\":[",stdout);
+    for(VcSite *s=v->io->first;s;s=s->next) {
+        CoreInst *i=s->op;
+        printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
+               i->op==IR_START?"start":channel_ops[i->c]);
+        print_origin(i->source,i->line);
+        putchar('}');
+    }
+    fputs("]}",stdout);
 }
 static int virt_build(const char *output,const char *name,int block,int stats,int sites,int generated,VirtTasks *v) {
     if(!rv_elf_name(output)) om_fail("E_RV_FILE","독립 실행에는 .elf 파일을 지정하세요.");
@@ -78,7 +95,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
     printf("{\"target\":\"rv64-virt\",\"profile\":\"%s\",\"bytes\":%u,\"sha256\":\"%s\","
            "\"sites\":%d,\"generated\":%d,\"reused\":%d,\"base\":%u,\"stackBase\":%u,"
            "\"stackBytes\":%u,\"uartBlock\":%d,\"inputs\":%d,\"faultHandler\":%u",
-           v->count?"omnis-virt-tasks/1":"omnis-virt/1",e.file_size,hash,sites,generated,sites-generated,VIRT_BASE,VIRT_STACK,RV_RAM_SIZE,
+           v->io?"omnis-virt-channels/1":v->count?"omnis-virt-tasks/1":"omnis-virt/1",e.file_size,hash,sites,generated,sites-generated,VIRT_BASE,VIRT_STACK,RV_RAM_SIZE,
            block,core_functions[entry].params,VIRT_BASE+boot.fault);
     if(v->count) vt_manifest(v,&e);
     if(stats) virt_ranges(&trace,extent);

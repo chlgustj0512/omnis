@@ -62,6 +62,14 @@ $file = '.\build\first\구간.obc'
 
 [계산 구간](docs/implementation/REGIONS.md)을 쓸 수 있으면 `eligible`이 참이다. 마지막 명령은 결과 `32768`과 호출 중의 할당 횟수를 표시한다. 실행 파일에는 선택 사항이 저장되지 않는다. 일반 실행은 기존 동작을 유지한다. [결과 목록 예제](docs/implementation/OUTPUTS.md)에서는 입력 길이에 맞춰 결과 저장 공간도 미리 잡는다. 전체 검사 전용 `region-faults.exe`는 강제 할당·회수와 상한 변조 시험에만 사용한다.
 
+### 1-5. 운영체제 없이 가상 기기에서 실행하기
+
+```powershell
+.\build\first\omnis.exe build .\examples\systems\독립실행.omni .\build\guest.elf --rv64-virt --stats
+```
+
+[가상 기기 실행 안내](docs/implementation/VIRT.md)에 QEMU(가상 기기)의 경로, 실행 명령, 입력 방법과 결과 해석이 있다. 기존 `run-rv64`는 시험 보드용이다. 전체 검사에 `-QemuPath`로 `qemu-system-riscv64.exe`의 위치를 지정하면 가상 기기를 부팅한다. 생략하면 실행 파일 구조와 기존 보드 대조까지 검사한다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

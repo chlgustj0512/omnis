@@ -31,6 +31,16 @@ jobs:
           Invoke-WebRequest -Uri 'https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip' -OutFile $zip -MaximumRetryCount 2
           if ((Get-FileHash -LiteralPath $zip).Hash -ne 'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428') { throw 'E_ZIG_ARCHIVE' }
           Expand-Archive -LiteralPath $zip -DestinationPath .tools
-      - name: Two generations, checkout checks and file settlement
+      - name: Verify independent RISC-V emulator
         shell: pwsh
-        run: ./build-check.ps1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'qemu-riscv.zip'
+          Invoke-WebRequest -Uri 'https://github.com/xpack-dev-tools/qemu-riscv-xpack/releases/download/v9.2.4-1/xpack-qemu-riscv-9.2.4-1-win32-x64.zip' -OutFile $zip -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne '05df8a50c2109605c7ab382667aa4680d41cb262383053e5bb07d29de616eb1f') { throw 'E_QEMU_ARCHIVE' }
+          Expand-Archive -LiteralPath $zip -DestinationPath .tools/virt-check
+          $qemu = '.tools/virt-check/xpack-qemu-riscv-9.2.4-1/bin/qemu-system-riscv64.exe'
+          if ((Get-FileHash -LiteralPath $qemu).Hash -ne '353bb4d7dc2fc1debd55791186c3bc810c130519d1e4405bab1287626db35351') { throw 'E_QEMU_EXE' }
+      - name: Two generations, checkout checks, file settlement and guest boot
+        shell: pwsh
+        run: ./build-check.ps1 -QemuPath .tools/virt-check/xpack-qemu-riscv-9.2.4-1/bin/qemu-system-riscv64.exe

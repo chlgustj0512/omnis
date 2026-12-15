@@ -117,7 +117,15 @@ static void virt_stream(RvEmit *e,int entry) {
     rv_sd(e,T0,0);
     RV_OVER(RV_SAME,T0,0,rv_j(e,0,next));
 }
+static void virt_tx(RvEmit *e) {
+    virt_label(e,&e->boot->tx);
+    virt_ready(e,32);
+    rv_fields(e,FORM_S,0,0,0,T0,VT_BYTE,0);
+    rv_i(e,0x67,0,0,RA,0);
+}
+#include "targets/virt/tasks.inc"
 static void virt_start(RvEmit *e,int entry) {
+    if(e->boot->tasks) { vt_kernel(e); return; }
     virt_contract(e,core_functions+entry);
     rv_li(e,SP,VIRT_STACK+RV_RAM_SIZE);
     if(e->boot->block) virt_stream(e,entry);
@@ -133,8 +141,5 @@ static void virt_start(RvEmit *e,int entry) {
         virt_string(e,"\n");
     }
     virt_finish(e,1);
-    virt_label(e,&e->boot->tx);
-    virt_ready(e,32);
-    rv_fields(e,FORM_S,0,0,0,T0,VT_BYTE,0);
-    rv_i(e,0x67,0,0,RA,0);
+    virt_tx(e);
 }

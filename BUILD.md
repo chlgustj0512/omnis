@@ -70,6 +70,14 @@ $file = '.\build\first\구간.obc'
 
 [가상 기기 실행 안내](docs/implementation/VIRT.md)에 QEMU(가상 기기)의 경로, 실행 명령, 입력 방법과 결과 해석이 있다. 기존 `run-rv64`는 시험 보드용이다. 전체 검사에 `-QemuPath`로 `qemu-system-riscv64.exe`의 위치를 지정하면 가상 기기를 부팅한다. 생략하면 실행 파일 구조와 기존 보드 대조까지 검사한다.
 
+### 1-6. 여러 독립 계산을 번갈아 실행하기
+
+~~~powershell
+.\build\first\omnis.exe build .\examples\systems\작업전환.omni .\build\tasks.elf --rv64-virt --task 파형검산 --task 이동검산 --trace-switches --stats
+~~~
+
+[작업 전환 안내](docs/implementation/VIRT-TASKS.md)에 가상 기기 실행 명령, 계산값과 전환 횟수, 메모리 보호 시험의 범위가 있다. 각 작업은 입력 없는 함수에서 시작한다. 직렬 입력은 1-5의 단일 실행 경로를 사용한다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

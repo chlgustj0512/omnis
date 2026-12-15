@@ -8,7 +8,7 @@ static int virt_block_size(const char *value) {
     return n;
 }
 
-static void virt_ranges(const RvTrace *trace) {
+static void virt_ranges(const RvTrace *trace,unsigned extent) {
     fputs(",\"ranges\":[",stdout);
     for(int j=0;j<trace->length;j++) {
         const RvRange *r=trace->rows+j;
@@ -26,17 +26,48 @@ static void virt_ranges(const RvTrace *trace) {
         }
         putchar('}');
     }
+    if(extent>(unsigned)trace->bytes)
+        printf(",{\"start\":%u,\"end\":%u,\"kind\":\"padding\"}",VIRT_BASE+trace->bytes,VIRT_BASE+extent);
     putchar(']');
 }
-static int virt_build(const char *output,const char *name,int block,int stats,int sites,int generated) {
+static void vt_manifest(VirtTasks *v,const RvEmit *e) {
+    printf(",\"sliceUs\":%d,\"traceSwitches\":%s,\"userBase\":%u,\"userEnd\":%u,"
+           "\"contextBase\":%u,\"contextBytes\":%u,\"tasks\":[",
+           v->slice_us,v->trace?"true":"false",VIRT_BASE+v->complete,VIRT_BASE+vt_end(e->pc),
+           VT_CONTEXT,(unsigned)v->count*VT_STRIDE);
+    for(int k=0;k<v->count;k++) {
+        int fn=v->roots[k];
+        Node *n=core_functions[fn].source;
+        printf("%s{\"slot\":%d,\"entry\":%u,\"stackBase\":%u,\"stackBytes\":%u,\"name\":",
+               k?",":"",k+1,VIRT_BASE+e->functions[fn].start,vt_stack(k),RV_RAM_SIZE);
+        print_core_string(v->names[k]);
+        printf(",\"unit\":%d,",n->unit);
+        print_origin(n,n->line);
+        putchar('}');
+    }
+    putchar(']');
+}
+static int virt_build(const char *output,const char *name,int block,int stats,int sites,int generated,VirtTasks *v) {
     if(!rv_elf_name(output)) om_fail("E_RV_FILE","독립 실행에는 .elf 파일을 지정하세요.");
-    int entry=block?find_callable(name):find_entry(name);
     VirtBoot boot={.block=block};
+    int entry;
+    if(v->count) {
+        if(name||block) om_fail("E_ARGUMENT","--task와 단일 시작 함수 또는 --uart-block을 함께 지정할 수 없습니다.");
+        if(!v->slice_us) v->slice_us=1000;
+        for(int k=0;k<v->count;k++) v->roots[k]=find_entry(v->names[k]);
+        boot.tasks=v;
+        entry=v->roots[0];
+    } else {
+        if(v->trace||v->slice_us) om_fail("E_ARGUMENT","--slice-us와 --trace-switches는 --task와 함께 지정하세요.");
+        entry=block?find_callable(name):find_entry(name);
+    }
     RvEmit e=rv_emit_target(entry,RV_ELF,0,&boot);
     /* The existing ELF generator and independent reader have checked every
        byte at the original base. Change only entry, p_vaddr and p_paddr. */
-    core_require(e.file_size==RV_ELF+(unsigned)e.pc && e.code==e.file+RV_ELF &&
-                 !e.data_size && rv_header_valid(e.file,e.pc));
+    unsigned extent=boot.tasks?vt_end(e.pc):(unsigned)e.pc;
+    core_require(e.file_size==RV_ELF+extent && e.code==e.file+RV_ELF &&
+                 !e.data_size && rv_header_valid(e.file,extent));
+    if(extent>(unsigned)e.pc) memset(e.code+e.pc,0,extent-e.pc);
     rv_put(e.file+24,VIRT_BASE,8);
     rv_put(e.file+80,VIRT_BASE,8);
     rv_put(e.file+88,VIRT_BASE,8);
@@ -44,12 +75,13 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
     if(stats) trace=rv_trace_plan(&e);
     const char *hash=revision_hash((const char *)e.file,e.file_size);
     publish_bytes(output,(const char *)e.file,e.file_size,0,0);
-    printf("{\"target\":\"rv64-virt\",\"profile\":\"omnis-virt/1\",\"bytes\":%u,\"sha256\":\"%s\","
+    printf("{\"target\":\"rv64-virt\",\"profile\":\"%s\",\"bytes\":%u,\"sha256\":\"%s\","
            "\"sites\":%d,\"generated\":%d,\"reused\":%d,\"base\":%u,\"stackBase\":%u,"
            "\"stackBytes\":%u,\"uartBlock\":%d,\"inputs\":%d,\"faultHandler\":%u",
-           e.file_size,hash,sites,generated,sites-generated,VIRT_BASE,VIRT_STACK,RV_RAM_SIZE,
+           v->count?"omnis-virt-tasks/1":"omnis-virt/1",e.file_size,hash,sites,generated,sites-generated,VIRT_BASE,VIRT_STACK,RV_RAM_SIZE,
            block,core_functions[entry].params,VIRT_BASE+boot.fault);
-    if(stats) virt_ranges(&trace);
+    if(v->count) vt_manifest(v,&e);
+    if(stats) virt_ranges(&trace,extent);
     puts("}");
     return 0;
 }

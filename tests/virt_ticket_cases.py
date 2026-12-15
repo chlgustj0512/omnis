@@ -164,7 +164,7 @@ def rejected():
     # Invalid ticket, an unsupported request, and a shape which would
     # require passing discriminants in a child's argument registers.
     bad_handle = entry(WAIT, ["return task.wait(1)"])
-    scope = work().replace("task.start(", "task.scope(")
+    scope = entry("integer", ["return task.scope(2)"])
     compound = WORK + fn(2, "child", [("ticket", "result<task<integer,text>,task.start_error>")],
                          "result<boolean,text>", [
         match("ticket", ["return ok(false)"], ["return ok(true)"])]) + fn(
@@ -176,7 +176,7 @@ def rejected():
     array = fn(1, "items", [], "result<list<integer>,text>", ["return ok([1,2])"]) + entry(
         COMBINED.replace("integer", "list<integer>"), [
             "const h value:propagate(task.start(items()))", "return ok(task.wait(h))"])
-    return [(bad_handle, "E_TASK_TYPE"), (scope, "E_VIRT_CHANNEL"),
+    return [(bad_handle, "E_TASK_TYPE"), (scope, "E_TASK_TYPE"),
             (compound, "E_VIRT_CHANNEL"), (array, "E_VIRT_CHANNEL")]
 
 

@@ -58,6 +58,10 @@ static void vw_cancel(RvEmit *e) {
     RV_OVER(RV_SAME,T0,VC_ID,rv_j(e,0,v->fatal));
     vc_ld(e,T0,VC_CHILD,VW_CANCEL);
     RV_OVER(RV_SAME,T0,0,vc_constant(e,0,0));
+    if(v->io->scopes) {
+        vs_request(e);
+        return;
+    }
     rv_addi(e,T0,0,1);
     vc_sd(e,T0,VC_CHILD,VW_CANCEL);
     vc_sd(e,0,VC_CHILD,VW_PENDING);
@@ -85,6 +89,7 @@ static void vw_monitor(RvEmit *e) {
     virt_label(e,&v->io->wait);
     vc_ld(e,T0,VC_CELL,VW_READY);
     RV_OVER(RV_SAME,T0,0,
+        if(v->io->scopes) vs_observe(e);
         vc_ld(e,T0,VC_CELL,VW_VALUE);
         rv_sd(e,T0,A0);
         vc_ld(e,T0,VC_CELL,VW_FLAG);
@@ -96,6 +101,34 @@ static void vw_monitor(RvEmit *e) {
     rv_sd(e,T0,VT_DONE);
     vc_count(e,VW_SLEEPS);
     rv_j(e,0,v->select_next);
+}
+
+static void vw_values(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    rv_ld(e,T0,A0);
+    rv_addi(e,T1,0,0);
+    rv_addi(e,T2,0,VT_FAIL);
+    RV_OVER(RV_DIFFERENT,16,T2,
+        /* Insert an execution_failed bit between err and its payload. */
+        rv_ld(e,T1,VT_FLAG);
+        rv_i(e,19,T1,1,T1,1);
+        rv_addi(e,T1,T1,-1));
+    rv_addi(e,T2,0,VT_ERROR);
+    RV_OVER(RV_DIFFERENT,16,T2,
+        rv_addi(e,T0,0,STOP_RESOURCE);
+        rv_addi(e,T1,0,3)); /* err(stopped(resource)) */
+    if(v->io->scopes) {
+        rv_addi(e,T2,0,VS_CHILD_FAILED);
+        RV_OVER(RV_DIFFERENT,16,T2,
+            rv_addi(e,T0,0,STOP_CHILD);
+            rv_addi(e,T1,0,3));
+    }
+    if(v->io->cancels||v->io->scopes) {
+        rv_addi(e,T2,0,VW_CANCELLED);
+        RV_OVER(RV_DIFFERENT,16,T2,
+            rv_addi(e,T0,0,STOP_CANCELLED);
+            rv_addi(e,T1,0,3));
+    }
 }
 
 /* x16 carries VT_OK, VT_FAIL, cancellation or a checked resource stop. Faults have
@@ -111,27 +144,19 @@ static void vw_complete(RvEmit *e) {
     RV_OVER(RV_SAME,T0,VC_ID,rv_j(e,0,v->fatal));
     vc_ld(e,T0,VC_CELL,VW_READY);
     RV_OVER(RV_SAME,T0,0,rv_j(e,0,v->fatal));
-    rv_ld(e,T0,A0);
-    rv_addi(e,T1,0,0);
-    rv_addi(e,T2,0,VT_FAIL);
-    RV_OVER(RV_DIFFERENT,16,T2,
-        /* Insert an execution_failed bit between err and its payload. */
-        rv_ld(e,T1,VT_FLAG);
-        rv_i(e,19,T1,1,T1,1);
-        rv_addi(e,T1,T1,-1));
-    rv_addi(e,T2,0,VT_ERROR);
-    RV_OVER(RV_DIFFERENT,16,T2,
-        rv_addi(e,T0,0,STOP_RESOURCE);
-        rv_addi(e,T1,0,3)); /* err(stopped(resource)) */
-    if(v->io->cancels) {
-        rv_addi(e,T2,0,VW_CANCELLED);
-        RV_OVER(RV_DIFFERENT,16,T2,
-            rv_addi(e,T0,0,STOP_CANCELLED);
-            rv_addi(e,T1,0,3));
-        vc_sd(e,0,VC_CELL,VW_PRODUCER);
-    }
+    vw_values(e);
+    if(v->io->issues) {
+        rv_ld(e,T2,VS_HEAD);
+        vc_sd(e,T2,VC_CELL,VW_PRODUCER); /* immutable report after ready */
+    } else if(v->io->cancels||v->io->scopes) vc_sd(e,0,VC_CELL,VW_PRODUCER);
     vc_sd(e,T0,VC_CELL,VW_VALUE);
     vc_sd(e,T1,VC_CELL,VW_FLAG);
+    if(v->io->scopes) {
+        vc_sd(e,0,VC_CELL,VS_UNREAD);
+        rv_ld(e,T0,VS_OWNER);
+        RV_OVER(RV_SAME,T0,0,
+            RV_OVER(RV_SAME,T1,0,vc_ld(e,T0,T0,VC_SERIAL); vc_sd(e,T0,VC_CELL,VS_UNREAD)));
+    }
     rv_addi(e,T0,0,1);
     vc_sd(e,T0,VC_CELL,VW_READY);
     rv_ld(e,VC_CHILD,VT_NEXT);

@@ -96,6 +96,10 @@ $file = '.\build\first\구간.obc'
 
 [첫값만받기.omni](examples/systems/첫값만받기.omni)는 37을 받은 뒤 99를 보내려는 작업을 취소한다. [취소 안내](docs/implementation/VIRT-CANCEL.md)에서 일반 실행기와 가상 기기를 비교할 수 있다. 전환 간격 20가지를 쓰는 추가 검사에는 `--cancel-slices`를 지정한다.
 
+### 1-10. 하위 작업을 마치고 자원 반납하기
+
+[구역 종료와 문제 목록](docs/implementation/VIRT-SCOPES.md)에서는 [화면 닫기](examples/tasks/화면닫기.omni)와 [정리 순서](examples/tasks/정리순서.omni)를 사용한다. 구역 본문이 끝난 시점과 정리까지 마치고 결과를 공개한 시점을 따로 확인할 수 있다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

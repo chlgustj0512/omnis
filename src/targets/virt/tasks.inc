@@ -57,7 +57,7 @@ static void vt_code_bound(RvEmit *e,int csr,int offset) {
 static void vt_seed(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     rv_li(e,SP,VT_CONTEXT);
-    rv_li(e,T1,v->io?(v->io->tickets?VW_END:VC_END):vt_context(v->count));
+    rv_li(e,T1,v->io?(v->io->issues?VI_END:v->io->tickets?VW_END:VC_END):vt_context(v->count));
     int clear=e->pc;
     rv_sd(e,0,0);
     rv_addi(e,SP,SP,8);
@@ -87,6 +87,10 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
         if(v->io) {
             rv_sd(e,SP,VC_ROOT);
+            if(vs_leaf(f->result)) {
+                rv_addi(e,T0,0,vs_leaf(f->result));
+                rv_sd(e,T0,VS_LEAF);
+            }
             if(vc_shape(f->result)==VC_NESTED) {
                 rv_li(e,T0,vc_layers(f->result));
                 rv_sd(e,T0,VW_LAYERS);
@@ -108,7 +112,11 @@ static void vt_seed(RvEmit *e) {
 static void vt_dispatch(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->dispatch);
-    if(v->io && v->io->cancels) {
+    if(v->io && v->io->scopes) {
+        rv_ld(e,T0,VS_EXIT);
+        RV_OVER(RV_SAME,T0,0,rv_j(e,0,v->io->drain));
+    }
+    if(v->io && (v->io->cancels||v->io->scopes)) {
         rv_ld(e,T0,VW_CANCEL);
         RV_OVER(RV_SAME,T0,0,
             rv_addi(e,T0,0,VW_CANCELLED);
@@ -202,6 +210,13 @@ static void vt_trap(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,VT_FLAG,0,vt_done(e,VT_OK));
     rv_addi(e,T1,0,1);
     RV_OVER(RV_DIFFERENT,VT_FLAG,T1,vt_done(e,VT_FAIL));
+    if(v->io && v->io->issues) {
+        rv_ld(e,T0,VT_CHECKED);
+        rv_addi(e,T1,0,VC_REPORT);
+        RV_OVER(RV_DIFFERENT,T0,T1,
+            rv_addi(e,T1,0,2);
+            RV_OVER(RV_DIFFERENT,VT_FLAG,T1,vt_done(e,VT_OK)));
+    }
     if(v->io && (v->io->extended||v->io->tickets)) vw_terminal(e);
     rv_addi(e,A1,0,RV_BAD);
     rv_sd(e,A1,VT_REASON); rv_sd(e,T2,VT_AT);
@@ -262,7 +277,8 @@ static void vt_report(RvEmit *e) {
     rv_addi(e,T1,0,VT_OK);
     RV_OVER(RV_DIFFERENT,T0,T1,
         virt_string(e," OK "); vt_field(e,VT_TYPE,2);
-        virt_string(e," "); vt_field(e,A0,16));
+        if(v->io && v->io->issues) vi_report_value(e);
+        else { virt_string(e," "); vt_field(e,A0,16); } );
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,T0,T1,
@@ -304,6 +320,7 @@ static void vt_kernel(RvEmit *e) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
+            if(vs_leaf(f->result)) v->io->causes=1;
         } else virt_contract(e,f);
         if(types[f->result].family==F_ARRAY)
             om_fail("E_RV_TYPE","독립 작업의 반환값으로 배열의 한 칸을 선택하세요.");

@@ -25,33 +25,58 @@ typedef struct VirtIO {
     VcSite *first,*last,*cursor;
     VcText *text;
     int tickets,reserve,wait,extended,cancels,cancel;
+    int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
 } VirtIO;
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
 static int vc_active(const RvEmit *e) { return e->boot&&e->boot->tasks&&e->boot->tasks->io; }
+static int vc_spawn_op(CoreOp op) { return op==IR_START||op==IR_SCOPE||op==IR_CLEANUP; }
+static int vi_list(Type t) { return types[t].family==F_LIST&&types[types[t].first].family==F_ISSUE; }
+static int vi_report(Type t) {
+    return types[t].family==F_RESULT&&types[types[t].second].family==F_START_ERROR&&
+           types[types[t].first].family==F_OPTION&&vi_list(types[types[t].first].first);
+}
+static const char *vi_inspect(CoreInst *i) {
+    switch(i->op) {
+        case IR_ISSUES: return types[i->a].family==F_TASK?"issues":"children";
+        case IR_REASON: return "reason";
+        case IR_IS_CLEANUP: return "is_cleanup";
+        case IR_ISSUE_ID: return "issue_id";
+        case IR_UNARY: if(i->b==EX_LENGTH && vi_list(i->a)) return "length"; break;
+        case IR_BINARY: if(i->c==EX_AT && vi_list(i->a)) return "at"; break;
+        default: break;
+    }
+    return NULL;
+}
 static void vc_prepare(VirtTasks *v) {
-    int active=0,receipts=0,cancels=0;
+    int active=0,receipts=0,cancels=0,scopes=0,issues=0;
     for(int k=0;k<function_count;k++) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
+        if(vi_report(f->result)) issues=1;
         for(int j=0;j<f->count;j++) {
             CoreInst *i=f->code+j;
+            if(vi_inspect(i)) issues=1;
             if(i->op==IR_CHANNEL||i->op==IR_START) active=1;
             if(i->op==IR_WAIT||i->op==IR_CANCEL) receipts=1;
             if(i->op==IR_CANCEL) cancels=1;
-            if(i->op==IR_START) {
+            if(i->op==IR_SCOPE||i->op==IR_CLEANUP) scopes=receipts=1;
+            if(vc_spawn_op(i->op)) {
                 CoreFunction *child=core_functions+i->a;
                 for(int n=0;n<child->params;n++)
                     if(types[child->locals[n]].family==F_TASK) receipts=1;
             }
         }
     }
+    if(issues) scopes=receipts=1;
     if(active||receipts) {
         v->io=om_alloc(sizeof(VirtIO));
         v->io->budget=16000000;
         v->io->tickets=receipts;
         v->io->cancels=cancels;
+        v->io->scopes=scopes;
+        v->io->issues=issues;
     }
 }
 
@@ -68,7 +93,7 @@ static int vc_failure_type(Type t) {
         if(n>=31) om_fail("E_RV_DEPTH","가상 기기의 작업 사유는 31단계까지 전달할 수 있습니다.");
         t=types[t].first;
     }
-    return vc_error(t);
+    return vc_error(t)||types[t].family==F_START_ERROR||t==TY_INTEGER;
 }
 static int vc_wait_result(Type t) {
     return types[t].family==F_RESULT && vc_scalar(types[t].first) &&
@@ -77,6 +102,12 @@ static int vc_wait_result(Type t) {
 static void vc_type(Type t) {
     Family kind=types[t].family;
     if(vc_scalar(t)||vc_error(t)||kind==F_START_ERROR||kind==F_STOP_REASON) return;
+    if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
+    if(kind==F_OPTION) {
+        Type inner=types[t].first;
+        if(vi_list(inner)||types[inner].family==F_ISSUE||
+           (types[inner].family==F_TASK_REASON&&vc_failure_type(inner))) return;
+    }
     if(channel_end(kind) && vc_wire(types[t].first)) return;
     if(kind==F_TASK && vc_scalar(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
@@ -102,7 +133,7 @@ static void vc_contract(CoreFunction *f) {
 }
 /* Preserve every outer result bit on the way back to a root. A child
    returns a scalar or an error, possibly relayed through other waits. */
-enum { VC_PLAIN, VC_CHECKED, VC_START_RESULT, VC_WAIT_RESULT, VC_NESTED };
+enum { VC_PLAIN, VC_CHECKED, VC_START_RESULT, VC_WAIT_RESULT, VC_NESTED, VC_REPORT };
 /* Low pair first. Each successful result unwraps a symbol-error (1) or
    start-error (2) layer. A task reason has its own encoding after them.
    The monitor only needs this description for nested root returns. */
@@ -119,6 +150,7 @@ static unsigned vc_layers(Type t) {
     return mask;
 }
 static int vc_shape(Type t) {
+    if(vi_report(t)) return VC_REPORT;
     if(vc_scalar(t)) return VC_PLAIN;
     if(vc_wait_result(t)) return VC_WAIT_RESULT;
     if(types[t].family==F_RESULT) {
@@ -127,7 +159,7 @@ static int vc_shape(Type t) {
             (void)vc_layers(t);
             return VC_NESTED;
         }
-        if(vc_scalar(first) && vc_error(second)) return VC_CHECKED;
+        if(vc_scalar(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
         if(vc_scalar(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
     }
     vc_reject();
@@ -151,6 +183,7 @@ static unsigned vc_levels(Type t) {
 }
 static int vc_tag(Type t) {
     int shape=vc_shape(t);
+    if(shape==VC_REPORT) return 15;
     if(shape==VC_PLAIN) return rv_type(t);
     Type inner=types[t].first;
     while(types[inner].family==F_RESULT) inner=types[inner].first;
@@ -160,6 +193,17 @@ static int vc_tag(Type t) {
     return rv_unsigned(inner)?RV_URESULT:RV_RESULT;
 }
 
+/* At the root a task may forward a start failure or an integer error
+   through one or more task_reason layers. Neither is a text symbol. */
+enum { VS_SYMBOL,VS_START_ERROR,VS_NUMBER };
+static int vs_leaf(Type t) {
+    if(types[t].family!=F_RESULT) return VS_SYMBOL;
+    while(types[types[t].first].family==F_RESULT) t=types[t].first;
+    t=types[t].second;
+    if(types[t].family==F_START_ERROR) return VS_SYMBOL;
+    while(types[t].family==F_TASK_REASON) t=types[t].first;
+    return types[t].family==F_START_ERROR?VS_START_ERROR:t==TY_INTEGER?VS_NUMBER:VS_SYMBOL;
+}
 /* Errors use word-sized symbols. The manifest retains every literal exactly,
    including embedded newlines. Never splice user strings into serial records. */
 static int vc_symbol(VirtIO *io,const char *s,int create) {
@@ -180,9 +224,10 @@ static int vc_reference(Type t) {
     return channel_end(types[t].family)||types[t].family==F_TASK;
 }
 static int vc_arguments(CoreInst *i) {
+    if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
     if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
     if(i->op==IR_CALL) return i->b;
-    if(i->op==IR_START) return i->b+i->c;
+    if(vc_spawn_op(i->op)) return i->b+i->c;
     return i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
 }
 static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
@@ -207,13 +252,14 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
     r->op=i; r->frame=l->frame; r->count=count;
     memcpy(r->slots,slots,(size_t)count);
     r->before=r->after=regs;
-    if(i->op==IR_START) {
+    if(vc_spawn_op(i->op)) {
         CoreFunction *child=core_functions+i->a;
-        if(io->tickets) r->after|=UINT32_C(1)<<A0;
+        if(io->tickets && i->op!=IR_CLEANUP) r->after|=UINT32_C(1)<<A0;
         for(int j=0;j<i->b;j++) if(vc_reference(child->locals[j]))
             r->before|=UINT32_C(1)<<(A0+j);
     } else if(!call) {
-        if(vc_arguments(i)) r->before|=UINT32_C(1)<<A0;
+        if(vc_arguments(i)&&(!vi_inspect(i)||(i->op==IR_ISSUES&&types[i->a].family==F_TASK)))
+            r->before|=UINT32_C(1)<<A0;
         if(vc_reference(i->type)) r->after|=UINT32_C(1)<<A0;
     }
     if(io->tail) io->tail->next=r; else io->roots=r;
@@ -246,24 +292,24 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
-        if(i->op==IR_SCOPE||i->op==IR_CLEANUP)
-            om_fail("E_VIRT_CHANNEL","이 기기에서 작업 구역과 정리 등록은 아직 지원하지 않습니다.");
         if(i->type) vc_type(i->type);
+        if((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) ||
+           (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(i->op==IR_CONST&&i->type==TY_TEXT) (void)vc_symbol(io,i->literal->text,1);
-        if(i->op==IR_START) {
+        if(vc_spawn_op(i->op)) {
             CoreFunction *child=core_functions+i->a;
             core_require(child->source && child->params==i->b);
             int shape=vc_shape(child->result);
-            if(shape!=VC_CHECKED && shape!=VC_WAIT_RESULT) vc_reject();
+            if(shape!=VC_CHECKED && shape!=VC_WAIT_RESULT && shape!=VC_START_RESULT) vc_reject();
             for(int n=0;n<i->b;n++) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
                 if(!vc_scalar(t)&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 연결 끝점, 작업표입니다.");
             }
-        } else if(i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
+        } else if(!vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
                   (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
         vc_roots(io,f,l,j,entries[j],copy.needed_slots?copy.needed_slots+(size_t)j*words:NULL);
         if(i->op==IR_CALL) continue;
@@ -319,17 +365,17 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         return 1;
     }
     int base;
-    if(i->op==IR_START) {
+    if(vc_spawn_op(i->op)) {
         base=h-vc_arguments(i);
         for(int j=0;j<i->b;j++) rv_get(e,A0+i->arg_slots[j],base+j);
         if(i->c) rv_get(e,VC_OFFER,h-1);
     } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
         base=h-1;
         rv_get(e,A0,base);
-    } else if(i->op==IR_CHANNEL) {
+    } else if(i->op==IR_CHANNEL||vi_inspect(i)) {
         /* Receiver and sender carry the same index. Access rights live in
            the monitor. Error codes already use their text symbol numbers. */
-        if(i->c==CH_SENDER||i->c==CH_CODE) return 1;
+        if(i->op==IR_CHANNEL && (i->c==CH_SENDER||i->c==CH_CODE)) return 1;
         int argc=vc_arguments(i);
         base=h-argc;
         for(int j=0;j<argc;j++) rv_get(e,A0+j,base+j);

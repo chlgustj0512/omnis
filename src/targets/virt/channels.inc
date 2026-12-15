@@ -4,10 +4,12 @@
 #define VC_GLOBAL (VT_CONTEXT+VT_MAX_TASKS*VT_STRIDE)
 enum { VC_CAP=64, VC_STRIDE=128, VC_SLEEP=5, VW_CANCELLED=6 };
 enum { VC_RX=VT_END, VC_TX, VC_ROOT, VC_RETRY, VC_SERIAL, VW_GRANT, VW_OUTPUT, VW_PENDING,
-       VW_LEVELS, VW_LAYERS, VW_CANCEL, VC_TASK_END };
+       VW_LEVELS, VW_LAYERS, VW_CANCEL,
+       VS_OWNER, VS_KIND, VS_COUNT, VS_ERRORS, VS_EXIT, VS_DEFER, VS_LINK,
+       VS_HEAD, VS_TAIL, VS_TYPE, VS_LEAF, VC_TASK_END };
 enum { VC_USED, VC_TASKS, VC_ACCEPT, VC_HANDOFF, VC_READ, VC_PARKS, VC_STATS_END,
        VC_SLOTS=VC_STATS_END, VC_FREE, VW_FREE, VW_READS, VW_SLEEPS,
-       VW_REQUESTS, VW_ACCEPTED, VW_STOPPED, VC_GLOBAL_END };
+       VW_REQUESTS, VW_ACCEPTED, VW_STOPPED, VS_RESERVED, VS_USED, VC_GLOBAL_END };
 enum {
     VC_ELEMENT, VC_DIRECT, VC_SENDER, VC_RECEIVER, VC_SEND_WAIT, VC_RECV_WAIT,
     VC_PERMIT, VC_FULL, VC_ITEM, VC_CLOSED, VC_TOKEN, VC_FAMILY, VC_CELL_END
@@ -108,8 +110,8 @@ static void vc_close_owned(RvEmit *e) {
 
 #define VW_BASE VC_END
 #define VW_END (VW_BASE+VC_CAP*64)
-enum { VW_TOKEN, VW_ROOT, VW_TYPE, VW_READY, VW_VALUE, VW_FLAG, VW_FIELDS, VW_PRODUCER=VW_FIELDS };
-_Static_assert(VW_END<VIRT_STACK && VW_PRODUCER<8,"ticket storage");
+enum { VW_TOKEN, VW_ROOT, VW_TYPE, VW_READY, VW_VALUE, VW_FLAG, VW_FIELDS, VW_PRODUCER=VW_FIELDS, VS_UNREAD };
+_Static_assert(VW_END<VIRT_STACK && VS_UNREAD<8,"ticket storage");
 static void vw_index(RvEmit *e) {
     rv_i(e,19,VC_CELL,7,VC_ID,VC_CAP-1);
     rv_i(e,19,VC_CELL,1,VC_CELL,6);
@@ -118,7 +120,11 @@ static void vw_index(RvEmit *e) {
     rv_addi(e,VC_MASK,0,1);
     rv_r(e,1,0,VC_MASK,VC_MASK,VC_ID);
 }
+enum { VS_DRAIN=7, VS_QUEUED=8, VS_CHILD_FAILED=9 };
+enum { VS_TASK, VS_SCOPE, VS_CLEANUP };
 #include "targets/virt/reuse.inc"
+#include "targets/virt/issues.inc"
+#include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
 
 static void vc_open(RvEmit *e) {
@@ -191,8 +197,9 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         rv_i(e,19,T0,5,T0,32);
         RV_OVER(RV_SAME,T0,0,vc_failure(e,1));
     }
+    if(v->io->scopes) vs_check(e,i);
     if(v->io->tickets) {
-        rv_j(e,RA,v->io->reserve);
+        if(i->op!=IR_CLEANUP) rv_j(e,RA,v->io->reserve);
         rv_addi(e,13,0,0);
     }
     rv_addi(e,14,0,0);
@@ -242,7 +249,9 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     rv_ld(e,T0,VC_ROOT); vc_sd(e,T0,VC_CHILD,VC_ROOT);
     vc_count(e,VC_TASKS);
     vc_sd(e,T0,VC_CHILD,VC_SERIAL);
-    if(v->io->tickets) vw_issue(e,types[i->type].first);
+    if(v->io->scopes) vs_attach(e,i,child->result);
+    if(i->op==IR_CLEANUP) vc_constant(e,1,0);
+    else if(v->io->tickets) vw_issue(e,types[i->type].first);
     else vc_result(e,T0,0);
 }
 
@@ -266,11 +275,12 @@ static void vc_serve(RvEmit *e) {
         vt_address(e,T1,s->address);
         RvLocal other=rv_when(e,RV_DIFFERENT,T1,T2);
         CoreInst *i=s->op;
-        if(i->op==IR_START) vc_spawn(e,i);
+        if(vc_spawn_op(i->op)) vc_spawn(e,i);
         else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
             vw_right(e,A0,i->a);
             rv_j(e,0,i->op==IR_WAIT?io->wait:io->cancel);
         }
+        else if(vi_inspect(i)) vi_query(e,i);
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
             rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);
@@ -342,7 +352,7 @@ static void vc_finish(RvEmit *e) {
     rv_ld(e,VC_CHILD,VC_ROOT);
     RvLocal root=rv_when(e,RV_SAME,VC_CHILD,SP);
     RvLocal cancelled={0};
-    if(v->io->cancels) {
+    if(v->io->cancels||v->io->scopes) {
         rv_addi(e,T0,0,VW_CANCELLED);
         cancelled=rv_when(e,RV_SAME,16,T0);
     }
@@ -360,7 +370,8 @@ static void vc_finish(RvEmit *e) {
     rv_here(e,&limit);
     rv_here(e,&normal);
     rv_here(e,&root);
-    if(v->io->cancels) rv_here(e,&cancelled);
+    if(v->io->cancels||v->io->scopes) rv_here(e,&cancelled);
+    if(v->io->scopes) vs_finish(e);
     if(v->io->tickets) vw_complete(e);
     if(v->io->cancels) {
         /* The request already closed all owned ends. Publish on the
@@ -446,7 +457,7 @@ static void vc_symbol_reason(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,T0,0,virt_string(e,"TEXT "); virt_hex(e,VC_ID,16));
 }
 static void vc_reason(RvEmit *e) {
-    if(!e->boot->tasks->io->extended) { vc_symbol_reason(e); return; }
+    if(!e->boot->tasks->io->extended && !e->boot->tasks->io->causes) { vc_symbol_reason(e); return; }
     rv_ld(e,VC_MATCH,VT_CHECKED);
     rv_ld(e,VC_OWNER,VT_FLAG);
     rv_addi(e,T1,0,VC_CHECKED);
@@ -455,6 +466,10 @@ static void vc_reason(RvEmit *e) {
     RvLocal wait=rv_when(e,RV_SAME,VC_MATCH,T1);
     rv_addi(e,T1,0,VC_START_RESULT);
     RvLocal start=rv_when(e,RV_SAME,VC_MATCH,T1);
+    if(e->boot->tasks->io->issues) {
+        rv_addi(e,T1,0,VC_REPORT);
+        RV_OVER(RV_DIFFERENT,VC_MATCH,T1,rv_j(e,0,e->boot->tasks->io->start_error));
+    }
     rv_ld(e,VC_MATCH,VW_LAYERS);
     int layer=e->pc;
     rv_addi(e,T1,0,1);
@@ -462,9 +477,15 @@ static void vc_reason(RvEmit *e) {
     rv_i(e,19,T0,7,VC_MATCH,3);
     RvLocal symbol=rv_when(e,RV_SAME,T0,T1);
     rv_here(e,&start);
+    if(e->boot->tasks->io->causes||e->boot->tasks->io->issues) virt_label(e,&e->boot->tasks->io->start_error);
     rv_ld(e,VC_ID,A0);
     RV_OVER(RV_DIFFERENT,VC_ID,0,virt_string(e," START no_space"));
-    RV_OVER(RV_SAME,VC_ID,0,virt_string(e," START bad_budget"));
+    if(e->boot->tasks->io->scopes) {
+        rv_addi(e,T1,0,1);
+        RV_OVER(RV_DIFFERENT,VC_ID,T1,virt_string(e," START bad_budget"));
+        rv_addi(e,T1,0,2);
+        RV_OVER(RV_DIFFERENT,VC_ID,T1,virt_string(e," START no_scope"));
+    } else RV_OVER(RV_SAME,VC_ID,0,virt_string(e," START bad_budget"));
     RvLocal start_done=rv_when(e,RV_SAME,0,0);
 
     rv_here(e,&nested);
@@ -476,7 +497,14 @@ static void vc_reason(RvEmit *e) {
     int level=e->pc;
     rv_addi(e,T1,0,3);
     RvLocal failed=rv_when(e,RV_DIFFERENT,VC_OWNER,T1);
-    if(e->boot->tasks->io->cancels) {
+    if(e->boot->tasks->io->scopes) {
+        rv_ld(e,VC_ID,A0);
+        rv_addi(e,T1,0,STOP_CANCELLED);
+        RV_OVER(RV_DIFFERENT,VC_ID,T1,virt_string(e," STOP cancelled"));
+        rv_addi(e,T1,0,STOP_CHILD);
+        RV_OVER(RV_DIFFERENT,VC_ID,T1,virt_string(e," STOP child_failed"));
+        RV_OVER(RV_DIFFERENT,VC_ID,0,virt_string(e," STOP resource"));
+    } else if(e->boot->tasks->io->cancels) {
         rv_ld(e,VC_ID,A0);
         rv_addi(e,T1,0,STOP_CANCELLED);
         RvLocal resource=rv_when(e,RV_DIFFERENT,VC_ID,T1);
@@ -495,8 +523,21 @@ static void vc_reason(RvEmit *e) {
     rv_addi(e,T1,0,1);
     RV_OVER(RV_SAME,VC_MASK,T1,rv_j(e,0,level));
     rv_here(e,&plain);
+    RvLocal number={0};
+    if(e->boot->tasks->io->causes) {
+        rv_ld(e,T0,VS_LEAF);
+        RV_OVER(RV_DIFFERENT,T0,0,rv_j(e,0,e->boot->tasks->io->symbol));
+        rv_addi(e,T1,0,VS_START_ERROR);
+        RV_OVER(RV_DIFFERENT,T0,T1,rv_j(e,0,e->boot->tasks->io->start_error));
+        virt_string(e," VALUE ");
+        rv_ld(e,VC_ID,A0);
+        virt_hex(e,VC_ID,16);
+        number=rv_when(e,RV_SAME,0,0);
+        virt_label(e,&e->boot->tasks->io->symbol);
+    }
     rv_here(e,&symbol);
     vc_symbol_reason(e);
+    if(e->boot->tasks->io->causes) rv_here(e,&number);
     rv_here(e,&stop_done);
     rv_here(e,&start_done);
 }
@@ -529,6 +570,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     vc_slot(e);
+    if(e->boot->tasks->io->scopes) vs_monitor(e);
     if(e->boot->tasks->io->tickets) vw_monitor(e);
     vc_serve(e);
     vc_finish(e);

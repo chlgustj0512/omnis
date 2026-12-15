@@ -40,7 +40,7 @@ static void vc_slot(RvEmit *e) {
     rv_li(e,VC_CHILD,vt_context(v->count));
     int scan=e->pc;
     vc_ld(e,T0,VC_CHILD,VT_DONE);
-    if(v->io->cancels) {
+    if(v->io->cancels||v->io->scopes) {
         rv_addi(e,T1,0,VW_CANCELLED);
         RV_OVER(RV_DIFFERENT,T0,T1,rv_addi(e,T0,0,VT_OK));
     }
@@ -102,6 +102,14 @@ static void vc_reclaim(RvEmit *e,int ticket) {
     rv_li(e,VC_SIZE,RV_RAM_SIZE);
     int task=e->pc;
     vc_ld(e,T0,VC_FRAME,VT_DONE);
+    if(e->boot->tasks->io->scopes) {
+        /* A deferred call still owns its arguments. A draining body
+           cannot run again but its completion cell is not yet published. */
+        rv_addi(e,T1,0,VS_QUEUED);
+        RV_OVER(RV_DIFFERENT,T0,T1,rv_addi(e,T0,0,0));
+        rv_addi(e,T1,0,VS_DRAIN);
+        RV_OVER(RV_DIFFERENT,T0,T1,rv_addi(e,T0,0,0));
+    }
     rv_addi(e,T1,0,VC_SLEEP);
     RvLocal running=rv_when(e,RV_SAME,T0,0);
     RvLocal done=rv_when(e,RV_DIFFERENT,T0,T1);
@@ -117,7 +125,10 @@ static void vc_reclaim(RvEmit *e,int ticket) {
         vc_ld(e,VC_ID,VC_FRAME,VW_OUTPUT);
         vc_mark_value(e,1);
     }
-    vc_mark_task(e,ticket);
+    if(e->boot->tasks->io->scopes) {
+        vc_ld(e,T0,VC_FRAME,VS_EXIT);
+        RV_OVER(RV_DIFFERENT,T0,0,vc_mark_task(e,ticket));
+    } else vc_mark_task(e,ticket);
     rv_here(e,&done);
     rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
     vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);

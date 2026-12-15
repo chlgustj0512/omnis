@@ -45,6 +45,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [단가와 수량 구별하기](docs/implementation/VALUE-TYPES.md) | 같은 정수여도 섞어 쓰면 안 되는 값을 구분합니다. 입력이나 칸을 선택하면 관련 호출·생성·복사를 함께 고칩니다. |
 | [한 번 구한 결과 함께 읽기](docs/implementation/VIRT-TICKETS.md) | [작업표 공유](examples/systems/작업표공유.omni)에서 두 작업이 같은 합계를 읽어 두 배와 세 배를 구합니다. 일반 실행기와 가상 기기 모두 2,502,500을 반환합니다. |
 | [받는 도중 취소하기](docs/implementation/VIRT-CANCEL.md) | [첫 값만 받기](examples/systems/첫값만받기.omni)에서 37을 받고 다음 보내기를 취소합니다. 요청을 접수했는지, 실제로 중단됐는지 각각 확인합니다. |
+| [작업 구역 닫기](docs/implementation/VIRT-SCOPES.md) | [화면 닫기](examples/tasks/화면닫기.omni)로 해당 화면의 작업만 멈추고, [정리 순서](examples/tasks/정리순서.omni)로 어떤 자원을 반납하다 실패했는지 확인합니다. |
 | [가상 기기에서 시작하기](docs/implementation/VIRT.md) | [독립 실행 예제](examples/systems/독립실행.omni)를 RISC-V 기계어로 만들고 운영체제가 없는 QEMU 가상 기기에서 한 바이트씩 주고받습니다. [작업 전환과 메모리 보호](docs/implementation/VIRT-TASKS.md)로 여러 계산을 번갈아 실행하고 [작업 간 연결](docs/implementation/VIRT-CHANNELS.md)로 값을 건넵니다. [공간 재사용 예제](docs/implementation/VIRT-REUSE.md)에서는 작업을 매번 만들거나 계속 쓸 때의 차이를 확인합니다. [어떤 연결을 보존하는지](docs/implementation/VIRT-ROOTS.md)도 살펴볼 수 있습니다. |
 | [계산 구간 검사](docs/implementation/REGIONS.md) | 하위 함수의 추가 할당·작업 대기·파일 사용 가능성을 찾습니다. [소리와 위치 계산](examples/systems/계산구간.omni)과 [파형·이동 경로 전체를 돌려주는 예제](docs/implementation/OUTPUTS.md)에서 미리 확보한 공간을 여러 호출에 재사용합니다. |
 | [빌드와 실행 메모리](docs/implementation/MEMORY-BUDGET.md) | 두 단계의 메모리 한도를 따로 지정할 수 있습니다. [144MiB 예제](examples/systems/메모리예산.omni)로 한꺼번에 보관하는 경우와 나누어 처리하는 경우를 비교합니다. |

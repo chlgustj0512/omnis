@@ -90,14 +90,15 @@ CASES = """1 함수 중단
 """
 
 
-def boot(qemu, image, data, status, *, options=(), wait_for=b"", max_output=None):
+def boot(qemu, image, data, status, *, options=(), wait_for=b"", max_output=None, one_instruction=False):
     # The Windows stdio backend may consume a single byte from a pipe.
     # Use a local serial cable, no guest NIC, no disks and no guest firmware.
     with socket.socket() as cable:
         cable.bind(("127.0.0.1", 0))
         cable.listen(1)
         port = cable.getsockname()[1]
-        cmd = [qemu, "-machine", "virt", "-accel", "tcg", "-m", "64M", "-smp", "1",
+        accel = "tcg,one-insn-per-tb=on" if one_instruction else "tcg"
+        cmd = [qemu, "-machine", "virt", "-accel", accel, "-m", "64M", "-smp", "1",
                "-bios", "none", "-kernel", image.name, "-display", "none", "-monitor", "none",
                "-chardev", f"socket,id=uart,host=127.0.0.1,port={port},nodelay=on",
                "-serial", "chardev:uart", "-nic", "none", "-no-reboot", *options]

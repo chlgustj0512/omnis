@@ -30,6 +30,39 @@ static void virt_ranges(const RvTrace *trace,unsigned extent) {
         printf(",{\"start\":%u,\"end\":%u,\"kind\":\"padding\"}",VIRT_BASE+trace->bytes,VIRT_BASE+extent);
     putchar(']');
 }
+/* Type indexes belong to this image. Keep declaration and field origins
+   alongside the bit ranges so a result can be read without guessing IDs. */
+static void vr_manifest(const VirtIO *io) {
+    if(!io->words) return;
+    int count=0;
+    for(Type t=FIRST_COMPOUND;t<type_count;t++) {
+        VrWord *w=io->words+t;
+        if(!w->bits || types[t].family!=F_RECORD) continue;
+        if(!count++) printf(",\"records\":{\"format\":\"word/1\",\"tag\":%d,\"types\":[",VR_TAG);
+        else putchar(',');
+        Node *record=record_decls[t];
+        printf("{\"type\":%d,\"bits\":%d,\"name\":",t,w->bits);
+        print_core_string(types[t].spelling);
+        printf(",\"unit\":%d,",record->unit);
+        print_origin(record,record->line);
+        fputs(",\"fields\":[",stdout);
+        for(Node *n=record->child;n;n=n->next) {
+            VrWord *f=io->words+n->declared;
+            Type leaf=f->leaf;
+            const char *kind=types[leaf].family==F_RECORD?"record":leaf==TY_LOGIC?"logic":
+                leaf==TY_BOOLEAN?"boolean":bit_width(leaf)?"bits":rv_unsigned(leaf)?"unsigned":"signed";
+            printf("%s{\"name\":",n==record->child?"":",");
+            print_core_string(n->name);
+            printf(",\"offset\":%u,\"bits\":%d,\"presence\":%d,\"kind\":\"%s\",",
+                   (unsigned)w->offset[n->slot],f->bits,f->options,kind);
+            if(types[leaf].family==F_RECORD) printf("\"record\":%d,",leaf);
+            print_origin(n,n->line);
+            putchar('}');
+        }
+        fputs("]}",stdout);
+    }
+    if(count) fputs("]}",stdout);
+}
 static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     printf(",\"sliceUs\":%d,\"traceSwitches\":%s,\"userBase\":%u,\"userEnd\":%u,"
            "\"contextBase\":%u,\"contextBytes\":%u,\"tasks\":[",
@@ -41,7 +74,9 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"slot\":%d,\"entry\":%u,\"stackBase\":%u,\"stackBytes\":%u,\"name\":",
                k?",":"",k+1,VIRT_BASE+e->functions[fn].start,vt_stack(k),RV_RAM_SIZE);
         print_core_string(v->names[k]);
-        if(v->io && (v->io->extended||v->io->tickets)) {
+        Type record=v->io?vr_result(core_functions[fn].result):0;
+        if(record) printf(",\"record\":%d",record);
+        if(v->io && (record||v->io->extended||v->io->tickets)) {
             fputs(",\"result\":",stdout);
             print_core_string(types[core_functions[fn].result].spelling);
         }
@@ -59,6 +94,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
                "\"diagnostics\":{\"format\":\"ring/1\",\"base\":%u,\"capacity\":%u}}",
                v->uart_out,!!v->uart_in,VU_IRQ,RV_BAD,VU_LOG,VU_LOG_SIZE);
     if(!v->io) return;
+    vr_manifest(v->io);
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
     if(v->io->issues) {
@@ -100,6 +136,10 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
                i->op==IR_START?"start":i->op==IR_SCOPE?"scope":i->op==IR_CLEANUP?"cleanup":
                i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):channel_ops[i->c]);
+        if(i->op==IR_CHANNEL) {
+            Type element=i->c<=CH_DIRECT?i->a:types[i->a].first;
+            if(types[element].family==F_RECORD) printf("\"record\":%d,",element);
+        }
         print_origin(i->source,i->line);
         putchar('}');
     }

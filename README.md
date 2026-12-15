@@ -47,6 +47,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [받는 도중 취소하기](docs/implementation/VIRT-CANCEL.md) | [첫 값만 받기](examples/systems/첫값만받기.omni)에서 37을 받고 다음 보내기를 취소합니다. 요청을 접수했는지, 실제로 중단됐는지 각각 확인합니다. |
 | [작업 구역 닫기](docs/implementation/VIRT-SCOPES.md) | [화면 닫기](examples/tasks/화면닫기.omni)로 해당 화면의 작업만 멈추고, [정리 순서](examples/tasks/정리순서.omni)로 어떤 자원을 반납하다 실패했는지 확인합니다. |
 | [문제 기록 재사용](docs/implementation/VIRT-HISTORY.md) | [실패 표본 600개](examples/systems/문제기록재사용.omni)를 256칸으로 하나씩 대조합니다. 별도 검사에서 보관한 원인이 사라지지 않는지 확인합니다. |
+| [같은 순간의 값 함께 보내기](docs/implementation/VIRT-RECORDS.md) | [게임 입력](examples/tasks/게임입력전달.omni)의 좌표와 버튼 상태를 한 번에 전달합니다. [스테레오 전달](examples/systems/스테레오전달.omni)에서는 오른쪽 값만 바꾼 뒤에도 앞서 보낸 좌우 값이 보존되는지 확인합니다. |
 | [입력을 기다리며 계산하기](docs/implementation/VIRT-INPUT.md) | [입력과 계산](examples/systems/입력과계산.omni)에서 세 바이트를 기다리는 동안 다른 작업이 1부터 1,000까지 더합니다. 직접 입력을 바꿔 볼 수 있습니다. |
 | [입력에 바로 답하기](docs/implementation/VIRT-OUTPUT.md) | [누적값 응답](examples/systems/누적값응답.omni)에 12, 7, 5를 하나씩 보내면 12, 19, 24가 돌아옵니다. 프로그램의 응답과 기기의 진단 기록을 따로 확인합니다. |
 | [가상 기기에서 시작하기](docs/implementation/VIRT.md) | [독립 실행 예제](examples/systems/독립실행.omni)를 RISC-V 기계어로 만들고 운영체제가 없는 QEMU 가상 기기에서 한 바이트씩 주고받습니다. [작업 전환과 메모리 보호](docs/implementation/VIRT-TASKS.md)로 여러 계산을 번갈아 실행하고 [작업 간 연결](docs/implementation/VIRT-CHANNELS.md)로 값을 건넵니다. [공간 재사용 예제](docs/implementation/VIRT-REUSE.md)에서는 작업을 매번 만들거나 계속 쓸 때의 차이를 확인합니다. [어떤 연결을 보존하는지](docs/implementation/VIRT-ROOTS.md)도 살펴볼 수 있습니다. |

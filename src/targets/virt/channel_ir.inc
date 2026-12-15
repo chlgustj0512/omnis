@@ -71,7 +71,7 @@ static void vc_prepare(VirtTasks *v) {
         }
     }
     if(issues) scopes=receipts=1;
-    if(active||receipts||v->uart_in) {
+    if(active||receipts||vt_serial(v)) {
         v->io=om_alloc(sizeof(VirtIO));
         v->io->budget=16000000;
         v->io->tickets=receipts;

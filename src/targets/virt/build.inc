@@ -53,6 +53,11 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     if(v->uart_in)
         printf(",\"uartIn\":{\"slot\":%d,\"channel\":0,\"irq\":%d,\"width\":8,\"mode\":\"direct\"}",
                v->uart_in,VU_IRQ);
+    if(v->uart_out)
+        printf(",\"uartOut\":{\"slot\":%d,\"channel\":%d,\"irq\":%d,\"width\":8,\"mode\":\"direct\","
+               "\"exit\":{\"ok\":0,\"failure\":1,\"fault\":%d},"
+               "\"diagnostics\":{\"format\":\"ring/1\",\"base\":%u,\"capacity\":%u}}",
+               v->uart_out,!!v->uart_in,VU_IRQ,RV_BAD,VU_LOG,VU_LOG_SIZE);
     if(!v->io) return;
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
@@ -108,11 +113,12 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
         if(name||block) om_fail("E_ARGUMENT","작업 목록과 단일 시작 함수 또는 --uart-block을 함께 지정할 수 없습니다.");
         if(!v->slice_us) v->slice_us=1000;
         for(int k=0;k<v->count;k++)
-            v->roots[k]=k+1==v->uart_in?find_callable(v->names[k]):find_entry(v->names[k]);
+            v->roots[k]=(k+1==v->uart_in || k+1==v->uart_out)
+                       ?find_callable(v->names[k]):find_entry(v->names[k]);
         boot.tasks=v;
         entry=v->roots[0];
     } else {
-        if(v->trace||v->slice_us) om_fail("E_ARGUMENT","--slice-us와 --trace-switches에는 --task 또는 --uart-in이 필요합니다.");
+        if(v->trace||v->slice_us) om_fail("E_ARGUMENT","--slice-us와 --trace-switches에는 시작 작업이나 직렬 작업이 필요합니다.");
         entry=block?find_callable(name):find_entry(name);
     }
     RvEmit e=rv_emit_target(entry,RV_ELF,0,&boot);

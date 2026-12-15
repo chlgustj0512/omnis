@@ -1,11 +1,11 @@
-/* Selected by explicit --task or --uart-in entries. A repeated root requests
+/* Selected by explicit task or device entries. A repeated root requests
    another execution with a fresh context, not another copy of the code. */
 enum { VT_MAX_TASKS=16, VT_LINK=9 };
 typedef struct {
     const char *names[VT_MAX_TASKS];
     int roots[VT_MAX_TASKS],count,slice_us,trace;
     int fatal,trap,dispatch,report,complete,select_next;
-    int uart_in,claim,resume; /* one-based root slot, monitor routine */
+    int uart_in,uart_out,claim,resume; /* one-based root slot, monitor routine */
     struct VirtIO *io;
 } VirtTasks;
 typedef struct {
@@ -15,14 +15,18 @@ typedef struct {
 
 static void vt_option(VirtTasks *v,const char *name) {
     if(!*name || v->count==VT_MAX_TASKS)
-        om_fail("E_ARGUMENT","--task에는 입력 없는 시작 함수를 지정하세요. 이 기기에서는 최대 16개까지 실행합니다.");
+        om_fail("E_ARGUMENT","작업 이름을 지정하세요. 이 기기에서는 최대 16개까지 실행합니다.");
     v->names[v->count++]=name;
 }
-static void vt_input(VirtTasks *v,const char *name) {
-    if(v->uart_in) om_fail("E_ARGUMENT","이 기기에는 직렬 입력이 하나입니다. --uart-in은 한 번만 지정하세요.");
+static void vt_port(VirtTasks *v,const char *name,int input,int output) {
+    if((input && v->uart_in)||(output && v->uart_out))
+        om_fail("E_ARGUMENT","직렬 입력과 출력은 방향마다 시작 작업 하나에만 연결할 수 있습니다.");
     vt_option(v,name);
-    v->uart_in=v->count;
+    if(input) v->uart_in=v->count;
+    if(output) v->uart_out=v->count;
 }
+static int vt_serial(const VirtTasks *v) { return v->uart_in || v->uart_out; }
+static int vt_wires(const VirtTasks *v) { return !!v->uart_in + !!v->uart_out; }
 static int vt_slice(const char *text) {
     int us=0;
     for(const char *s=text;*s;s++) {

@@ -125,6 +125,7 @@ enum { VS_TASK, VS_SCOPE, VS_CLEANUP };
 #include "targets/virt/input.inc"
 #include "targets/virt/reuse.inc"
 #include "targets/virt/issues.inc"
+_Static_assert(VI_END<=VU_LOG,"the diagnostic ring cannot overlap problem records");
 #include "targets/virt/history.inc"
 #include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
@@ -162,6 +163,7 @@ static void vc_receive(RvEmit *e) {
 }
 static void vc_send(RvEmit *e) {
     rv_ld(e,T0,VC_SERIAL); vc_sd(e,T0,VC_CELL,VC_SENDER);
+    if(e->boot->tasks->uart_out) vu_offer(e);
     vc_ld(e,T0,VC_CELL,VC_DIRECT);
     RvLocal buffered=rv_when(e,RV_SAME,T0,0);
     vc_ld(e,VC_CHILD,VC_CELL,VC_RECV_WAIT);
@@ -433,7 +435,7 @@ static void vc_finish(RvEmit *e) {
 static void vc_quiet(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->io->cycle);
-    if(v->uart_in) vu_idle(e);
+    if(vt_serial(v)) vu_idle(e);
     rv_li(e,SP,VT_CONTEXT);
     rv_addi(e,16,0,1);
     rv_addi(e,17,0,0);
@@ -569,6 +571,7 @@ static void vc_summary(RvEmit *e) {
         virt_string(e,"\n");
     }
     if(e->boot->tasks->uart_in) vu_summary(e);
+    if(e->boot->tasks->uart_out) vu_sent(e);
     virt_string(e,"OMNIS CHANNEL");
     for(int k=0;k<VC_STATS_END;k++) {
         virt_string(e," ");
@@ -578,7 +581,7 @@ static void vc_summary(RvEmit *e) {
     virt_string(e,"\n");
 }
 static void vc_monitor(RvEmit *e) {
-    if(e->boot->tasks->uart_in) vu_claim(e);
+    if(vt_serial(e->boot->tasks)) vu_claim(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);
     if(e->boot->tasks->io->scopes) vs_monitor(e);

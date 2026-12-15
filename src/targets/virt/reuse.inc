@@ -111,7 +111,8 @@ static void vc_bad_frame(RvEmit *e,int ticket) {
 }
 
 static void vc_scan(RvEmit *e,int ticket) {
-    rv_addi(e,VC_LIVE,0,!ticket && e->boot->tasks->uart_in); /* reserve the serial input */
+    /* Device endpoints keep their slots even when all user copies die. */
+    rv_addi(e,VC_LIVE,0,ticket?0:(1<<vt_wires(e->boot->tasks))-1);
     rv_li(e,VC_FRAME,VT_CONTEXT);
     rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
     rv_li(e,VC_SIZE,RV_RAM_SIZE);

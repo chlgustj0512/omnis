@@ -76,7 +76,7 @@ $file = '.\build\first\구간.obc'
 .\build\first\omnis.exe build .\examples\systems\작업전환.omni .\build\tasks.elf --rv64-virt --task 파형검산 --task 이동검산 --trace-switches --stats
 ~~~
 
-[작업 전환 안내](docs/implementation/VIRT-TASKS.md)에 가상 기기 실행 명령, 계산값과 전환 횟수, 메모리 보호 시험의 범위가 있다. 각 작업은 입력 없는 함수에서 시작한다. 직렬 입력은 1-5의 단일 실행 경로를 사용한다.
+[작업 전환 안내](docs/implementation/VIRT-TASKS.md)에 가상 기기 실행 명령, 계산값과 전환 횟수, 메모리 보호 시험의 범위가 있다. `--task`는 입력 없는 함수에서 시작한다. 직렬 장치를 작업에 연결하려면 1-12와 1-13을 참고한다.
 
 ### 1-7. 실행 중 작업을 시작하고 값 건네기
 
@@ -107,6 +107,10 @@ $file = '.\build\first\구간.obc'
 ### 1-12. 입력을 기다리며 계산하기
 
 [입력과 계산](examples/systems/입력과계산.omni)을 같은 원문으로 일반 실행기와 가상 기기에서 시험한다. [세 바이트 바꿔 보기](docs/implementation/VIRT-INPUT.md)에서 `--uart-in`으로 한 시작 작업에 직렬 입력을 연결하고, 요청을 늦게 보내도 다른 작업이 먼저 끝나는지 확인한다.
+
+### 1-13. 한 바이트씩 답하기
+
+[누적값 응답](examples/systems/누적값응답.omni)의 같은 함수에 연습용 연결과 가상 기기의 직렬 장치를 번갈아 연결한다. [내가 보낸 숫자의 누적합 받기](docs/implementation/VIRT-OUTPUT.md)에서 송신 전용 `--uart-out`과 양방향 `--uart-io`를 비교하고 응답과 진단 기록을 따로 확인한다.
 
 ## 2. 편집 검증
 

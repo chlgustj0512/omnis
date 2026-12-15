@@ -107,7 +107,7 @@ static void vt_seed(RvEmit *e) {
         rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
-    if(v->uart_in) vu_seed(e);
+    if(vt_serial(v)) vu_seed(e);
     rv_li(e,SP,VT_CONTEXT);
 }
 
@@ -128,7 +128,7 @@ static void vt_dispatch(RvEmit *e) {
     rv_ld(e,T0,VT_WINDOW);
     vt_verified_write(e,VT_LOCAL);
     vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
-    if(v->uart_in) {
+    if(vt_serial(v)) {
         rv_addi(e,T2,0,0);
         virt_label(e,&v->resume);
     }
@@ -141,7 +141,7 @@ static void vt_dispatch(RvEmit *e) {
        the interrupted user with its original deadline. Replacing that
        turn on every byte could starve a computation under steady input. */
     RvLocal remaining={0};
-    if(v->uart_in) remaining=rv_when(e,RV_DIFFERENT,T2,0);
+    if(vt_serial(v)) remaining=rv_when(e,RV_DIFFERENT,T2,0);
     /* Rearm even after a spurious timer interrupt or early completion. */
     rv_li(e,T0,VT_MTIME);
     rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
@@ -151,10 +151,10 @@ static void vt_dispatch(RvEmit *e) {
     rv_r(e,0,0,T0,T0,T1);
     rv_fields(e,FORM_S,0,0,3,T2,T0,0);
     virt_fence(e);
-    if(v->uart_in) rv_li(e,T0,VU_MEIE|128);
+    if(vt_serial(v)) rv_li(e,T0,VU_MEIE|128);
     else rv_addi(e,T0,0,128);
     vt_write(e,VT_IE,T0);
-    if(v->uart_in) rv_here(e,&remaining);
+    if(vt_serial(v)) rv_here(e,&remaining);
     vt_vector(e,v->trap);
     rv_ld(e,T0,T0); rv_ld(e,T1,T1); rv_ld(e,T2,T2);
     rv_ld(e,SP,SP);
@@ -214,7 +214,7 @@ static void vt_trap(RvEmit *e) {
         rv_ld(e,T1,VT_TICKS); rv_addi(e,T1,T1,1); rv_sd(e,T1,VT_TICKS);
         rv_j(e,0,v->select_next));
 
-    if(v->uart_in) {
+    if(vt_serial(v)) {
         rv_li(e,T1,UINT64_C(0x800000000000000b));
         RV_OVER(RV_DIFFERENT,T0,T1,
             rv_li(e,VC_BASE,VC_GLOBAL);
@@ -261,7 +261,7 @@ static void vt_trap(RvEmit *e) {
 static void vt_choose(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->select_next);
-    if(v->uart_in) vu_listen(e);
+    if(vt_serial(v)) vu_listen(e);
     rv_addi(e,16,SP,0);
     int scan=e->pc;
     rv_ld(e,SP,VT_NEXT);
@@ -307,13 +307,14 @@ static void vt_report(RvEmit *e) {
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,T0,T1,
+        if(v->uart_out) RV_OVER(RV_DIFFERENT,17,0,rv_addi(e,17,0,1));
         virt_string(e," FAIL "); vt_field(e,VT_TYPE,2);
         if(v->io) vc_reason(e); else virt_string(e," E_RANGE"));
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_FAIL);
     RvLocal skip=rv_when(e,RV_AT_LEAST,T1,T0);
     rv_addi(e,T1,0,VT_ERROR);
-    rv_addi(e,17,0,1);
+    rv_addi(e,17,0,v->uart_out?RV_BAD:1);
     RV_OVER(RV_DIFFERENT,T0,T1,virt_string(e," ERR "));
     rv_ld(e,T0,VT_DONE);
     rv_addi(e,T1,0,VT_TRAP);
@@ -334,6 +335,10 @@ static void vt_report(RvEmit *e) {
     RV_OVER(RV_SAME,16,T0,rv_j(e,0,line));
     if(v->io && v->trace) vc_summary(e);
     RV_OVER(RV_DIFFERENT,17,0,virt_finish(e,0));
+    if(v->uart_out) {
+        rv_addi(e,A1,17,0);
+        virt_finish(e,1);
+    }
     virt_label(e,&v->fatal);
     rv_addi(e,A1,0,RV_BAD);
     virt_finish(e,1);
@@ -344,7 +349,7 @@ static void vt_kernel(RvEmit *e) {
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
-            if(k+1==v->uart_in) vu_contract(f);
+            if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             if(vs_leaf(f->result)) v->io->causes=1;
             if(vi_report(f->result)) v->io->reports=1;
@@ -378,7 +383,7 @@ static void vt_kernel(RvEmit *e) {
         vc_monitor(e);
         vc_table(e);
     }
-    virt_tx(e);
+    if(v->uart_out) vu_diagnostic(e); else virt_tx(e);
     /* Keep each 4 KiB page under exactly one permission. Padding decodes
        as illegal instructions and can never contain kernel or stack bytes. */
     while(e->pc%RV_ELF) rv_word(e,0);

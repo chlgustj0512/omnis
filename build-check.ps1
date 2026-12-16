@@ -96,6 +96,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
     $virtArgs=@()
     if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
+    python -B -X utf8 -u tests/check_linked_units.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_LINKED_UNIT_REUSE' }
     python -B -X utf8 -u tests/check_document_scale.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
     python -B -X utf8 -u tests/check_target.py --exe $runner

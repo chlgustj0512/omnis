@@ -112,11 +112,14 @@ static Node *body_start(Function *f) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
 /* Count completed semantic passes, including repeat visits during linking.
    This is independent of code generation cache hits. */
-static unsigned long long checked_documents,checked_statements,checked_functions;
+static unsigned long long checked_documents,checked_statements,checked_functions,body_checks;
 #endif
 static void check_document(void) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     begin_root_check();
+#ifdef OM_REUSE_LIBRARY
+    if(collecting_units && steps!=unit_parse_steps) unit_replayable=0;
+#endif
 #endif
     prepare_record_types();
 #ifdef OMNIS_BOOTSTRAP_NATIVE
@@ -130,12 +133,14 @@ static void check_document(void) {
         om_fail(word_failure.error,"옴니스가 문장의 낱말, 선언 이름 또는 속성을 거부했습니다.");
     }
 #endif
+    Allocation *before_ids=allocations; size_t bytes_before_ids=allocated;
     DocumentIds ids={0};
     for(int i=0;i<node_count;++i) if(nodes[i]->id) {
         location(nodes[i]);
         if(!document_unique(&ids,node_count,nodes[i]->id))
             om_fail("E_ID","문장 고정 번호가 중복됩니다: %s",nodes[i]->id);
     }
+    release_since(before_ids,bytes_before_ids);
     for(Node *n=roots;n;n=n->next) {
         location(n);
         if(n->kind==K_RECORD) continue;
@@ -167,6 +172,9 @@ static void check_document(void) {
     }
     if(!roots) om_fail("E_STRUCTURE","문서에 선언이 없습니다.");
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+#ifdef OM_REUSE_LIBRARY
+    if(collecting_units) declared_types=type_count;
+#endif
     begin_member_check();
     begin_fill_check();
     begin_path_check();
@@ -177,9 +185,21 @@ static void check_document(void) {
     begin_stages();
 #endif
     for(int i=0;i<function_count;++i) {
+#ifdef OM_REUSE_LIBRARY
+        /* Flow analysis charges loop visits to the executable budget and
+           checks result ownership against the final record layouts. */
+        if(unit_body(i)) { check_result_flow(&functions[i]); continue; }
+        unsigned long before=steps;
+#endif
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+        ++body_checks;
+#endif
         Function *f=&functions[i]; Environment env={0}; env.fn=f;
         for(int j=0;j<f->params;++j) { location(f->inputs[j]); bind(&env,f->inputs[j],f->inputs[j]->declared,0); }
         if(!check_body(body_start(f),&env)) { location(f->node); om_fail("E_RETURN","모든 경로에서 값을 반환해야 합니다."); }
+#ifdef OM_REUSE_LIBRARY
+        if(collecting_units && steps!=before) unit_replayable=0;
+#endif
         check_result_flow(f);
     }
 #ifdef OMNIS_BOOTSTRAP_NATIVE

@@ -40,7 +40,12 @@ static size_t allocated;
 #ifdef OMNIS_GENERATOR_EXPORT
 static size_t retained_code_bytes;
 #else
-static size_t retained_code_bytes,readback_reserved;
+#define OM_REUSE_LIBRARY 1
+static size_t retained_code_bytes,readback_reserved,unit_reserved;
+static void drop_idle_units(void);
+static char *keep_unit(Allocation *base,size_t bytes,const char *body);
+typedef struct CheckedUnit CheckedUnit;
+static CheckedUnit *pending_unit;
 static void readback_drop(void);
 #endif
 static void discard_idle_code(void);
@@ -48,10 +53,11 @@ static void discard_idle_code(void);
 #ifdef OMNIS_GENERATOR_EXPORT
 static size_t available_bytes(void) { return om_available(retained_code_bytes); }
 #else
-static size_t available_bytes(void) { return om_available(retained_code_bytes+readback_reserved); }
+static size_t available_bytes(void) { return om_available(retained_code_bytes+readback_reserved+unit_reserved); }
 #endif
 static size_t room_for(size_t required) {
 #ifndef OMNIS_GENERATOR_EXPORT
+    if(unit_reserved && required>available_bytes()) drop_idle_units();
     if(readback_reserved && required>available_bytes()) readback_drop();
 #endif
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
@@ -114,7 +120,8 @@ void *om_alloc(size_t bytes) {
     return p+1;
 }
 char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }
-void om_tick(void) { if(++steps>1000000) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
+enum { OM_STEP_LIMIT=1000000 };
+void om_tick(void) { if(++steps>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
 static int equal(const char *a,const char *b) { return !strcmp(a,b); }
 static int space(char c) { return c==' '||c=='\t'||c=='\r'||c=='\n'; }
 static int digit(char c) { return c>='0'&&c<='9'; }

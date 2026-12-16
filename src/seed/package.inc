@@ -582,6 +582,12 @@ static char *decode_package(const char *text) {
     return source;
 }
 static void reset_document(void) {
+#ifdef OM_REUSE_LIBRARY
+    if(has_linked_units) {
+        memset(linked_units,0,sizeof(linked_units));
+        has_linked_units=0;
+    }
+#endif
     memset(channel_layouts,0,sizeof(channel_layouts));
     node_count=0; function_count=0; roots=NULL;
     type_uses=NULL; type_count=FIRST_COMPOUND; stored_type_only=0; reading_owner=NULL;
@@ -591,11 +597,21 @@ static void reset_document(void) {
     current_line=1; current_path="-"; package_id=NULL; package_extensions=NULL; loaded_revision=NULL;
 }
 static char *load_package(const char *original) {
+#ifdef OM_REUSE_LIBRARY
+    Allocation *input=allocations; size_t input_bytes=allocated;
+    if(collecting_units) unit_replayable=1;
+#endif
     char *source=decode_package(original);
+#ifdef OM_REUSE_LIBRARY
+    Allocation *checkpoint=allocations; size_t bytes=allocated;
+#endif
     parse_document(source); check_document();
     Allocation *base=allocations; size_t base_bytes=allocated;
     if(!equal(serialize_package(),original)) bad_package("프로그램을 복원했을 때 정규 표현이 달라집니다.");
     release_since(base,base_bytes);
+#ifdef OM_REUSE_LIBRARY
+    if(collecting_units && unit_replayable) remember_unit(source,checkpoint,bytes,input,input_bytes);
+#endif
     return source;
 }
 static char *check_text_document(char *source,int *is_package) {

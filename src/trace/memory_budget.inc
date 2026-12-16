@@ -39,6 +39,9 @@ static void om_memory_sample(size_t request) {
         om_policy->allocated_bytes+=request;
     }
     size_t current=allocated;
+#ifdef OM_REUSE_LIBRARY
+    current+=unit_reserved+readback_reserved;
+#endif
     size_t *peak=&om_policy->build_peak;
     if(om_policy->executing) {
         if(current<om_policy->run_base) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");

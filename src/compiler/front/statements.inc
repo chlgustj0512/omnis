@@ -19,7 +19,8 @@ struct Node {
     InlineType *annotations;
 #endif
     size_t source_start,source_end;
-    int document_index,site_reported;
+    int document_index;
+    unsigned site_reported:1,field_steps:20;
     Parser fields;
     SourceField *source_fields;
     Type record_type;
@@ -108,6 +109,10 @@ static void parse_line(const char *s,int line,size_t offset) {
 #include "readback_words.inc"
 #endif
 #include "bootstrap/lower/declared_type.inc"
+#include "bootstrap/lower/source_rows.inc"
+#endif
+#ifdef OM_REUSE_LIBRARY
+#include "linked_units.inc"
 #endif
 static const char *primary_attribute(Kind kind) {
     switch(kind) {
@@ -134,6 +139,10 @@ static const char *field_key(Parser *p,const char *primary) {
 }
 static void parse_fields(Node *n) {
     location(n);
+#ifdef OM_REUSE_LIBRARY
+    if(unit_fields(n)) return;
+    unsigned long before=steps;
+#endif
     Parser p=n->fields; unsigned fields=0;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     const OmScan *scan=n->scan && n->scan->has_fields?n->scan:NULL;
@@ -265,6 +274,12 @@ static void parse_fields(Node *n) {
         om_fail("E_FIELD_PROFILE","문장 속성의 이름 또는 범위가 원문과 일치하지 않습니다.");
     if(p.inline_types) require_type_plan(annotations.used==scan->annotation_count);
     if(n->scan) apply_declared_name(n);
+#ifdef OM_REUSE_LIBRARY
+    if(collecting_units) {
+        if(current_line!=n->line && steps!=before) unit_replayable=0;
+        else n->field_steps=(unsigned)(steps-before);
+    }
+#endif
 #endif
 }
 static int path_compare(const void *a,const void *b) {
@@ -294,9 +309,6 @@ static void parse_seed_rows(char *s,char *start,int line) {
         if(c=='\n') ++line;
     }
 }
-#ifdef OMNIS_BOOTSTRAP_NATIVE
-#include "bootstrap/lower/source_rows.inc"
-#endif
 static void parse_document(char *s) {
     int first=node_count,line=1;
     Node **root_link=&roots;
@@ -304,6 +316,10 @@ static void parse_document(char *s) {
     char *start=read_package_header(s,&line);
     int line_slots=document_reserve(start);
     (void)line_slots;
+#ifdef OM_REUSE_LIBRARY
+    if(idle_units && adopt_unit(s,root_link)) return;
+    if(collecting_units) unit_parse_steps=steps;
+#endif
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     OmSourceError failure={0};
     int mapped=use_source_reader && parse_source_rows(s,(int)(start-s),line_slots,&failure);

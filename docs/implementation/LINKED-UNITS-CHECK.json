@@ -1,0 +1,326 @@
+{
+  "format": "omnis-linked-units/1",
+  "date": "2026-12-16",
+  "platform": "Windows x64",
+  "previousCommit": "8b2522a0a806252cc1419d426937b58808e20be3",
+  "current": "db353fa4f25563680ef2afd8e1a9d71a4fc687e6b0bfcec84faaac0c37f59979",
+  "previous": "42bdf2210cddfa392791647bbccd9dbb43a7ad41bc332d91bb9ddf428e2b29dd",
+  "repeat": 6,
+  "cases": [
+    {
+      "fixture": "pair",
+      "expected": "27",
+      "sha256": "3d07c8bbced9ee5407487d69124b38ebd7851103151744bfe8196779d53aef6a",
+      "bytes": 2995,
+      "medians": {
+        "reuse": {
+          "ms": 157.97449999999998,
+          "peakWorkingSet": 23298048.0,
+          "peakCommit": 20436992.0,
+          "buildPeakBytes": 538753.0,
+          "checkPasses": 3.0,
+          "statementChecks": 104.0,
+          "functionChecks": 17.0,
+          "bodyChecks": 9.0,
+          "reusedBodies": 8.0,
+          "reusedRows": 50.0,
+          "reusedUnits": 2.0,
+          "discardedUnits": 0.0
+        },
+        "full": {
+          "ms": 174.995,
+          "peakWorkingSet": 23248896.0,
+          "peakCommit": 20389888.0,
+          "buildPeakBytes": 539819.0,
+          "checkPasses": 3.0,
+          "statementChecks": 104.0,
+          "functionChecks": 17.0,
+          "bodyChecks": 17.0,
+          "reusedBodies": 0.0,
+          "reusedRows": 0.0,
+          "reusedUnits": 0.0,
+          "discardedUnits": 0.0
+        },
+        "previous": {
+          "ms": 176.9565,
+          "peakWorkingSet": 23222272.0,
+          "peakCommit": 20353024.0,
+          "buildPeakBytes": 540907.0,
+          "checkPasses": 3.0,
+          "statementChecks": 104.0,
+          "functionChecks": 17.0
+        }
+      },
+      "observations": {
+        "reuse": [
+          {"ms": 157.719, "peakWorkingSet": 23298048, "peakCommit": 20434944, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 158.23, "peakWorkingSet": 23298048, "peakCommit": 20434944, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 156.69, "peakWorkingSet": 23298048, "peakCommit": 20439040, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 151.605, "peakWorkingSet": 23314432, "peakCommit": 20451328, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 160.718, "peakWorkingSet": 23343104, "peakCommit": 20480000, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 160.297, "peakWorkingSet": 23236608, "peakCommit": 20373504, "buildPeakBytes": 538753, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 9, "reusedBodies": 8, "reusedRows": 50, "reusedUnits": 2, "discardedUnits": 0}
+        ],
+        "full": [
+          {"ms": 174.569, "peakWorkingSet": 23244800, "peakCommit": 20385792, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 183.208, "peakWorkingSet": 23269376, "peakCommit": 20398080, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 165.944, "peakWorkingSet": 23252992, "peakCommit": 20393984, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 172.479, "peakWorkingSet": 23175168, "peakCommit": 20320256, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 182.119, "peakWorkingSet": 23236608, "peakCommit": 20377600, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 175.421, "peakWorkingSet": 23257088, "peakCommit": 20398080, "buildPeakBytes": 539819, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17, "bodyChecks": 17, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0}
+        ],
+        "previous": [
+          {"ms": 176.437, "peakWorkingSet": 23220224, "peakCommit": 20361216, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17},
+          {"ms": 175.408, "peakWorkingSet": 23224320, "peakCommit": 20353024, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17},
+          {"ms": 180.655, "peakWorkingSet": 23220224, "peakCommit": 20353024, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17},
+          {"ms": 177.476, "peakWorkingSet": 23216128, "peakCommit": 20348928, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17},
+          {"ms": 171.47, "peakWorkingSet": 23224320, "peakCommit": 20353024, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17},
+          {"ms": 193.911, "peakWorkingSet": 23236608, "peakCommit": 20365312, "buildPeakBytes": 540907, "checkPasses": 3, "statementChecks": 104, "functionChecks": 17}
+        ]
+      }
+    },
+    {
+      "fixture": "dozen",
+      "expected": "2262",
+      "sha256": "e5d40563277e85fe66146c4eff705c651be18c4e92555f4ba48d9b5b7cb7407a",
+      "bytes": 17213,
+      "medians": {
+        "reuse": {
+          "ms": 619.0654999999999,
+          "peakWorkingSet": 27195392.0,
+          "peakCommit": 24633344.0,
+          "buildPeakBytes": 2874267.0,
+          "checkPasses": 13.0,
+          "statementChecks": 604.0,
+          "functionChecks": 97.0,
+          "bodyChecks": 49.0,
+          "reusedBodies": 48.0,
+          "reusedRows": 300.0,
+          "reusedUnits": 12.0,
+          "discardedUnits": 0.0
+        },
+        "full": {
+          "ms": 724.463,
+          "peakWorkingSet": 27154432.0,
+          "peakCommit": 24567808.0,
+          "buildPeakBytes": 2880653.0,
+          "checkPasses": 13.0,
+          "statementChecks": 604.0,
+          "functionChecks": 97.0,
+          "bodyChecks": 97.0,
+          "reusedBodies": 0.0,
+          "reusedRows": 0.0,
+          "reusedUnits": 0.0,
+          "discardedUnits": 0.0
+        },
+        "previous": {
+          "ms": 700.232,
+          "peakWorkingSet": 27088896.0,
+          "peakCommit": 24528896.0,
+          "buildPeakBytes": 2888909.0,
+          "checkPasses": 13.0,
+          "statementChecks": 604.0,
+          "functionChecks": 97.0
+        }
+      },
+      "observations": {
+        "reuse": [
+          {"ms": 621.529, "peakWorkingSet": 27250688, "peakCommit": 24666112, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0},
+          {"ms": 616.602, "peakWorkingSet": 27115520, "peakCommit": 24571904, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0},
+          {"ms": 659.102, "peakWorkingSet": 27197440, "peakCommit": 24637440, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0},
+          {"ms": 659.569, "peakWorkingSet": 27193344, "peakCommit": 24629248, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0},
+          {"ms": 608.438, "peakWorkingSet": 27353088, "peakCommit": 24817664, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0},
+          {"ms": 594.776, "peakWorkingSet": 27185152, "peakCommit": 24616960, "buildPeakBytes": 2874267, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 49, "reusedBodies": 48, "reusedRows": 300, "reusedUnits": 12, "discardedUnits": 0}
+        ],
+        "full": [
+          {"ms": 762.576, "peakWorkingSet": 27148288, "peakCommit": 24559616, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 693.543, "peakWorkingSet": 27160576, "peakCommit": 24576000, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 727.835, "peakWorkingSet": 27021312, "peakCommit": 24444928, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 748.04, "peakWorkingSet": 27078656, "peakCommit": 24543232, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 721.091, "peakWorkingSet": 27234304, "peakCommit": 24686592, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 682.997, "peakWorkingSet": 27234304, "peakCommit": 24674304, "buildPeakBytes": 2880653, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97, "bodyChecks": 97, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0}
+        ],
+        "previous": [
+          {"ms": 741.837, "peakWorkingSet": 27095040, "peakCommit": 24547328, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97},
+          {"ms": 691.072, "peakWorkingSet": 27127808, "peakCommit": 24555520, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97},
+          {"ms": 699.322, "peakWorkingSet": 27078656, "peakCommit": 24502272, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97},
+          {"ms": 760.868, "peakWorkingSet": 27172864, "peakCommit": 24588288, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97},
+          {"ms": 694.851, "peakWorkingSet": 27082752, "peakCommit": 24506368, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97},
+          {"ms": 701.142, "peakWorkingSet": 27082752, "peakCommit": 24510464, "buildPeakBytes": 2888909, "checkPasses": 13, "statementChecks": 604, "functionChecks": 97}
+        ]
+      }
+    },
+    {
+      "fixture": "metadata",
+      "expected": "9",
+      "sha256": "9a13734949c2bde7b5bdabf3736cfaa1bfabe784f6842bcdcdc39b13f492620f",
+      "bytes": 1865,
+      "medians": {
+        "reuse": {
+          "ms": 315.83950000000004,
+          "peakWorkingSet": 27131904.0,
+          "peakCommit": 24596480.0,
+          "buildPeakBytes": 801875.0,
+          "checkPasses": 3.0,
+          "statementChecks": 59.0,
+          "functionChecks": 11.0,
+          "bodyChecks": 6.0,
+          "reusedBodies": 5.0,
+          "reusedRows": 28.0,
+          "reusedUnits": 2.0,
+          "discardedUnits": 0.0
+        },
+        "full": {
+          "ms": 324.01099999999997,
+          "peakWorkingSet": 27021312.0,
+          "peakCommit": 24502272.0,
+          "buildPeakBytes": 732297.0,
+          "checkPasses": 3.0,
+          "statementChecks": 59.0,
+          "functionChecks": 11.0,
+          "bodyChecks": 11.0,
+          "reusedBodies": 0.0,
+          "reusedRows": 0.0,
+          "reusedUnits": 0.0,
+          "discardedUnits": 0.0
+        },
+        "previous": {
+          "ms": 321.0725,
+          "peakWorkingSet": 27039744.0,
+          "peakCommit": 24604672.0,
+          "buildPeakBytes": 674301.0,
+          "checkPasses": 3.0,
+          "statementChecks": 59.0,
+          "functionChecks": 11.0
+        }
+      },
+      "observations": {
+        "reuse": [
+          {"ms": 315.971, "peakWorkingSet": 27119616, "peakCommit": 24715264, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 319.957, "peakWorkingSet": 27131904, "peakCommit": 24600576, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 331.811, "peakWorkingSet": 27131904, "peakCommit": 24596480, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 308.834, "peakWorkingSet": 27131904, "peakCommit": 24596480, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 311.819, "peakWorkingSet": 26988544, "peakCommit": 24485888, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 315.708, "peakWorkingSet": 27131904, "peakCommit": 24596480, "buildPeakBytes": 801875, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 6, "reusedBodies": 5, "reusedRows": 28, "reusedUnits": 2, "discardedUnits": 0}
+        ],
+        "full": [
+          {"ms": 320.492, "peakWorkingSet": 26980352, "peakCommit": 24449024, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 330.24, "peakWorkingSet": 27127808, "peakCommit": 24616960, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 327.53, "peakWorkingSet": 27029504, "peakCommit": 24518656, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 342.279, "peakWorkingSet": 27066368, "peakCommit": 24670208, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 314.853, "peakWorkingSet": 26980352, "peakCommit": 24449024, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 320.448, "peakWorkingSet": 27013120, "peakCommit": 24485888, "buildPeakBytes": 732297, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11, "bodyChecks": 11, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0}
+        ],
+        "previous": [
+          {"ms": 318.933, "peakWorkingSet": 27037696, "peakCommit": 24690688, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11},
+          {"ms": 323.212, "peakWorkingSet": 27041792, "peakCommit": 24686592, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11},
+          {"ms": 315.888, "peakWorkingSet": 26972160, "peakCommit": 24440832, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11},
+          {"ms": 327.625, "peakWorkingSet": 27070464, "peakCommit": 24510464, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11},
+          {"ms": 330.422, "peakWorkingSet": 27037696, "peakCommit": 24682496, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11},
+          {"ms": 318.371, "peakWorkingSet": 27099136, "peakCommit": 24526848, "buildPeakBytes": 674301, "checkPasses": 3, "statementChecks": 59, "functionChecks": 11}
+        ]
+      }
+    },
+    {
+      "fixture": "4097",
+      "expected": "682",
+      "sha256": "14a1f4d8a7b37095327e9de9812d53cdec3e60653cf246061a84e86c3a03310d",
+      "bytes": 242460,
+      "medians": {
+        "reuse": {
+          "ms": 5947.913500000001,
+          "peakWorkingSet": 52963328.0,
+          "peakCommit": 50745344.0,
+          "buildPeakBytes": 25014727.0,
+          "checkPasses": 3.0,
+          "statementChecks": 8189.0,
+          "functionChecks": 2729.0,
+          "bodyChecks": 1365.0,
+          "reusedBodies": 1364.0,
+          "reusedRows": 4092.0,
+          "reusedUnits": 2.0,
+          "discardedUnits": 0.0
+        },
+        "full": {
+          "ms": 7353.7755,
+          "peakWorkingSet": 53987328.0,
+          "peakCommit": 51662848.0,
+          "buildPeakBytes": 25318051.0,
+          "checkPasses": 3.0,
+          "statementChecks": 8189.0,
+          "functionChecks": 2729.0,
+          "bodyChecks": 2729.0,
+          "reusedBodies": 0.0,
+          "reusedRows": 0.0,
+          "reusedUnits": 0.0,
+          "discardedUnits": 0.0
+        },
+        "previous": {
+          "ms": 7341.0555,
+          "peakWorkingSet": 54353920.0,
+          "peakCommit": 51922944.0,
+          "buildPeakBytes": 25449187.0,
+          "checkPasses": 3.0,
+          "statementChecks": 8189.0,
+          "functionChecks": 2729.0
+        }
+      },
+      "observations": {
+        "reuse": [
+          {"ms": 6674.335, "peakWorkingSet": 52924416, "peakCommit": 50720768, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 7935.333, "peakWorkingSet": 52965376, "peakCommit": 50741248, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 5540.65, "peakWorkingSet": 52957184, "peakCommit": 50745344, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 5938.956, "peakWorkingSet": 53436416, "peakCommit": 51073024, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 5794.726, "peakWorkingSet": 53116928, "peakCommit": 50974720, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0},
+          {"ms": 5956.871, "peakWorkingSet": 52961280, "peakCommit": 50745344, "buildPeakBytes": 25014727, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 1365, "reusedBodies": 1364, "reusedRows": 4092, "reusedUnits": 2, "discardedUnits": 0}
+        ],
+        "full": [
+          {"ms": 7472.273, "peakWorkingSet": 54218752, "peakCommit": 51781632, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 7235.278, "peakWorkingSet": 53911552, "peakCommit": 51662848, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 7544.092, "peakWorkingSet": 53915648, "peakCommit": 51662848, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 7207.125, "peakWorkingSet": 53481472, "peakCommit": 51183616, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 6777.898, "peakWorkingSet": 54059008, "peakCommit": 51646464, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0},
+          {"ms": 8110.037, "peakWorkingSet": 54218752, "peakCommit": 51781632, "buildPeakBytes": 25318051, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729, "bodyChecks": 2729, "reusedBodies": 0, "reusedRows": 0, "reusedUnits": 0, "discardedUnits": 0}
+        ],
+        "previous": [
+          {"ms": 7333.799, "peakWorkingSet": 54353920, "peakCommit": 51920896, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729},
+          {"ms": 7732.896, "peakWorkingSet": 54034432, "peakCommit": 51773440, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729},
+          {"ms": 7715.587, "peakWorkingSet": 54353920, "peakCommit": 51929088, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729},
+          {"ms": 7348.312, "peakWorkingSet": 54353920, "peakCommit": 51924992, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729},
+          {"ms": 6624.279, "peakWorkingSet": 53616640, "peakCommit": 51322880, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729},
+          {"ms": 6939.547, "peakWorkingSet": 54362112, "peakCommit": 51929088, "buildPeakBytes": 25449187, "checkPasses": 3, "statementChecks": 8189, "functionChecks": 2729}
+        ]
+      }
+    }
+  ],
+  "pressure": {
+    "sha256": "9a13734949c2bde7b5bdabf3736cfaa1bfabe784f6842bcdcdc39b13f492620f",
+    "result": "9",
+    "full": {
+      "bodyChecks": 11,
+      "reusedBodies": 0,
+      "reusedUnits": 0,
+      "discardedUnits": 0,
+      "unitPeakBytes": 0,
+      "buildPeakBytes": 732376,
+      "buildLimitBytes": 134217728
+    },
+    "reuse": {
+      "bodyChecks": 6,
+      "reusedBodies": 5,
+      "reusedUnits": 2,
+      "discardedUnits": 0,
+      "unitPeakBytes": 334896,
+      "buildPeakBytes": 801957,
+      "buildLimitBytes": 134217728
+    },
+    "capped": {
+      "bodyChecks": 10,
+      "reusedBodies": 1,
+      "reusedUnits": 1,
+      "discardedUnits": 1,
+      "unitPeakBytes": 207306,
+      "buildPeakBytes": 674364,
+      "buildLimitBytes": 732376
+    }
+  }
+}

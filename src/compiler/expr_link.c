@@ -376,7 +376,7 @@ int wmain(int argc,wchar_t **argv) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     SetConsoleOutputCP(CP_UTF8);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
-        puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지]\n"
+        puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지 [--recheck-libraries]]\n"
              "                  [--generator 생성기.obc] [--checker 검사기.obc] [--stats] [--explain-results] [--review-tasks | --reject-dropped] [--task-entry 함수]\n"
              "omnis-build run 실행파일.obc [함수] [--arg 값 ...]\n"
              "omnis-build fold-files 실행파일.obc 시작 누적 완료 --read-file 파일 ... --write-text 새파일\n"

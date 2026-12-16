@@ -119,7 +119,12 @@ def linked(exe, folder):
     assert report["sha256"] == digest(image)
     assert stats["keptLocations"] == 4097 and stats["omittedLocations"] == 3
     assert stats["movedLocations"] == 3 and stats["keptFunctions"] == 2
-    assert stats["statementChecks"] >= 4100 and stats["functionChecks"] >= 3
+    assert stats["statementChecks"] == 4106 and stats["functionChecks"] == 5
+    assert stats["bodyChecks"] == 3 and stats["reusedBodies"] == 2
+    assert stats["reusedUnits"] == 1 and stats["reusedRows"] == 6
+    reference = folder / "rechecked.obc"
+    run(exe, "build", app, reference, *args, "--recheck-libraries")
+    assert reference.read_bytes() == image.read_bytes()
     low_budget(exe, app, image, *args)
     assert (digest(library), digest(lock)) == originals
     assert run(exe, "run", image) == "4097"

@@ -214,10 +214,14 @@ def suite(exe, home, previous=None):
     lock = SHOP/"가게.lock"
     originals = [digest(p) for p in (lock, *libs)]
     flags = ["--lock", lock, "--library", libs[0], "--library", libs[1]]
-    calls = compare(app, TARGET, *flags)["runtimeChecks"]
+    linked = compare(app, TARGET, *flags)
+    assert inspect(exe, app, TARGET, *flags, "--recheck-libraries") == linked
+    calls = linked["runtimeChecks"]
     assert {s["functionId"] for s in calls if s["function"] == "차감"} == {named(read(p), "차감")["id"] for p in libs}
     assert all(s["condition"] == "value-dependent" for s in calls)
-    compare(app, *flags, target="obc")
+    linked = compare(app, *flags, target="obc")
+    assert inspect(exe, app, *flags, "--recheck-libraries") == linked
+    inspect(exe, app, "--recheck-libraries", error="E_ARGUMENT")
     compare(app, TARGET, *flags[:-2], error="E_IMPORT")
     assert originals == [digest(p) for p in (lock, *libs)]
     print(f"대상 사전 검사 · 실제 출력 지문 {accepted}건, 거부 {rejected}건 대조, 고정 ID와 두 패키지 동명 함수 확인")

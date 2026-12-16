@@ -50,6 +50,9 @@ static unsigned readback_bucket(const char *s) {
    the exact, immutable body that check_link will receive. Visit intervals
    newest first, skipping over all transient compiler objects just once. */
 static char *readback_body(Allocation *base,size_t bytes,const char *body) {
+#ifdef OM_REUSE_LIBRARY
+    if(pending_unit) return keep_unit(base,bytes,body);
+#endif
     if(!readback_collect || readback_count==readback_ready)
         return retain_text(base,bytes,body);
     size_t length=strlen(body);

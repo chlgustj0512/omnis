@@ -90,6 +90,8 @@ static int generate_site(Node *n,const char *source) {
     size_t bytes=0;
     if(n->expr) {
         const char *unit=n->unit?active_lock->libs[n->unit].source:source;
+        /* Retained source spans still include the package header. */
+        if(linked_units[n->unit]) unit=linked_units[n->unit]->source;
         size_t begin=n->fields.t[0].start;
         text=unit+begin; bytes=n->source_end-begin;
     }
@@ -218,6 +220,7 @@ static int generate_program(const char *source,int *sites) {
 #endif
 /* Use exactly the same source, library and revision checks for a preview,
    a persistent image and a one-shot execution. */
+static int recheck_libraries;
 static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
     tool_document_location(path);
     if(!lock_path) {
@@ -225,12 +228,22 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
         return load_checked(path,packed);
     }
     ImportLock *lock=read_lock(lock_path);
-    readback_begin();
+    if(!recheck_libraries && !readback_custom && !custom_generator && !edit_words &&
+       prepare_commands && !explain_results && !atexit(drop_idle_units)) collecting_units=1;
+    else readback_begin();
     read_libraries(lock,count,libs);
+    collecting_units=0;
+    for(CheckedUnit *u=idle_units;u;u=u->next) {
+        for(int i=1;i<=lock->units;i++) if(lock->libs[i].source==u->body) {
+            u->index=i; break;
+        }
+        unit_require(u->index>0);
+    }
     readback_link();
     tool_document_location(path);
     char *source=read_source(path);
     check_link(lock,source,path);
+    unit_require(!idle_units);
     readback_drop();
     return source;
 }
@@ -285,6 +298,7 @@ static int standalone_build(int argc,wchar_t **argv) {
                 om_fail("E_ARGUMENT","layout은 --summary, --why 함수ID, --callers 함수ID, --operands 함수ID, --index, --signatures, --find 또는 --find-many 중 하나와 의존 파일 옵션만 받습니다.");
         }
 #endif
+        if(!recheck_libraries && !wcscmp(arg,L"--recheck-libraries")) { recheck_libraries=1; continue; }
         if(!flow&&!wcscmp(arg,L"--review-tasks")) { flow=1; continue; }
         if(!flow&&!wcscmp(arg,L"--reject-dropped")) { flow=2; continue; }
         if(!map&&!verify&&!wcscmp(arg,L"--explain-results") && !explain_results) { explain_results=1; continue; }
@@ -340,6 +354,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
     if((flow&&(circuit||rv64))||(task_entry&&!flow))
         om_fail("E_ARGUMENT","작업표 경로 검사는 .obc 빌드에서 --review-tasks 또는 --reject-dropped와 함께 사용하세요.");
+    if(recheck_libraries&&!lock_path) om_fail("E_ARGUMENT","패키지를 다시 검사하려면 잠금 파일이 필요합니다.");
     if(lib_count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
     if(inspect) target_view.phase="source";
     open_standalone_checker(checker,generator);
@@ -383,6 +398,9 @@ static int standalone_build(int argc,wchar_t **argv) {
 #ifdef OMNIS_PORTABLE
     if(stats&&!circuit&&!rv64) printf(",\"checkPasses\":%llu,\"statementChecks\":%llu,\"functionChecks\":%llu",
         checked_documents,checked_statements,checked_functions);
+    if(stats&&!circuit&&!rv64) printf(",\"bodyChecks\":%llu,\"reusedBodies\":%u,\"reusedUnits\":%u,"
+        "\"discardedUnits\":%u,\"unitPeakBytes\":%zu",body_checks,reused_bodies,adopted_units,dropped_units,idle_peak);
+    if(stats&&!circuit&&!rv64) printf(",\"reusedRows\":%u",reused_rows);
     if(stats&&!circuit&&!rv64) printf(",\"writer\":\"%s\",\"writerBatches\":%u,\"writerCells\":%u,"
         "\"writerBytes\":%u,\"literalBytes\":%u,\"writerTags\":%u,\"writerBits\":%u",
         wire_stats.bytes?"omnis":"legacy",wire_stats.batches,wire_stats.cells,wire_stats.bytes,

@@ -59,7 +59,13 @@ def measure(exe, path, args, total, expected, previous=None):
     assert stats["keptLocations"] == total and stats["keptFunctions"] == 2 * SIZE + 1
     row = dict(result=value, buildPeakBytes=memory["buildPeakBytes"],
                statementChecks=stats["statementChecks"], functionChecks=stats["functionChecks"],
-               checkPasses=stats["checkPasses"])
+               checkPasses=stats["checkPasses"], bodyChecks=stats["bodyChecks"],
+               reusedBodies=stats["reusedBodies"], reusedUnits=stats["reusedUnits"],
+               reusedRows=stats["reusedRows"])
+    assert row["bodyChecks"] == 2 * SIZE + 1
+    assert row["reusedBodies"] == (2 * SIZE if args else 0)
+    assert row["reusedUnits"] == args.count("--library")
+    assert row["reusedRows"] == row["reusedBodies"] * 3
     assert row["statementChecks"] >= total and row["functionChecks"] >= 2*SIZE + 1
     if previous:
         old = path.with_suffix(".prior.obc")

@@ -129,7 +129,7 @@ try {
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
         'seed/tasks.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
-        'seed/file_resources.inc'
+        'seed/file_resources.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {
         $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash

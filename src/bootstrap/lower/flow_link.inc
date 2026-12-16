@@ -12,7 +12,12 @@ struct FlowScope {
     FlowTree tree;
     FlowScope *outer;
 };
+#ifdef OM_GROW_DOCUMENT
+static Json **flow_programs[PLAN_PAGES];
+#else
 static Json *flow_programs[MAX_NODES];
+#define OM_PLAN_AT(table,index) ((table)[index])
+#endif
 
 static int case_size(CaseTree *tree) {
     return tree->branch?1:1+case_size(tree->side[0])+case_size(tree->side[1]);
@@ -82,8 +87,8 @@ static void read_flow_programs(Json *templates,Json *bindings) {
     for(Json *b=bindings->child;b;b=b->next) {
         require_plan(b->kind=='[' && b->count==2);
         int site=flow_index(b->child,node_count);
-        require_plan(!flow_programs[site]);
-        flow_programs[site]=by_index[flow_index(b->child->next,templates->count)];
+        require_plan(!OM_PLAN_AT(flow_programs,site));
+        OM_PLAN_AT(flow_programs,site)=by_index[flow_index(b->child->next,templates->count)];
     }
 }
 static int local_label(CoreFunction *f,FlowScope *s,int number) {
@@ -140,7 +145,7 @@ static void bind_flow(CoreFunction *f,FlowScope *s,const char *op,int *args,int 
 static void bind_body(CoreFunction *f,Node *n,FlowScope *outer) {
     for(;n;n=n->next) {
         location(n);
-        Json *program=flow_programs[n->document_index];
+        Json *program=OM_PLAN_AT(flow_programs,n->document_index);
         require_plan(program!=NULL);
         FlowScope s={.node=n,.outer=outer,.iterator=-1,.tree=checked_cases(n)};
         s.label_count=s.tree.count?s.tree.count+1:4;

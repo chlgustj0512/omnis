@@ -9,7 +9,8 @@ typedef struct {
     int fn, first, last;
 } OmVisitedStatement;
 typedef struct {
-    OmVisitedStatement statements[MAX_NODES];
+    OmVisitedStatement *statements;
+    int origins;
     OmVisit visits[OM_VISIT_CAP+1]; /* zero means no link */
     int sample, started, finished, count;
 } OmVisits;
@@ -38,7 +39,7 @@ static void om_visit_end(void) {
 static void om_visit_record(int fn,const CoreInst *i) {
     OmVisits *t=om_visits;
     const Node *n=i->source;
-    if(!n||n->unit||n->document_index<0||n->document_index>=MAX_NODES||!n->id||
+    if(!n||n->unit||n->document_index<0||n->document_index>=t->origins||!n->id||
        fn<0||fn>=function_count||!functions[fn].node||!functions[fn].node->id)
         om_fail("E_INTERNAL","실행 명령의 문장 또는 함수 고정 번호가 없습니다.");
     OmVisitedStatement *item=&t->statements[n->document_index];

@@ -19,7 +19,7 @@ struct Node {
     InlineType *annotations;
 #endif
     size_t source_start,source_end;
-    int document_index;
+    int document_index,site_reported;
     Parser fields;
     SourceField *source_fields;
     Type record_type;
@@ -37,7 +37,9 @@ struct Node {
     Pattern *pattern; CaseTree *cases; Type binding_type; LoopMode mode;
     int has_break,has_continue,first_iteration;
 };
-static Node *nodes[MAX_NODES],*roots; static int node_count;
+static Node **nodes,*roots;
+static int node_count,node_capacity;
+#include "document.inc"
 typedef struct { Node *node; const char *name; int params,slots,flow_slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
 static Function functions[MAX_NODES]; static int function_count;
 static void location(Node *n) {
@@ -84,7 +86,7 @@ static void parse_line(const char *s,int line,size_t offset) {
     const char *origin=s;
     while(space(*s)) { if(*s=='\n') ++line; ++s; } if(!*s) return;
     current_line=line; current_path="-";
-    if(node_count==MAX_NODES) om_fail("E_RESOURCE","문장 수 한도를 넘었습니다.");
+    require_statement_slot();
     Node *n=om_alloc(sizeof(*n)); n->line=line; n->filename=source_name; const char *start=s;
     n->source_start=offset; n->source_end=offset+strlen(origin);
     for(;;) {
@@ -300,9 +302,11 @@ static void parse_document(char *s) {
     Node **root_link=&roots;
     while(*root_link) root_link=&(*root_link)->next;
     char *start=read_package_header(s,&line);
+    int line_slots=document_reserve(start);
+    (void)line_slots;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     OmSourceError failure={0};
-    int mapped=use_source_reader && parse_source_rows(s,(int)(start-s),&failure);
+    int mapped=use_source_reader && parse_source_rows(s,(int)(start-s),line_slots,&failure);
     /* Replay rejected text only to preserve the seed's first diagnostic.
        A replay can never turn a refusal by the reader into an accepted build. */
     if(!mapped)

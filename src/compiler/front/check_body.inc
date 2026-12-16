@@ -109,6 +109,11 @@ static Node *body_start(Function *f) {
     return n;
 }
 #include "result_flow.inc"
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+/* Count completed semantic passes, including repeat visits during linking.
+   This is independent of code generation cache hits. */
+static unsigned long long checked_documents,checked_statements,checked_functions;
+#endif
 static void check_document(void) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     begin_root_check();
@@ -125,9 +130,10 @@ static void check_document(void) {
         om_fail(word_failure.error,"옴니스가 문장의 낱말, 선언 이름 또는 속성을 거부했습니다.");
     }
 #endif
+    DocumentIds ids={0};
     for(int i=0;i<node_count;++i) if(nodes[i]->id) {
         location(nodes[i]);
-        for(int j=0;j<i;++j) if(nodes[j]->id && equal(nodes[i]->id,nodes[j]->id))
+        if(!document_unique(&ids,node_count,nodes[i]->id))
             om_fail("E_ID","문장 고정 번호가 중복됩니다: %s",nodes[i]->id);
     }
     for(Node *n=roots;n;n=n->next) {
@@ -136,6 +142,7 @@ static void check_document(void) {
         if(n->kind!=K_FUNCTION) om_fail("E_STRUCTURE","최상위 문장은 함수 또는 묶음이어야 합니다.");
         if(find_record(n->name,NULL,n->module,n->unit)) om_fail("E_NAME","함수와 묶음의 이름이 겹칩니다: %s",n->name);
         if(has_own_function(n,n->name)) om_fail("E_NAME","함수 이름이 중복됩니다: %s",n->name);
+        if(function_count==MAX_NODES) om_fail("E_RESOURCE","함수 수 한도를 넘었습니다.");
         Function *f=&functions[function_count++]; f->node=n; f->name=n->name;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
         if(indexed_roots) index_root(&function_roots,n,function_count-1);
@@ -176,6 +183,9 @@ static void check_document(void) {
         check_result_flow(f);
     }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+    ++checked_documents;
+    checked_statements+=(unsigned)node_count;
+    checked_functions+=(unsigned)function_count;
     stage_enabled=split_enabled=collections_enabled=results_enabled=cases_enabled=path_enabled=planned_fills=indexed_members=indexed_roots=0;
 #endif
 }

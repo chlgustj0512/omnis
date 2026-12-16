@@ -336,6 +336,21 @@ static void lower_function(int j) {
     lower_body(f,body_start(src),NULL);
 #endif
     core_emit(f,src->node,src->node->line,IR_END,0,0,0,0);
+    /* Older images use distinct slots for every loop. When that numbering
+       cannot be encoded, only lexically nested loops need distinct slots.
+       INIT replaces every field. NEXT always belongs to the same source loop. */
+    if(f->iterators>MAX_NODES) {
+        f->iterators=0;
+        for(int k=0;k<f->count;++k) {
+            CoreInst *i=&f->code[k];
+            if(i->op!=IR_ITER_INIT&&i->op!=IR_ITER_NEXT) continue;
+            Node *n=i->source;
+            if(!n||n->kind!=K_LOOP||n->depth<2||n->depth>OM_PATH_DEPTH)
+                om_fail("E_INTERNAL","반복 명령과 원문 위치가 일치하지 않습니다.");
+            i->a=n->depth-2;
+            if(f->iterators<=i->a) f->iterators=i->a+1;
+        }
+    }
     for(int k=0;k<f->count;++k) {
         CoreInst *i=&f->code[k];
         if(i->op==IR_JUMP||i->op==IR_BRANCH||i->op==IR_TAG_BRANCH) i->a=core_address(f,i->a);

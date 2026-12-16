@@ -1,6 +1,9 @@
 #ifndef OMNIS_LOCAL_VM_H
 #define OMNIS_LOCAL_VM_H
 #include <stdint.h>
+/* Aggregate source positions across linked inputs. Not a type or function limit.
+   Kept in sync with the source reader and both OBC header readers. */
+#define OM_ORIGIN_LIMIT 1048576
 /* Only C strings and bounded scalars cross the isolated compiler VM. Source
    type handles never enter its type table. Both binaries use the same ABI. */
 typedef struct { int slot,flow,next_slot,next_flow; } OmLocalLayout;

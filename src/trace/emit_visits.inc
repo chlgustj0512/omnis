@@ -7,7 +7,7 @@ static void om_visit_emit(Buffer *out,int samples) {
     append(out,",\"trace\":{\"format\":\"omnis-visited-statements/1\",\"columns\":[\"case\",\"instructions\",\"literalLoads\"],\"statements\":[");
     int seen=0,nodes_seen=0;
     unsigned char covered[OM_ITEM_LIMIT]={0};
-    for(int k=0;k<MAX_NODES;++k) {
+    for(int k=0;k<t->origins;++k) {
         const OmVisitedStatement *item=&t->statements[k];
         if(!item->origin) continue;
         const Node *n=item->origin,*owner=functions[item->fn].node;

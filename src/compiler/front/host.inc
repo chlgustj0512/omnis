@@ -19,7 +19,10 @@
 #include "bootstrap/lower/generator_vm.h"
 #endif
 
+/* MAX_NODES remains the legacy bound for functions and type handles.
+   Source positions have their own checked domain in the host and generator. */
 #define MAX_NODES 4096
+#define OM_GROW_DOCUMENT 1
 #define MAX_TOKENS 8192
 #define OM_PATH_DEPTH 16
 #define MAX_PARAMS 16

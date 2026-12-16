@@ -552,7 +552,11 @@ static char *decode_package(const char *text) {
     char digest[65]; memcpy(digest,revision->string,sizeof(digest));
     const char *id=validate_id(package->string);
     Json *ext=property(doc,"extensions",'{'),*array=property(doc,"nodes",'[');
+#ifdef OM_GROW_DOCUMENT
+    if(!array->count||array->count>OM_ORIGIN_LIMIT) bad_package("저장된 문장 수가 허용 범위를 벗어났습니다.");
+#else
     if(!array->count||array->count>MAX_NODES) bad_package("저장된 문장 수가 허용 범위를 벗어났습니다.");
+#endif
     Decoder d={.nodes=om_alloc(sizeof(StoredNode)*(size_t)array->count),.n=array->count};
     int i=0;
     for(Json *v=array->child;v;v=v->next,++i) {

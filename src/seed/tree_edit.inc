@@ -8,12 +8,22 @@ typedef struct {
 } EditRow;
 typedef struct {
     EditRow *rows,**order;
-    int original_count,count;
+    int original_count,count,capacity;
     Buffer source;
 } TreeEdit;
 
 static EditRow *edit_row(TreeEdit *edit,Node *n) { return &edit->rows[n->document_index]; }
 static void remember_rows(TreeEdit *edit,int first,const char *source) {
+#ifdef OM_GROW_DOCUMENT
+    if(node_count>edit->capacity) {
+        int capacity=edit->capacity?edit->capacity:16;
+        while(capacity<node_count) capacity*=2;
+        EditRow *rows=om_alloc((size_t)capacity*sizeof(*rows));
+        if(first) memcpy(rows,edit->rows,(size_t)first*sizeof(*rows));
+        edit->rows=rows;
+        edit->capacity=capacity;
+    }
+#endif
     for(int k=first;k<node_count;++k) {
         Node *n=nodes[k];
         *edit_row(edit,n)=(EditRow){.source=source,.key=n->path[n->depth-1],
@@ -241,8 +251,12 @@ static void insert_guard_function(TreeEdit *edit,const char *base,const char *se
     place_nodes(edit,1,NULL,"last","roots",parse_fragment(edit,s.data));
 }
 static int edit_tree(int argc,char **argv,int dense) {
+#ifdef OM_GROW_DOCUMENT
+    TreeEdit edit={0};
+#else
     TreeEdit edit={.rows=om_alloc(MAX_NODES*sizeof(EditRow)),
                    .order=om_alloc(MAX_NODES*sizeof(EditRow *))};
+#endif
     Allocation *begin=allocations; size_t begin_bytes=allocated;
     int guard=equal(argv[1],"guard-function");
     if(guard) track_edit_fields=1;
@@ -269,12 +283,24 @@ static int edit_tree(int argc,char **argv,int dense) {
     }
     /* Base comes from the canonical reader, including the package header. */
     append_bytes(&edit.source,base,(size_t)(strchr(base,'\n')+1-base));
+#ifdef OM_GROW_DOCUMENT
+    edit.order=om_alloc((size_t)node_count*sizeof(*edit.order));
+#endif
     render_tree(&edit,roots,1);
     if(edit.source.length>1024*1024) om_fail("E_RESOURCE","편집한 문서가 소스 한도를 넘습니다.");
     /* Release the entire base tree before checking the new one. Retain the
        identity of removed rows too, so inserts cannot impersonate them. */
     Allocation *end=allocations; size_t end_bytes=allocated;
     char *updated=om_copy(edit.source.data,edit.source.length);
+#ifdef OM_GROW_DOCUMENT
+    /* Move only the old identity and contract rows past the release point.
+       Rebase the rendered order while its old storage is still live. */
+    EditRow *rows=om_alloc((size_t)node_count*sizeof(*rows));
+    memcpy(rows,edit.rows,(size_t)node_count*sizeof(*rows));
+    EditRow **order=om_alloc((size_t)edit.count*sizeof(*order));
+    for(int k=0;k<edit.count;++k) order[k]=rows+(edit.order[k]-edit.rows);
+    edit.rows=rows; edit.order=order;
+#endif
     for(int k=0;k<node_count;++k) {
         EditRow *row=&edit.rows[k];
         if(row->old_id) row->old_id=om_copy(row->old_id,36);

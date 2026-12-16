@@ -103,7 +103,7 @@ static int generate_site(Node *n,const char *source) {
     for(PlanCache *p=*bucket;p;p=p->next) {
         if(p->bytes!=bytes || !!text!=!!p->text || p->count!=count || !equal(p->form,form)) continue;
         if((bytes && memcmp(text,p->text,bytes)) || (count && memcmp(shape,p->shape,shape_bytes))) continue;
-        programs[index]=p->expr; flow_programs[index]=p->flow;
+        OM_PLAN_AT(programs,index)=p->expr; OM_PLAN_AT(flow_programs,index)=p->flow;
         return 0;
     }
     GeneratedSite s={.node=n,.expr=plan_item('[',NULL),.flow=plan_item('[',NULL)};
@@ -123,7 +123,7 @@ static int generate_site(Node *n,const char *source) {
     require_plan((s.expr->count>0)==(n->expr!=NULL) && (s.flow->count>0)==(*form!=0));
     PlanCache *p=om_alloc(sizeof(*p));
     *p=(PlanCache){text,form,bytes,shape,count,s.expr,s.flow,*bucket}; *bucket=p;
-    programs[index]=s.expr; flow_programs[index]=s.flow;
+    OM_PLAN_AT(programs,index)=s.expr; OM_PLAN_AT(flow_programs,index)=s.flow;
     return 1;
 }
 
@@ -381,6 +381,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(flow) printf(",\"taskFlow\":%s",review.data);
     if(region_count) printf(",\"region\":%s",region_report.data);
 #ifdef OMNIS_PORTABLE
+    if(stats&&!circuit&&!rv64) printf(",\"checkPasses\":%llu,\"statementChecks\":%llu,\"functionChecks\":%llu",
+        checked_documents,checked_statements,checked_functions);
     if(stats&&!circuit&&!rv64) printf(",\"writer\":\"%s\",\"writerBatches\":%u,\"writerCells\":%u,"
         "\"writerBytes\":%u,\"literalBytes\":%u,\"writerTags\":%u,\"writerBits\":%u",
         wire_stats.bytes?"omnis":"legacy",wire_stats.batches,wire_stats.cells,wire_stats.bytes,

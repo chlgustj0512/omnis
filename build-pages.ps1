@@ -64,7 +64,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_DENSE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'f6ecfa433f9690406919eb32607763268f3a9873ea9ffbe10a3263254cd32623') { throw 'E_DENSE_RULE' }
+    if ((Get-OmnisDigest $view) -cne 'c6aa0d5b4747c12d8d0dbf057ec5858b8ba3fc515fba1ccfd5140810a8189865') { throw 'E_DENSE_RULE' }
     Write-OmnisViews $Tool $Work $view '목록대상' $denseInputs $denseOutputs 'denseviews.json'
     $view=Join-Path $Work 'pageview.obc'
     $combined=Join-Path $Work '묶음원문.omni'
@@ -73,7 +73,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_PAGE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne '24ab043be8e4b10e219a90e4980aab385e987c34d10a0ab5a8bfd5dd0105aa01') { throw 'E_PAGE_RULE' }
+    if ((Get-OmnisDigest $view) -cne '5fe6138e121a5eb33e536d84644954eb7a9d8ee5e643863933e58aefbbf5ff00') { throw 'E_PAGE_RULE' }
     Write-OmnisViews $Tool $Work $view '묶음대상' $pagesInputs $pagesOutputs 'pageviews.json'
 }
 function Write-OmnisViews($Tool,$Work,$view,$entry,$inputs,$outputs,$report) {
@@ -108,7 +108,7 @@ function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
     New-OmnisObject $Tool (Join-Path $rom '구성검사.omni') $check
     $seal=Get-OmnisDigest $check
-    if ($seal -cne 'edc7f5df0c4b7922f5fe851f506fea19483cf4d7a1483df190b6346d4be1d9bc') { throw 'E_COMPONENT_RULE' }
+    if ($seal -cne 'dd2fa831c5e55fd6adb32ddb8f77a6ee4d224fa06c683e7d7206efc4b4132f07') { throw 'E_COMPONENT_RULE' }
     $names='generator','contracts','profile','spans','quantities','contrast','logic','relocation','doctor'
     $entries='om_builtin_generator','om_builtin_contracts','om_builtin_profile','om_span_code','om_quantity_code','om_contrast_code','om_logic_code','om_address_data','om_doctor_data'
     $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate

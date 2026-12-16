@@ -121,6 +121,9 @@ static void prepare_record_types(void) {
             if(f->kind!=K_FIELD||f->child) om_fail("E_STRUCTURE","묶음의 자식은 칸 선언이어야 합니다.");
             for(Node *other=n->child;other!=f;other=other->next)
                 if(equal(other->name,f->name)) om_fail("E_NAME","같은 묶음에 칸 이름이 겹칩니다: %s",f->name);
+#ifdef OM_GROW_DOCUMENT
+            if(n->slot==MAX_NODES) om_fail("E_RESOURCE","한 묶음의 칸 수 한도를 넘었습니다.");
+#endif
             f->slot=n->slot++;
         }
     }

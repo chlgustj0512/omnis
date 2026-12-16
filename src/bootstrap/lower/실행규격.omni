@@ -350,7 +350,7 @@
 966-1 입력 cfg 종류:판독조건
 966-2 입력 bytes 종류:목록<정수>
 966-3 출력 결과<판독결과,글자>
-966-4 조건 값:cfg.version<1 또는 cfg.version>3 또는 cfg.machine<0 또는 cfg.machine>3 또는 cfg.level<0 또는 cfg.level>7 또는 (cfg.level>0 그리고 cfg.tasks=거짓) 또는 cfg.origins<1 또는 cfg.origins>4096
+966-4 조건 값:cfg.version<1 또는 cfg.version>3 또는 cfg.machine<0 또는 cfg.machine>3 또는 cfg.level<0 또는 cfg.level>7 또는 (cfg.level>0 그리고 cfg.tasks=거짓) 또는 cfg.origins<1 또는 cfg.origins>1048576
 966-4-1 참일때
 966-4-1-1 반환 실패("E_OBC")
 966-4-2 거짓일때
@@ -586,7 +586,7 @@
 982-10 변수 pos 종류:정수 값:0
 982-11 변수 words 종류:목록<자료표::숫자칸> 값:[]
 982-12 상수 limit 값:목록.길이(bytes)
-982-13 조건 값:cfg.version<1 또는 cfg.version>3 또는 cfg.origins<1 또는 cfg.origins>4096 또는 cfg.types<6 또는 cfg.types>4096 또는 limit<1 또는 limit>130
+982-13 조건 값:cfg.version<1 또는 cfg.version>3 또는 cfg.origins<1 또는 cfg.origins>1048576 또는 cfg.types<6 또는 cfg.types>4096 또는 limit<1 또는 limit>130
 982-13-1 참일때
 982-13-1-1 반환 실패("E_OBC")
 982-13-2 거짓일때

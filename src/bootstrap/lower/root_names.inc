@@ -3,7 +3,13 @@
 /* Three possible index keys per declaration: module, import alias, UUID.
    A collision puts more rows in the VM query, never a second copy of a row. */
 enum { ROOT_KEYS=3 };
-typedef struct { int first[MAX_NODES],last[MAX_NODES],next[MAX_NODES*ROOT_KEYS]; } RootIndex;
+typedef struct {
+    int first[MAX_NODES],last[MAX_NODES];
+    int next[MAX_NODES*ROOT_KEYS];
+#ifdef OM_GROW_DOCUMENT
+    int *member_links;
+#endif
+} RootIndex;
 static RootIndex function_roots,record_roots;
 static int indexed_roots;
 static unsigned root_functions,root_records,root_candidates,root_overlaps,root_pins;
@@ -19,7 +25,11 @@ static unsigned root_bucket(const char *key,const char *scope) {
     return (scope?plan_hash(hash,scope,strlen(scope)):hash)%MAX_NODES;
 }
 static void index_key(RootIndex *slots,unsigned bucket,int index) {
-    if(slots->last[bucket]) slots->next[slots->last[bucket]-1]=index+1;
+    int *links=slots->next;
+#ifdef OM_GROW_DOCUMENT
+    if(slots->member_links) links=slots->member_links;
+#endif
+    if(slots->last[bucket]) links[slots->last[bucket]-1]=index+1;
     else slots->first[bucket]=index+1;
     slots->last[bucket]=index+1;
 }

@@ -6,7 +6,19 @@
 #include "../../seed/main.c"
 #undef wmain
 
-static Json *programs[MAX_NODES];
+/* The page directory is cleared at the existing document boundaries.
+   Sparse pages belong to the build arena, not to the AST or runtime image. */
+enum { PLAN_PAGE=256, PLAN_PAGES=OM_ORIGIN_LIMIT/PLAN_PAGE };
+_Static_assert(PLAN_PAGES*PLAN_PAGE==OM_ORIGIN_LIMIT,"plan page range");
+static Json **programs[PLAN_PAGES];
+static Json **plan_slot(Json ***pages,int index) {
+    if(index<0||index>=node_count||index>=OM_ORIGIN_LIMIT)
+        om_fail("E_LOWER_PROFILE","계획의 원문 위치가 문서 범위를 벗어났습니다.");
+    Json **page=pages[index/PLAN_PAGE];
+    if(!page) pages[index/PLAN_PAGE]=page=om_alloc(PLAN_PAGE*sizeof(*page));
+    return page+index%PLAN_PAGE;
+}
+#define OM_PLAN_AT(table,index) (*plan_slot((table),(index)))
 
 static void require_plan(int valid) {
     if(!valid) om_fail("E_LOWER_PROFILE","식 명령과 검사된 원문의 구조가 일치하지 않습니다.");
@@ -117,7 +129,7 @@ static void emit_effect(CoreFunction *f,Node *n,Expr *e,const char *family,const
 
 static void lower_expr(CoreFunction *f,Node *n,Expr *root) {
     location(n);
-    Json *schedule=programs[n->document_index];
+    Json *schedule=OM_PLAN_AT(programs,n->document_index);
     require_plan(schedule && schedule->kind=='[' && schedule->count>0);
     int labels[129],open=0;
     Expr *owners[129];
@@ -405,6 +417,8 @@ int wmain(int argc,wchar_t **argv) {
                "omnis-build replace-task-int 패키지 판본 새후보 문장ID 명령위치 함수ID 입력ID 기존정수 새정수\n"
                "omnis-build replace-read-int 패키지 판본 새패키지 문장 순번 기존선언 정수\n"
                "omnis-build replace-ref 패키지 판본 새패키지 문장 순번 기존선언 새선언\n"
+               "omnis-build edit 패키지 판본 새패키지 (move 문장 위치 기준 | insert 조각 위치 기준 | remove 문장 | wrap 시작 끝 반복머리) ... [--dense]\n"
+               "omnis-build run-revisions 함수 원본 [다음판본 ...] (각 판본의 결과와 재사용 함수 수)\n"
                "omnis-build patch 패키지 판본 새패키지 고정ID 속성 값 [고정ID 속성 값 ...]");
         return 0;
     }
@@ -448,6 +462,8 @@ int wmain(int argc,wchar_t **argv) {
       if(!wcscmp(argv[1],L"verify-args")) return standalone_arguments(argc,argv,ARG_VERIFY);
       if(argc==11 && !wcscmp(argv[1],L"replace-task-int")) return om_run_image(argc,argv);
       if(argc==9 && (!wcscmp(argv[1],L"replace-ref") || !wcscmp(argv[1],L"replace-read-int"))) return om_run_image(argc,argv);
+      if(argc>=7 && !wcscmp(argv[1],L"edit")) return om_run_image(argc,argv);
+      if(argc>=4 && !wcscmp(argv[1],L"run-revisions")) return om_run_image(argc,argv);
       if(argc>=4 && !wcscmp(argv[1],L"pack")) return om_run_image(argc,argv);
       if(argc>=3 && !wcscmp(argv[1],L"show")) return om_run_image(argc,argv);
       if(argc>=8 && (argc-5)%3==0 && !wcscmp(argv[1],L"patch")) return om_run_image(argc,argv);
@@ -565,8 +581,8 @@ int wmain(int argc,wchar_t **argv) {
     for(Json *entry=all->child;entry;entry=entry->next) {
         require_plan(entry->kind=='[' && entry->count==2 && entry->child->kind=='i');
         int index=atoi(entry->child->start);
-        require_plan(index>=0 && index<node_count && !programs[index]);
-        programs[index]=entry->child->next;
+        require_plan(index>=0 && index<node_count && !OM_PLAN_AT(programs,index));
+        OM_PLAN_AT(programs,index)=entry->child->next;
     }
     steps=source_steps;
     Buffer image;

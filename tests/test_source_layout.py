@@ -230,7 +230,12 @@ def run_suite(exe, work, out):
         temp.write_bytes(temp.read_bytes()+b"900000 function spare\n")
         start = temp.read_bytes().rindex(b"900000")
         at = temp.stat().st_size-1
-        assert from_omnis(exe,image,temp,("E_RESOURCE",at,4097))=="step" and start<at
+        # The legacy seed probe ends at 4096. Check that entire prefix and the exact appended span.
+        extra,_=from_omnis(exe,image,temp)
+        assert extra["rows"][:-1]==actual["rows"]
+        assert extra["rows"][-1]=={"position":{"path":[900000],"begin":start,"numberAt":start,
+                                               "end":at,"line":4097},"parentAt":None}
+        scales["4097"]={"bytes":extra["bytes"],"rows":len(extra["rows"])}
         # Every child arrives before its distinct parent; zero remains a valid physical address.
         children = [f"{n}-1 return 1\n" for n in range(1,2049)]
         parents = [f"{n} function f{n}\n" for n in range(1,2049)]

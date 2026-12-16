@@ -203,7 +203,7 @@ static void prepare_source_reader(void) {
 
 int om_impact_steps(int count,const int *offsets,const int *edges,int origin,OmImpactStep *out) {
     if(!source_ready || impact_entry<0) om_fail("E_IMPACT_PROFILE","이 검사기에는 영향 경로 계산이 없습니다.");
-    contract_require(origin>=0 && origin<count && count<=MAX_NODES && offsets[0]==0);
+    contract_require(origin>=0 && origin<count && count<=OM_ORIGIN_LIMIT && offsets[0]==0);
     Value args[3]={{.type=functions[impact_entry].inputs[0]->declared},natural((unsigned)origin+1),{0}};
     GcRoot keep;
     gc_push(&keep,args,3);

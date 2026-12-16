@@ -1,4 +1,4 @@
-"""Hold reachable computation fixed while crossing the current document limit."""
+"""Compare single and linked application builds across the former 4096-row boundary."""
 import argparse
 import json
 from pathlib import Path
@@ -41,36 +41,50 @@ def assemble(exe, home, changed=None):
     return ["--lock", lock, *libraries]
 
 
-def measure(exe, path, args, total, expected):
+def measure(exe, path, args, total, expected, previous=None):
     image = path.with_suffix(".obc")
     preview = subprocess.run([exe, "check-target", path, *args, "--json"], capture_output=True, timeout=120)
     assert not preview.stderr and not image.exists(), preview
     report = json.loads(preview.stdout)
-    actual = subprocess.run([exe, "--memory-stats", "build", path, image, *args], capture_output=True, timeout=120)
+    actual = subprocess.run([exe, "--memory-stats", "build", path, image, *args, "--stats"], capture_output=True, timeout=120)
     lines = actual.stderr.decode().splitlines()
     memory = json.loads(lines.pop())
     assert memory["format"] == "omnis-memory/1" and memory["runsStarted"] == 0
     assert preview.returncode == actual.returncode, (report, lines)
-    if actual.returncode:
-        assert total > 4096 and actual.returncode == 3 and not image.exists(), (total, lines)
-        assert "E_RESOURCE" in lines[0] and "문장 수" in lines[0] and not actual.stdout
-        assert not report["buildable"] and report["error"]["code"] == "E_RESOURCE"
-        assert report["error"]["message"] in lines[0]
-        value = "E_RESOURCE"
-    else:
-        assert not lines and report["buildable"] and report["sha256"] == digest(image)
-        value = run(exe, "run", image)
-        assert value == str(expected)
-    return dict(result=value, buildPeakBytes=memory["buildPeakBytes"])
+    assert not actual.returncode and not lines and report["buildable"], (report, lines)
+    assert report["sha256"] == digest(image)
+    value = run(exe, "run", image)
+    assert value == str(expected)
+    stats = json.loads(actual.stdout)
+    assert stats["keptLocations"] == total and stats["keptFunctions"] == 2 * SIZE + 1
+    row = dict(result=value, buildPeakBytes=memory["buildPeakBytes"],
+               statementChecks=stats["statementChecks"], functionChecks=stats["functionChecks"],
+               checkPasses=stats["checkPasses"])
+    assert row["statementChecks"] >= total and row["functionChecks"] >= 2*SIZE + 1
+    if previous:
+        old = path.with_suffix(".prior.obc")
+        baseline = subprocess.run([previous, "--memory-stats", "build", path, old, *args, "--stats"],
+                                  capture_output=True, timeout=120)
+        lines = baseline.stderr.decode().splitlines()
+        row["previousPeakBytes"] = json.loads(lines.pop())["buildPeakBytes"]
+        if baseline.returncode:
+            assert total > 4096 and baseline.returncode == 3 and not old.exists(), (total, lines)
+            assert "E_RESOURCE" in lines[0] and "문장 수" in lines[0] and not baseline.stdout
+            row["previous"] = "E_RESOURCE"
+        else:
+            assert not lines and digest(old) == digest(image)
+            row["previous"] = "same bytes"
+    return row
 
 
 def isolate(exe, home, original, changed):
     # A symmetric sum cannot distinguish a swap. Give Bravo double weight.
     folder = home / (changed or "baseline")
     folder.mkdir()
-    entry = fn(1, "main", [], "integer", ["const a value:0", "return Alpha::f1() + 2 * Bravo::f1()"])
+    entry = fn(1, "main", [], "integer", ["const a value:0", "const b value:0",
+                                          "return Alpha::f1() + 2 * Bravo::f1()"])
     single = "".join(tree(name, 1 + i*SIZE, changed) for i, name in enumerate(MODULES))
-    assert len((entry + single).splitlines()) == 4096
+    assert len((entry + single).splitlines()) == 4097
     link = assemble(exe, folder, changed) if changed else original
     path = folder / "linked.omni"
     path.write_bytes(entry.encode())
@@ -85,14 +99,15 @@ def isolate(exe, home, original, changed):
         run(exe, "build", path, image, *stale, error="E_REVISION")
         assert not image.exists()
     expected = 3 * (SIZE - SIZE//2) + {None: 0, "Alpha": 1, "Bravo": 2}[changed]
-    measure(exe, path, link, 4096, expected)
+    linked = measure(exe, path, link, 4097, expected)
     plain = folder / "single.omni"
     plain.write_bytes((entry + single).encode())
-    measure(exe, plain, [], 4096, expected)
-    print(json.dumps(dict(changed=changed or "neither", single=expected, linked=expected)), flush=True)
+    one = measure(exe, plain, [], 4097, expected)
+    print(json.dumps(dict(changed=changed or "neither", single=one, linked=linked)), flush=True)
+    return plain, expected
 
 
-def probe(exe, home):
+def probe(exe, home, previous=None):
     link = assemble(exe, home)
     single = "".join(tree(name, 1 + i*SIZE) for i, name in enumerate(MODULES))
     original = {p: digest(p) for p in home.iterdir()}
@@ -106,17 +121,26 @@ def probe(exe, home):
             path = home / f"{name}{total}.omni"
             path.write_bytes((entry + suffix).encode())
             before = digest(path)
-            row[name] = measure(exe, path, args, total, len(MODULES) * (SIZE - SIZE//2))
+            row[name] = measure(exe, path, args, total, len(MODULES) * (SIZE - SIZE//2), previous)
             assert digest(path) == before
         print(json.dumps(row), flush=True)
-    for changed in (None, *MODULES):
-        isolate(exe, home, link, changed)
+    variants = [isolate(exe, home, link, c) for c in (None, *MODULES)]
+    # This path reuses lowering of single-file revisions only. It is separate
+    # from the per-process checkPasses counts for locked packages above.
+    variants.append(variants[-1])
+    rows = run(exe, "run-revisions", "main", *(path for path, _ in variants))
+    history = [json.loads(line) for line in rows.splitlines() if line.strip()]
+    assert [r["value"] for r in history] == [str(v) for _, v in variants]
+    assert all(r["lowered"] + r["reused"] == 2*SIZE + 1 for r in history)
+    print(json.dumps({"lowered": [r["lowered"] for r in history],
+                      "reused": [r["reused"] for r in history]}), flush=True)
     assert all(digest(p) == sha for p, sha in original.items())
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--exe", type=Path, required=True)
+    cli.add_argument("--previous", type=Path)
     args = cli.parse_args()
     with TemporaryDirectory() as folder:
-        probe(args.exe.resolve(strict=True), Path(folder))
+        probe(args.exe.resolve(strict=True), Path(folder), args.previous.resolve(strict=True) if args.previous else None)

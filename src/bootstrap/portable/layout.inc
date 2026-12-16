@@ -41,6 +41,11 @@ static void layout_roots(int *queue) {
     layout_stats.roots=size;
 }
 static int instruction_calls(CoreOp op);
+#ifdef OM_GROW_DOCUMENT
+#include "document_layout.inc"
+#else
+#define document_layout om_layout_indices
+#endif
 static void layout_indices(void) {
     /* The input node array follows structure numbers, document_index follows
        file order. Preserve the latter unless a linked body was removed. */
@@ -64,7 +69,7 @@ static void layout_indices(void) {
                        n->document_index>=0 && n->document_index<ns);
         sites[k]=(OmSite){n->document_index+1,owner[root->document_index]};
     }
-    om_layout_indices(live,nf,sites,ns,calls,positions);
+    document_layout(live,nf,sites,ns,calls,positions);
     int kept=0,retained=0;
     for(int j=0;j<nf;j++) {
         if(live[j]) ++kept;

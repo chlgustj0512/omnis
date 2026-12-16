@@ -150,7 +150,15 @@ static void obc_origins(ObcStream *s,const char *source) {
     const char *label=obc_string(s,source);
     obc_expect(label&&*label&&obc_basename(label)==label);
     for(const char *p=label;*p;++p) obc_expect((unsigned char)*p>=32);
+#ifdef OM_GROW_DOCUMENT
+    s->origin_count=obc_uint(s,node_count,OM_ORIGIN_LIMIT);
+    /* Even an empty spelling needs two lengths and a line. Reject bogus
+       counts before reserving the table or unpacking any source positions. */
+    if(s->cursor) obc_expect(s->origin_count<=(s->end-s->cursor)/3);
+    DocumentIds origin_ids={0};
+#else
     s->origin_count=obc_uint(s,node_count,MAX_NODES);
+#endif
     obc_expect(s->origin_count>0);
     s->origins=om_alloc((size_t)s->origin_count*sizeof(*s->origins));
     if(!s->cursor) for(int n=0;n<node_count;++n) s->origins[nodes[n]->document_index]=nodes[n];
@@ -164,10 +172,14 @@ static void obc_origins(ObcStream *s,const char *source) {
             n->filename=unit?active_lock->libs[unit].label:label; n->id=*id?validate_id(id):NULL;
             if(s->version>=3) {
                 obc_expect(!unit || n->id);
+#ifdef OM_GROW_DOCUMENT
+                if(n->id) obc_expect(document_unique(&origin_ids,s->origin_count,n->id));
+#else
                 if(n->id) for(int j=0;j<k;++j) {
                     const char *prior=s->origins[j]->id;
                     obc_expect(!prior||!equal(n->id,prior));
                 }
+#endif
             }
             s->origins[k]=n;
         }

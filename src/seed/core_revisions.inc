@@ -13,7 +13,11 @@ typedef struct {
     CoreMemo *items[MAX_NODES];
     char *layout; size_t layout_length;
     const char *source;
+#ifdef OM_GROW_DOCUMENT
+    int *sorted,hits,save;
+#else
     int sorted[MAX_NODES],hits,save;
+#endif
 } CoreRevisionCache;
 static CoreRevisionCache *revision_cache;
 
@@ -70,6 +74,9 @@ static void start_core_revision(CoreRevisionCache *cache,const char *source,int 
             memcpy(cache->layout,b.data,b.length); cache->layout_length=retained_code_bytes=b.length;
         }
     }
+#ifdef OM_GROW_DOCUMENT
+    cache->sorted=om_alloc((size_t)node_count*sizeof(*cache->sorted));
+#endif
     for(int n=0;n<node_count;++n) cache->sorted[nodes[n]->document_index]=n;
     cache->source=source; cache->hits=0; cache->save=save;
 }

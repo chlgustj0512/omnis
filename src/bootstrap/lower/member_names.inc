@@ -1,13 +1,27 @@
 /* Index only validated receivers. A member's slot is local to that
    receiver, never a global ordinal or its local-variable storage slot. */
 static RootIndex member_keys;
-static struct { Node *decl; int slot; } members[MAX_NODES];
+typedef struct { Node *decl; int slot; } MemberSlot;
+#ifdef OM_GROW_DOCUMENT
+static MemberSlot *members;
+#else
+static MemberSlot members[MAX_NODES];
+#endif
 static unsigned member_inputs,member_fields,member_candidates,member_pins,member_overlaps,member_unnamed;
 static int indexed_members;
 static void begin_member_check(void) {
     indexed_members=om_members_available();
     if(!indexed_members) return;
     memset(&member_keys,0,sizeof(member_keys));
+#ifdef OM_GROW_DOCUMENT
+    /* Total across all signatures, independent of any one signature's limit. */
+    int total=0;
+    for(Node *owner=roots;owner;owner=owner->next)
+        for(Node *n=owner->child;n&&(n->kind==K_INPUT||n->kind==K_FIELD);n=n->next) ++total;
+    members=om_alloc((size_t)total*sizeof(*members));
+    member_keys.member_links=total>MAX_NODES?
+        om_alloc((size_t)total*ROOT_KEYS*sizeof(int)):member_keys.next;
+#endif
     int i=0;
     for(Node *owner=roots;owner;owner=owner->next) {
         int slot=0;
@@ -31,7 +45,12 @@ static int member_slot(Node *owner,const char *word,Reference *ref,int arity) {
     const char *key=ref->id?ref->id:word;
     if(key) {
         unsigned bucket=root_bucket(key,owner->name);
-        for(int k=member_keys.first[bucket];k;k=member_keys.next[k-1]) {
+#ifdef OM_GROW_DOCUMENT
+        int *links=member_keys.member_links;
+#else
+        int *links=member_keys.next;
+#endif
+        for(int k=member_keys.first[bucket];k;k=links[k-1]) {
             int i=(k-1)/ROOT_KEYS;
             Node *n=members[i].decl;
             if(n->parent!=owner) continue;

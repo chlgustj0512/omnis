@@ -61,7 +61,15 @@ def check(dest, zig=None):
     src = ROOT / "src"
     compiler = src / "compiler"
     files = {f.relative_to(src).as_posix() for f in compiler.rglob("*") if f.is_file()}
-    files.add("seed/file_resources.inc")
+    files.update({
+        "bootstrap/bind/layout_vm.inc", "bootstrap/bind/local_vm.h", "bootstrap/bind/source_vm.inc",
+        "bootstrap/lower/flow_link.inc", "bootstrap/lower/member_names.inc", "bootstrap/lower/root_names.inc",
+        "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc",
+        "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
+        "seed/tasks.inc", "seed/tree_edit.inc", "trace/emit_visits.inc",
+        "trace/visits.inc", "values/compare.inc",
+        "seed/file_resources.inc",
+    })
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key

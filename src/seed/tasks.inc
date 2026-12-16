@@ -7,11 +7,16 @@
 static unsigned task_count,task_actor;
 static int task_trace,wait_trace;
 #include "channels.inc"
-static unsigned char reported_sites[MAX_NODES];
 static int trace_node(Node *n) {
     int site=n->document_index;
+#ifdef OM_GROW_DOCUMENT
+    if(!n->site_reported) {
+        n->site_reported=1;
+#else
+    static unsigned char reported_sites[MAX_NODES];
     if(!reported_sites[site]) {
         reported_sites[site]=1;
+#endif
         /* Source and OBC validation precede navigation by path or UUID. */
         printf("{\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
                site,n->unit,n->path_text,n->line);

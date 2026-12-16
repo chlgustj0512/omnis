@@ -15,7 +15,9 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [제작 절차](build-sources.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
-현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. 현재 기능을 추가할 때 과거 실험용 빌드 스크립트에 문자열 치환을 추가할 필요가 없다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
+현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. 현재 컴파일러의 문법과 실행 경로를 직접 변경할 수 있다. 초기 제작기와 공유하는 코드를 수정하면 예전 조립 규칙까지 확인해야 하는 경우가 있다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
+
+[문장 수 한도를 분리한 판본](docs/implementation/DOCUMENT-SCALE.md)부터는 원문을 읽고 실행 정보를 검사하는 규칙이 달라졌다. 예전 제작본을 `-Prepared`로 넘겨 `E_BOOTSTRAP_ID`가 뜨면, 위 예제처럼 새 폴더에 `-Prepared` 없이 만든다. 기존 옴니스 소스와 패키지의 고정 ID를 바꿀 필요는 없다.
 
 실행 환경을 정하기 전에 아래 명령으로 변환을 시험할 수 있다. 파일을 저장하거나 프로그램을 실행하지 않는다. 첫 예제는 값에 따라 정수 범위를 넘을 수 있는 위치 세 곳을 보여 준다. 두 번째 예제는 정확 계산을 지원하는 시험 보드를 선택한다. [대상별 차이와 결과 해석](docs/implementation/CHECK-TARGET.md)
 

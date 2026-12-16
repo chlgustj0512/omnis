@@ -30,13 +30,10 @@ if ($meta.format -cne 'omnis-source-build/1' -or $meta.generations -ne 2) { thro
 $pairs=foreach ($key in $keys) { $key+'='+$meta.verified[$key] }
 $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
 $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-# The two approved hosts differ only in file span handling. Neither reads
-# external file grants when compiling the two pinned rule images.
-if ($bootstrap -cnotin @(
-    'd23d19d164ef599fc87fc2354ba2e0cea421ac5408e49ffb74d553ecfc58a3fb'
-    '43df71a5376a7a8558bfcc5e117d31b89d078c3239fb1d800a0f42ab0e2b2d1a'
-)) {
-    throw 'E_BOOTSTRAP_ID'
+# A prepared host also supplies the source reader, OBC contracts and task
+# tracing implementation. Pre-expansion caches cannot address later rows.
+if ($bootstrap -cne '422e17444c6f1f5647f2b04ceae3d5ad14bf9720d7267ab6d8d9cc84317955be') {
+    throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
 }
 
 # Explicit import boundary. No -I path into the prepared tree. In particular
@@ -124,7 +121,19 @@ try {
         groups=$groups
         scope=$scope
     }
-    $current=[ordered]@{'seed/file_resources.inc'=(Get-FileHash -LiteralPath (Join-Path $source 'seed/file_resources.inc')).Hash}
+    $current=[ordered]@{}
+    $shared=@(
+        'bootstrap/bind/layout_vm.inc','bootstrap/bind/local_vm.h','bootstrap/bind/source_vm.inc',
+        'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
+        'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',
+        'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
+        'seed/tasks.inc','seed/tree_edit.inc','trace/emit_visits.inc',
+        'trace/visits.inc','values/compare.inc',
+        'seed/file_resources.inc'
+    )
+    foreach ($key in $shared) {
+        $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash
+    }
     foreach ($file in (Get-ChildItem -LiteralPath $live -Recurse -File | Sort-Object FullName)) {
         $key=[IO.Path]::GetRelativePath($source,$file.FullName).Split([IO.Path]::DirectorySeparatorChar) -join '/'
         $current[$key]=(Get-FileHash -LiteralPath $file.FullName).Hash

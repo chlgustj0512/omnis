@@ -53,7 +53,7 @@
 8-2 입력 atByte 종류:정수
 8-3 입력 line 종류:정수
 8-4 출력 결과<경계상태,원문오류>
-8-5 조건 값:목록.길이(layout.rows)>=4096
+8-5 조건 값:목록.길이(layout.rows)>=1048576
 8-5-1 참일때
 8-5-1-1 반환 실패(원문오류(code:"E_RESOURCE",byteOffset:atByte,line:line))
 8-5-2 거짓일때

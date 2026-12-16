@@ -2,7 +2,11 @@
    subsequent library load or the sort into execution order. */
 _Static_assert(OM_PATH_DEPTH==OM_ROW_DEPTH,"source row path capacity");
 static int use_source_reader;
+#ifdef OM_GROW_DOCUMENT
+static OmSourceRow *source_rows;
+#else
 static OmSourceRow source_rows[MAX_NODES];
+#endif
 /* The seed checks mismatched bracket kinds when parsing the fields. Keep
    the reader's refusal sticky until then, including across linked units. */
 static const char *rejected_source;
@@ -21,9 +25,15 @@ static Node *row_parent(int first,int count,int offset) {
     require_row(lo<count && source_rows[lo].number_at==offset);
     return nodes[first+lo];
 }
+#ifdef OM_GROW_DOCUMENT
+static int parse_source_rows(char *s,int header,int limit,OmSourceError *failure) {
+    source_rows=om_alloc((size_t)limit*sizeof(*source_rows));
+#else
 static int parse_source_rows(char *s,int header,OmSourceError *failure) {
+    int limit=MAX_NODES;
+#endif
     int bytes=(int)strlen(s),first=node_count;
-    int count=om_source_rows(s,bytes,header,source_rows,MAX_NODES,failure);
+    int count=om_source_rows(s,bytes,header,source_rows,limit,failure);
     if(count<0) return 0;
     WordEntry *cache[MAX_NODES]={0};
     int cursor=header,line=1+!!header;
@@ -39,7 +49,11 @@ static int parse_source_rows(char *s,int header,OmSourceError *failure) {
         }
         require_row(line==r->line);
         current_line=line;
+#ifdef OM_GROW_DOCUMENT
+        require_statement_slot();
+#else
         if(node_count==MAX_NODES) om_fail("E_RESOURCE","문장 수 한도를 넘었습니다.");
+#endif
         /* Re-encode, never infer a second path from the source. */
         char path[OM_PATH_DEPTH*8+1];
         int len=0;

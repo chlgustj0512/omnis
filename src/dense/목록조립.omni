@@ -47,7 +47,7 @@
 38 함수 작업목록
 38-1 출력 조립상태
 38-2 반환 준비([
-    교체(첫줄:35,끝줄:35,처음:"#include \"task_audit.inc\"",마지막:"#include \"task_audit.inc\"",새글:"#include \"dense_audit.inc\"\n")
+    교체(첫줄:40,끝줄:40,처음:"#include \"task_audit.inc\"",마지막:"#include \"task_audit.inc\"",새글:"#include \"dense_audit.inc\"\n")
 ])
 
 39 함수 감사목록
@@ -196,7 +196,7 @@
     ["번역입력","seed/main.c","dense_main.c","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452"],
     ["회수목록","seed/gc.inc","gc.inc","324a8db17b49a83b1d258a9f46e38e12d929d3f925568048c828f3430008996b","2495214bc3ba35a49ef36021c59fadbe5da2da9d3dcee8494cef6054bc6a2d06"],
     ["반복목록","seed/core_execute.inc","core_execute.inc","a35889a900190eb1d08f75894e547246ca782900e9d4a128c9e905210a6f2801","44f4771e5dba85ff57d833926a6f2b8c6213b9b14cf033f1066e1d5814142571"],
-    ["작업목록","seed/tasks.inc","dense_tasks.inc","28294e23e765578e84ebfd19e124afe30c54ba8664325aa1c1b68693c2d2f8b9","4441b8b757f31e12383977d7857a914426872678b94af0fee00d83b57ba256f8"],
+    ["작업목록","seed/tasks.inc","dense_tasks.inc","2c9998c809469440712e54eda3dcb142eba59c32bcf9590c13037c597f975d65","2c7b522352978558a6aa6acd7ff9d316366fb34f5756679940f67eeaf8cfd36a"],
     ["감사목록","seed/task_audit.inc","dense_audit.inc","256ee81c167d8a23547677295a02c5b276d43ca7500332257f8f960675d592a6","cd1ee688ee0176175c35302da245d67c4f901ed7d3baa1620e743fcadec5c4fa"],
     ["책임목록","seed/task_responsibility.inc","dense_responsibility.inc","7412673d973a37783d060fe44e94c234c712891d0cc61b0f653741ae52da790d","05ae9e36dd3ce0491f55d3f1219b9f9c892dcb6342e6385cc10970835cc89e64"],
     ["결과목록","seed/result_at.inc","result_at.inc","aef55f9790ede2c3b96f6d6af00b1d622f060e5cc6ebe876c2454477e9ad070c","744482d999b710af2356461970961bf2f69c6277ea9e6ac816cd31f9d3009475"],

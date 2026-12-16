@@ -369,6 +369,7 @@ static void vc_serve(RvEmit *e) {
 static void vc_finish(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->io->finish);
+    if(v->io->lists) rv_sd(e,0,VL_PENDING); /* abandon unpublished work on cancellation */
     rv_li(e,VC_BASE,VC_GLOBAL);
     rv_ld(e,16,VT_DONE);
     /* An unhandled machine fault is not a recoverable peer budget limit.
@@ -600,7 +601,7 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     if(vt_serial(e->boot->tasks)) vu_claim(e);
-    if(e->boot->tasks->io->lists) { vl_allocator(e); vl_report(e); }
+    if(e->boot->tasks->io->lists) { vl_allocator(e); vl_copy_body(e); vl_report(e); }
     if(e->boot->tasks->disk) vd_monitor(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);

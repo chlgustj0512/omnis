@@ -1,4 +1,4 @@
-/* x27 and x28 are preserved across a list-mode root map walk. Active
+/* x27 through x31 are preserved across a list-mode root map walk. Active
    stack frames, iterators, deferred arguments, a draining scope's return
    value, finished roots and reachable ready tickets can each own a prefix. */
 _Static_assert(VD_BASE+VD_CONTROL+VD_CACHE<=VL_BASE,"independent disk and list storage");
@@ -22,28 +22,11 @@ static void vl_address(RvEmit *e,int dest,int id) {
     rv_r(e,0,0,dest,dest,T0);
 }
 static void vl_collect(RvEmit *e) {
-    int tickets=e->boot->tasks->io->tickets;
     vl_count(e,VL_SCANS);
-    if(tickets) {
-        vc_scan(e,VC_LIST_TICKETS);
-        rv_addi(e,28,VC_LIVE,0);
-    }
     vc_scan(e,VC_LIST);
-    if(tickets) {
-        rv_li(e,16,VW_BASE);
-        int scan=e->pc;
-        rv_i(e,19,T0,7,28,1);
-        RvLocal unused=rv_when(e,RV_SAME,T0,0);
-        vc_ld(e,T0,16,VW_READY);
-        RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,16,VW_VALUE); vl_mark(e));
-        rv_here(e,&unused);
-        rv_i(e,19,28,5,28,1);
-        rv_addi(e,16,16,64);
-        RV_OVER(RV_SAME,28,0,rv_j(e,0,scan));
-    }
     rv_i(e,19,T1,4,VC_LIVE,-1);
     RV_OVER(RV_DIFFERENT,T1,0,rv_j(e,0,e->boot->tasks->io->list_limit));
-    vc_sd(e,T1,VL_CTRL,VL_FREE);
+    vc_sd(e,0,VL_CTRL,VL_NEXT);
 }
 static void vl_allocator(RvEmit *e) {
     VirtIO *io=e->boot->tasks->io;
@@ -62,15 +45,18 @@ static void vl_allocator(RvEmit *e) {
     RvLocal free=rv_when(e,RV_DIFFERENT,T1,0);
     vl_collect(e);
     rv_here(e,&free);
-    rv_addi(e,VL_HANDLE,0,0);
-    rv_addi(e,VC_MASK,0,1);
+    /* Slots become free only during collection. Keep the unused suffix
+       of the mask so that every bit is visited at most once per scan,
+       still issuing the lowest available slot. */
+    vc_ld(e,VL_HANDLE,VL_CTRL,VL_NEXT);
     int scan=e->pc;
-    rv_r(e,7,0,T0,T1,VC_MASK);
+    rv_i(e,19,T0,7,T1,1);
+    rv_i(e,19,T1,5,T1,1);
     RV_OVER(RV_DIFFERENT,T0,0,
         rv_addi(e,VL_HANDLE,VL_HANDLE,1);
-        rv_i(e,19,VC_MASK,1,VC_MASK,1);
         rv_j(e,0,scan));
-    rv_r(e,4,0,T1,T1,VC_MASK);
+    rv_addi(e,T0,VL_HANDLE,1);
+    vc_sd(e,T0,VL_CTRL,VL_NEXT);
     vc_sd(e,T1,VL_CTRL,VL_FREE);
     vl_count(e,VL_ALLOC);
     rv_i(e,19,T1,5,T0,29);
@@ -127,28 +113,116 @@ static void vl_publish(RvEmit *e,Type t) {
     rv_r(e,6,0,VL_HANDLE,VL_HANDLE,T0);
     vf_value(e,VL_HANDLE,0);
 }
-static void vl_copy(RvEmit *e,Type item) {
-    /* x29 and x30 survive the allocation and any root scan. A0 still
-       contains the old prefix, so its slot cannot be collected. */
+/* MTIP is sampled only after making progress. Saving the context's
+   private x0 word leaves the user's PC and arguments at the same ECALL.
+   Dispatch checks cancellation before returning to that instruction.
+   No VC_RETRY, second allocation or repeated source evaluation. */
+static RvLocal vl_time_left(RvEmit *e) {
+    vt_read(e,T0,0x344); /* mip */
+    rv_i(e,19,T0,7,T0,128);
+    return rv_when(e,RV_SAME,T0,0);
+}
+static void vl_pause(RvEmit *e,int left,int value,int counter) {
+    rv_i(e,19,T0,1,left,6);
+    rv_r(e,6,0,T0,T0,value);
+    rv_sd(e,T0,VL_PENDING);
+    if(e->boot->tasks->trace) {
+        rv_li(e,VL_CTRL,VL_BASE);
+        vl_count(e,counter);
+    }
+    rv_j(e,0,e->boot->tasks->select_next);
+}
+static void vl_copied(RvEmit *e,int remaining) {
+    rv_r(e,0,32,T1,22,remaining);
+    vc_ld(e,T0,VL_CTRL,VL_COPIED);
+    rv_r(e,0,0,T0,T0,T1);
+    vc_sd(e,T0,VL_CTRL,VL_COPIED);
+}
+static void vl_copy_body(RvEmit *e) {
+    /* One shared body for all element widths. x28 returns to the site,
+       x29 points into the old prefix, x30 holds its length and x31 the
+       width shift. These survive allocation, including a root scan. */
+    VirtIO *io=e->boot->tasks->io;
+    virt_label(e,&io->list_copy);
     rv_addi(e,29,VL_ADDR,0);
     rv_addi(e,30,VL_SIZE,0);
-    rv_j(e,RA,e->boot->tasks->io->list_take);
+    rv_ld(e,VL_HANDLE,VL_PENDING);
+    RvLocal resume=rv_when(e,RV_DIFFERENT,VL_HANDLE,0);
+    rv_j(e,RA,io->list_take);
     rv_addi(e,VL_SIZE,30,0);
     RvLocal empty=rv_when(e,RV_SAME,30,0);
     vl_count(e,VL_FORK);
-    vc_ld(e,T0,VL_CTRL,VL_COPIED);
-    rv_r(e,0,0,T0,T0,30);
-    vc_sd(e,T0,VL_CTRL,VL_COPIED);
-    rv_addi(e,31,VL_ADDR,0);
-    int step=1<<vl_width(item);
-    int copy=e->pc;
-    vl_load(e,T0,29,item);
-    vl_store(e,T0,31,item);
-    rv_addi(e,29,29,step);
-    rv_addi(e,31,31,step);
+    rv_addi(e,22,30,0);
+    rv_addi(e,23,VL_ADDR,0);
+    RvLocal fresh=rv_when(e,RV_SAME,0,0);
+
+    rv_here(e,&resume);
+    rv_sd(e,0,VL_PENDING);
+    rv_li(e,VL_CTRL,VL_BASE);
+    vl_meta(e,VL_CELL,VL_HANDLE);
+    vl_address(e,VL_ADDR,VL_HANDLE);
+    rv_addi(e,22,VL_HANDLE,0);
+    vl_length(e,22);
+    vc_ld(e,VL_HANDLE,VL_CELL,VL_KEY);
+    rv_r(e,0,32,T0,VL_SIZE,22);
+    rv_r(e,1,0,T0,T0,31);
+    rv_r(e,0,0,29,29,T0);
+    rv_r(e,0,0,23,VL_ADDR,T0);
+    rv_here(e,&fresh);
+    rv_r(e,1,0,30,22,31); /* remaining bytes */
+
+    /* Distinct, page-aligned buffers. Do not read beyond the visible
+       prefix, even when another task has since extended its tail. */
+    int block=e->pc;
+    rv_i(e,19,T0,3,30,64);
+    RvLocal tail=rv_when(e,RV_DIFFERENT,T0,0);
+    for(int k=0;k<8;k++) {
+        vc_ld(e,T0,29,k);
+        vc_sd(e,T0,23,k);
+    }
+    rv_addi(e,29,29,64);
+    rv_addi(e,23,23,64);
+    rv_addi(e,30,30,-64);
+    RvLocal complete=rv_when(e,RV_SAME,30,0);
+    rv_i(e,19,T0,7,30,511);
+    /* The length need not be a multiple of 64. Ignore the tail here. */
+    rv_i(e,19,T0,5,T0,6);
+    RV_OVER(RV_SAME,T0,0,rv_j(e,0,block));
+    RvLocal more=vl_time_left(e);
+    rv_r(e,5,0,21,30,31);
+    vl_copied(e,21);
+    vl_pause(e,21,VL_HANDLE,VL_COPY_PAUSES);
+    rv_here(e,&more);
+    rv_j(e,0,block);
+
+    rv_here(e,&tail);
+    int word=e->pc;
+    rv_i(e,19,T0,3,30,8);
+    RvLocal bytes=rv_when(e,RV_DIFFERENT,T0,0);
+    vc_ld(e,T0,29,0);
+    vc_sd(e,T0,23,0);
+    rv_addi(e,29,29,8);
+    rv_addi(e,23,23,8);
+    rv_addi(e,30,30,-8);
+    rv_j(e,0,word);
+    rv_here(e,&bytes);
+    RvLocal aligned=rv_when(e,RV_SAME,30,0);
+    int byte=e->pc;
+    rv_i(e,3,T0,4,29,0);
+    rv_fields(e,FORM_S,0,0,0,23,T0,0);
+    rv_addi(e,29,29,1);
+    rv_addi(e,23,23,1);
     rv_addi(e,30,30,-1);
-    RV_OVER(RV_SAME,30,0,rv_j(e,0,copy));
+    RV_OVER(RV_SAME,30,0,rv_j(e,0,byte));
+    rv_here(e,&aligned);
+    rv_here(e,&complete);
+    vl_copied(e,0);
     rv_here(e,&empty);
+    rv_i(e,0x67,0,0,28,0);
+}
+static void vl_copy(RvEmit *e,Type item) {
+    rv_addi(e,31,0,vl_width(item));
+    rv_j(e,28,e->boot->tasks->io->list_copy);
 }
 static void vl_make(RvEmit *e,VcSite *s,Type t) {
     Type item=types[t].first;
@@ -187,6 +261,38 @@ static void vl_compare(RvEmit *e,CoreInst *i,Type t) {
     rv_addi(e,24,0,same);
     RvLocal unequal=rv_when(e,RV_DIFFERENT,VL_SIZE,22);
     RvLocal end=rv_when(e,RV_SAME,VL_SIZE,0);
+    rv_ld(e,21,VL_PENDING);
+    RvLocal fresh=rv_when(e,RV_SAME,21,0);
+    rv_sd(e,0,VL_PENDING);
+    rv_i(e,19,24,7,21,3);
+    rv_i(e,19,VL_SIZE,5,21,6);
+    rv_r(e,0,32,T0,22,VL_SIZE);
+    rv_i(e,19,T0,1,T0,vl_width(item));
+    rv_r(e,0,0,23,23,T0);
+    rv_r(e,0,0,VL_ADDR,VL_ADDR,T0);
+    rv_here(e,&fresh);
+    RvLocal mismatch[8],finished={0};
+    if(!unknown) {
+        /* Equal encodings imply equal values for these flat scalars.
+           Three-valued equality still needs to inspect every item. */
+        int block=e->pc;
+        rv_i(e,19,T0,3,VL_SIZE,64/step);
+        RvLocal tail=rv_when(e,RV_DIFFERENT,T0,0);
+        for(int k=0;k<8;k++) {
+            vc_ld(e,T0,VL_ADDR,k);
+            vc_ld(e,T1,23,k);
+            mismatch[k]=rv_when(e,RV_DIFFERENT,T0,T1);
+        }
+        rv_addi(e,23,23,64);
+        rv_addi(e,VL_ADDR,VL_ADDR,64);
+        rv_addi(e,VL_SIZE,VL_SIZE,-64/step);
+        finished=rv_when(e,RV_SAME,VL_SIZE,0);
+        RvLocal more=vl_time_left(e);
+        vl_pause(e,VL_SIZE,24,VL_COMPARE_PAUSES);
+        rv_here(e,&more);
+        rv_j(e,0,block);
+        rv_here(e,&tail);
+    }
     int loop=e->pc;
     vl_load(e,T0,VL_ADDR,item);
     vl_load(e,T1,23,item);
@@ -204,10 +310,21 @@ static void vl_compare(RvEmit *e,CoreInst *i,Type t) {
     rv_addi(e,23,23,step);
     rv_addi(e,VL_ADDR,VL_ADDR,step);
     rv_addi(e,VL_SIZE,VL_SIZE,-1);
-    RV_OVER(RV_SAME,VL_SIZE,0,rv_j(e,0,loop));
+    RvLocal complete=rv_when(e,RV_SAME,VL_SIZE,0);
+    if(unknown) {
+        rv_i(e,19,T0,7,VL_SIZE,31);
+        RV_OVER(RV_SAME,T0,0,rv_j(e,0,loop));
+        RvLocal more=vl_time_left(e);
+        vl_pause(e,VL_SIZE,24,VL_COMPARE_PAUSES);
+        rv_here(e,&more);
+    }
+    rv_j(e,0,loop);
+    if(!unknown) rv_here(e,&finished);
+    rv_here(e,&complete);
     rv_here(e,&end);
     vf_value(e,24,0);
     rv_here(e,&unequal);
+    if(!unknown) for(int k=0;k<8;k++) rv_here(e,mismatch+k);
     rv_here(e,&different);
     rv_addi(e,T0,0,!same);
     vf_value(e,T0,0);
@@ -265,6 +382,12 @@ static void vl_summary(RvEmit *e) {
     virt_string(e,"OMNIS LIST");
     rv_li(e,VL_CTRL,VL_BASE);
     for(int k=VL_ALLOC;k<VL_END;k++) {
+        virt_string(e," ");
+        vc_ld(e,T0,VL_CTRL,k);
+        virt_hex(e,T0,16);
+    }
+    virt_string(e,"\nOMNIS PAUSE");
+    for(int k=VL_COPY_PAUSES;k<VL_NEXT;k++) {
         virt_string(e," ");
         vc_ld(e,T0,VL_CTRL,k);
         virt_hex(e,T0,16);

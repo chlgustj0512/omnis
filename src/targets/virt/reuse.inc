@@ -73,13 +73,29 @@ static void vc_slot(RvEmit *e) {
 /* The current board ABI keeps every endpoint in one uncompressed word.
    Match the full incarnation and slot, including in suspended arguments.
    An unrelated bit pattern can retain a cell but cannot grant authority. */
-enum { VC_HISTORY=2, VC_LIST=3, VC_LIST_TICKETS=4, VI_LINK=27, VI_PENDING=30, VI_COLLECT=31 };
+enum { VC_HISTORY=2, VC_LIST=3, VI_LINK=27, VI_PENDING=30, VI_COLLECT=31 };
 static void vi_task_roots(RvEmit *e);
 static void vi_result_root(RvEmit *e);
 
 #include "targets/virt/list_memory.inc"
 static void vc_mark_value(RvEmit *e,int ticket) {
-    if(ticket==VC_LIST) { vl_mark(e); return; }
+    if(ticket==VC_LIST) {
+        /* A ready ticket holds a scalar list, never another ticket.
+           Follow only an exact incarnation. Check the payload with the
+           same key test as direct roots, in this one snapshot walk. */
+        if(e->boot->tasks->io->tickets) {
+            rv_i(e,19,T0,5,VC_ID,61);
+            rv_addi(e,T1,0,1);
+            RV_OVER(RV_DIFFERENT,T0,T1,
+                vw_index(e);
+                vc_ld(e,T0,VC_CELL,VW_TOKEN);
+                RV_OVER(RV_DIFFERENT,T0,VC_ID,
+                    vc_ld(e,T0,VC_CELL,VW_READY);
+                    RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,VC_CELL,VW_VALUE))));
+        }
+        vl_mark(e);
+        return;
+    }
     if(ticket==VC_HISTORY) {
         /* Issue tokens use the high bit. An unrelated signed payload
            must also match the complete serial and the owning root. */
@@ -108,7 +124,7 @@ static void vc_mark_words(RvEmit *e,int end,int ticket) {
    executing this monitor. Inspect only bounded, naturally aligned frames.
    Do not change the table or the grant masks until the whole scan succeeds. */
 static void vc_bad_frame(RvEmit *e,int ticket) {
-    if(ticket==VC_LIST || ticket==VC_LIST_TICKETS) rv_j(e,0,e->boot->tasks->io->list_limit);
+    if(ticket==VC_LIST) rv_j(e,0,e->boot->tasks->io->list_limit);
     else if(ticket==VC_HISTORY) rv_j(e,0,e->boot->tasks->io->discard);
     else vc_failure(e,ticket?0:CH_SPACE);
 }
@@ -149,6 +165,12 @@ static void vc_scan(RvEmit *e,int ticket) {
     RvLocal running=rv_when(e,RV_SAME,T0,0);
     RvLocal done=rv_when(e,RV_DIFFERENT,T0,T1);
     rv_here(e,&running);
+    if(ticket==VC_LIST) {
+        /* Retain a private copy even if its owner lost the CPU.
+           A partial comparison can never carry the list tag. */
+        vc_ld(e,VC_ID,VC_FRAME,VL_PENDING);
+        RV_OVER(RV_SAME,VC_ID,0,vl_mark(e));
+    }
     vc_ld(e,VC_POS,VC_FRAME,SP);
     rv_r(e,0,32,T0,VC_TOP,VC_SIZE);
     RV_OVER(RV_AT_LEAST,VC_POS,T0,vc_bad_frame(e,ticket));

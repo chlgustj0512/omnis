@@ -4,16 +4,22 @@
 #define VL_BASE 0x82200000u
 #define VL_DATA (VL_BASE+4096)
 #define VL_MAGIC (UINT64_C(0x1c10)<<48)
-enum { VL_FREE, VL_ALLOC, VL_EXTEND, VL_FORK, VL_SCANS, VL_COPIED, VL_END };
+enum { VL_FREE, VL_ALLOC, VL_EXTEND, VL_FORK, VL_SCANS, VL_COPIED, VL_END,
+       VL_COPY_PAUSES=VL_END, VL_COMPARE_PAUSES, VL_NEXT, VL_HEADER };
+/* x0 is never saved/restored. Its private word is zeroed at boot and
+   slot reuse. Only the same, still-pending ECALL can resume a slice.
+   Copy: destination key | remaining items << 6.
+   Compare: remaining items << 6 | partial truth value. */
+enum { VL_PENDING=0 };
 enum { VL_KEY, VL_USED, VL_ROOT, VL_TYPE };
 enum { VL_HANDLE=8, VL_ADDR=18, VL_SIZE=19, VL_CELL=20, VL_CTRL=27 };
-_Static_assert(VC_CAP==64 && VL_MAX==(1<<(VL_COUNT-1)) && VL_END<=8 &&
-               64+VC_CAP*32<=4096 && VL_DATA+VC_CAP*VL_MAX*8<=0x84000000u,
+_Static_assert(VC_CAP==64 && VL_MAX==(1<<(VL_COUNT-1)) && VL_HEADER*8<=128 &&
+               128+VC_CAP*32<=4096 && VL_DATA+VC_CAP*VL_MAX*8<=0x84000000u,
                "bounded list storage");
 static void vl_meta(RvEmit *e,int dest,int id) {
     rv_i(e,19,dest,7,id,63);
     rv_i(e,19,dest,1,dest,5);
-    rv_li(e,T0,VL_BASE+64);
+    rv_li(e,T0,VL_BASE+128);
     rv_r(e,0,0,dest,dest,T0);
 }
 static void vl_key(RvEmit *e,int dest,int id) {

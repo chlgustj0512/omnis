@@ -28,7 +28,7 @@ typedef struct VirtIO {
     int table,entries,table_bytes;
     VcSite *first,*last,*cursor;
     VcText *text;
-    int lists,list_shift,list_take,list_limit,list_report,list_printed;
+    int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;

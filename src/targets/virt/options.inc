@@ -1,9 +1,11 @@
 /* Selected by explicit task or device entries. A repeated root requests
    another execution with a fresh context, not another copy of the code. */
-enum { VT_MAX_TASKS=16, VT_LINK=9 };
+enum { VT_MAX_TASKS=16, VT_LINK=9, VT_LIST_CAP=64 };
 typedef struct {
     const char *names[VT_MAX_TASKS];
     int roots[VT_MAX_TASKS],count,slice_us,trace;
+    int list_reserve,list_initial;
+    unsigned char *list_writers;
     int fatal,trap,dispatch,report,complete,select_next;
     int uart_in,uart_out,file_in,claim,resume; /* one-based root slot, monitor routine */
     int disk,submit,poll,ensure,disk_fault,disk_bad;
@@ -34,6 +36,15 @@ static void vt_file(VirtTasks *v,const char *name,int disk) {
 }
 static int vt_serial(const VirtTasks *v) { return v->uart_in || v->uart_out; }
 static int vt_wires(const VirtTasks *v) { return !!v->uart_in + !!v->uart_out; }
+static int vt_list_reserve(const char *text) {
+    int n=0;
+    for(const char *s=text;*s;s++) {
+        if(*s<'0'||*s>'9'||(n=n*10+(*s-'0'))>VT_LIST_CAP)
+            om_fail("E_ARGUMENT","--list-reserve는 작업마다 1부터 64까지의 목록 칸을 지정합니다.");
+    }
+    if(!n) om_fail("E_ARGUMENT","목록을 예약하지 않으려면 --list-reserve를 생략하세요.");
+    return n;
+}
 static int vt_slice(const char *text) {
     int us=0;
     for(const char *s=text;*s;s++) {

@@ -112,6 +112,7 @@ static void vs_observe(RvEmit *e) {
 static void vs_mark(RvEmit *e,int source) {
     rv_addi(e,T0,0,source);
     vc_sd(e,T0,VS_MEMBER,VW_CANCEL);
+    if(e->boot->tasks->list_reserve) vb_release(e,VS_MEMBER);
     vc_ld(e,T0,VS_MEMBER,VS_EXIT);
     RvLocal running=rv_when(e,RV_SAME,T0,0);
     rv_addi(e,T0,0,VW_CANCELLED);

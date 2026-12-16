@@ -37,6 +37,44 @@ static const char *vl_site(CoreInst *i) {
     om_fail("E_VIRT_LIST","기기에서 목록은 같음과 다름만 비교할 수 있습니다.");
     return NULL;
 }
+/* A normal call uses the caller's budget, including recursive cycles.
+   A new task, scope or deferred cleanup gets its own admission check.
+   Propagate potential allocations backwards once per direct call edge. */
+static void vl_writers(VirtTasks *v) {
+    typedef struct Caller { int fn; struct Caller *next; } Caller;
+    size_t n=(size_t)function_count;
+    Caller **users=om_alloc(n*sizeof(*users));
+    int *queue=om_alloc(n*sizeof(*queue)),count=0;
+    unsigned char *writes=v->list_writers=om_alloc(n);
+    for(int k=0;k<function_count;k++) {
+        CoreFunction *f=core_functions+k;
+        if(!f->source) continue;
+        for(int j=0;j<f->count;j++) {
+            CoreInst *i=f->code+j;
+            if(i->op==IR_CALL) {
+                core_require(i->a>=0 && i->a<function_count);
+                Caller *edge=om_alloc(sizeof(*edge));
+                edge->fn=k; edge->next=users[i->a]; users[i->a]=edge;
+            } else if(vl_type(i) && ((i->op==IR_MAKE_LIST && i->a) ||
+                      i->op==IR_LIST_REPLACE || i->op==IR_PUT ||
+                      (i->op==IR_BINARY && i->c==EX_APPEND))) {
+                writes[k]=1;
+                queue[count++]=k;
+                break;
+            }
+        }
+    }
+    if(!count) om_fail("E_ARGUMENT","--list-reserve에는 새 목록 칸을 쓸 수 있는 작업이 필요합니다.");
+    for(int k=0;k<count;k++) {
+        for(Caller *p=users[queue[k]];p;p=p->next) if(!writes[p->fn]) {
+            writes[p->fn]=1;
+            queue[count++]=p->fn;
+        }
+    }
+    for(int k=0;k<v->count;k++) if(writes[v->roots[k]]) v->list_initial+=v->list_reserve;
+    if(v->list_initial>VT_LIST_CAP)
+        om_fail("E_ARGUMENT","시작 작업들의 목록 예약 합계가 기기 한도 64칸을 넘습니다.");
+}
 static int vl_arguments(CoreInst *i) {
     return i->op==IR_MAKE_LIST?i->a:i->op==IR_ITER_NEXT?0:i->op==IR_LIST_REPLACE?3:2;
 }

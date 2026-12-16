@@ -172,7 +172,7 @@ def suite(exe, folder, qemu):
           (f"QEMU 부팅 {total}건, 복사·비교 재개, 취소와 회수" if qemu else "기기 미지정"))
 
 
-def gaps(qemu, image, info, expected, *, skip_requests=False):
+def gaps(qemu, image, info, expected, *, skip_requests=False, trace=True):
     """Count guest trace entries strictly between consecutive peer PCs.
     Exclude startup and reporting from the gap, include both in the total.
     This intentionally measures one runnable peer, not scheduler counters."""
@@ -220,7 +220,9 @@ def gaps(qemu, image, info, expected, *, skip_requests=False):
         # deceptively short gap if the companion loop finished too early.
         assert longest and hits and first < span < last, (
             image.name, "peer did not span the last request", first, span, last)
-        return dict(gap=longest, total=count, service=hits, lists=counts(rows),
+        if not trace:
+            assert not any(r.startswith(("OMNIS LIST ", "OMNIS RESERVE ")) for r in rows)
+        return dict(gap=longest, total=count, service=hits, lists=counts(rows) if trace else None,
                     bytes=image.stat().st_size)
 
 

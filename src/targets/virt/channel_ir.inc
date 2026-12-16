@@ -29,7 +29,7 @@ typedef struct VirtIO {
     VcSite *first,*last,*cursor;
     VcText *text;
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
-    int list_peers,list_lend,list_back;
+    int list_peers,list_lend,list_back,list_refresh,list_admit;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
@@ -107,6 +107,7 @@ static void vc_prepare(VirtTasks *v) {
             }
         }
     }
+    if(v->list_reserve) vl_writers(v);
     if(issues) scopes=receipts=1;
     if(active||receipts||vt_serial(v)||v->file_in) {
         v->io=om_alloc(sizeof(VirtIO));

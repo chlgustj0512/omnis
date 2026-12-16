@@ -5,7 +5,8 @@
 #define VL_DATA (VL_BASE+4096)
 #define VL_MAGIC (UINT64_C(0x1c10)<<48)
 enum { VL_FREE, VL_ALLOC, VL_EXTEND, VL_FORK, VL_SCANS, VL_COPIED, VL_END,
-       VL_COPY_PAUSES=VL_END, VL_COMPARE_PAUSES, VL_NEXT, VL_PEERS, VL_RUNS, VL_OWNERS, VL_DUE, VL_HEADER };
+       VL_COPY_PAUSES=VL_END, VL_COMPARE_PAUSES, VL_NEXT, VL_PEERS, VL_RUNS, VL_OWNERS, VL_DUE,
+       VL_AVAILABLE, VL_PROMISED, VL_LINK, VL_HEADER };
 /* x0 is never saved/restored. Its private word is zeroed at boot and
    slot reuse. Only the same, still-pending ECALL can resume a slice.
    Copy: destination key | remaining items << 6.

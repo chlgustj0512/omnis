@@ -2,6 +2,8 @@
    stack frames, iterators, deferred arguments, a draining scope's return
    value, finished roots and reachable ready tickets can each own a prefix. */
 _Static_assert(VD_BASE+VD_CONTROL+VD_CACHE<=VL_BASE,"independent disk and list storage");
+static void vl_collect(RvEmit *e);
+#include "targets/virt/list_reserve.inc"
 static void vl_seed(RvEmit *e) {
     rv_li(e,T0,VL_BASE);
     rv_li(e,T1,VL_DATA);
@@ -9,6 +11,7 @@ static void vl_seed(RvEmit *e) {
     rv_li(e,VL_CTRL,VL_BASE);
     rv_addi(e,T0,0,-1);
     vc_sd(e,T0,VL_CTRL,VL_FREE);
+    if(e->boot->tasks->list_reserve) vb_seed(e);
 }
 static void vl_count(RvEmit *e,int slot) {
     vc_ld(e,T0,VL_CTRL,slot);
@@ -41,6 +44,7 @@ static void vl_collect(RvEmit *e) {
             virt_fence(e));
     }
     rv_i(e,19,T1,4,VC_LIVE,-1);
+    if(e->boot->tasks->list_reserve) return;
     RV_OVER(RV_DIFFERENT,T1,0,rv_j(e,0,e->boot->tasks->io->list_limit));
     vc_sd(e,0,VL_CTRL,VL_NEXT);
 }
@@ -55,12 +59,15 @@ static void vl_allocator(RvEmit *e) {
     rv_sd(e,T0,VT_DONE);
     rv_j(e,0,io->finish);
 
-    virt_label(e,&io->list_take);
-    rv_li(e,VL_CTRL,VL_BASE);
-    vc_ld(e,T1,VL_CTRL,VL_FREE);
-    RvLocal free=rv_when(e,RV_DIFFERENT,T1,0);
-    vl_collect(e);
-    rv_here(e,&free);
+    if(e->boot->tasks->list_reserve) vb_allocator(e);
+    else {
+        virt_label(e,&io->list_take);
+        rv_li(e,VL_CTRL,VL_BASE);
+        vc_ld(e,T1,VL_CTRL,VL_FREE);
+        RvLocal free=rv_when(e,RV_DIFFERENT,T1,0);
+        vl_collect(e);
+        rv_here(e,&free);
+    }
     /* Slots become free only during collection. Keep the unused suffix
        of the mask so that every bit is visited at most once per scan,
        still issuing the lowest available slot. */
@@ -421,6 +428,7 @@ static void vl_summary(RvEmit *e) {
     vc_ld(e,T0,VL_CTRL,VL_RUNS);
     virt_hex(e,T0,16);
     virt_string(e,"\n");
+    if(e->boot->tasks->list_reserve) vb_summary(e);
 }
 /* Root results are rendered as values, never as a pool reference. */
 static void vl_report(RvEmit *e) {

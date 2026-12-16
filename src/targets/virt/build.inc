@@ -82,6 +82,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"slot\":%d,\"entry\":%u,\"stackBase\":%u,\"stackBytes\":%u,\"name\":",
                k?",":"",k+1,VIRT_BASE+e->functions[fn].start,vt_stack(k),RV_RAM_SIZE);
         print_core_string(v->names[k]);
+        if(v->list_reserve) printf(",\"reservedLists\":%d",v->list_writers[fn]?v->list_reserve:0);
         Type record=v->io?vr_result(core_functions[fn].result):0;
         if(record) printf(",\"record\":%d",record);
         if(v->io && (record||v->io->extended||v->io->tickets||v->io->lists)) {
@@ -113,10 +114,14 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
                v->uart_out,!!v->uart_in,VU_IRQ,RV_BAD,VU_LOG,VU_LOG_SIZE);
     if(!v->io) return;
     vr_manifest(v->io);
-    if(v->io->lists)
+    if(v->io->lists) {
         printf(",\"lists\":{\"base\":%u,\"controlBytes\":%u,\"capacity\":%d,\"maxItems\":%d,"
-               "\"slotBytes\":%d,\"reuse\":\"prefix-and-scan/1\"}",
+               "\"slotBytes\":%d,\"reuse\":\"prefix-and-scan/1\"",
                VL_BASE,VL_DATA-VL_BASE,VC_CAP,VL_MAX,VL_MAX<<v->io->list_shift);
+        if(v->list_reserve)
+            printf(",\"reservation\":{\"perWriter\":%d,\"initial\":%d}",v->list_reserve,v->list_initial);
+        putchar('}');
+    }
     if(v->io->tickets)
         printf(",\"tickets\":{\"base\":%u,\"bytes\":%u,\"capacity\":%d}",VW_BASE,VW_END-VW_BASE,VC_CAP);
     if(v->io->issues) {
@@ -159,6 +164,8 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
                i->op==IR_START?"start":i->op==IR_SCOPE?"scope":i->op==IR_CLEANUP?"cleanup":
                i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):
                vf_site(i)?vf_site(i):vl_site(i)?vl_site(i):channel_ops[i->c]);
+        if(v->list_reserve && vc_spawn_op(i->op))
+            printf("\"reservedLists\":%d,",v->list_writers[i->a]?v->list_reserve:0);
         if(i->op==IR_WAIT && vl_result(i->type)) fputs("\"listResult\":true,",stdout);
         if(i->op==IR_CHANNEL) {
             Type element=i->c<=CH_DIRECT?i->a:types[i->a].first;
@@ -182,6 +189,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
         boot.tasks=v;
         entry=v->roots[0];
     } else {
+        if(v->list_reserve) om_fail("E_ARGUMENT","--list-reserve에는 시작 작업이 필요합니다.");
         if(v->trace||v->slice_us) om_fail("E_ARGUMENT","--slice-us와 --trace-switches에는 시작 작업이나 직렬 작업이 필요합니다.");
         entry=block?find_callable(name):find_entry(name);
     }

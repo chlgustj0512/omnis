@@ -65,6 +65,9 @@ static void vw_cancel(RvEmit *e) {
     }
     rv_addi(e,T0,0,1);
     vc_sd(e,T0,VC_CHILD,VW_CANCEL);
+    /* Dispatch now skips this task's user code. Release its unused
+       capacity here even when nobody waits for cancellation. */
+    if(v->list_reserve) vb_release(e,VC_CHILD);
     vc_sd(e,0,VC_CHILD,VW_PENDING);
     vc_sd(e,0,VC_CHILD,VC_RETRY);
     vc_sd(e,0,VC_CHILD,VT_DONE);

@@ -129,6 +129,7 @@ static void vr_prefix(RvEmit *e);
 #include "targets/virt/record_transfer.inc"
 _Static_assert(VI_END<=VU_LOG,"the diagnostic ring cannot overlap problem records");
 #include "targets/virt/history.inc"
+static void vb_release(RvEmit *e,int task);
 #include "targets/virt/scopes.inc"
 #include "targets/virt/tickets.inc"
 #include "targets/virt/file.inc"
@@ -209,6 +210,8 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         RV_OVER(RV_SAME,T0,0,vc_failure(e,1));
     }
     if(v->io->scopes) vs_check(e,i);
+    int reserve=v->list_reserve && v->list_writers[i->a];
+    if(reserve) rv_j(e,RA,v->io->list_admit);
     if(v->io->tickets) {
         if(i->op!=IR_CLEANUP) rv_j(e,RA,v->io->reserve);
         rv_addi(e,13,0,0);
@@ -230,6 +233,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         if(types[t].family==F_CHANNEL_RX) rv_r(e,6,0,14,14,VC_MASK);
     }
     rv_j(e,RA,v->io->slot);
+    if(reserve) vb_grant(e);
     if(v->disk) vd_new_task(e);
     if(v->io->tickets) vc_sd(e,13,VC_CHILD,VW_GRANT);
     vc_sd(e,14,VC_CHILD,VC_RX);
@@ -397,6 +401,9 @@ static void vc_finish(RvEmit *e) {
     rv_here(e,&normal);
     rv_here(e,&root);
     if(v->io->cancels||v->io->scopes) rv_here(e,&cancelled);
+    /* No further user allocation once a task starts draining. A fault
+       routed to a root releases its descendants in the sweep below. */
+    if(v->list_reserve) vb_release(e,SP);
     if(v->io->scopes) vs_finish(e);
     if(v->io->tickets) vw_complete(e);
     if(v->io->cancels) {
@@ -444,6 +451,7 @@ static void vc_finish(RvEmit *e) {
     RV_OVER(RV_DIFFERENT,VC_CHILD,SP,rv_j(e,0,v->select_next));
     vc_ld(e,T0,VC_CHILD,VC_ROOT);
     RV_OVER(RV_DIFFERENT,T0,SP,
+        if(v->list_reserve) vb_release(e,VC_CHILD);
         rv_addi(e,T0,0,VT_OK); vc_sd(e,T0,VC_CHILD,VT_DONE));
     vc_ld(e,VC_CHILD,VC_CHILD,VT_NEXT);
     rv_j(e,0,scan);

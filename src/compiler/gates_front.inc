@@ -27,7 +27,9 @@
 #include "bytecode.inc"
 #include "front/entry.inc"
 #include "ticket_flow.inc"
+#define OMNIS_FOLD_BUDGET
 #include "fold_file.inc"
+#undef OMNIS_FOLD_BUDGET
 /* The standalone shell forwards row jobs to the image runtime. Do not
    compile a second and third CSV adapter into the shell and checker. */
 #if !defined(OMNIS_BOOTSTRAP_NATIVE) && !defined(OMNIS_LOCAL_VM_EXPORT)

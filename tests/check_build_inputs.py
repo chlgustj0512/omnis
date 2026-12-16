@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 
 from check_refactor import ROOT, digest, read
 
@@ -16,6 +17,62 @@ GENERATOR_INPUTS = {
     "targets/elf/header_vm.inc", "targets/frames/frames_vm.inc", "targets/profile/origin_vm.inc",
     "targets/widths/width_vm.inc", "targets/blocks/graph_vm.inc", "states/state_vm.inc", "rom/rom_vm.inc",
 }
+
+
+def project_path(path, stage):
+    path = (ROOT / path).resolve()
+    if path.is_relative_to(ROOT / "src"):
+        return path.relative_to(ROOT / "src").as_posix()
+    if path.is_relative_to(stage):
+        return "stage:" + path.relative_to(stage).as_posix()
+    return None
+
+
+def dependencies(path, stage):
+    """Read a single Zig -MT omnis rule, including #embed files missing from -H."""
+    target, sep, rule = path.read_text(encoding="utf8").partition(":")
+    assert sep and target == "omnis", path
+    rule = rule.replace("\\\n", " ")
+    result = set()
+    # Clang emits forward slashes for Windows depfiles, backslash escapes
+    # spaces and #, and doubles $ for Make. Never persist absolute paths.
+    for word in re.findall(r"(?:\\[ \t#]|[^\s])+", rule):
+        name = re.sub(r"\\([ \t#])", r"\1", word).replace("$$", "$")
+        key = project_path(name, stage)
+        if key:
+            result.add(key)
+    return result
+
+
+def inventory(stage, meta, trees, inputs):
+    """Reverse index of direct compile inputs, with one digest per project file."""
+    imports = {"stage:" + f for f in meta["imports"]}
+    entries = {}
+    for unit, rows in trees.items():
+        expected = {unit} | {path for _, path in rows}
+        if unit == "assembly/data.c":
+            expected.update(key for key in imports if key.endswith(".obc"))
+        assert inputs[unit] == expected, (unit, sorted(inputs[unit] ^ expected))
+        for key in sorted(expected):
+            if key not in entries:
+                if key.startswith("stage:"):
+                    path = stage / key[6:]
+                    origin = "bootstrap" if key in imports else "staged"
+                else:
+                    path, origin = ROOT / "src" / key, "source"
+                entries[key] = {"origin": origin, "sha256": digest(path), "units": []}
+            entries[key]["units"].append(unit)
+    assert imports <= entries.keys(), sorted(imports - entries.keys())
+    return {"format": "omnis-compiler-inputs/1", "files": dict(sorted(entries.items()))}
+
+
+def verify_report(path, data):
+    expected = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
+    if path.exists():
+        assert path.read_bytes() == expected, path
+    else:
+        with path.open("xb") as out:
+            out.write(expected)
 
 
 def include_map(zig, stage, meta):
@@ -30,32 +87,31 @@ def include_map(zig, stage, meta):
     command = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-E", "-H"]
     flags = ["-std=c11", "-DOMNIS_PORTABLE=1", f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
     embedded = ["-std=c23", f"--embed-dir={stage}", "-Isrc", "-Isrc/bootstrap/portable"]
-    result = {}
+    result, inputs = {}, {}
     for unit in meta["units"]:
         source = stage / unit[6:] if unit.startswith("stage:") else src / unit
         mode = embedded if unit == "assembly/data.c" else flags
-        scan = subprocess.run([*command, *mode, source], cwd=ROOT, env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120)
-        assert scan.returncode == 0, (unit, scan.stderr[-500:])
+        with TemporaryDirectory() as folder:
+            depfile = Path(folder) / "inputs.d"
+            scan = subprocess.run([*command, *mode, "-MMD", "-MT", "omnis", "-MF", depfile, source],
+                                  cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120)
+            assert scan.returncode == 0, (unit, scan.stderr[-500:])
+            inputs[unit] = dependencies(depfile, stage)
         headers = []
         for line in scan.stderr.decode("utf8").splitlines():
             match = re.fullmatch(r"(\.+) (.+)", line)
             if not match:
                 continue
-            path = (ROOT / match[2]).resolve()
-            if path.is_relative_to(src):
-                key = path.relative_to(src).as_posix()
-            elif path.is_relative_to(stage):
-                key = "stage:" + path.relative_to(stage).as_posix()
-            else:
-                continue
-            headers.append((len(match[1]), key))
+            key = project_path(match[2], stage)
+            if key:
+                headers.append((len(match[1]), key))
         result[unit] = headers
     for unit in ("compiler/compiler.c", "stage:address_vm.c"):
         names = {key for _, key in result[unit]}
         for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
             assert "compiler/" + shared in names, (unit, shared)
-        assert {"seed/file_resources.inc", "seed/reader_review.inc"} <= names, unit
+        assert {"seed/file_resources.inc", "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
+        assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
     # The seed, public compiler and generator share the task audit,
     # logical value inspection and garbage collector. Only the latter
     # two use packed, paged storage. Check the actual resolved paths.
@@ -79,7 +135,7 @@ def include_map(zig, stage, meta):
     assert "stage:stage/bootstrap/lower/expr_link.c" in reached
     reached.add("compiler/expr_link.c")  # identical copy checked below
     assert set(meta["current"]) <= reached, set(meta["current"]) - reached
-    return result
+    return result, inventory(stage, meta, result, inputs)
 
 
 def check(dest, zig=None):
@@ -98,7 +154,7 @@ def check(dest, zig=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/fold_file.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
     files.update(GENERATOR_INPUTS)
     assert set(meta["current"]) == files
@@ -135,14 +191,11 @@ def check(dest, zig=None):
             maps.append(include_map(zig, stage.resolve(), meta))
     if zig:
         assert maps[0] == maps[1], "compiler input trees differ"
-        report = dest / "compiler-includes.json"
-        content = json.dumps(maps[0], ensure_ascii=False, indent=2) + "\n"
-        if report.exists():
-            assert report.read_bytes() == content.encode(), report
-        else:
-            with report.open("xb") as out:
-                out.write(content.encode())
+        trees, files = maps[0]
+        verify_report(dest / "compiler-includes.json", trees)
+        verify_report(dest / "compiler-inputs.json", files)
         print("두 세대의 프로젝트 헤더 경로 일치 · compiler-includes.json")
+        print(f"최종 입력 · {len(files['files'])}개 경로와 내용 지문, 초기 제작 {len(imports)}개 확인 · compiler-inputs.json")
     print("현재 컴파일러 · 두 세대의 조립 입력, 원문 지문, 규칙과 실행 파일 구성 대조")
 
 

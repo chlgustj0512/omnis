@@ -49,6 +49,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     if(!GetFileSizeEx(file,&length)||length.QuadPart<0)
         om_fail("E_FILE_GRANT","누적 입력에는 크기가 있는 일반 파일을 지정하세요.");
     uint64_t total=(uint64_t)length.QuadPart,offset=0,chunks=0;
+#ifdef OMNIS_FOLD_BUDGET
+    om_memory_begin(); /* One execution budget for start, all chunks and finish. */
+#endif
     gc_begin();
     Value args[2]={0},answer={0};
     GcRoot keep;

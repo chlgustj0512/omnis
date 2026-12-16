@@ -1,0 +1,108 @@
+"""Audit the handoff between the source bootstrap and the current compiler."""
+from pathlib import Path
+import argparse
+import json
+import os
+import re
+import subprocess
+
+from check_refactor import ROOT, digest, read
+
+
+def include_map(zig, stage, meta):
+    """Use the pinned preprocessor to resolve quoted headers, including nested ones.
+
+    Keep only project paths. System headers, tool directories and personal paths
+    do not belong in this report. Embedded rule bytes are checked separately.
+    """
+    src = ROOT / "src"
+    env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
+               ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
+    command = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-E", "-H"]
+    flags = ["-std=c11", "-DOMNIS_PORTABLE=1", f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
+    embedded = ["-std=c23", f"--embed-dir={stage}", "-Isrc", "-Isrc/bootstrap/portable"]
+    result = {}
+    for unit in meta["units"]:
+        source = stage / unit[6:] if unit.startswith("stage:") else src / unit
+        mode = embedded if unit == "assembly/data.c" else flags
+        scan = subprocess.run([*command, *mode, source], cwd=ROOT, env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120)
+        assert scan.returncode == 0, (unit, scan.stderr[-500:])
+        headers = []
+        for line in scan.stderr.decode("utf8").splitlines():
+            match = re.fullmatch(r"(\.+) (.+)", line)
+            if not match:
+                continue
+            path = (ROOT / match[2]).resolve()
+            if path.is_relative_to(src):
+                key = path.relative_to(src).as_posix()
+            elif path.is_relative_to(stage):
+                key = "stage:" + path.relative_to(stage).as_posix()
+            else:
+                continue
+            headers.append((len(match[1]), key))
+        result[unit] = headers
+    for unit in ("compiler/compiler.c", "stage:address_vm.c"):
+        names = {key for _, key in result[unit]}
+        for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
+            assert "compiler/" + shared in names, (unit, shared)
+        assert "seed/file_resources.inc" in names, unit
+    reached = set(result) | {key for rows in result.values() for _, key in rows}
+    assert "stage:stage/bootstrap/lower/expr_link.c" in reached
+    reached.add("compiler/expr_link.c")  # identical copy checked below
+    assert set(meta["current"]) <= reached, set(meta["current"]) - reached
+    return result
+
+
+def check(dest, zig=None):
+    meta = read(dest / "rebuild.json")
+    base = dest / "base"
+    inputs = read(base / "rebuild.json")["verified"]
+    src = ROOT / "src"
+    compiler = src / "compiler"
+    files = {f.relative_to(src).as_posix() for f in compiler.rglob("*") if f.is_file()}
+    files.add("seed/file_resources.inc")
+    assert set(meta["current"]) == files
+    for key in files:
+        assert digest(src / key) == meta["current"][key].lower(), key
+    imports = set(meta["imports"])
+    assert len(imports) == len(meta["imports"]) and imports <= inputs.keys()
+    assert not imports.intersection({"compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
+                                     "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c"})
+    assert meta["host"] == inputs["omnis.exe"]
+    assert meta["includes"][0] == "compiler"
+    generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
+                 "embedded.o", "omnis.exe", "stage/bootstrap/lower/expr_link.c"}
+    maps = []
+    for name in ("first", "second"):
+        stage = dest / name
+        staged = {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
+        assert staged == imports | generated, (name, staged ^ (imports | generated))
+        for key in imports:
+            assert digest(stage / key) == inputs[key] == digest(base / name / key), (name, key)
+        assert digest(stage / "stage/bootstrap/lower/expr_link.c") == digest(compiler / "expr_link.c")
+        assert digest(stage / "scope.obc") == meta["scope"]
+        assert digest(stage / "모으기.obc") == meta["groups"]
+        for unit in meta["units"]:
+            assert (stage / unit[6:] if unit.startswith("stage:") else src / unit).is_file(), unit
+        if zig:
+            maps.append(include_map(zig, stage.resolve(), meta))
+    if zig:
+        assert maps[0] == maps[1], "compiler input trees differ"
+        report = dest / "compiler-includes.json"
+        content = json.dumps(maps[0], ensure_ascii=False, indent=2) + "\n"
+        if report.exists():
+            assert report.read_bytes() == content.encode(), report
+        else:
+            with report.open("xb") as out:
+                out.write(content.encode())
+        print("두 세대의 프로젝트 헤더 경로 일치 · compiler-includes.json")
+    print("현재 컴파일러 · 두 세대의 조립 입력, 원문 지문, 규칙과 실행 파일 구성 대조")
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("dest", type=Path)
+    cli.add_argument("--zig", type=Path)
+    args = cli.parse_args()
+    check(args.dest.resolve(strict=True), args.zig.resolve(strict=True) if args.zig else None)

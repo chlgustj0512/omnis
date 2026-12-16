@@ -1,0 +1,136 @@
+"""Observable contracts, independent expected values and explicit target limits.
+
+A successful build or matching incorrect results cannot satisfy a row.
+File helpers map a missing byte/chunk to -10 and a missing chunk item to -20.
+Neither sentinel is a possible unsigned byte.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+from check_refactor import digest, run
+from check_virt import TARGET, boot
+from check_virt_channels import ok
+from check_virt_disk import DISK, counts, device, pack as pack_disk
+from check_virt_file import FILE, at, byte, error_result, options, pack, some, with_reader
+from check_virt_tasks import ICOUNT, TRACE
+from test_channels import fn, match
+from test_file_sites import forms
+
+MAX = (1 << 63) - 1
+DATA = b"\x00\xff"
+
+
+def host(exe, work, name, program, expected, raw=None):
+    paths = forms(exe, work, name, program)
+    for path in paths:
+        args = ["--read-file", raw] if raw else []
+        observed = run(exe, "run", path, *args)
+        assert observed == expected, (path, expected, observed)
+    return paths[1]
+
+
+def guest(qemu, image, flags, status=0):
+    rows = boot(qemu, image, b"", status, options=flags, max_output=32768).decode().splitlines()
+    tasks = [s for s in rows if s.startswith("OMNIS TASK ")]
+    assert len(tasks) == 1 and tasks[0].startswith("OMNIS TASK 01 "), (image, rows[-10:])
+    return tasks[0].removeprefix("OMNIS TASK 01 "), rows
+
+
+def faults(exe, work):
+    raw = work / "fault.dat"
+    for name, data, code in [("zero", DATA, 87), ("max-byte", DATA, 30),
+                             ("max-chunk", DATA, 30), ("one-left", b"abc", None)]:
+        raw.write_bytes(data)
+        value = run(exe, "run", work / (name + ".obc"), "--read-file", raw)
+        if code is None:
+            assert value == "성공(성공(123))", value
+        else:
+            assert value == '성공(실패(실행실패("read_failed")))', value
+            op = "file.read_chunk" if name == "max-chunk" else "file.byte_at"
+            offset = 0 if name == "zero" else MAX
+            observe = some("file.os_code(e)", "return ok(item)")
+            source = with_reader([match(f"{op}(r,{offset})", [observe], ["return ok(-20)"])])
+            probe = work / (name + "-code.omni")
+            probe.write_bytes(source.encode())
+            assert run(exe, "run", probe, "--read-file", raw) == f"성공(성공({code}))"
+    print("파일 경계 · 실제 읽기 실패, 길이 조회 실패 두 경로, 마지막 한 바이트 대조")
+
+
+def suite(exe, work, qemu):
+    raw, memory, disk = (work / name for name in ("input.dat", "memory.bin", "disk.raw"))
+    raw.write_bytes(DATA)
+    assert pack(raw, memory) == pack_disk(raw, disk) == len(DATA)
+    inputs = {FILE: (memory, options(memory)), DISK: (disk, (*ICOUNT, *device(disk.name)))}
+    original = [digest(path) for path in (raw, memory, disk)]
+    # The last two spans straddle the maximum exclusive end of a 4096-byte read.
+    cases = [
+        ("zero", byte(0), 0), ("last", byte(1), 255), ("end", byte(2), -10),
+        ("short", at(1, 1), -20), ("negative", byte(-1), "offset_range"),
+        ("large", byte(1 << 32), -10), ("max-byte", byte(MAX), -10),
+        ("max-chunk", at(MAX, 0), -10), ("one-left", at(MAX-1, 0), -10),
+        ("fits", at(MAX-4096, 0), -10), ("crosses", at(MAX-4095, 0), -10),
+    ]
+    boots = 0
+    for name, program, value in cases:
+        expected = ('성공(실패(실행실패("offset_range")))' if value == "offset_range"
+                    else f"성공(성공({value}))")
+        doc = host(exe, work, name, program, expected, raw)
+        for target, (_, flags) in inputs.items():
+            image = work / (name + target + ".elf")
+            info = json.loads(run(exe, "build", doc, image, TARGET, target, "main", TRACE, "--stats"))
+            want = error_result(info, value) if isinstance(value, str) else ok(8, value)
+            if qemu:
+                result, rows = guest(qemu, image, flags)
+                assert result == want, (image, want, result)
+                if target == DISK and value in (-10, "offset_range"):
+                    assert counts(rows)[:2] == [0, 0], (image, counts(rows))
+                boots += 1
+    assert [digest(path) for path in (raw, memory, disk)] == original
+
+    def scalar(expr, kind="integer"):
+        return fn(1, "main", [], kind, ["return " + expr])
+
+    # A target limitation is neither a matching result nor a silent conversion.
+    rejected = [
+        ("literal", scalar(str(MAX+1)), str(MAX+1), "E_RV_RANGE", None),
+        ("outside", byte(MAX+1), '성공(실패(실행실패("offset_range")))', "E_RV_RANGE", raw),
+        ("fraction", scalar("1 / 3", "rational"), "1/3", "E_RV_TYPE", None),
+    ]
+    for name, program, expected, diagnostic, data in rejected:
+        doc = host(exe, work, name, program, expected, data)
+        image = doc.with_suffix(".elf")
+        run(exe, "build", doc, image, TARGET, FILE if data else "--task", "main", TRACE, error=diagnostic)
+        assert not image.exists(), (name, image)
+    for name, expr, value, tag in [
+        ("min", str(-MAX-1), -MAX-1, 0), ("max", str(MAX), MAX, 0),
+        ("unknown", "논리.모름", "모름", 2), ("overflow", f"{MAX} + 1", MAX+1, None),
+    ]:
+        program = scalar(expr, "논리" if tag == 2 else "integer")
+        doc = host(exe, work, name, program, str(value))
+        image = doc.with_suffix(".elf")
+        run(exe, "build", doc, image, TARGET, "--task", "main", TRACE)
+        if qemu:
+            result, _ = guest(qemu, image, ICOUNT, 6 if tag is None else 0)
+            if tag is None:
+                assert re.fullmatch(r"ERR 03 [0-9a-f]{16}", result), result
+            else:
+                assert result == ok(tag, 2 if tag == 2 else value), (name, result)
+            boots += 1
+    print(f"공통 계약 · 파일 {len(cases)}종, 정수 양끝과 모름, Windows 원문·저장본·바이트코드 대조, "
+          f"대상 빌드 거부 {len(rejected)}종, "
+          + (f"산술 범위 중단 1종 포함 QEMU 부팅 {boots}건" if qemu else "기기 실행 미검증"))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--exe", type=Path, required=True)
+    cli.add_argument("--qemu", type=Path)
+    cli.add_argument("--fault-exe", type=Path)
+    args = cli.parse_args()
+    with TemporaryDirectory() as folder:
+        suite(args.exe.resolve(strict=True), Path(folder), args.qemu.resolve(strict=True) if args.qemu else None)
+        if args.fault_exe:
+            faults(args.fault_exe.resolve(strict=True), Path(folder))

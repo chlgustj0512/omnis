@@ -15,6 +15,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [제작 절차](build-sources.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
+현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. 현재 기능을 추가할 때 과거 실험용 빌드 스크립트에 문자열 치환을 추가할 필요가 없다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
+
 ### 1-1. 빌드부터 기본 검사와 파일 정산까지
 
 PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는 새 폴더에서 한 번에 실행할 수 있다. 이미 1번을 마쳤다면 새 출력 폴더를 지정한다.
@@ -22,6 +24,8 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 ```powershell
 .\build-check.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\check
 ```
+
+[입력 대조](tests/check_build_inputs.py)와 [공통 의미 검사](tests/check_common_semantics.py)도 기본 검사에 포함한다. `-QemuPath`를 생략하면 Windows 실행, 기기 빌드와 거부까지 확인한다. 기기에서 실제로 실행한 결과는 [QEMU를 지정한 검사](docs/implementation/FOUNDATION-CHECK.md)에서 확인한다.
 
 [자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [값 자료형 검사](tests/check_value_types.py), [실행 비용 검사](tests/check_usage.py), [정수 입력 전달 검사](tests/check_unbox_inputs.py), [빌드와 실행의 메모리 한도 검사](tests/check_memory_budget.py), [계산 구간의 사전 예약과 강제 실패 검사](tests/check_regions.py), [결과 목록의 상한과 값 보존 검사](tests/check_outputs.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 

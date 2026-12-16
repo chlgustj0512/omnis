@@ -26,6 +26,8 @@ try {
     }
     if ($meta.compiler.Count -ne 2 -or $meta.compiler[0] -ne $stages[0] -or $meta.compiler[1] -ne $stages[1] -or
         $stages[0] -cne $stages[1] -or $stages[0] -cne $stages[2]) { throw 'E_GENERATION' }
+    python -B -X utf8 -u tests/check_build_inputs.py $dest --zig $zig
+    if ($LASTEXITCODE) { throw 'E_BUILD_INPUTS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
     python -B -X utf8 -u tests/check_checkout.py $runner
@@ -94,6 +96,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
     $virtArgs=@()
     if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
+    python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_TEST' }
     python -B -X utf8 -u tests/check_virt_tasks.py --exe $runner @virtArgs

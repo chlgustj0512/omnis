@@ -270,17 +270,7 @@ def suite(exe, home, qemu):
         check(build(at(offset, index)), b"\0\xff", want)
     check(build(at(LIMIT-1, 0)), bytes(LIMIT-1) + b"\xfe", 254)
 
-    # On Windows this request can fail in the OS before an EOF response.
-    # A bounded in-memory file has no host error to report. Keep this case
-    # separate from the paired runs instead of claiming identical outcomes.
-    src, image, _ = build(byte((1 << 63)-1))
-    big_offset = run(exe, "run", src, "--read-file", GREETING)
-    assert big_offset in ('성공(실패(실행실패("read_failed")))', "성공(성공(-10))")
-    if qemu:
-        rows = boot(qemu, image, b"", 0, options=options(valid), max_output=16384).decode().splitlines()
-        assert f"OMNIS TASK 01 {ok(8, -10)}" in rows
-        boots += 1
-    print(f"최대 위치 별도 검사 · 일반 실행 {big_offset}, 기기 " + ("파일 끝" if qemu else "미지정"))
+    check(build(byte((1 << 63)-1)), GREETING.read_bytes(), -10)
 
     for op in ("=", "!="):
         both = build(compare(op))
@@ -340,7 +330,7 @@ def suite(exe, home, qemu):
         assert digest(image) == info["sha256"]
         boots += 1
         rejected += 1
-    assert (builds, normal, rejected, boots) == (22, 33, 13 if qemu else 6, 43 if qemu else 0)
+    assert (builds, normal, rejected, boots) == (22, 34, 13 if qemu else 6, 43 if qemu else 0)
     print(f"기기 파일 입력 · 실행 파일 {builds}개 재현, 일반 실행 {normal}건, 거부 {rejected}건, "
           + (f"QEMU 부팅 {boots}건" if qemu else "기기 미지정"))
 

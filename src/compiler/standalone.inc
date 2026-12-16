@@ -1,0 +1,438 @@
+/* The host owns file selection, location checks and final publication. The
+   generator returns only relocatable expression and control-flow commands. */
+#include "generator_vm.h"
+
+typedef struct {
+    Node *node;
+    Json *expr,*flow,**next_expr,**next_flow;
+} GeneratedSite;
+
+static Json *plan_item(char kind,const char *value) {
+    Json *item=om_alloc(sizeof(*item));
+    item->kind=kind;
+    if(value) {
+        item->start=om_copy(value,strlen(value));
+        item->string=item->start;
+    }
+    return item;
+}
+static void take_command(void *context,const char *op,const int *indices,int count,const char *word) {
+    GeneratedSite *site=context;
+    Json *row=plan_item('[',NULL),*head=plan_item('"',op),*args=row;
+    row->child=head; row->count=1;
+    Json **tail=&head->next;
+    if(word) {
+        args=plan_item('[',NULL);
+        head->next=args;
+        args->next=plan_item('"',word);
+        row->count=3; tail=&args->child;
+        *site->next_expr=row; site->next_expr=&row->next; ++site->expr->count;
+    } else {
+        *site->next_flow=row; site->next_flow=&row->next; ++site->flow->count;
+    }
+    for(int i=0;i<count;++i) {
+        char number[16]; snprintf(number,sizeof(number),"%d",indices[i]);
+        *tail=plan_item('i',number); tail=&(*tail)->next; ++args->count;
+    }
+}
+static void keep_expression(void *context,const char *op,const int *route,int count,const char *word) {
+    OmScan *scan=context;
+    GeneratedSite *site=scan->prepared;
+    if(!site) {
+        site=om_alloc(sizeof(*site));
+        site->expr=plan_item('[',NULL);
+        site->next_expr=&site->expr->child;
+        scan->prepared=site;
+    }
+    require_plan(word!=NULL);
+    take_command(site,op,route,count,word);
+}
+static void take_flow(void *context,const char *op,const int *indices,int count,const char *word) {
+    require_plan(word==NULL);
+    take_command(context,op,indices,count,NULL);
+}
+static void generation_error(void *context,const char *code,int line) {
+    Node *n=((GeneratedSite*)context)->node;
+    location(n);
+    if(line>INT_MAX-n->line+1) om_fail("E_GENERATOR_PROFILE","생성기가 반환한 줄 번호가 범위를 넘습니다.");
+    current_line+=line-1;
+    om_fail(code,"옴니스 문장 생성기가 이 위치를 거절했습니다.");
+}
+
+typedef struct PlanCache PlanCache;
+struct PlanCache {
+    const char *text,*form;
+    size_t bytes;
+    int *shape,count;
+    Json *expr,*flow;
+    PlanCache *next;
+};
+static PlanCache *plans[MAX_NODES];
+static int *statement_shape(Node *n,int *count) {
+    *count=0;
+    if(n->kind==K_IF) {
+        for(Node *b=n->child;b;b=b->next) ++*count;
+        int *shape=om_alloc((size_t)*count*sizeof(int)); int i=0;
+        for(Node *b=n->child;b;b=b->next) shape[i++]=arm_index(b);
+        return shape;
+    }
+    if(n->kind==K_MATCH) {
+        FlowTree tree=checked_cases(n);
+        int *shape=om_alloc((size_t)tree.count*sizeof(int));
+        for(int i=0;i<tree.count;++i) shape[i]=tree.cases[i+1].right;
+        *count=tree.count;
+        return shape;
+    }
+    return NULL;
+}
+static int generate_site(Node *n,const char *source) {
+    const char *form=flow_form(n),*text=NULL;
+    size_t bytes=0;
+    if(n->expr) {
+        const char *unit=n->unit?active_lock->libs[n->unit].source:source;
+        size_t begin=n->fields.t[0].start;
+        text=unit+begin; bytes=n->source_end-begin;
+    }
+    if(!form) form="";
+    int count;
+    int *shape=statement_shape(n,&count);
+    size_t shape_bytes=(size_t)count*sizeof(int);
+    unsigned h=plan_hash(plan_hash(plan_hash(2166136261u,form,strlen(form)),text,bytes),shape,shape_bytes);
+    PlanCache **bucket=&plans[h%MAX_NODES];
+    int index=n->document_index;
+    for(PlanCache *p=*bucket;p;p=p->next) {
+        if(p->bytes!=bytes || !!text!=!!p->text || p->count!=count || !equal(p->form,form)) continue;
+        if((bytes && memcmp(text,p->text,bytes)) || (count && memcmp(shape,p->shape,shape_bytes))) continue;
+        programs[index]=p->expr; flow_programs[index]=p->flow;
+        return 0;
+    }
+    GeneratedSite s={.node=n,.expr=plan_item('[',NULL),.flow=plan_item('[',NULL)};
+    s.next_expr=&s.expr->child; s.next_flow=&s.flow->child;
+    location(n);
+    if(text && n->scan) {
+        require_plan(bytes==(size_t)n->scan->bytes);
+        if(n->scan->prepared) {
+            ++prepared_sites;
+            s.expr=((GeneratedSite *)n->scan->prepared)->expr;
+            if(*form) om_generate_statement(NULL,0,form,shape,count,take_flow,generation_error,&s);
+        } else {
+            ++word_restores;
+            om_generate_checked(n->scan,form,shape,count,take_command,generation_error,&s);
+        }
+    } else om_generate_statement(text,bytes,form,shape,count,take_command,generation_error,&s);
+    require_plan((s.expr->count>0)==(n->expr!=NULL) && (s.flow->count>0)==(*form!=0));
+    PlanCache *p=om_alloc(sizeof(*p));
+    *p=(PlanCache){text,form,bytes,shape,count,s.expr,s.flow,*bucket}; *bucket=p;
+    programs[index]=s.expr; flow_programs[index]=s.flow;
+    return 1;
+}
+
+#ifdef OMNIS_PORTABLE
+/* NULL identifies a bundled program. A user-supplied path always means a file. */
+static const char *sibling_image(const wchar_t *name) { (void)name; return NULL; }
+#else
+static const char *sibling_image(const wchar_t *name) {
+    wchar_t path[32768];
+    DWORD used=GetModuleFileNameW(NULL,path,32768);
+    wchar_t *slash=used&&used<32768?wcsrchr(path,L'\\'):NULL;
+    if(!slash || (size_t)(slash+1-path)+wcslen(name)>=32768)
+        om_fail("E_GENERATOR_PROFILE","빌드 도구와 같은 폴더의 생성기를 찾을 수 없습니다.");
+    wcscpy(slash+1,name);
+    return utf8(path);
+}
+#endif
+static void open_standalone_checker(const char *checker,const char *generator) {
+    width_contracts=operator_contracts=context_contracts=call_contracts=1;
+    use_source_reader=om_source_open(checker?checker:sibling_image(L"contracts.obc"),checker!=NULL);
+    readback_custom=checker!=NULL;
+    custom_generator=generator!=NULL;
+    om_generator_open(generator?generator:sibling_image(L"generator.obc"));
+    if(!generator && !om_types_available())
+        om_fail("E_GENERATOR_PROFILE","기본 생성기에 선언 자료형 판독기가 없습니다.");
+    if(!generator && !om_annotations_available())
+        om_fail("E_GENERATOR_PROFILE","기본 생성기에 계산식 자료형 판독기가 없습니다.");
+}
+#include "locate.inc"
+#include "input_records.inc"
+#include "impact.inc"
+#include "verify_read.inc"
+#include "argument_edits.inc"
+#include "argument_history.inc"
+static int standalone_operators(const char *input) {
+    atexit(cleanup);
+    tool_document_location(input);
+    open_standalone_checker(NULL,NULL);
+    int packed=0;
+    char *source=load_checked(input,&packed);
+    return print_checked_view(packed,NULL,source,"operators",print_operator);
+}
+
+/* The same incoming edges as impact, grouped by their immediate owning
+   declaration. Never follow a second edge or turn a row number into an ID. */
+static int standalone_referrers(int argc,wchar_t **argv) {
+    atexit(cleanup);
+    const char *input=utf8(argv[2]);
+    tool_document_location(input);
+    open_standalone_checker(NULL,NULL);
+    int packed=0;
+    (void)load_checked(input,&packed);
+    if(!packed || !equal(loaded_revision,utf8(argv[3])))
+        om_fail("E_REVISION","조회한 정규 패키지의 판본을 지정하세요.");
+    UserEdge **incoming=incoming_references();
+    Selection requested=empty_selection(),owners=empty_selection();
+    Buffer out={0}; append(&out,"{\"revision\":"); json_string(&out,loaded_revision);
+    append(&out,",\"targets\":[");
+    for(int i=4;i<argc;++i) {
+        const char *id=utf8(argv[i]);
+        Node *target=selected_declaration(id);
+        if(!target || !target->id || !equal(target->id,id) || requested.seen[target->document_index])
+            om_fail("E_ID","이 판본의 중복되지 않는 고정 ID를 지정하세요.");
+        select_node(&requested,target);
+        for(UserEdge *e=incoming[target->document_index];e;e=e->next)
+            select_declaration(&owners,e->user);
+        if(i>4) append(&out,",");
+        append(&out,"{\"id\":"); json_string(&out,id); append(&out,",\"referrers\":[");
+        for(size_t j=0;j<owners.count;++j) {
+            if(j) append(&out,",");
+            write_location(&out,owners.nodes[j],0);
+            owners.seen[owners.nodes[j]->document_index]=0;
+        }
+        owners.count=0;
+        append(&out,"]}");
+    }
+    append(&out,"]}");
+    if(puts(out.data)==EOF || fflush(stdout)) om_fail("E_IO","참조 조회 결과를 쓸 수 없습니다.");
+    return 0;
+}
+static int generate_program(const char *source,int *sites) {
+    int generated=0;
+    for(int k=0;k<node_count;++k) {
+        Node *n=nodes[k];
+        if(!n->expr && !flow_form(n)) continue;
+        ++*sites; generated+=generate_site(n,source);
+    }
+    return generated;
+}
+#ifdef OMNIS_PORTABLE
+#include "bootstrap/portable/layout_view.inc"
+#endif
+/* Use exactly the same source, library and revision checks for a preview,
+   a persistent image and a one-shot execution. */
+static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
+    tool_document_location(path);
+    if(!lock_path) {
+        if(count) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
+        return load_checked(path,packed);
+    }
+    ImportLock *lock=read_lock(lock_path);
+    readback_begin();
+    read_libraries(lock,count,libs);
+    readback_link();
+    tool_document_location(path);
+    char *source=read_source(path);
+    check_link(lock,source,path);
+    readback_drop();
+    return source;
+}
+#include "region.inc"
+#include "targets/virt/build.inc"
+static int standalone_build(int argc,wchar_t **argv) {
+    int uart_block=0; VirtTasks virt_tasks={0};
+    int region_count=0; char **regions=NULL;
+    int map=!wcscmp(argv[1],L"map-rv64"),verify=!wcscmp(argv[1],L"verify-rv64");
+    int preview=0;
+#ifdef OMNIS_PORTABLE
+    preview=!wcscmp(argv[1],L"layout");
+    const char *why=NULL;int summary=0,callers=0,operands=0;
+    FindView selection={0},*find=NULL;
+#endif
+    int first=(map||preview)?3:4;
+    if(argc<first) om_fail("E_ARGUMENT","빌드 또는 기계어 검증에 필요한 파일을 지정하세요.");
+    atexit(cleanup);
+    const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview)?NULL:utf8(argv[verify?2:3]);
+    const char *entry="",*lock_path=NULL,*generator=NULL,*checker=NULL;
+    char **libs=om_alloc((size_t)argc*sizeof(*libs));
+    int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
+    const char *task_entry=NULL;
+    if(rv64&&first<argc&&wcsncmp(argv[first],L"--",2)) entry=utf8(argv[first++]);
+    for(int i=first;i<argc;++i) {
+        const wchar_t *arg=argv[i];
+#ifdef OMNIS_PORTABLE
+        if(preview) {
+            int many=!wcscmp(arg,L"--find-many"),search=many||!wcscmp(arg,L"--find");
+            int signatures=!wcscmp(arg,L"--signatures");
+            if(!why&&!summary&&(signatures||search||!wcscmp(arg,L"--index"))) {
+                if(argc-i<2) om_fail("E_ARGUMENT","조회할 함수의 고정 번호를 지정하세요.");
+                why=validate_id(utf8(argv[++i]));operands=1;find=&selection;
+                find->signatures=signatures;
+                if(search) {
+                    int used=find_options(find,argc-i-1,argv+i+1,many);
+                    i+=used;
+                }
+                continue;
+            }
+            if(!why&&!summary&&!wcscmp(arg,L"--summary")) { summary=1;continue; }
+            if(!why&&!summary&&i+1<argc&&(!wcscmp(arg,L"--why")||!wcscmp(arg,L"--callers")||!wcscmp(arg,L"--operands"))) {
+                callers=!wcscmp(arg,L"--callers");
+                operands=!wcscmp(arg,L"--operands");
+                why=validate_id(utf8(argv[++i]));continue;
+            }
+            if(wcscmp(arg,L"--lock")&&wcscmp(arg,L"--library"))
+                om_fail("E_ARGUMENT","layout은 --summary, --why 함수ID, --callers 함수ID, --operands 함수ID, --index, --signatures, --find 또는 --find-many 중 하나와 의존 파일 옵션만 받습니다.");
+        }
+#endif
+        if(!flow&&!wcscmp(arg,L"--review-tasks")) { flow=1; continue; }
+        if(!flow&&!wcscmp(arg,L"--reject-dropped")) { flow=2; continue; }
+        if(!map&&!verify&&!wcscmp(arg,L"--explain-results") && !explain_results) { explain_results=1; continue; }
+        if(!map&&!wcscmp(arg,L"--stats") && !stats) { stats=1; continue; }
+        if(rv64==1&&!wcscmp(arg,L"--exact")) { rv64=2; continue; }
+        if(rv64==1&&!wcscmp(arg,L"--exact-small")) { rv64=3; continue; }
+        if(rv64==1&&!wcscmp(arg,L"--exact-opt")) { rv64=4; continue; }
+        if(rv64==5 && !wcscmp(arg,L"--trace-switches") && !virt_tasks.trace) { virt_tasks.trace=1; continue; }
+        if(!wcscmp(arg,L"--rv64-virt") && !wcscmp(argv[1],L"build") && !circuit && !rv64) {
+            rv64=5;
+            if(i+1<argc && wcsncmp(argv[i+1],L"--",2)) entry=utf8(argv[++i]);
+            continue;
+        }
+        if(!wcscmp(arg,L"--rv64") && !circuit && !rv64) {
+            rv64=1;
+            if(i+1<argc && wcsncmp(argv[i+1],L"--",2)) entry=utf8(argv[++i]);
+            continue;
+        }
+        if(i+1>=argc || !wcsncmp(argv[i+1],L"--",2))
+            om_fail("E_ARGUMENT","빌드 옵션에 값을 지정하세요.");
+        char *v=utf8(argv[++i]);
+        if(!wcscmp(arg,L"--circuit") && !circuit && !rv64) {circuit=1; entry=v;}
+        else if(!wcscmp(arg,L"--lock") && !lock_path) lock_path=v;
+        else if(!wcscmp(arg,L"--library")) libs[lib_count++]=v;
+        else if(!wcscmp(arg,L"--uart-block") && !uart_block && rv64==5) uart_block=virt_block_size(v);
+        else if(rv64==5 && !wcscmp(arg,L"--task")) vt_option(&virt_tasks,v);
+        else if(rv64==5 && !wcscmp(arg,L"--file-in")) vt_file(&virt_tasks,v,0);
+        else if(rv64==5 && !wcscmp(arg,L"--disk-in")) vt_file(&virt_tasks,v,1);
+        else if(rv64==5 && !wcscmp(arg,L"--uart-in")) vt_port(&virt_tasks,v,1,0);
+        else if(rv64==5 && !wcscmp(arg,L"--uart-out")) vt_port(&virt_tasks,v,0,1);
+        else if(rv64==5 && !wcscmp(arg,L"--uart-io")) vt_port(&virt_tasks,v,1,1);
+        else if(rv64==5 && !wcscmp(arg,L"--list-reserve") && !virt_tasks.list_reserve) virt_tasks.list_reserve=vt_list_reserve(v);
+        else if(rv64==5 && !wcscmp(arg,L"--slice-us") && !virt_tasks.slice_us) virt_tasks.slice_us=vt_slice(v);
+        else if(!wcscmp(arg,L"--task-entry") && !task_entry) task_entry=v;
+        else if(!wcscmp(arg,L"--require-region") && *v && !wcscmp(argv[1],L"build")) {
+            if(!regions) regions=om_alloc((size_t)argc*sizeof(*regions));
+            regions[region_count++]=v;
+        }
+#ifdef OMNIS_PORTABLE
+        else if(!wcscmp(arg,L"--using") && *v && !generator && !checker) {
+            generator=join_text(v,"\\","generator.obc");
+            checker=join_text(v,"\\","contracts.obc");
+        }
+#endif
+        else if(!wcscmp(arg,L"--generator") && !generator) generator=v;
+        else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
+        else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
+    }
+    if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
+    if((flow&&(circuit||rv64))||(task_entry&&!flow))
+        om_fail("E_ARGUMENT","작업표 경로 검사는 .obc 빌드에서 --review-tasks 또는 --reject-dropped와 함께 사용하세요.");
+    if(lib_count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
+    open_standalone_checker(checker,generator);
+    /* A user-supplied generator may impose extra checks in its statement
+       entry. Always invoke that entry for every expression in that mode. */
+    prepare_commands=custom_generator?NULL:keep_expression;
+    int packed=0;
+    char *source=standalone_source(source_path,&packed,lock_path,lib_count,libs);
+    int sites=0,generated=generate_program(source,&sites);
+    /* Use the same checker, generator, linked modules and entry as build.
+       These read-only commands never publish an intermediate executable. */
+#ifdef OMNIS_PORTABLE
+    if(preview) return layout_preview(source_path,source,packed,summary,why,callers,operands,find);
+#endif
+    if(map||verify) {
+        RvEmit machine=rv_emit_entry(find_entry(*entry?entry:NULL),0,rv64-1);
+        if(map) {
+            if(rv_explain) rv_details(&machine);
+            rv_map(&machine);
+            if(rv_explain) puts("}");
+            return 0;
+        }
+        return rv_run_checked(output,stats,source_path,NULL,&machine,rv64-1);
+    }
+    if(rv64==5) return virt_build(output,*entry?entry:NULL,uart_block,stats,sites,generated,&virt_tasks);
+    Net *net=NULL;
+    Buffer image=build_output(source_path,output,circuit,rv64,entry,&net);
+    Buffer review={0};
+    if(flow) review=ticket_review(task_entry,revision_hash(image.data,image.length),flow==2);
+    Buffer region_report={0};
+    if(region_count) region_report=om_region_build(image,source_path,region_count,regions);
+    publish_bytes(output,image.data,(DWORD)image.length,0,0);
+
+    printf("{\"sites\":%d,\"generated\":%d,\"reused\":%d,\"target\":\"%s\",\"bytes\":%zu",
+           sites,generated,sites-generated,circuit?"verilog":rv64==4?"rv64-exact-opt":rv64==3?"rv64-exact-small":rv64==2?"rv64-exact":rv64?"rv64":"obc",image.length);
+    if(flow) printf(",\"taskFlow\":%s",review.data);
+    if(region_count) printf(",\"region\":%s",region_report.data);
+#ifdef OMNIS_PORTABLE
+    if(stats&&!circuit&&!rv64) printf(",\"writer\":\"%s\",\"writerBatches\":%u,\"writerCells\":%u,"
+        "\"writerBytes\":%u,\"literalBytes\":%u,\"writerTags\":%u,\"writerBits\":%u",
+        wire_stats.bytes?"omnis":"legacy",wire_stats.batches,wire_stats.cells,wire_stats.bytes,
+        wire_stats.raw,wire_stats.tags,wire_stats.bits);
+    if(stats&&!circuit&&!rv64) printf(",\"layout\":\"%s\",\"entryRoots\":%d,\"keptFunctions\":%d,"
+        "\"omittedFunctions\":%d,\"keptLocations\":%d,\"omittedLocations\":%d,\"movedLocations\":%d,"
+        "\"callReferences\":%d,\"movedCalls\":%d,\"declarationRows\":%d,\"declarationBatches\":%d,"
+        "\"declarationBytes\":%d,\"declarationCells\":%d",layout_stats.rows?"omnis":"legacy",layout_stats.roots,
+        layout_stats.functions,layout_stats.omitted,layout_stats.sites,layout_stats.dropped,
+        layout_stats.moved,layout_stats.references,layout_stats.changed,layout_stats.rows,
+        layout_stats.batches,layout_stats.bytes,layout_stats.cells);
+    if(stats&&!circuit&&!rv64) printf(",\"instructions\":\"%s\",\"instructionKinds\":%d,\"instructionRows\":%d,"
+        "\"instructionBytes\":%d,\"callBatches\":%d,\"callEdges\":%d,\"newTargets\":%d",
+        layout_stats.plans?"omnis":"legacy",layout_stats.plans,layout_stats.body_rows,
+        layout_stats.body_bytes,layout_stats.edge_batches,layout_stats.edges,layout_stats.found);
+    if(stats&&!circuit&&!rv64) printf(",\"operands\":\"%s\",\"primitiveKinds\":%d,\"literalPlans\":%d,"
+        "\"literalRows\":%d,\"unaryRows\":%d,\"binaryRows\":%d",
+        operand_stats.plans?"omnis":"legacy",operand_stats.plans,operand_stats.plans?OM_VALUE_PLANS:0,
+        operand_stats.literals,operand_stats.unary,operand_stats.binary);
+    if(stats) printf(",\"directRows\":%u",om_direct_rows());
+    if(stats && lock_path)
+        printf(",\"linkedScanReuses\":%u,\"linkedScanDiscards\":%u,\"linkedScanPeakBytes\":%zu",
+               readback_hits,readback_freed,readback_peak);
+    if(stats&&!circuit&&!rv64) printf(",\"typeReader\":\"%s\",\"typeWords\":%d,\"typeChunks\":%d,\"typeBytes\":%d",
+        type_trace.words?"omnis":"legacy",type_trace.words,type_trace.chunks,type_trace.length);
+    if(stats&&!circuit&&!rv64) printf(",\"functionReader\":\"%s\",\"functionWords\":%d,\"functionChunks\":%d,\"functionBytes\":%d",
+        header_trace.words?"omnis":"legacy",header_trace.words,header_trace.chunks,header_trace.length);
+    if(stats&&!circuit&&!rv64) printf(",\"bodyReader\":\"%s\",\"bodyFacts\":%d",
+        om_body_ready()?"omnis":"legacy",body_evidence.count);
+    if(stats&&!circuit&&!rv64) printf(",\"profileReader\":\"%s\"",om_profile_ready()?"omnis":"legacy");
+#endif
+    if(stats) printf(",\"wordReads\":%u,\"wordReuses\":%u,\"wordRestores\":%u",word_reads,word_reuses,word_restores);
+    if(stats) printf(",\"typePlans\":%u,\"typeParts\":%u,\"recordTypeUses\":%u",type_plans,type_parts,type_bindings);
+    if(stats) printf(",\"annotationPlans\":%u,\"annotationParts\":%u,\"annotationRecordUses\":%u",
+                     annotation_plans,annotation_parts,annotation_bindings);
+    if(stats) printf(",\"preparedSites\":%u",prepared_sites);
+    if(stats) printf(",\"nameReads\":%u,\"nameWrites\":%u,\"nameCandidates\":%u,\"nameOverlaps\":%u",
+                     name_reads,name_writes,name_candidates,name_overlaps);
+    if(stats) printf(",\"rootFunctions\":%u,\"rootRecords\":%u,\"rootCandidates\":%u,\"rootOverlaps\":%u,\"rootPins\":%u",
+                     root_functions,root_records,root_candidates,root_overlaps,root_pins);
+    if(stats) printf(",\"memberInputs\":%u,\"memberFields\":%u,\"memberCandidates\":%u,\"memberPins\":%u,\"memberOverlaps\":%u,\"memberUnnamed\":%u",
+                     member_inputs,member_fields,member_candidates,member_pins,member_overlaps,member_unnamed);
+    if(stats) printf(",\"arityChecks\":%u,\"fillChecks\":%u,\"fillPlans\":%u,\"fillReuses\":%u,\"requiredVisits\":%u",
+                     arity_checks,fill_checks,fill_builds,fill_reuses,fill_required);
+    if(stats) printf(",\"pathStatements\":%u,\"pathConditions\":%u,\"pathLoops\":%u,\"pathCalls\":%u,\"pathReuses\":%u",
+                     path_statements,path_conditions,path_loops,path_calls,path_reuses);
+    if(stats) printf(",\"caseSteps\":%u,\"caseCalls\":%u,\"caseReuses\":%u,\"caseMatches\":%u,"
+                     "\"coverageCalls\":%u,\"coverageReuses\":%u,\"coverageCells\":%u",
+                     case_steps,case_calls,case_reuses,case_matches,coverage_calls,coverage_reuses,coverage_cells);
+    if(stats) printf(",\"resultChanges\":%u,\"resultMerges\":%u,\"resultBoundaries\":%u,"
+                     "\"resultWords\":%u,\"resultCalls\":%u,\"resultReuses\":%u",
+                     result_changes,result_merges,result_boundaries,result_words,result_calls,result_reuses);
+    if(stats) printf(",\"collectionPlans\":%u,\"collectionResults\":%u,\"collectionCalls\":%u,\"collectionReuses\":%u",
+                     collection_plans,collection_results,collection_calls,collection_reuses);
+    if(stats) printf(",\"recordWords\":%u,\"recordCalls\":%u,\"recordReuses\":%u",
+                     split_words,split_calls,split_reuses);
+    if(stats) printf(",\"stageSteps\":%u,\"stageCalls\":%u,\"stageReuses\":%u",
+                     stage_steps,stage_calls,stage_reuses);
+    puts("}");
+    return 0;
+}
+
+#ifdef OMNIS_PORTABLE
+/* The integrated driver provides the outer entry. Keep the existing CLI
+   available for normal invocations, including all original build options. */
+#define wmain om_compiler_cli
+#endif

@@ -1,0 +1,119 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <bcrypt.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <ctype.h>
+#include <setjmp.h>
+#include <limits.h>
+#include <fcntl.h>
+#include <io.h>
+#include "number.h"
+#include "context_rules.h"
+#ifdef OMNIS_BOOTSTRAP_BIND
+#include "bootstrap/bind/local_vm.h"
+#endif
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+#include "bootstrap/lower/generator_vm.h"
+#endif
+
+#define MAX_NODES 4096
+#define MAX_TOKENS 8192
+#define OM_PATH_DEPTH 16
+#define MAX_PARAMS 16
+#define MAX_LOCALS 256
+#define MAX_DEPTH 64
+#define MEMORY_LIMIT (128u * 1024u * 1024u)
+typedef struct Allocation {
+    _Alignas(max_align_t) struct Allocation *next;
+    size_t bytes;
+    struct Allocation *bucket,*gray;
+    unsigned mark,queued,scanned,visible;
+} Allocation;
+static Allocation *allocations;
+static size_t allocated;
+#ifdef OMNIS_GENERATOR_EXPORT
+static size_t retained_code_bytes;
+#else
+static size_t retained_code_bytes,readback_reserved;
+static void readback_drop(void);
+#endif
+static void discard_idle_code(void);
+#include "memory_budget.inc"
+#ifdef OMNIS_GENERATOR_EXPORT
+static size_t available_bytes(void) { return om_available(retained_code_bytes); }
+#else
+static size_t available_bytes(void) { return om_available(retained_code_bytes+readback_reserved); }
+#endif
+static size_t room_for(size_t required) {
+#ifndef OMNIS_GENERATOR_EXPORT
+    if(readback_reserved && required>available_bytes()) readback_drop();
+#endif
+    if(retained_code_bytes && required>available_bytes()) discard_idle_code();
+    return available_bytes();
+}
+static unsigned long steps;
+static const char *source_name="<입력>", *current_path="-";
+static const char *located_id,*located_file,*located_path;
+static int current_line=1;
+static void release_since(Allocation *base,size_t base_bytes) {
+    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; free(p); }
+    allocated=base_bytes;
+}
+static void cleanup(void) { release_since(NULL,0); }
+static jmp_buf *task_resource_trap;
+/* Only an offline, read-only upgrade review installs this handler. Global
+   allocation and internal failures abort the command rather than certify a row. */
+typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
+static ReviewFailure *review_failure;
+_Noreturn void om_fail(const char *code, const char *format, ...) {
+    if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
+    if(review_failure&&strcmp(code,"E_INTERNAL")) {
+        va_list args; va_start(args,format);
+        int length=vsnprintf(NULL,0,format,args); va_end(args);
+        if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
+        char *message=om_alloc((size_t)length+1);
+        va_start(args,format); vsnprintf(message,(size_t)length+1,format,args); va_end(args);
+        review_failure->code=code; review_failure->message=message;
+        /* Capture the location before unwinding the failing document check. */
+        review_failure->file=om_copy(source_name,strlen(source_name));
+        review_failure->path=om_copy(current_path,strlen(current_path));
+        review_failure->line=current_line;
+        if(located_id&&located_file==source_name&&located_path==current_path)
+            review_failure->id=om_copy(located_id,strlen(located_id));
+        longjmp(review_failure->jump,1);
+    }
+    fprintf(stderr,"%s:%d [%s] %s: ",source_name,current_line,current_path,code);
+    va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
+    if(located_id&&located_file==source_name&&located_path==current_path)
+        fprintf(stderr," [id=%s]",located_id);
+    fputc('\n',stderr);
+    exit(!strcmp(code,"E_RESOURCE")?3:2);
+}
+static _Noreturn void allocation_failure(const char *message) {
+    review_failure=NULL;
+    om_fail("E_RESOURCE","%s",message);
+}
+void *om_alloc(size_t bytes) {
+#ifndef OMNIS_GENERATOR_EXPORT
+    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
+#endif
+    if(bytes>SIZE_MAX-sizeof(Allocation))
+        allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));
+    if(bytes+sizeof(Allocation)>room_for(bytes+sizeof(Allocation)))
+        allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));
+    Allocation *p=calloc(1,sizeof(*p)+bytes);
+    if(!p) allocation_failure("메모리를 확보할 수 없습니다.");
+    p->next=allocations; p->bytes=sizeof(*p)+bytes;
+    allocations=p; allocated+=p->bytes; om_memory_sample(p->bytes);
+    return p+1;
+}
+char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }
+void om_tick(void) { if(++steps>1000000) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
+static int equal(const char *a,const char *b) { return !strcmp(a,b); }
+static int space(char c) { return c==' '||c=='\t'||c=='\r'||c=='\n'; }
+static int digit(char c) { return c>='0'&&c<='9'; }
+static int name_start(unsigned char c) { return c>=128 || isalpha(c) || c=='_'; }
+static int name_part(unsigned char c) { return name_start(c)||isdigit(c); }

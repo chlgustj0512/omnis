@@ -172,8 +172,22 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     }
     OVERLAPPED at={0};
     at.Offset=(DWORD)offset; at.OffsetHigh=(DWORD)(offset>>32);
-    DWORD count=0,error=0;
-    if(!ReadFile(file_leases[slot].handle,buffer,capacity,&count,&at)) {
+    DWORD count=0,error=0,request=capacity;
+    HANDLE handle=file_leases[slot].handle;
+    /* A valid start can still put the exclusive end outside signed file
+       positions. Only then sample the live object, never the path or a
+       cached length. Keep the reservation and trace accounting unchanged. */
+    if(request>(uint64_t)INT64_MAX-offset) {
+        LARGE_INTEGER size;
+        if(!GetFileSizeEx(handle,&size)) {
+            error=GetLastError();
+            request=0;
+        } else {
+            /* Here any nonempty suffix is strictly shorter than capacity. */
+            request=size.QuadPart>(int64_t)offset?(DWORD)(size.QuadPart-(int64_t)offset):0;
+        }
+    }
+    if(request&&!ReadFile(handle,buffer,request,&count,&at)) {
         error=GetLastError();
         if(error==ERROR_HANDLE_EOF) error=0;
         count=0;

@@ -1,0 +1,156 @@
+/* Entry data uses the normal literal grammar and type checker. Reject names,
+   executable calls and effects before checking call signatures (a bytecode
+   image need not retain its source parameter names). */
+static void require_entry_data(Expr *e,Environment *env,int depth) {
+    if(depth>128) om_fail("E_RESOURCE","입력값 중첩 한도를 넘었습니다.");
+    if(e->kind==EX_REF||e->kind==EX_CALL) resolve_short_form(e,env);
+    if(e->kind==EX_VALUE) return;
+    int sign=e->kind==EX_UNARY&&(equal(e->name,"+")||equal(e->name,"-"));
+    int fraction=e->kind==EX_BINARY&&equal(e->name,"/");
+    if(!(sign||fraction||e->kind==EX_LIST||e->kind==EX_VARIANT||e->kind==EX_RECORD||
+         (e->kind==EX_FIXED&&equal(e->name,"of"))))
+        om_fail("E_ENTRY_DATA","시작 입력에는 값과 자료 생성자만 쓸 수 있습니다.");
+    if(e->left) require_entry_data(e->left,env,depth+1);
+    if(e->right) require_entry_data(e->right,env,depth+1);
+    for(int i=0;i<e->argc;++i) require_entry_data(e->arguments[i].value,env,depth+1);
+    for(Expr *v=e->elements;v;v=v->next_element) require_entry_data(v,env,depth+1);
+}
+static Expr *entry_data(const char *text,Type expected) {
+    static Node external;
+    Function scope={.node=&external};
+    Environment env={.fn=&scope,.data_only=1};
+    Node *prior=reading_owner;
+    TypeUse *prior_uses=type_uses;
+    reading_owner=&external;
+    Parser p=lex(text,1,0);
+    Expr *e=expression(&p,1,0);
+    if(peek(&p)->kind!=T_END) om_fail("E_ENTRY_DATA","시작 입력 하나에는 값 하나를 지정하세요.");
+    require_entry_data(e,&env,0);
+    require_type(expected,check_expr_as(e,&env,0,expected));
+    reading_owner=prior; type_uses=prior_uses;
+    return e;
+}
+static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
+    if(!use_core&&task_types_present()) { compile_core(fn); use_core=1; }
+    if(use_core&&!loaded_obc&&channel_needs_liveness()) {
+        obc_proof_work=0;
+        for(int j=0;j<function_count;++j)
+            if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
+    }
+    if(chunk_pool.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
+        obc_proof_work=0;
+        for(int j=0;j<function_count;++j)
+            if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
+        break;
+    }
+    om_memory_begin();
+    gc_begin();
+    if(literals) {
+        Frame frame={0};
+        GcRoot pending;
+        gc_push(&pending,args,functions[fn].params);
+        for(int k=0;k<functions[fn].params;++k) if(literals[k]) {
+            args[k]=eval(literals[k],&frame,0);
+            args[k].type=functions[fn].inputs[k]->declared;
+        }
+        gc_pop(&pending);
+    }
+    return use_core;
+}
+static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
+    Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
+    if(gc_roots) om_fail("E_INTERNAL","계산이 끝난 뒤 임시 값의 참조가 남았습니다.");
+    gc_peak();
+    if(gc_stats.cycles || gc_due()) {
+        GcRoot returned;
+        gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
+    }
+    return result;
+}
+static Value execute_entry(int fn,int use_core) {
+    return run_prepared_entry(fn,prepare_entry(fn,use_core,NULL,NULL),NULL,NULL);
+}
+static void render_value(Buffer *out,Value value,int nested) {
+    if(nested>128) om_fail("E_RESOURCE","값 출력의 중첩 한도를 넘었습니다.");
+    om_tick();
+    if(sequence_type(value.type)) {
+        append(out,types[value.type].family==F_ARRAY?"배열[":"[");
+        for(unsigned i=0;i<value.length;++i) {
+            if(i) append(out,", ");
+            render_value(out,list_item(value,i),nested+1);
+        }
+        append(out,"]");
+    } else if(types[value.type].family==F_RECORD) {
+        Node *record=record_decls[value.type];
+        append(out,qualified_spelling(record,record->name)); append(out,"(");
+        for(Node *f=record->child;f;f=f->next) {
+            if(f!=record->child) append(out,", ");
+            append(out,display_name(f->name)); append(out,": ");
+            render_value(out,value.storage->items[f->slot],nested+1);
+        }
+        append(out,")");
+    } else if(types[value.type].family==F_FILE_CHUNK) {
+        static const char hex[]="0123456789abcdef";
+        append(out,"0x");
+        for(unsigned i=0;i<value.length;++i) {
+            unsigned byte=(unsigned char)value.text[i];
+            char pair[]={hex[byte>>4],hex[byte&15]};
+            append_bytes(out,pair,2);
+        }
+    } else if(types[value.type].family==F_CHANNEL_RX) append(out,"수신끝");
+    else if(types[value.type].family==F_CHANNEL_TX) append(out,"송신끝");
+    else if(types[value.type].family==F_CHANNEL_ERROR) append(out,channel_errors[value.boolean]);
+    else if(types[value.type].family==F_FILE_SOURCE) append(out,"파일읽기권한");
+    else if(types[value.type].family==F_FILE_READER) append(out,"파일읽기표");
+    else if(types[value.type].family==F_FILE_RECEIVER) append(out,"파일인수권");
+    else if(types[value.type].family==F_FILE_ERROR) {
+        append(out,file_error_text(value.boolean));
+        if(value.length) {
+            char detail[36]; snprintf(detail,sizeof(detail),"(Win32 %u)",value.length); append(out,detail);
+        }
+    } else if(types[value.type].family==F_ISSUE) {
+        TaskReceipt *receipt=(TaskReceipt *)value.payload;
+        char id[24]; snprintf(id,sizeof(id),"%u",receipt->serial);
+        append(out,receipt->is_cleanup?"정리문제(":"작업문제("); append(out,id); append(out,", ");
+        render_value(out,unwrap(receipt->result),nested+1); append(out,")");
+    } else if(types[value.type].family==F_TASK) append(out,"작업표");
+    else if(types[value.type].family==F_START_ERROR) append(out,value.boolean==2?"정리구역없음":value.boolean?"잘못된예산":"시작공간부족");
+    else if(types[value.type].family==F_STOP_REASON) append(out,value.boolean==STOP_CHILD?"하위작업실패":value.boolean==STOP_CANCELLED?"취소":"자원중단");
+    else if(types[value.type].family) {
+        append(out,variants[value.tag].korean);
+        if(value.inline_type||value.payload) { append(out,"("); render_value(out,unwrap(value),nested+1); append(out,")"); }
+    } else if(bit_width(value.type)) {
+        char digits[67]; append(out,bit_string(digits,bit_width(value.type),value.number.n));
+    } else if(numeric(value.type)||fixed(value.type)) append(out,num_text(value.number));
+    else if(truth_type(value.type)) append(out,value.boolean==LOGIC_UNKNOWN?"모름":value.boolean?"참":"거짓");
+    else append(out,nested?quote_name(value.text,'"'):value.text);
+}
+#include "result_at.inc"
+static int find_callable(const char *name) {
+    int index=-1;
+    current_line=1; current_path="-";
+    if(name) {
+        name=identifier(name);
+        const char *sep=strstr(name,"::");
+        const char *scope=sep?om_copy(name,(size_t)(sep-name)):NULL;
+        for(int i=0;i<function_count;++i) {
+            Node *n=functions[i].node;
+            if(n->unit) continue;
+            if(n->module ? !(sep&&same_module(n->module,scope)&&equal(n->name,sep+2)) : !equal(n->name,name)) continue;
+            if(index>=0) om_fail("E_ENTRY","시작 이름이 모듈 이름과 겹칩니다.");
+            index=i;
+        }
+        if(index<0) om_fail("E_NAME","선언되지 않은 시작 함수입니다: %s",name);
+        check_access(NULL,functions[index].node);
+    }
+    else for(int i=0;i<function_count;++i) if(!functions[i].node->unit && !functions[i].node->module && (equal(functions[i].name,"main")||equal(functions[i].name,"주함수"))) {
+        if(index>=0) om_fail("E_ENTRY","main과 주함수가 모두 있습니다. 시작 함수 이름을 지정하세요."); index=i;
+    }
+    if(index<0) om_fail("E_ENTRY","main 또는 주함수가 필요합니다. 다른 이름은 실행할 때 지정하세요.");
+    return index;
+}
+static int find_entry(const char *name) {
+    int index=find_callable(name);
+    if(functions[index].params) om_fail("E_ENTRY","시작 함수에는 입력이 없어야 합니다.");
+    return index;
+}

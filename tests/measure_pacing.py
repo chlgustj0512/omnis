@@ -89,10 +89,10 @@ def finish(proc):
     return out, err
 
 
-def observe(args, background, mask, background_mask, repeated):
+def observe(args, background, mask, background_mask, repeated, *, read_main=finish):
     if not background:
         with child(args, mask) as (main, _):
-            out, err = finish(main)
+            out, err = read_main(main)
             return out, err, None
     with child(background, background_mask) as (other, counter):
         # Check actual CPU work on both sides of the measurement. An idle
@@ -103,7 +103,7 @@ def observe(args, background, mask, background_mask, repeated):
             sleep(.01)
         before = cpu_time(counter)
         with child(args, mask) as (main, _):
-            out, err = finish(main)
+            out, err = read_main(main)
         overlap = cpu_time(counter) - before
         assert overlap > 0 and other.poll() is None, "background workload ended early"
         extra, note = finish(other)
@@ -146,7 +146,7 @@ def reference(exe, image, data, values):
     return output, usage
 
 
-def measure(exe, previous, home, traces):
+def workload(home):
     raw = pcm(BLOCKS)
     data = home/"stereo.pcm"
     assert len(raw) == RATE
@@ -157,6 +157,11 @@ def measure(exe, previous, home, traces):
     jump = sum((x-y)**2 for x, y in zip(struct.unpack("<hh", raw[:4]), struct.unpack("<hh", raw[-4:])))
     repeated = dict(values, 프레임수=values["프레임수"]*REPEATS,
                     변화제곱합=values["변화제곱합"]*REPEATS + jump*(REPEATS-1))
+    return raw, data, load, values, repeated
+
+
+def measure(exe, previous, home, traces):
+    raw, data, load, values, repeated = workload(home)
     image = build(exe, STEREO, home/"audio.obc")
     prior = build(previous, STEREO, home/"before.obc")
     assert image.read_bytes() == prior.read_bytes()

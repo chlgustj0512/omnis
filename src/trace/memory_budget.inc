@@ -12,7 +12,7 @@ typedef struct {
 extern OmMemory om_memory;
 #else
 OmMemory om_memory;
-static int om_region_running;
+static int om_region_running,om_blocks_active;
 static size_t om_region_reserved;
 #endif
 static OmMemory *om_policy;

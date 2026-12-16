@@ -69,6 +69,8 @@ $report.root.payload.fields.총합
 
 [소리 조각의 처리 기한 검사](docs/implementation/PACED-INPUT.md)에서 `fold-file`에 `--pace-bytes 192000`을 주면 초당 192,000바이트를 공급할 때의 지연을 측정한다. `--gc-growth-bytes 524288`을 추가하면 실행 예산은 그대로 두고 다음 회수 시점만 앞당겨 비교할 수 있다. 기본 동작 검사에는 입력 순서와 실패 처리 검사가 포함된다. 다른 작업과 CPU를 함께 쓰는 시간 측정은 별도로 실행한다.
 
+[멈출 수 없는 입력 재현](docs/implementation/PACED-REGIONS.md)은 검증된 실행 파일에 `run-blocks`를 사용한다. 속도를 생략하면 모든 조각을 순서대로 계산한다. `--pace-bytes 192000 --slots 2`를 지정하면 두 칸이 가득 찼을 때 들어오는 조각을 잃는 조건을 재현한다. 유실되면 종료 상태는 1이고 결과에 빠진 번호가 남는다. 기존 `fold-file`은 칸이 빌 때까지 기다린다.
+
 ### 1-4. 반복 계산에 필요한 공간을 미리 준비하기
 
 ```powershell

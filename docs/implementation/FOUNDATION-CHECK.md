@@ -66,6 +66,8 @@ python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
 
 [주기 입력](PACED-INPUT.md)에서는 [공급 작업](../../src/compiler/front/fold_pace.inc) 한 파일이 추가돼 원문 229개, 전체 262개다. 준비된 실행기를 담당하는 `stage:address_vm.c`에만 포함되는지 확인한다. 초기 제작본에서 읽는 입력은 여전히 30개다.
 
+[계산 구간에 주기 입력 전달](PACED-REGIONS.md)에서 원문 232개, 전체 265개가 됐다. [공통 시계 계산](../../src/compiler/front/pace_clock.inc)은 명령 실행기와 파일 공급 경로가 공유한다. [주기 계산](../../src/compiler/front/blocks.inc)과 [대기](../../src/compiler/front/block_timer.inc)는 명령 실행기에서만 사용한다. 초기에 가져오는 30개와 줄 위치 의존 36개는 유지했다.
+
 이 수치는 7개 컴파일 단위의 전처리를 같은 옵션으로 다시 수행해 확인했다. 운영체제 헤더, 제작 도구 자체, 초기 제작기의 모든 선행 단계, 연결 과정 전체는 집계에서 제외했다. 여전히 실행기 제작에 외부 도구가 필요하다. 임시 사본에서 내장 자료와 파일 누적 원문을 각각 목록에서 빼거나 저장된 지문을 바꾸면 검사가 실패했다. 기존 목록은 덮어쓰지 않는다.
 
 ## 10-3-4-5-2 · 파일 위치의 경계

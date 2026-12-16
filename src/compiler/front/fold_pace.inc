@@ -22,21 +22,12 @@ typedef struct {
 static PaceSource *pace;
 static uint64_t pace_rate;
 
-static uint64_t fold_byte_count(const char *text) {
-    uint64_t n=0;
-    for(;*text;++text) {
-        if(*text<'0'||*text>'9'||n>(UINT32_MAX-(unsigned)(*text-'0'))/10u)
-            om_fail("E_ARGUMENT","바이트 수는 1~4294967295 범위의 정수로 지정하세요.");
-        n=n*10+(unsigned)(*text-'0');
-    }
-    if(!n) om_fail("E_ARGUMENT","0보다 큰 바이트 수가 필요합니다.");
-    return n;
-}
+#include "pace_clock.inc"
 
 /* Calculate every boundary from the original clock, including after a late
    callback. The multiplication bound is checked before either thread starts. */
 static uint64_t pace_target(const PaceSource *p,uint64_t index) {
-    return index*FOLD_CHUNK_BYTES*p->frequency/p->rate;
+    return pace_boundary(index,p->frequency,p->rate);
 }
 static int pace_elapsed(PaceSource *p,uint64_t *out) {
     LARGE_INTEGER now;
@@ -60,11 +51,7 @@ static DWORD WINAPI pace_produce(void *context) {
         for(;;) {
             if(!pace_elapsed(p,&row->wake)) return PACE_CLOCK;
             if(row->wake>=target) break;
-            uint64_t delay=target-row->wake;
-            if(delay>p->frequency) delay=p->frequency;
-            LARGE_INTEGER due;
-            due.QuadPart=-(LONGLONG)((delay*10000000+p->frequency-1)/p->frequency);
-            if(!SetWaitableTimer(p->timer,&due,0,NULL,NULL,FALSE)) return PACE_CLOCK;
+            if(!pace_arm(p->timer,target-row->wake,p->frequency)) return PACE_CLOCK;
             DWORD state=pace_wait(p,p->timer);
             if(state==WAIT_OBJECT_0) return 0;
             if(state!=WAIT_OBJECT_0+1) return PACE_SYNC;
@@ -124,10 +111,8 @@ static void pace_prepare(HANDLE file,uint64_t size) {
     p->count=(size+FOLD_CHUNK_BYTES-1)/FOLD_CHUNK_BYTES;
     p->frequency=fold_usage.frequency;
     p->rate=pace_rate;
-    if(p->frequency>UINT64_MAX/10000001||p->rate>p->frequency*FOLD_CHUNK_BYTES)
-        om_fail("E_CLOCK","이 시계로 조각의 도착 간격을 표현할 수 없습니다.");
-    if(p->count>MEMORY_LIMIT/sizeof(PaceSample)||
-       p->count>UINT64_MAX/FOLD_CHUNK_BYTES/p->frequency)
+    pace_validate(p->count,p->frequency,p->rate);
+    if(p->count>MEMORY_LIMIT/sizeof(PaceSample))
         om_fail("E_RESOURCE","주기별 기록을 준비할 수 없습니다. 더 짧은 입력을 지정하세요.");
     if(!p->count) return;
     p->samples=om_alloc((size_t)p->count*sizeof(*p->samples));
@@ -136,9 +121,7 @@ static void pace_prepare(HANDLE file,uint64_t size) {
     if(!p->stop) om_fail("E_PACE","입력 중단 신호를 만들지 못했습니다.");
     p->empty=CreateSemaphoreW(NULL,PACE_SLOTS,PACE_SLOTS,NULL);
     p->full=CreateSemaphoreW(NULL,0,PACE_SLOTS,NULL);
-    p->timer=CreateWaitableTimerExW(NULL,NULL,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
-    p->high_resolution=p->timer!=NULL;
-    if(!p->timer) p->timer=CreateWaitableTimerW(NULL,FALSE,NULL);
+    p->timer=pace_timer(&p->high_resolution);
     if(!p->empty||!p->full||!p->timer) om_fail("E_PACE","입력 보관함이나 타이머를 만들지 못했습니다.");
 }
 

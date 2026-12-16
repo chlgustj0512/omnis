@@ -266,20 +266,24 @@ static void om_region_report(Buffer *out,OmRegionPlan *p,int fn,const char *hash
     }
     append(out,"]}");
 }
+static const char *om_region_load(const wchar_t *file,const wchar_t *expect) {
+    const char *path=utf8(file);
+    tool_document_location(path);
+    size_t size;
+    const char *image=read_file_bytes(path,ONS_LIMIT,&size);
+    const char *hash=revision_hash(image,size);
+    if(expect && !equal(hash,utf8(expect))) om_fail("E_EXPECT","검사할 실행 파일의 지문이 다릅니다.");
+    open_standalone_checker(NULL,NULL);
+    load_obc(image,size);
+    return hash;
+}
 static int om_region_inspect(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);
     atexit(cleanup);
     if((argc!=4 && !(argc==6 && !wcscmp(argv[4],L"--expect"))) ||
        !*argv[3] || !wcsncmp(argv[3],L"--",2))
         om_fail("E_ARGUMENT","omnis inspect-region 실행파일.obc 함수 [--expect 파일지문]");
-    const char *path=utf8(argv[2]);
-    tool_document_location(path);
-    size_t size;
-    const char *image=read_file_bytes(path,ONS_LIMIT,&size);
-    const char *hash=revision_hash(image,size);
-    if(argc==6 && !equal(hash,utf8(argv[5]))) om_fail("E_EXPECT","검사할 실행 파일의 지문이 다릅니다.");
-    open_standalone_checker(NULL,NULL);
-    load_obc(image,size);
+    const char *hash=om_region_load(argv[2],argc==6?argv[5]:NULL);
     int fn=find_callable(utf8(argv[3]));
     OmRegionPlan plan={0};
     om_region_plan(&plan,&fn,1);

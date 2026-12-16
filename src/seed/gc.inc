@@ -93,7 +93,7 @@ static void om_gc_index(Allocation *a) {
 }
 static void gc_collect(void) {
 #ifdef OM_REGION_CELLS
-    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
+    if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
 #endif
 #ifdef OMNIS_FOLD_BUDGET
     uint64_t fold_begin=fold_usage.enabled?fold_clock():0;
@@ -103,6 +103,7 @@ static void gc_collect(void) {
     memset(gc_buckets,0,sizeof(gc_buckets));
     for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
 #ifdef OM_REGION_CELLS
+    if(om_region_input) om_gc_index((Allocation *)om_region_input-1);
     if(om_region_result) om_gc_index((Allocation *)om_region_result-1);
 #endif
     gc_core_roots();

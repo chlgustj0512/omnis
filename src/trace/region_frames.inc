@@ -1,4 +1,4 @@
-/* Only the checked batch path installs a pool. No alternate evaluator.
+/* Only verified batch and block paths install a pool. No alternate evaluator.
    These descriptors own no values: execution clears live slots on entry,
    writes operands before reads, and never keeps argument pointers here. */
 #define OM_REGION_FRAMES 1
@@ -24,6 +24,10 @@ typedef struct {
     Expr *literals[MAX_PARAMS];
 } OmRegionCase;
 static OmRegionCase *om_region_cases;
+static OmRegionCase *om_repeated_case;
+static const OmRegionCase *om_region_current(void) {
+    return om_region_cases?om_region_cases+om_region_pool.completed:om_repeated_case;
+}
 static size_t om_region_payload;
 static unsigned om_region_limit;
 static Type om_region_list_type;
@@ -35,7 +39,7 @@ static Expr *om_region_literal(int k,int index) {
     return row->literals[index];
 }
 
-/* Only the private, final output can use these cells. Ordinary lists keep
+/* Only private block inputs and the final output can use these cells. Ordinary lists keep
    their original representation. Bits are stored low byte first, and sign
    handling reuses the verified fixed-width conversion on the way out. */
 static size_t om_region_cell_bytes(Type list) {
@@ -108,8 +112,8 @@ static void om_region_enter(const Value *args,int count) {
                  !operand_trace && !om_visits && !om_inputs_active);
     om_region_limit=0;
     if(om_region_result) om_region_result->used=0;
-    if(om_region_cases) {
-        const OmRegionCase *row=om_region_cases+om_region_pool.completed;
+    const OmRegionCase *row=om_region_current();
+    if(row) {
         if(row->input) {
             core_require(row->input<=count && args[row->input-1].length==row->length);
             om_region_limit=row->length;
@@ -142,7 +146,8 @@ static void om_region_leave(void) {
     om_region_running=0;
     if(allocated!=om_region_pool.before || gc_stats.cycles!=om_region_pool.collections ||
        main_machine.depth) om_fail("E_REGION_GUARD","계산 구간의 메모리 또는 호출 깊이가 달라졌습니다.");
-    if(om_region_cases && om_region_cases[om_region_pool.completed].input) {
+    const OmRegionCase *row=om_region_current();
+    if(row && row->input) {
         Value result=main_machine.result;
         unsigned used=om_region_result?om_region_result->used:0;
         if(result.type!=om_region_list_type || result.length!=used || used>om_region_limit || result.storage!=(used?om_region_result:NULL))

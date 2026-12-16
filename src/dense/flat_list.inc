@@ -40,7 +40,7 @@ static Value flat_item(Value list,unsigned index) {
     ListStorage *s=list.storage;
     if(!s->packed) return s->items[index];
 #ifdef OM_REGION_CELLS
-    if(s==om_region_result) return om_region_unpack(list,index);
+    if(s==om_region_result||s==om_region_input) return om_region_unpack(list,index);
 #endif
     int32_t n;
     memcpy(&n,dense_bytes(s)+(size_t)index*sizeof n,sizeof n);

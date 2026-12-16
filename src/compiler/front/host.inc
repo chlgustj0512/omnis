@@ -107,7 +107,7 @@ static _Noreturn void allocation_failure(const char *message) {
 }
 void *om_alloc(size_t bytes) {
 #ifndef OMNIS_GENERATOR_EXPORT
-    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
+    if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
 #endif
     if(bytes>SIZE_MAX-sizeof(Allocation))
         allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));

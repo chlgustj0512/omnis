@@ -43,7 +43,7 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
 }
 #ifndef OMNIS_GENERATOR_EXPORT
 #define OM_REGION_CELLS 1
-static ListStorage *om_region_result;
+static ListStorage *om_region_result,*om_region_input;
 static Value om_region_unpack(Value list,unsigned index);
 #endif
 #define OMNIS_CONFIGURED_MEMORY 1

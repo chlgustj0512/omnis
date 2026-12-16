@@ -1,0 +1,275 @@
+"""Measure and verify list root scans across suspended RV64 tasks."""
+import argparse
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from check_refactor import digest, run
+from check_virt import boot
+from check_virt_channels import ok
+from check_virt_file import some
+from check_virt_input import ICOUNT as SERIAL_CLOCK, stream
+from check_virt_latency import build, gaps, tasks_only
+from check_virt_lists import counts, exhausted, root
+from check_virt_tasks import ICOUNT
+from test_channels import choose, fn, match
+
+
+def churn(n, start=1):
+    return fn(start, "make0", [], "integer", [
+        f"loop mode:times count:{n}\n@-1 const tmp value:[9,8]", "return 0"])
+
+
+def recursive(descents, extra=0, n=128, *, start=1):
+    # Alias a single live buffer in each caller. None of the references
+    # can be dropped before the nested call returns.
+    saved = [f"const hold{i} value:a" for i in range(extra)]
+    used = "+".join([f"list.length(hold{i})" for i in range(extra)] or ["0"])
+    step = fn(start+1, "step0", [("n", "integer"), ("a", "list<integer>")], "integer", [
+        *saved, "var x type:integer value:0",
+        choose("n > 0", "set target:x value:step0(n:n-1,a:a)", "set target:x value:make0()"),
+        "return x+list.length(a)+" + used])
+    return churn(n, start) + step + fn(start+2, "main", [], "integer", [f"return step0(n:{descents},a:[7])"])
+
+
+def distinct(descents=58, n=100):
+    # Every frame has a different list in the same slot at the same PC.
+    step = fn(2, "step0", [("n", "integer")], "integer", [
+        "const a value:[n,n+1]", "var x type:integer value:0",
+        choose("n > 0", "set target:x value:step0(n:n-1)", "set target:x value:make0()"),
+        some("list.at(a,1)", "return item+x", none="return -1")])
+    return churn(n) + step + fn(3, "main", [], "integer", [f"return step0(n:{descents})"])
+
+
+def peer(n=15000, number=4):
+    return fn(number, "peer", [], "integer", ["var x type:integer value:0",
+              f"loop mode:times count:{n}\n@-1 set target:x value:x+1", "return x"])
+
+
+def allocating(n):
+    return fn(4, "peer", [], "integer", ["var t type:integer value:0",
+              f"loop mode:times count:{n}\n@-1 set target:t value:t+1\n@-2 const temp value:[t,1]", "return t"])
+
+
+def family(cancel):
+    child = fn(4, "child0", [("a", "list<integer>")], "result<list<integer>,text>", [
+        "var x type:integer value:0", "loop mode:times count:8000\n@-1 set target:x value:x+1",
+        "return ok(list.append(a,x))"])
+    parent = fn(5, "parent0", [], "result<list<integer>,task.start_error>", [
+        "const h value:propagate(task.start(child0(a:[11,22]),4000000))",
+        "const y value:main()",
+        *(["const cancelled value:task.cancel(h)"] if cancel else []),
+        match("task.wait(h)", ["return ok([y])"], ["return ok(v)"])])
+    return recursive(54, 16) + child + parent
+
+
+def suspended(links, padding):
+    # The peer collects while this stack is paused at a timer PC. With a
+    # ticket, no completed list has yet been read into the parent at all.
+    worker = fn(1, "worker", [], "result<list<integer>,text>", ["return ok([62,63,64])"])
+    if links:
+        keep = "const h value:propagate(task.start(worker()))"
+        end = match("task.wait(h)", ["return ok([-2])"], ["return ok(v)"])
+    else:
+        keep = "const saved value:[11,22,33]"
+        end = "return ok(saved)"
+    expr = "+".join(["i"] + [f"pad{j}" for j in range(padding)])
+    pads = [f"const pad{j} value:{j}" for j in range(padding)]
+    parent = fn(2, "main", [], "result<list<integer>,task.start_error>", [
+        keep, *pads, "var i type:integer value:0",
+        f"loop mode:times count:9000\n@-1 set target:i value:{expr}", end])
+    other = fn(3, "peer", [], "integer", [
+        "loop mode:times count:600\n@-1 const tmp value:[77,88]", "return 42"])
+    return worker + parent + other
+
+
+def scan_count(rows):
+    line, = (r for r in rows if r.startswith("OMNIS SCAN "))
+    return int(line.split()[2], 16)
+
+
+def expected(values):
+    return [f"OMNIS TASK {i+1:02x} {v}" for i, v in enumerate(values)]
+
+
+def faulty(n=2000):
+    return fn(4, "peer", [], "integer", ["var x type:integer value:0",
+        f"loop mode:times count:{n}\n@-1 set target:x value:x+1", f"return 10%(x-{n})"])
+
+
+def suite(exe, folder, qemu):
+    total = 0
+
+    def check(program, tasks, host, values, *, us=100, trace=True, fault=False):
+        nonlocal total
+        total += 1
+        src, image, info = build(exe, folder, str(total), program, tasks, us, trace)
+        assert run(exe, "run", src, tasks[0]) == host
+        if not qemu:
+            return
+        rows = boot(qemu, image, b"", 6 if fault else 0, options=ICOUNT, max_output=16384).decode().splitlines()
+        got = tasks_only(rows)
+        if fault:
+            failed = got.pop()
+            assert failed.startswith("OMNIS TASK 02 ERR 0a ")
+            pc = int(failed.split()[-1], 16)
+            assert any(r.get("function") == "peer" and r["start"] <= pc < r["end"] and
+                       r.get("path") == "4-4" for r in info["ranges"])
+        assert got == expected(values), got
+        assert digest(image) == info["sha256"] and src.read_bytes() == program.encode()
+        if not trace:
+            assert not any(r.startswith("OMNIS SCAN ") for r in rows)
+            return
+        return scan_count(rows), counts(rows), rows
+
+    for depth, extra in [(0, 0), (16, 0), (60, 0), (60, 8), (54, 32)]:
+        value = (depth + 1) * (extra + 1)
+        result = check(recursive(depth, extra) + peer(), ["main", "peer"], str(value),
+                       [ok(0, value), ok(0, 15000)])
+        if qemu:
+            assert result[1] == (129, 0, 0, 2, 0)
+            if depth >= 54:
+                assert result[0] > 0
+    # Every task must keep its own result, including after a wrap at the
+    # end of the physical task table and after returning from the last peer.
+    for copies, reversed_order in [(1, False), (1, True), (4, False), (15, True)]:
+        tasks = ["main"] + ["peer"] * copies
+        answers = [ok(0, 1711)] + [ok(0, 15000)] * copies
+        if reversed_order:
+            tasks.reverse()
+            answers.reverse()
+        result = check(distinct() + peer(), tasks, "15000" if reversed_order else "1711", answers)
+        if qemu:
+            assert result[0] and result[1] == (159, 0, 0, 19, 0)
+    for us in (100, 250, 1000, 1000000):
+        work = recursive(54, 32) + peer()
+        result = check(work, ["main", "peer"], "1815", [ok(0, 1815), ok(0, 15000)], us=us)
+        if qemu:
+            assert (result[0] > 0) == (us < 1000000)
+        # A loan can hit a request for another allocation. It must not
+        # run that operation twice, even under repeated collection.
+        result = check(distinct() + allocating(320), ["main", "peer"], "1711",
+                       [ok(0, 1711), ok(0, 320)], us=us)
+        if qemu:
+            assert result[1][0] == 479 and result[1][3] > 0
+            if us == 100:
+                assert result[0] > 0
+    alone = check(distinct(), ["main"], "1711", [ok(0, 1711)])
+    if qemu:
+        assert alone[0] == 0
+    check(distinct() + peer(), ["main", "peer"], "1711", [ok(0, 1711), ok(0, 15000)], trace=False)
+    for cancel in (False, True):
+        items = [935] if cancel else [11, 22, 8000]
+        result = check(family(cancel), ["parent0"], f"성공({items})", [root(items)])
+        if qemu:
+            assert result[0] > 0
+            if cancel:
+                assert "OMNIS CANCEL" + " 0000000000000001" * 3 in result[2]
+    result = check(recursive(54, 16) + faulty(), ["main", "peer"], "935", [ok(0, 935)], fault=True)
+    if qemu:
+        assert result[0] > 0
+    for links in (False, True):
+        items = [62, 63, 64] if links else [11, 22, 33]
+        for padding in (0, 1, 3, 5, 12, 31):
+            result = check(suspended(links, padding), ["main", "peer"], f"성공({items})",
+                           [root(items), ok(0, 42)])
+            if qemu:
+                assert result[1] == (601, 0, 0, 9, 0)
+    # All 64 live cells must still fail at the 65th make, even after
+    # temporarily giving another task its private memory window.
+    total += 1
+    src, image, info = build(exe, folder, "full", exhausted(65) + peer(5000, 2), ["main", "peer"])
+    assert run(exe, "run", src, "main") == "65"
+    if qemu:
+        rows = boot(qemu, image, b"", 6, options=ICOUNT, max_output=16384).decode().splitlines()
+        failed, other = tasks_only(rows)
+        assert failed.startswith("OMNIS TASK 01 ERR 05 ") and other == f"OMNIS TASK 02 {ok(0, 5000)}"
+        assert int(failed.split()[-1], 16) == info["channels"]["sites"][-1]["pc"]
+        assert counts(rows) == (64, 0, 0, 1, 0) and scan_count(rows) > 0
+    print(f"목록 회수 검사 · 일반 실행 {total}건, " +
+          (f"QEMU 부팅 {total}건, 재귀·자리 재사용·취소·오류 위치 확인" if qemu else "기기 미지정"))
+
+
+def stress(exe, folder, qemu):
+    # Saturate the task ring, then vary the relative position of timer
+    # interrupts against the same list operations. Validate results even
+    # where different interleavings legitimately change scan counts.
+    total = 0
+    for us in (100, 137, 509, 1000000):
+        for size in (1, 2, 4, 8, 16):
+            depth = 48 // size - 1
+            workload = distinct(depth, 96)
+            _, image, info = build(exe, folder, f"ring{total}", workload, ["main"] * size, us)
+            answers = expected([ok(0, depth*(depth+1)//2)] * size)
+            for shift in (4, 6, 8):
+                options = ("-icount", f"shift={shift},align=off,sleep=off")
+                rows = boot(qemu, image, b"", 0, options=options, max_output=16384).decode().splitlines()
+                assert tasks_only(rows) == answers, (size, us, shift)
+                assert counts(rows)[0] == 48 + 96 * size and counts(rows)[3] > 0
+                assert digest(image) == info["sha256"]
+                total += 1
+    assert total == 60
+    # Same byte order check used in the UART suite, with two other tasks.
+    # No claim about which instruction received an external interrupt.
+    payload = bytes(range(256)) * 4
+    program = stream(len(payload)) + recursive(54, 16, start=3)
+    for us in (100, 137, 250, 509, 1000):
+        _, image, info = build(exe, folder, f"wire{us}", program, ["main", "sumall"], us,
+                               devices=("--uart-in", "readone"))
+        rows = boot(qemu, image, payload, 0, options=SERIAL_CLOCK, max_output=16384).decode().splitlines()
+        assert tasks_only(rows) == expected([ok(0, 935), ok(0, 500500), ok(8, len(payload))])
+        uart, = (r for r in rows if r.startswith("OMNIS UART ") and not r.endswith("IDLE"))
+        size, _, _, errors = (int(x, 16) for x in uart.split()[2:])
+        assert (size, errors) == (len(payload), 0) and scan_count(rows) > 0
+        assert digest(image) == info["sha256"]
+    print(f"회수 추가 검사 · 작업 수 5종, 전환 간격 4종, 가상 시계 3종 · 부팅 {total}건, 직렬 입력 1,024바이트 5건")
+
+
+def measure(exe, folder, qemu, before, us):
+    workloads = [(f"d{d}x{x}", recursive(d, x), (d+1)*(x+1), peer(), 15000)
+                 for d, x in ((0, 0), (16, 0), (60, 0), (60, 8), (54, 32))]
+    workloads.extend([("live", distinct(), 1711, peer(), 15000),
+                      ("contended", distinct(), 1711, allocating(800), 800)])
+    for name, program, value, other, other_value in workloads:
+        answers = expected([ok(0, value), ok(0, other_value)])
+        cases = {}
+        for key, runner in (("before", before), ("after", exe)):
+            if not runner:
+                continue
+            src, image, info = build(runner, folder, name+key, program+other, ["main", "peer"], us)
+            assert run(runner, "run", src, "main") == str(value)
+            cases[key] = gaps(qemu, image, info, answers, skip_requests=True)
+        if before:
+            left, right = cases["before"]["lists"], cases["after"]["lists"]
+            # Interleaved allocation can change how often the pool fills.
+            assert left[:3] == right[:3] and left[4] == right[4]
+            if name != "contended":
+                assert left == right
+        print(json.dumps(dict(case=name, us=us, **cases)), flush=True)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--exe", type=Path, required=True)
+    cli.add_argument("--qemu", type=Path)
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--measure", action="store_true")
+    mode.add_argument("--stress", action="store_true")
+    cli.add_argument("--baseline", type=Path)
+    cli.add_argument("--slice-us", type=int)
+    args = cli.parse_args()
+    if (args.measure or args.stress) and not args.qemu:
+        cli.error("명령 수 측정과 추가 검사에는 --qemu가 필요합니다.")
+    if (args.baseline or args.slice_us is not None) and not args.measure:
+        cli.error("비교할 실행기와 전환 간격은 --measure와 함께 지정하세요.")
+    runner = args.exe.resolve(strict=True)
+    machine = args.qemu.resolve(strict=True) if args.qemu else None
+    with TemporaryDirectory() as home:
+        if args.measure:
+            before = args.baseline.resolve(strict=True) if args.baseline else None
+            measure(runner, Path(home).resolve(), machine, before,
+                    100 if args.slice_us is None else args.slice_us)
+        elif args.stress:
+            stress(runner, Path(home).resolve(), machine)
+        else:
+            suite(runner, Path(home).resolve(), machine)

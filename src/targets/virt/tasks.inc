@@ -114,6 +114,26 @@ static void vt_seed(RvEmit *e) {
     rv_li(e,SP,VT_CONTEXT);
 }
 
+static void vt_window(RvEmit *e) {
+    rv_ld(e,T0,VT_WINDOW);
+    vt_verified_write(e,VT_LOCAL);
+    vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
+}
+static void vt_timer(RvEmit *e) {
+    VirtTasks *v=e->boot->tasks;
+    /* Rearm even after a spurious timer interrupt or early completion. */
+    rv_li(e,T0,VT_MTIME);
+    rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
+    rv_li(e,T2,VT_CMP);
+    virt_fence(e);
+    rv_i(e,3,T0,3,T0,0);
+    rv_r(e,0,0,T0,T0,T1);
+    rv_fields(e,FORM_S,0,0,3,T2,T0,0);
+    virt_fence(e);
+    if(vt_serial(v)) rv_li(e,T0,VU_MEIE|128);
+    else rv_addi(e,T0,0,128);
+    vt_write(e,VT_IE,T0);
+}
 static void vt_dispatch(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->dispatch);
@@ -128,9 +148,7 @@ static void vt_dispatch(RvEmit *e) {
             rv_sd(e,T0,VT_DONE);
             rv_j(e,0,v->io->finish));
     }
-    rv_ld(e,T0,VT_WINDOW);
-    vt_verified_write(e,VT_LOCAL);
-    vt_system(e,0x120); /* sfence.vma x0,x0 after PMP updates */
+    vt_window(e);
     if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) {
         rv_addi(e,T2,0,0);
         virt_label(e,&v->resume);
@@ -144,18 +162,7 @@ static void vt_dispatch(RvEmit *e) {
        deadline. Rearming on every byte could starve other computations. */
     RvLocal remaining={0};
     if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) remaining=rv_when(e,RV_DIFFERENT,T2,0);
-    /* Rearm even after a spurious timer interrupt or early completion. */
-    rv_li(e,T0,VT_MTIME);
-    rv_li(e,T1,(unsigned)v->slice_us*VT_TICKS_US);
-    rv_li(e,T2,VT_CMP);
-    virt_fence(e);
-    rv_i(e,3,T0,3,T0,0);
-    rv_r(e,0,0,T0,T0,T1);
-    rv_fields(e,FORM_S,0,0,3,T2,T0,0);
-    virt_fence(e);
-    if(vt_serial(v)) rv_li(e,T0,VU_MEIE|128);
-    else rv_addi(e,T0,0,128);
-    vt_write(e,VT_IE,T0);
+    vt_timer(e);
     if(vt_serial(v)||v->file_in||(v->io&&v->io->lists)) rv_here(e,&remaining);
     vt_vector(e,v->trap);
     rv_ld(e,T0,T0); rv_ld(e,T1,T1); rv_ld(e,T2,T2);
@@ -210,6 +217,7 @@ static void vt_trap(RvEmit *e) {
     for(int r=1;r<32;r++) if(r!=SP && r!=T0) rv_sd(e,r,r);
     vt_read(e,T0,VT_SCRATCH); rv_sd(e,T0,SP);
     vt_read(e,T2,VT_EPC); rv_sd(e,T2,VT_PC);
+    if(v->io&&v->io->list_peers) vg_intercept(e);
     vt_read(e,T0,VT_CAUSE);
     rv_li(e,T1,UINT64_C(0x8000000000000007));
     RV_OVER(RV_DIFFERENT,T0,T1,

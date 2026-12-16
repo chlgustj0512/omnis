@@ -601,7 +601,12 @@ static void vc_summary(RvEmit *e) {
 }
 static void vc_monitor(RvEmit *e) {
     if(vt_serial(e->boot->tasks)) vu_claim(e);
-    if(e->boot->tasks->io->lists) { vl_allocator(e); vl_copy_body(e); vl_report(e); }
+    if(e->boot->tasks->io->lists) {
+        vl_allocator(e);
+        if(e->boot->tasks->io->list_peers) vg_scheduler(e);
+        vl_copy_body(e);
+        vl_report(e);
+    }
     if(e->boot->tasks->disk) vd_monitor(e);
     vc_slot(e);
     if(e->boot->tasks->io->issues) vi_monitor(e);

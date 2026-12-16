@@ -78,6 +78,7 @@ static void vi_task_roots(RvEmit *e);
 static void vi_result_root(RvEmit *e);
 
 #include "targets/virt/list_memory.inc"
+#include "targets/virt/list_scan.inc"
 static void vc_mark_value(RvEmit *e,int ticket) {
     if(ticket==VC_LIST) {
         /* A ready ticket holds a scalar list, never another ticket.
@@ -110,7 +111,50 @@ static void vc_mark_value(RvEmit *e,int ticket) {
         RV_OVER(RV_DIFFERENT,T0,VC_ID,rv_r(e,6,0,VC_LIVE,VC_LIVE,VC_MASK)));
 }
 
+/* A timer PC can lack a root map. Scan only complete words up to the
+   checked end of this stack, including non-aligned block tails. Filter
+   by tag before the full identity test. Only fallback can clobber the
+   frame walk's x3/x4, since the entire snapshot will have been checked. */
+static void vg_stack(RvEmit *e) {
+    RvLocal begin=rv_when(e,RV_SAME,0,0);
+    int check=e->pc;
+    vc_mark_value(e,VC_LIST);
+    rv_i(e,0x67,0,0,3,0);
+    rv_here(e,&begin);
+    int tickets=e->boot->tasks->io->tickets;
+    if(!tickets) rv_li(e,4,VL_MAGIC>>48);
+    int block=e->pc;
+    rv_addi(e,T0,VC_POS,64);
+    rv_r(e,3,0,T1,VC_TOP,T0);
+    RvLocal tail=rv_when(e,RV_DIFFERENT,T1,0);
+    if(e->boot->tasks->io->list_peers) vg_checkpoint(e);
+    for(int k=0;k<8;k++) {
+        vc_ld(e,VC_ID,VC_POS,k);
+        if(tickets) {
+            /* High nibbles 1 (list), 2 and 3 (ticket). */
+            rv_i(e,19,T0,5,VC_ID,60);
+            rv_addi(e,T0,T0,-1);
+            rv_i(e,19,T0,3,T0,3);
+            RV_OVER(RV_SAME,T0,0,rv_j(e,3,check));
+        } else {
+            rv_i(e,19,T0,5,VC_ID,48);
+            RV_OVER(RV_DIFFERENT,T0,4,rv_j(e,3,check));
+        }
+    }
+    rv_addi(e,VC_POS,VC_POS,64);
+    RvLocal full_end=rv_when(e,RV_SAME,VC_POS,VC_TOP);
+    rv_j(e,0,block);
+    rv_here(e,&tail);
+    int last=e->pc;
+    vc_ld(e,VC_ID,VC_POS,0);
+    rv_j(e,3,check);
+    rv_addi(e,VC_POS,VC_POS,8);
+    RV_OVER(RV_SAME,VC_POS,VC_TOP,rv_j(e,0,last));
+    rv_here(e,&full_end);
+}
+
 static void vc_mark_words(RvEmit *e,int end,int ticket) {
+    if(ticket==VC_LIST && end==VC_TOP) { vg_stack(e); return; }
     int word=e->pc;
     vc_ld(e,VC_ID,VC_POS,0);
     vc_mark_value(e,ticket);
@@ -130,12 +174,27 @@ static void vc_bad_frame(RvEmit *e,int ticket) {
 }
 
 static void vc_scan(RvEmit *e,int ticket) {
+    int interleave=ticket==VC_LIST && e->boot->tasks->io->list_peers;
     /* Device endpoints keep their slots even when all user copies die. */
     rv_addi(e,VC_LIVE,0,ticket?0:(1<<vt_wires(e->boot->tasks))-1);
-    rv_li(e,VC_FRAME,VT_CONTEXT);
-    rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
+    if(interleave) {
+        /* Walk the physical ring after the requester, ending at SP.
+           Only peers whose entire snapshot was marked may run. */
+        rv_ld(e,VC_FRAME,VT_NEXT);
+    } else {
+        rv_li(e,VC_FRAME,VT_CONTEXT);
+        rv_li(e,VC_TOP,VIRT_STACK+RV_RAM_SIZE);
+    }
     rv_li(e,VC_SIZE,RV_RAM_SIZE);
     int task=e->pc;
+    if(interleave) {
+        vg_checkpoint(e);
+        rv_li(e,T0,VT_CONTEXT);
+        rv_r(e,0,32,VC_TOP,VC_FRAME,T0);
+        rv_i(e,19,VC_TOP,1,VC_TOP,8);
+        rv_li(e,T0,VIRT_STACK+RV_RAM_SIZE);
+        rv_r(e,0,0,VC_TOP,VC_TOP,T0);
+    }
     if(ticket==VC_LIST) {
         /* Root return values remain visible until final reporting. Scope
            results can also be waiting for their last deferred child. */
@@ -183,15 +242,33 @@ static void vc_scan(RvEmit *e,int ticket) {
         vc_ld(e,VC_ID,VC_FRAME,VW_OUTPUT);
         vc_mark_value(e,1);
     }
+    RvLocal no_lists={0};
+    int separate=ticket==VC_LIST && e->boot->tasks->count>1;
+    if(separate) {
+        vc_ld(e,T1,VC_FRAME,VC_ROOT);
+        vg_bit(e,T1,T1);
+        vc_ld(e,T0,VL_CTRL,VL_OWNERS);
+        rv_r(e,7,0,T0,T0,T1);
+        no_lists=rv_when(e,RV_SAME,T0,0);
+    }
     if(e->boot->tasks->io->scopes) {
         vc_ld(e,T0,VC_FRAME,VS_EXIT);
         RV_OVER(RV_DIFFERENT,T0,0,vc_mark_task(e,ticket));
     } else vc_mark_task(e,ticket);
-    rv_here(e,&done);
-    rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
-    vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
-    rv_li(e,T0,VT_CONTEXT);
-    RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,task));
+    if(separate) rv_here(e,&no_lists);
+    if(interleave) {
+        RV_OVER(RV_SAME,VC_FRAME,SP,vg_admit(e));
+        rv_here(e,&done);
+        RV_OVER(RV_SAME,VC_FRAME,SP,
+            vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
+            rv_j(e,0,task));
+    } else {
+        rv_here(e,&done);
+        rv_r(e,0,0,VC_TOP,VC_TOP,VC_SIZE);
+        vc_ld(e,VC_FRAME,VC_FRAME,VT_NEXT);
+        rv_li(e,T0,VT_CONTEXT);
+        RV_OVER(RV_SAME,VC_FRAME,T0,rv_j(e,0,task));
+    }
 }
 
 static void vc_release(RvEmit *e,int ticket) {

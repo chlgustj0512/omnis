@@ -23,7 +23,23 @@ static void vl_address(RvEmit *e,int dest,int id) {
 }
 static void vl_collect(RvEmit *e) {
     vl_count(e,VL_SCANS);
+    int peers=e->boot->tasks->io->list_peers;
+    if(peers) {
+        vc_sd(e,0,VL_CTRL,VL_PEERS);
+        vc_sd(e,0,VL_CTRL,VL_DUE);
+    }
     vc_scan(e,VC_LIST);
+    if(peers) {
+        /* A peer may have stopped at a service request, fault or return.
+           Do not grant a new user slice to the allocator ahead of it.
+           Finish this atomic allocation, then take the ordinary timer path. */
+        vc_ld(e,T0,VL_CTRL,VL_DUE);
+        RV_OVER(RV_SAME,T0,0,
+            rv_li(e,T0,VT_CMP);
+            virt_fence(e);
+            vc_sd(e,0,T0,0);
+            virt_fence(e));
+    }
     rv_i(e,19,T1,4,VC_LIVE,-1);
     RV_OVER(RV_DIFFERENT,T1,0,rv_j(e,0,e->boot->tasks->io->list_limit));
     vc_sd(e,0,VL_CTRL,VL_NEXT);
@@ -70,6 +86,15 @@ static void vl_allocator(RvEmit *e) {
     vc_sd(e,VL_HANDLE,VL_CELL,VL_KEY);
     rv_ld(e,T1,VC_ROOT);
     vc_sd(e,T1,VL_CELL,VL_ROOT);
+    /* Only tasks with the same immutable VC_ROOT may share lists.
+       Track whether this family has ever acquired a list buffer. */
+    if(e->boot->tasks->count>1) {
+        vg_bit(e,T1,T1);
+        vc_ld(e,T0,VL_CTRL,VL_OWNERS);
+        rv_r(e,6,0,T0,T0,T1);
+        vc_sd(e,T0,VL_CTRL,VL_OWNERS);
+    }
+    rv_ld(e,T2,VT_PC);
     rv_i(e,0x67,0,0,RA,0);
 }
 static void vl_check(RvEmit *e,enum RvTest rel,int a,int b) {
@@ -392,6 +417,9 @@ static void vl_summary(RvEmit *e) {
         vc_ld(e,T0,VL_CTRL,k);
         virt_hex(e,T0,16);
     }
+    virt_string(e,"\nOMNIS SCAN ");
+    vc_ld(e,T0,VL_CTRL,VL_RUNS);
+    virt_hex(e,T0,16);
     virt_string(e,"\n");
 }
 /* Root results are rendered as values, never as a pool reference. */

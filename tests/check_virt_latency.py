@@ -81,11 +81,11 @@ def snapshot(prepare):
         "return total"])
 
 
-def build(exe, folder, name, source, tasks, us=100, trace=True):
+def build(exe, folder, name, source, tasks, us=100, trace=True, *, devices=()):
     src = folder / f"{name}.omni"
     src.write_bytes(source.encode())
     image = src.with_suffix(".elf")
-    flags = [TARGET, *request(tasks), "--slice-us", us]
+    flags = [TARGET, *request(tasks), *devices, "--slice-us", us]
     if trace:
         flags.append(TRACE)
     info = json.loads(run(exe, "build", src, image, *flags, "--stats"))
@@ -172,7 +172,7 @@ def suite(exe, folder, qemu):
           (f"QEMU 부팅 {total}건, 복사·비교 재개, 취소와 회수" if qemu else "기기 미지정"))
 
 
-def gaps(qemu, image, info, expected):
+def gaps(qemu, image, info, expected, *, skip_requests=False):
     """Count guest trace entries strictly between consecutive peer PCs.
     Exclude startup and reporting from the gap, include both in the total.
     This intentionally measures one runnable peer, not scheduler counters."""
@@ -198,7 +198,10 @@ def gaps(qemu, image, info, expected):
                 if not BASE <= pc < end:
                     continue
                 count += 1
-                if lo <= pc < hi:
+                # During a collector slice an ECALL can stop immediately
+                # and be retried. Count only actual peer computation when
+                # requested, so retries cannot look like forward progress.
+                if lo <= pc < hi and not (skip_requests and pc in sites):
                     if last:
                         longest = max(longest, count - last - 1)
                     else:
@@ -209,7 +212,9 @@ def gaps(qemu, image, info, expected):
                         hits[key] = max(hits.get(key, 0), count - start - 1)
                         start = None
                     if pc in sites:
-                        start = span = count
+                        start = count
+                        if not lo <= pc < hi:
+                            span = count
                         key = sites[pc]
         # The peer must be alive across the last site. Avoid reporting a
         # deceptively short gap if the companion loop finished too early.

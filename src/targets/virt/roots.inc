@@ -60,6 +60,7 @@ static void vc_mark_task(RvEmit *e,int ticket) {
     rv_j(e,0,search);
 
     rv_here(e,&hit);
+    int matched=e->pc;
     rv_i(e,3,NEXT,5,ROW,8); /* lhu */
     rv_r(e,0,0,NEXT,NEXT,VC_POS);
     RvLocal fits=rv_when(e,RV_AT_LEAST,VC_TOP,NEXT);
@@ -90,6 +91,10 @@ static void vc_mark_task(RvEmit *e,int ticket) {
     rv_i(e,3,LIST,6,ROW,12);
     RvLocal no_slots=rv_when(e,RV_SAME,LEFT,0);
     int slot=e->pc;
+    if(ticket==VC_LIST && v->io->list_peers) {
+        rv_i(e,19,T0,7,LEFT,7);
+        RV_OVER(RV_DIFFERENT,T0,0,vg_checkpoint(e));
+    }
     rv_i(e,3,T0,4,LIST,0); /* lbu */
     rv_i(e,19,T0,1,T0,3);
     rv_r(e,0,0,T0,T0,VC_POS);
@@ -103,7 +108,14 @@ static void vc_mark_task(RvEmit *e,int ticket) {
     vc_ld(e,KEY,VC_POS,0);
     rv_addi(e,VC_POS,NEXT,0);
     RV_OVER(RV_SAME,VC_POS,VC_TOP,
+        if(ticket==VC_LIST && v->io->list_peers) vg_checkpoint(e);
         rv_i(e,19,KEY,6,KEY,1);
+        if(ticket==VC_LIST) {
+            /* Consecutive recursive frames can share a return PC,
+               but must each pass bounds checks and mark their slots. */
+            rv_i(e,3,T0,6,ROW,0);
+            RV_OVER(RV_DIFFERENT,T0,KEY,rv_j(e,0,matched));
+        }
         rv_j(e,0,frame));
     vt_address(e,T0,v->complete);
     RV_OVER(RV_SAME,KEY,T0,rv_j(e,0,fallback));

@@ -29,6 +29,7 @@ typedef struct VirtIO {
     VcSite *first,*last,*cursor;
     VcText *text;
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
+    int list_peers,list_lend,list_back;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
@@ -77,6 +78,7 @@ static const char *vf_site(CoreInst *i) {
 }
 static int vc_symbol(VirtIO *io,const char *s,int create);
 static void vc_prepare(VirtTasks *v) {
+    int peers=v->count>1;
     int active=0,receipts=0,cancels=0,scopes=0,issues=0,lists=0,shift=0;
     for(int k=0;k<function_count;k++) {
         CoreFunction *f=core_functions+k;
@@ -98,6 +100,7 @@ static void vc_prepare(VirtTasks *v) {
             if(i->op==IR_CANCEL) cancels=1;
             if(i->op==IR_SCOPE||i->op==IR_CLEANUP) scopes=receipts=1;
             if(vc_spawn_op(i->op)) {
+                peers=1;
                 CoreFunction *child=core_functions+i->a;
                 for(int n=0;n<child->params;n++)
                     if(types[child->locals[n]].family==F_TASK) receipts=1;
@@ -108,6 +111,7 @@ static void vc_prepare(VirtTasks *v) {
     if(active||receipts||vt_serial(v)||v->file_in) {
         v->io=om_alloc(sizeof(VirtIO));
         v->io->lists=lists; v->io->list_shift=shift;
+        v->io->list_peers=lists&&peers;
         v->io->files=!!v->file_in;
         v->io->disk=v->disk;
         if(v->disk) (void)vc_symbol(v->io,file_error_code(FILE_READ_FAILED),1);

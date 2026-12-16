@@ -50,6 +50,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [같은 파일을 두 환경에서 읽기](docs/implementation/VIRT-FILE.md) | [조각 전달](examples/files/조각전달.omni)을 그대로 실행합니다. 입력을 바꿔도 가상 기기용 프로그램을 다시 만들 필요가 없습니다. |
 | [메모리보다 큰 파일 읽기](docs/implementation/VIRT-DISK.md) | 64 MiB 가상 기기에서 [파일 길이](examples/files/파일길이.omni)를 실행해 256 MiB와 마지막 1바이트를 읽었습니다. |
 | [실행하면서 만든 목록 전달](docs/implementation/VIRT-LISTS.md) | [녹음 표본](examples/systems/파형전달.omni)을 넘긴 뒤에도 녹음을 이어 가고, [직렬 입력](examples/systems/목록응답.omni) 길이에 맞춰 값을 모아 처리합니다. |
+| [목록 공간을 회수하면서 다른 계산 이어 가기](docs/implementation/VIRT-SCAN.md) | 여러 함수가 데이터를 붙잡고 있어도 검사를 마친 작업은 계산을 이어 갈 수 있습니다. 최대 대기 구간이 늘어난 경우도 기록합니다. |
 | [긴 목록과 다른 작업 번갈아 실행하기](docs/implementation/VIRT-LATENCY.md) | 복사나 비교 도중 다른 작업에 차례를 넘깁니다. 다른 작업이 가장 오래 기다린 구간과 전체 명령 수를 따로 측정합니다. |
 | [녹음 번호와 좌우 표본 함께 전달하기](docs/implementation/VIRT-WIDE.md) | [녹음 조각](examples/systems/녹음조각전달.omni)에서 표본 두 쌍과 번호를 한 번에 보냅니다. 접수 전후에 작업을 취소하면 무엇이 남는지도 확인합니다. |
 | [같은 순간의 값 함께 보내기](docs/implementation/VIRT-RECORDS.md) | [게임 입력](examples/tasks/게임입력전달.omni)의 좌표와 버튼 상태를 한 번에 전달합니다. [스테레오 전달](examples/systems/스테레오전달.omni)에서는 오른쪽 값만 바꾼 뒤에도 앞서 보낸 좌우 값이 보존되는지 확인합니다. |

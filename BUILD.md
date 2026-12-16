@@ -134,6 +134,10 @@ $file = '.\build\first\구간.obc'
 
 [목록과 작업 전환](docs/implementation/VIRT-LATENCY.md)에서 이어서 복사하기, 비교 중 모름 보존, 취소, 공간 재사용을 검사한다. 기본 빌드 검사는 `tests/check_virt_latency.py`를 포함한다. 명령을 하나씩 기록하는 비교 실험은 같은 검사기의 `--measure`로 별도 실행한다.
 
+### 1-19. 여러 함수에서 보관 중인 목록 확인하기
+
+[회수 검사와 작업 전환](docs/implementation/VIRT-SCAN.md)에서 호출이 깊을 때의 지연, 같은 자리에 있는 서로 다른 목록, 작업 간 전달과 취소를 검사한다. 기본 빌드에 `tests/check_virt_scan.py`가 포함된다. 추가 실행은 `--stress`, 두 판본의 비교는 `--measure`와 `--baseline`으로 선택한다.
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

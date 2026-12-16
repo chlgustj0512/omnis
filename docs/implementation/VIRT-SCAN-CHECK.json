@@ -1,0 +1,35 @@
+{
+  "command": "tests/check_virt_scan.py --measure",
+  "baseCommit": "699a6771d900fc8d3d75f0f37bb335d730d7a569",
+  "beforeSha256": "39d8f803f94f320b821930113bc8ca3e0b66ed50f9b74087def4c93954484d08",
+  "afterSha256": "7f8487a2d09ab338ec1c4959443ac2ee3be37ea368c9628ce08537ebd65b31ce",
+  "qemuSha256": "353bb4d7dc2fc1debd55791186c3bc810c130519d1e4405bab1287626db35351",
+  "clock": [
+    "-icount",
+    "shift=6,align=off,sleep=off"
+  ],
+  "unit": "guest trace entries",
+  "rows": [
+    {"case": "d0x0", "us": 100, "before": {"gap": 2179, "total": 790818, "service": {"list.make": 963}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 2356, "total": 792576, "service": {"list.make": 656}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d16x0", "us": 100, "before": {"gap": 3459, "total": 796074, "service": {"list.make": 2243}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 1959, "total": 796562, "service": {"list.make": 555}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x0", "us": 100, "before": {"gap": 6459, "total": 810891, "service": {"list.make": 5763}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 1979, "total": 807156, "service": {"list.make": 1640}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x8", "us": 100, "before": {"gap": 25003, "total": 867915, "service": {"list.make": 24307}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}, "after": {"gap": 2010, "total": 841214, "service": {"list.make": 1121}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}},
+    {"case": "d54x32", "us": 100, "before": {"gap": 73380, "total": 1017966, "service": {"list.make": 72164}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}, "after": {"gap": 2015, "total": 931783, "service": {"list.make": 1701}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}},
+    {"case": "live", "us": 100, "before": {"gap": 5989, "total": 905190, "service": {"list.make": 4773, "list.at": 328}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}, "after": {"gap": 2174, "total": 909232, "service": {"list.make": 1397, "list.at": 332}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}},
+    {"case": "contended", "us": 100, "before": {"gap": 12549, "total": 649858, "service": {"list.make": 10833, "list.at": 328}, "lists": [959, 0, 0, 65, 0], "bytes": 20480}, "after": {"gap": 9195, "total": 620854, "service": {"list.make": 6791, "list.at": 614}, "lists": [959, 0, 0, 65, 0], "bytes": 20480}},
+    {"case": "d0x0", "us": 250, "before": {"gap": 4459, "total": 753289, "service": {"list.make": 827}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 4335, "total": 754605, "service": {"list.make": 518}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d16x0", "us": 250, "before": {"gap": 4763, "total": 758719, "service": {"list.make": 2245}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 4322, "total": 758353, "service": {"list.make": 1043}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x0", "us": 250, "before": {"gap": 8543, "total": 773016, "service": {"list.make": 5765}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 4314, "total": 768508, "service": {"list.make": 2107}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x8", "us": 250, "before": {"gap": 25527, "total": 829159, "service": {"list.make": 24309}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}, "after": {"gap": 4314, "total": 800981, "service": {"list.make": 2641}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}},
+    {"case": "d54x32", "us": 250, "before": {"gap": 73904, "total": 976719, "service": {"list.make": 72166}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}, "after": {"gap": 4339, "total": 887516, "service": {"list.make": 3539}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}},
+    {"case": "live", "us": 250, "before": {"gap": 7631, "total": 867769, "service": {"list.make": 4775, "list.at": 330}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}, "after": {"gap": 4520, "total": 866226, "service": {"list.make": 3717, "list.at": 334}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}},
+    {"case": "contended", "us": 250, "before": {"gap": 14165, "total": 623157, "service": {"list.make": 6625, "list.at": 330}, "lists": [959, 0, 0, 63, 0], "bytes": 20480}, "after": {"gap": 9092, "total": 587954, "service": {"list.make": 4424, "list.at": 334}, "lists": [959, 0, 0, 63, 0], "bytes": 20480}},
+    {"case": "d0x0", "us": 1000, "before": {"gap": 15963, "total": 734382, "service": {"list.make": 827}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 15902, "total": 735457, "service": {"list.make": 518}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d16x0", "us": 1000, "before": {"gap": 15943, "total": 739508, "service": {"list.make": 2107}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 15888, "total": 739059, "service": {"list.make": 1043}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x0", "us": 1000, "before": {"gap": 18423, "total": 753730, "service": {"list.make": 5765}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}, "after": {"gap": 15908, "total": 748970, "service": {"list.make": 2407}, "lists": [129, 0, 0, 2, 0], "bytes": 20480}},
+    {"case": "d60x8", "us": 1000, "before": {"gap": 37227, "total": 809441, "service": {"list.make": 24309}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}, "after": {"gap": 15947, "total": 780663, "service": {"list.make": 8191}, "lists": [129, 0, 0, 2, 0], "bytes": 24576}},
+    {"case": "d54x32", "us": 1000, "before": {"gap": 85344, "total": 955607, "service": {"list.make": 72166}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}, "after": {"gap": 16034, "total": 865003, "service": {"list.make": 6645}, "lists": [129, 0, 0, 2, 0], "bytes": 28672}},
+    {"case": "live", "us": 1000, "before": {"gap": 17429, "total": 846974, "service": {"list.make": 4775, "list.at": 330}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}, "after": {"gap": 16277, "total": 844393, "service": {"list.make": 4535, "list.at": 194}, "lists": [159, 0, 0, 19, 0], "bytes": 20480}},
+    {"case": "contended", "us": 1000, "before": {"gap": 24877, "total": 607712, "service": {"list.make": 5925, "list.at": 330}, "lists": [959, 0, 0, 63, 0], "bytes": 20480}, "after": {"gap": 21078, "total": 565820, "service": {"list.make": 5486, "list.at": 334}, "lists": [959, 0, 0, 62, 0], "bytes": 20480}}
+  ]
+}

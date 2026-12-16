@@ -1,8 +1,4 @@
-#ifdef OMNIS_GENERATOR_EXPORT
-#include "gc.inc"
-#else
-#include "region_gc.inc"
-#endif
+#include "seed/gc.inc"
 typedef struct { Value *slots; int depth; Type result_type; int propagating; Value failure; Node *jump; } Frame;
 static Value eval(Expr *e,Frame *frame,int depth);
 static Value run_function(int index,Value *arguments,int depth);

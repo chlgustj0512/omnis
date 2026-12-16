@@ -15,7 +15,7 @@ static void result_tree_node(Buffer *out,Buffer *scalar,Value value,int package,
         append(out,family==F_ARRAY?",\"array\":[":",\"list\":[");
         for(unsigned k=0;k<value.length;++k) {
             if(k) append(out,",");
-            result_tree_node(out,scalar,value.storage->items[k],package,depth+1);
+            result_tree_node(out,scalar,list_item(value,k),package,depth+1);
         }
         append(out,"]");
     } else if(family==F_RECORD) {
@@ -85,7 +85,7 @@ static void print_result_member(Value value,char **argv,int options,int argc,con
             if(!field) om_fail("E_VIEW","묶음에서 요청한 칸을 찾을 수 없습니다: %s",name);
             slot=(unsigned)field->slot;
         } else om_fail("E_VIEW","%s 값에는 요청한 하위 칸이 없습니다.",types[value.type].spelling);
-        value=value.storage->items[slot];
+        value=list_item(value,slot);
     }
     append(&path,"]");
     render_value(&out,value,0);

@@ -1,4 +1,4 @@
-/* Only on the fault runner's include path. Exercise the upper file boundary
+/* Enabled explicitly for the fault runner. Exercise the upper file boundary
    without requiring a multi-exabyte volume. The two-byte fixture loses its
    length query. The three-byte fixture models the last addressable byte. */
 static BOOL WINAPI probe_span_size(HANDLE handle,LARGE_INTEGER *size) {

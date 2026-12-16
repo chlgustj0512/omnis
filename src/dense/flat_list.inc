@@ -1,6 +1,7 @@
 /* Integer list storage. Existing source and OBC types remain unchanged.
    Only the private backing store can change, at a copy boundary. The visible
    prefix of a published value is never changed. */
+#define OMNIS_PACKED_LISTS 1
 enum { DENSE_MIN=256 };
 _Static_assert(sizeof(int32_t)==4 && sizeof(unsigned)==4,"32-bit compact lane");
 _Static_assert(sizeof(ListStorage)==8,"list header must not grow");
@@ -18,7 +19,11 @@ static ListStorage *dense_storage(unsigned required,size_t preferred) {
     if(required>MEMORY_LIMIT/sizeof(int32_t)) om_fail("E_RESOURCE","정수 목록 저장 한도를 넘었습니다.");
     size_t available=room_for(overhead+(size_t)required*sizeof(int32_t));
     size_t limit=available>overhead?(available-overhead)/sizeof(int32_t):0;
+#ifdef OMNIS_CONFIGURED_MEMORY
     if(required>limit) om_fail("E_RESOURCE","%s",om_memory_reason("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
+#else
+    if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
+#endif
     size_t capacity=preferred<limit?preferred:limit;
     ListStorage *s=om_alloc(sizeof(*s)+capacity*sizeof(int32_t));
     s->capacity=(unsigned)capacity;

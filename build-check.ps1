@@ -104,6 +104,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_LIFETIME' }
     python -B -X utf8 -u tests/check_reader_scopes.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_READER_SCOPES' }
+    python -B -X utf8 -u tests/check_list_access.py --exe $runner --base (Join-Path $dest 'base')
+    if ($LASTEXITCODE) { throw 'E_LIST_ACCESS' }
     python -B -X utf8 -u tests/check_reader_stops.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_READER_STOPS' }
     python -B -X utf8 -u tests/check_linked_units.py --exe $runner
@@ -114,6 +116,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
     python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
+    python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_TYPE_CONTEXT' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_TEST' }
     python -B -X utf8 -u tests/check_virt_tasks.py --exe $runner @virtArgs

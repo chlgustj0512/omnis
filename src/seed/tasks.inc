@@ -87,7 +87,11 @@ static void task_defer(CoreMachine *actor,CoreMachine *child) {
     task_attach_cleanup(child->owner,child);
     task_event("cleanup-register",actor->serial,child->serial);
 }
+#if defined(OMNIS_TEST_FILE_READS) && !defined(OMNIS_LOCAL_VM_EXPORT)
+#include "file_read_probe.inc"
+#else
 #include "file_resources.inc"
+#endif
 static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     int cleanup=i->op==IR_CLEANUP;
     CoreMachine *owner=task_owner(actor);

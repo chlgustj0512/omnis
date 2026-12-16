@@ -652,7 +652,7 @@ finish_frame:
     frame->values[dest]=returned; frame->live=dest+1;
     goto resume;
 }
-#include "dense_tasks.inc"
+#include "seed/tasks.inc"
 #ifndef OMNIS_GENERATOR_EXPORT
 #include "region_frames.inc"
 #endif

@@ -15,6 +15,11 @@ SOURCE=INPUT/"정수변환.omni"
 PROOF="62f3eb822c02fdc56129f8bbd1035d428a3ffd8644d768194d37133b181d1439"
 
 
+def legacy_dense(doc):
+    # Historical archives include the line-based task and storage rewrites.
+    return doc["verified"]["denseview.obc"]=="c6aa0d5b4747c12d8d0dbf057ec5858b8ba3fc515fba1ccfd5140810a8189865"
+
+
 def verify_generation(folder=BUILD):
     doc=json.loads((folder/"rebuild.json").read_text("utf8"))
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
@@ -23,8 +28,11 @@ def verify_generation(folder=BUILD):
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
     keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc address_vm.c".split())
     keys.update("base/address_vm.c base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
-    keys.update("prev/gates_front.inc prev/address_vm.c 목록원문.omni denseview.obc denseviews.json dense_main.c gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc targets/arithmetic/arithmetic_vm.inc targets/constants/constant_vm.inc conversion_vm.inc targets/elf/header_vm.inc targets/frames/frames_vm.inc targets/profile/origin_vm.inc targets/widths/width_vm.inc targets/blocks/graph_vm.inc state_vm.inc rom_vm.inc".split())
-    assert set(doc["verified"])==keys and len(keys)==82
+    keys.update("prev/gates_front.inc prev/address_vm.c 목록원문.omni denseview.obc denseviews.json dense_main.c renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc targets/arithmetic/arithmetic_vm.inc targets/constants/constant_vm.inc conversion_vm.inc targets/elf/header_vm.inc targets/frames/frames_vm.inc targets/profile/origin_vm.inc targets/widths/width_vm.inc targets/blocks/graph_vm.inc state_vm.inc rom_vm.inc".split())
+    historical=legacy_dense(doc)
+    if historical:
+        keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc".split())
+    assert set(doc["verified"])==keys and len(keys)==(82 if historical else 76)
     for p,h in doc["verified"].items():
         assert digest(folder/"first"/p)==digest(folder/"second"/p)==h,p
     assert digest(folder/"omnis.exe")==doc["verified"]["omnis.exe"]
@@ -50,7 +58,7 @@ def verify_predecessor():
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
     assert len(views)==21
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
-    assert len(views)==48
+    assert len(views)==(48 if legacy_dense(doc) else 42)
     for i,row in enumerate(views):
         src=(DEST if row["source"].startswith(("prev/","base/")) else ROOT/"src")/row["source"]
         filename=row["output"]

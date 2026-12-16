@@ -102,7 +102,7 @@ static void audit_value(AuditPass *p,Value value,int depth) {
     } else if(family==F_LIST||family==F_ARRAY||family==F_RECORD) {
         for(unsigned k=0;k<value.length && !responsibility.partial;++k) {
             p->path[depth]=(int)k;
-            audit_value(p,value.storage->items[k],depth+1);
+            audit_value(p,list_item(value,k),depth+1);
         }
     } else if(matchable(value.type)&&(value.inline_type||value.payload)) {
         p->path[depth]=-1;

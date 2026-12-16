@@ -83,15 +83,22 @@ static void gc_peak(void) {
     size_t current=allocated-gc_base_bytes;
     if(current>gc_stats.peak) gc_stats.peak=current;
 }
+static void om_gc_index(Allocation *a) {
+    unsigned h=gc_hash(a+1);
+    a->bucket=gc_buckets[h]; gc_buckets[h]=a;
+    a->mark=a->queued=a->visible=a->scanned=0;
+}
 static void gc_collect(void) {
+#ifdef OM_REGION_CELLS
+    if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
+#endif
     gc_peak(); gc_stats.cycles++;
     channel_reserved=0;
     memset(gc_buckets,0,sizeof(gc_buckets));
-    for(Allocation *a=allocations;a!=gc_base;a=a->next) {
-        unsigned h=gc_hash(a+1);
-        a->bucket=gc_buckets[h]; gc_buckets[h]=a;
-        a->mark=a->queued=a->visible=a->scanned=0;
-    }
+    for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
+#ifdef OM_REGION_CELLS
+    if(om_region_result) om_gc_index((Allocation *)om_region_result-1);
+#endif
     gc_core_roots();
     for(GcRoot *r=gc_roots;r;r=r->prev) {
         gc_mark(r->values,GC_RAW,0);
@@ -114,6 +121,24 @@ static void gc_collect(void) {
         } else {
             ListStorage *storage=(ListStorage *)(a+1);
             if(end>storage->used) om_fail("E_INTERNAL","보관된 목록의 길이가 범위를 넘었습니다.");
+            /* Mark each reachable page, but only the visible prefix.
+               Packed leaves have no child values to trace. */
+#ifdef OMNIS_PAGED_LISTS
+            if(storage->tier) {
+                unsigned span=storage->capacity/PAGE_FAN;
+                for(unsigned k=begin/span;k*span<end;++k) {
+                    unsigned live=end-k*span;
+                    ListStorage *child=page_rows(storage)[k];
+                    if(!child||child->tier+1!=storage->tier)
+                        om_fail("E_INTERNAL","목록의 묶음 단계가 맞지 않습니다.");
+                    gc_mark(child,GC_STORAGE,live<span?live:span);
+                }
+                continue;
+            }
+#endif
+#ifdef OMNIS_PACKED_LISTS
+            if(storage->packed) continue;
+#endif
             for(unsigned i=begin;i<end;++i) gc_value(&storage->items[i]);
         }
     }

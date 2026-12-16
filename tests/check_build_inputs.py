@@ -47,6 +47,17 @@ def include_map(zig, stage, meta):
         for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
             assert "compiler/" + shared in names, (unit, shared)
         assert {"seed/file_resources.inc", "seed/reader_review.inc"} <= names, unit
+    # The seed, public compiler and generator share the task audit,
+    # logical value inspection and garbage collector. Only the latter
+    # two use packed, paged storage. Check the actual resolved paths.
+    checker = "bootstrap/portable/checker.c"
+    for unit in ("compiler/compiler.c", "stage:address_vm.c", checker):
+        names = {key for _, key in result[unit]}
+        for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
+            assert "seed/" + name + ".inc" in names, (unit, name)
+        assert ("seed/core_execute.inc" in names) == (unit == checker)
+        for name in ("dense/flat_list.inc", "pages/page_tree.inc"):
+            assert (name in names) == (unit != checker), (unit, name)
     # The public query needs the scope analysis. Neither internal VM
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
@@ -71,7 +82,9 @@ def check(dest, zig=None):
         "bootstrap/lower/flow_link.inc", "bootstrap/lower/member_names.inc", "bootstrap/lower/root_names.inc",
         "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc",
         "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
-        "seed/tasks.inc", "seed/tree_edit.inc", "trace/emit_visits.inc",
+        "dense/flat_list.inc", "pages/page_tree.inc", "seed/gc.inc", "seed/core_execute.inc",
+        "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
+        "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
         "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
@@ -81,7 +94,12 @@ def check(dest, zig=None):
     imports = set(meta["imports"])
     assert len(imports) == len(meta["imports"]) and imports <= inputs.keys()
     assert not imports.intersection({"compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
-                                     "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c"})
+                                     "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c",
+                                     "dense_tasks.inc", "dense_audit.inc", "dense_responsibility.inc",
+                                     "gc.inc", "result_at.inc", "flat_list.inc"})
+    images = {key for key in imports if key.endswith(".obc")}
+    assert images == {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
+                                                 "spans", "contrast", "logic", "relocation", "doctor")}
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",

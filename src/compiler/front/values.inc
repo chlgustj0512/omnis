@@ -46,7 +46,8 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
 static ListStorage *om_region_result;
 static Value om_region_unpack(Value list,unsigned index);
 #endif
-#include "flat_list.inc"
+#define OMNIS_CONFIGURED_MEMORY 1
+#include "dense/flat_list.inc"
 #include "page_tree.inc"
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
                EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE } ExprKind;

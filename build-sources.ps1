@@ -32,13 +32,14 @@ $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
 $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 # A prepared host also supplies the source reader, OBC contracts and task
 # tracing implementation. Pre-expansion caches cannot address later rows.
-# The approved manifests share all assembly inputs and differ only in
-# the host executable. Both of its generated rules are verified below.
+# All approved manifests share the imported inputs. The host and its
+# bootstrap-only rewrites may differ. Verify both generated rules below.
 $approvedBases=@(
     '422e17444c6f1f5647f2b04ceae3d5ad14bf9720d7267ab6d8d9cc84317955be',
     'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc',
     '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07',
-    '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee'
+    '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee',
+    'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -49,11 +50,12 @@ if ($bootstrap -cnotin $approvedBases) {
 $imports=@(
     'address_id.h','component_ids.h','gate_words.h','generated_fields.h',
     'address_vm.c','wiring_generator.c','word_vm.inc','conversion_vm.inc','state_vm.inc','rom_vm.inc',
-    'dense_tasks.inc','dense_audit.inc','dense_responsibility.inc','result_at.inc','gc.inc',
+    'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
+    'logic.obc','relocation.obc','doctor.obc',
     'renew.inc','dense_project.inc','contrast.inc','spans.inc','gates_net.inc',
     'readback_imports.inc','readback_words.inc','rom_origins.inc','rv_board.inc','states.inc','state_read.inc',
     'stage/seed/main.c','stage/bootstrap/portable/board.c','stage/bootstrap/portable/board.inc'
-) + @($keys | Where-Object { $_.EndsWith('.obc') -or $_.StartsWith('targets/') })
+) + @($keys | Where-Object { $_.StartsWith('targets/') })
 $units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
          'bootstrap/portable/generator_number.c')
 $includes=@('compiler','trace','stdlib/groups','stream','values','pages','dense','rom','states',
@@ -111,7 +113,7 @@ try {
         $exe=Join-Path $stage 'omnis.exe'
         Build-OmnisRunner $exe @()
         if ($RegionFaultTests -and $name -eq 'second') {
-            Build-OmnisRunner (Join-Path $dest 'region-faults.exe') @("-I$root/tests/region-faults")
+            Build-OmnisRunner (Join-Path $dest 'region-faults.exe') @("-I$root/tests/region-faults",'-DOMNIS_TEST_FILE_READS=1')
         }
         $doctor=& $exe doctor --json | ConvertFrom-Json
         if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') { throw "E_ENGINE $name" }
@@ -135,7 +137,8 @@ try {
         'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
         'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
-        'seed/tasks.inc','seed/tree_edit.inc','trace/emit_visits.inc',
+        'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',
+        'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
         'seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )

@@ -1,3 +1,11 @@
+/* All task, iteration and result consumers use the same logical read.
+   Only the uncompressed seed addresses a value slot directly. */
+#ifndef OMNIS_PACKED_LISTS
+static Value list_item(Value list,unsigned index) {
+    return list.storage->items[index];
+}
+#endif
+
 /* The compiler and bytecode loader both check operand types at control-flow
    joins and size the stack per frame before entering the interpreter. */
 typedef struct CoreStackType CoreStackType;
@@ -596,7 +604,7 @@ resume: ;
                 if(it->index==it->count) { it->collection=(Value){.type=t}; pc=i->c; }
                 else {
                     if(i->b>=0) {
-                        locals[i->b]=it->collection.storage->items[it->index];
+                        locals[i->b]=list_item(it->collection,it->index);
                         if(member_trace) member_op(m,i,origin_pc,"element",-1-i->b,iterator_place(i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
                         else if(operand_trace) operand_define(i,origin_pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
                         if(frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,pc-1,"element");

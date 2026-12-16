@@ -131,6 +131,13 @@ static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD
 static void vc_reject(void) {
     om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 판정, 논리, 정수, 비트열, 글자 기호 또는 고정 폭 묶음을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
 }
+/* Retain the existing rejection code for tools. Nested lists can be
+   inferred locally, even in a program with no channel operations. */
+static void vc_reject_type(Type t) {
+    if(types[t].family==F_LIST && types[types[t].first].family==F_LIST)
+        om_fail("E_VIRT_CHANNEL","이 가상 기기는 %s처럼 목록 안에 목록이 있는 자료형을 지원하지 않습니다. 이 구조를 유지하려면 일반 실행기에서 실행하세요.",type_name(t));
+    vc_reject();
+}
 static int vc_error(Type t) {
     return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR || types[t].family==F_FILE_ERROR;
 }
@@ -192,7 +199,7 @@ static void vc_type(VirtIO *io,Type t) {
         vc_type(io,types[t].first); vc_type(io,types[t].second);
         return;
     }
-    vc_reject();
+    vc_reject_type(t);
 }
 /* Preserve every outer result bit on the way back to a root. A child
    returns a value or an error, possibly relayed through other waits. */
@@ -209,7 +216,7 @@ static unsigned vc_layers(Type t) {
         mask|=(vc_error(error)?1u:2u)<<(2*n);
         t=types[t].first;
     }
-    if(!vc_wait_result(t)&&!vc_word(t)) vc_reject();
+    if(!vc_wait_result(t)&&!vc_word(t)) vc_reject_type(t);
     return mask;
 }
 static int vc_shape(Type t) {
@@ -225,7 +232,7 @@ static int vc_shape(Type t) {
         if(vc_word(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
         if(vc_word(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
     }
-    vc_reject();
+    vc_reject_type(t);
     return 0;
 }
 /* Largest valid reason bit. Every wait adds exactly one level of

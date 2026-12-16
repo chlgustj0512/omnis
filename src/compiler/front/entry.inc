@@ -125,7 +125,7 @@ static void render_value(Buffer *out,Value value,int nested) {
     else if(truth_type(value.type)) append(out,value.boolean==LOGIC_UNKNOWN?"모름":value.boolean?"참":"거짓");
     else append(out,nested?quote_name(value.text,'"'):value.text);
 }
-#include "result_at.inc"
+#include "seed/result_at.inc"
 static int find_callable(const char *name) {
     int index=-1;
     current_line=1; current_path="-";

@@ -1,6 +1,7 @@
 /* The next five bits select a branch and the low six bits select a leaf
    slot. A node can be shared by multiple prefixes. Only its used prefix
    is initialized. No caller retains a pointer into a leaf. */
+#define OMNIS_PAGED_LISTS 1
 enum { PAGE_FAN=32, PAGE_LEAF=64, PAGE_MIN=1024, PAGE_HEIGHT=4 };
 _Static_assert((PAGE_LEAF<<(5*PAGE_HEIGHT))>MEMORY_LIMIT/sizeof(int32_t),"tree covers the heap");
 _Static_assert(sizeof(ListStorage)%_Alignof(ListStorage*)==0,"unaligned page header");

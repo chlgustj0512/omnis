@@ -1,0 +1,129 @@
+{
+  "format": "omnis-reader-scopes/1",
+  "exe": "2e990f84f687c1e6dc02d5ce0e4d3749485fa6372a90d65a73380eddaa06ab23",
+  "totals": {
+    "definite": 24,
+    "conditional": 3,
+    "clear": 14
+  },
+  "columns": [
+    "reader",
+    "result"
+  ],
+  "limits": {
+    "-1": {
+      "result": "성공(실패(실행실패(\"start failed\")))",
+      "diagnosis": "clear",
+      "previous": "clear"
+    },
+    "4294967296": {
+      "result": "성공(실패(실행실패(\"start failed\")))",
+      "diagnosis": "clear",
+      "previous": "clear"
+    },
+    "0": {
+      "result": "성공(실패(실행실패(\"child failed\")))",
+      "diagnosis": "clear",
+      "previous": "clear"
+    },
+    "1": {
+      "result": "성공(실패(실행실패(\"child failed\")))",
+      "diagnosis": "clear",
+      "previous": "clear"
+    },
+    "4294967295": {
+      "result": "성공(성공(\"expired\"))",
+      "diagnosis": "definite",
+      "previous": "clear"
+    }
+  },
+  "interrupted": {
+    "0": {
+      "result": "성공(성공(\"read\"))",
+      "diagnosis": "clear",
+      "use": "0a8cb99a-ac1a-4b38-8355-f6d2a243a8a4",
+      "oldReader": 1,
+      "closedReader": 1,
+      "successfulMoves": [],
+      "previous": "clear"
+    },
+    "2": {
+      "result": "성공(성공(\"read\"))",
+      "diagnosis": "clear",
+      "use": "ee2145de-05fc-4d3a-9eb7-b3a94bd82289",
+      "oldReader": 1,
+      "closedReader": 1,
+      "successfulMoves": [],
+      "previous": "clear"
+    },
+    "32": {
+      "result": "성공(성공(\"expired\"))",
+      "diagnosis": "clear",
+      "use": "72e99d17-603e-4c51-9be9-7260ba407c40",
+      "oldReader": 1,
+      "closedReader": 2,
+      "successfulMoves": [
+        "c42d451f-0e6e-4d1a-99fe-632953fef8c2"
+      ],
+      "previous": "clear"
+    }
+  },
+  "rv64Virt": {
+    "구역만료": {
+      "compiled": false,
+      "executed": false,
+      "error": "E_VIRT_CHANNEL",
+      "path": "2-3"
+    },
+    "읽기인계": {
+      "compiled": false,
+      "executed": false,
+      "error": "E_VIRT_CHANNEL",
+      "path": "1-2"
+    }
+  },
+  "previous": "46e8799d470f2561c23bed6c41cd31373a126a27c23ec794411c9f5252264175",
+  "cases": [
+    {"name": "opened-scope", "source": "df59a72792c2ea3237000c1d21496f807f79b1ecbb95843aaf39193ff07359ba", "image": "b78061993083d0cffe4117f84ae0d24c7a8616a348d5575377b90dfe048b5d57", "diagnosis": "definite", "previous": "clear", "use": "1516a785-f349-4062-ab3b-9672d472c4cb", "transfers": [], "origins": ["aae6bb22-8f3d-47dd-bc6e-0635b6858bf9"], "observations": [[2, "expired"]]},
+    {"name": "opened-member", "source": "0a06a7103b8ec732025cc8b92217893287d87f9928dae5230d40350d7eba20c2", "image": "4911fe246dd82754d9cec429799be289ccc66dac3eace2548eac528d231f7ea6", "diagnosis": "clear", "previous": "clear", "observations": [[2, "read"]]},
+    {"name": "borrowed-scope", "source": "d6c48bdb7f6f7859c88d831662ac0db251383fcb00a3c97b9b8321aec37d8863", "image": "9e5adb10bffb07db1caafd4dc8fcd582ed38690b8c010680b4e20c073615a74b", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "borrowed-member", "source": "85c5547323774a08cefa71c94f1e932b3db7d5e425a6b99ec2fef4239a2ee32b", "image": "76f4efe06d8096d09e6539ac151d3adfa86fd4234dc41bcc5c3a0ed5e401f967", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "direct-open", "source": "256da928857523249402c8a135953f32704fb5679b17013081767ed44c5e16ca", "image": "f5bf5c5eb969e4396ae178afc40baecaa96bbf78f5f7b32caa14128922504ebb", "diagnosis": "definite", "previous": "clear", "use": "6a9501c6-a35c-4051-b12c-ed7b915eeb77", "transfers": [], "origins": ["304a02fe-5854-4e57-a6ef-2e5f95a3cde8"], "observations": [[2, "expired"]]},
+    {"name": "plain-call", "source": "892ab8089f3fe7addef17c2a28bbaac82157b1baa9cde8f25625e4f6c7e108a6", "image": "40a224d32078fb7df1b46005bb409199ccc5777f6b13dcd6f94a8bbda6503d49", "diagnosis": "definite", "previous": "clear", "use": "0fe04f17-1bd8-4e31-b171-84bc7732f4b1", "transfers": [], "origins": ["8625de69-10e0-4f96-b129-e45f7f711b35"], "observations": [[2, "expired"]]},
+    {"name": "chunk", "source": "b09541ecac3e239a93f637e15fc841b23bdec48035cf128ac17cfbbedb6ac066", "image": "344429d825f2d8ac9f89e34138f43e3d2b4abc2eee0b554f122a8fa7536b1363", "diagnosis": "definite", "previous": "clear", "use": "3de91d7e-07b4-4a65-ba01-c6a65f9c5e8e", "transfers": [], "origins": ["ae2f5dd4-a030-49f1-9826-96bea88c6416"], "observations": [[2, "expired"]]},
+    {"name": "moved", "source": "de737216d7aeebe839f9aec15ddeba2d2237ff15aabfc9029b823a85331e8779", "image": "511085b7b65ce6950eba54a893480fc53e8969958034678b2f0fe1ca7721a339", "diagnosis": "clear", "previous": "clear", "observations": [[3, "read"]]},
+    {"name": "unmoved-copy", "source": "7b28be8f8405df1a35d4b3f91a0ab2a0e65151416bd397aaaf47beafa42589f2", "image": "efc7460db780f3a1e6be71a9d6a90fcb02f7f68cb6792af73686bb3891a5bc0e", "diagnosis": "definite", "previous": "clear", "use": "37c30e00-3046-48c5-90c0-650ee07a4c2a", "transfers": ["89d48443-4435-4dfe-8b5c-daaca2c0ae20"], "origins": [], "observations": [[2, "expired"]]},
+    {"name": "same-file", "source": "286adbfe585f5f5a8492cc22bf57b6aba32ce9060545d88d1e9b34c6762c7412", "image": "1c6ba7561b2a75f9dfaeebc97898bf2da042575bf45428112f1ab938a07ff2e8", "diagnosis": "definite", "previous": "clear", "use": "29e613d7-d127-4c8f-ad96-e68346ab835c", "transfers": [], "origins": ["eeca4046-c869-4c7a-941a-3b54aed8c977"], "observations": [[4, "expired"]]},
+    {"name": "record-first", "source": "83f696768b0df7a024a1511f34db62a562ec07eac5c8420840c811cf02468a0d", "image": "0dd0ef02fadaa3979fdac1e21459ead02116c647bd84c15fc454ec74d756a9ce", "diagnosis": "definite", "previous": "clear", "use": "c58ad472-fbed-41a1-b09d-4f640de25aed", "transfers": [], "origins": ["d6bfb7a3-0be1-4603-b198-19d5f8012419"], "observations": [[2, "expired"]]},
+    {"name": "record-second", "source": "19cde5bee84544a2c122f29d945e4640cc3e913f994d4aac4e5d8a277f180963", "image": "69e5f75f37ea945ec727d0ccb672d633f171703f25f3a9346fc53690c170b439", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "array-0", "source": "0cfa72624f454d3721ec3123925a64fd838cf5bd94e53e157e387a2038ed3f0e", "image": "21c3d38b107de711922e026f910f4a822a3ead96aa345f241caa650d812e9528", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "array-1", "source": "548593a933c5f4e46b9aa8ac68ae28aa3bd57a42693ff38a840c5e7de724ed89", "image": "1ac22ae43b3ee8073ece30b0cbb982fb486120c18ccdce40318e21c1affbbc0c", "diagnosis": "definite", "previous": "clear", "use": "10af6291-49f8-4b85-97d9-ef1cfb8a4806", "transfers": [], "origins": ["6f1e590e-509b-48f9-894f-00830f469093"], "observations": [[2, "expired"]]},
+    {"name": "choose-local-parent", "source": "7f51da4ba8b2bf7397ed10f8527357b63072366e91c80b2ea4ff5f7186c67736", "image": "db10de25b5236fc44a305e07aa86b479def90d9df6bf68ff66a691354dc6ff2e", "diagnosis": "conditional", "previous": "clear", "use": "c45f6d24-a00a-4ae7-aa9d-a79563a9752d", "transfers": [], "origins": ["93fb69d9-68b6-4a6f-b8ad-d363fdc89f0b"], "observations": [[2, "expired"], [1, "read"]]},
+    {"name": "choose-parent-local", "source": "40fff020a7fe226084782a5b86c61fb25280f32b6efdead3696babb67de0250f", "image": "763609c98a622635ac01c46a66d0b6cb1c47ba8e9cb7e35a45fd172ed704d826", "diagnosis": "conditional", "previous": "clear", "use": "3049f19c-a4f1-43ab-9cdd-96cb2045f7e9", "transfers": [], "origins": ["2d198dec-ff4b-4107-8730-3bf95340a156"], "observations": [[1, "read"], [2, "expired"]]},
+    {"name": "choose-local-other", "source": "9d52245b193d580c1d206748ca74fcf1b2eb69bc65b71da6bb4e303080ee10f5", "image": "01405a7c7516091ca623a38e92dadca4caddce63a8a5e73f4fbe985036d353c1", "diagnosis": "definite", "previous": "clear", "use": "608cff67-1dac-4556-8d04-68b94f615276", "transfers": [], "origins": ["b92a75cd-672b-4fd4-af0f-97394836d9b3", "a9618c16-c732-46fc-85cf-ab01c052b6b7"], "observations": [[2, "expired"], [3, "expired"]]},
+    {"name": "choose-parent-parent", "source": "2f7785246b5a67a702a2a6c85aa027f8a07b4b7ed9f09fceb2a99d496d619113", "image": "76a2080bdc93ceb4dd97623a3079f398ff61059c9fcc81d97f40ac3388ad4d36", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"], [1, "read"]]},
+    {"name": "failed-parent", "source": "6ca53f32ea2d1380103e0713c335eba4b9ae1643d8781b311d2334e074b35176", "image": "bca699ab0e9ff2738fbf93f1e9731802c2ca3084fefa1e5a55cf487c874d7232", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "failed-local", "source": "007bdede6e389361b36c107adfd204de512b005cb0226a1fd16079dd2c7f5539", "image": "02f20f1be8cd135554fab27ccef5e71fa54586b60d26e9b7a36437ce6bd13f69", "diagnosis": "definite", "previous": "clear", "use": "12629463-1605-405d-a901-2c25f52ccce2", "transfers": [], "origins": ["459e7a1c-0abb-48ba-a8af-096888cb01c3"], "observations": [[2, "expired"]]},
+    {"name": "passed-ticket", "source": "120eb97309071f203d7a730bbbeed42c55a520798f2e9bc011b0e6196cd215ce", "image": "a9f484764ecf8f1cecd6177c2c0f4d0df781ac04c32eba983d9c46565c4cff64", "diagnosis": "definite", "previous": "clear", "use": "31d835e5-4919-49b9-96bf-5628ec09cbe1", "transfers": [], "origins": ["9ead5dd5-3d26-49fe-8169-49e3736e84a6"], "observations": [[2, "expired"]]},
+    {"name": "second-wait", "source": "c3261ac447d2c19e8130a1e0734a086fa98d72e0c947925048c3a9a25e209bc2", "image": "9611395c826c8eddfc540eab5a016456e713eb92fdc2bec3719e21a278b17a69", "diagnosis": "definite", "previous": "clear", "use": "2bcabb67-6d98-415b-a3b2-eca05ab88ee1", "transfers": [], "origins": ["414719c4-f950-486b-942a-8552ad41e952"], "observations": [[2, "expired"]]},
+    {"name": "same-body-current", "source": "ccd736cbec1703bf073e09ce95ad2c6404928ca0e901fcf1904d2ef4d0704d93", "image": "96ed18de3e225ce9cc5c2ba91467606d6e40b30847d20655e2964c318b6d21e5", "diagnosis": "clear", "previous": "clear", "observations": [[3, "read"]]},
+    {"name": "same-body-answer", "source": "4e1879ea84fa01c8aa1a1d366444fc4c40551ed2bfc076d40762e49e4f5a5ec1", "image": "f9d5bdb5d51777167ddbb317ec361bdaba0fcd6882a636b0a1b8d69a92eff341", "diagnosis": "definite", "previous": "clear", "use": "45942a8d-793c-4f4b-9325-897a9968b2b5", "transfers": [], "origins": ["8f724712-26e8-49b5-8c32-9fb2cd44cd4c"], "observations": [[2, "expired"]]},
+    {"name": "borrowed-refused", "source": "252577ff8983f8a12085e9c39e29a0d916b1588d33ca5c3e5a5a75ebf7ce2bd3", "image": "7d33077fb0c7b291ae4f3a5d592b4ca4890b73e7461ffac7740af23b6cb7b223", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "nested-start", "source": "5a3440d90af39076217afba2f4dc6329d0cfe46df5bd628057cc8b7fadb0c2a8", "image": "16ef5a53eab30fe3c48b3d50dc12fc5350ac1ee84494d922196f6494bbed26cc", "diagnosis": "definite", "previous": "clear", "use": "22f326bc-d5d1-4b90-88f3-4f0c3a84870d", "transfers": [], "origins": ["1e940cbe-7662-4358-9695-f808f8977021"], "observations": [[2, "expired"]]},
+    {"name": "nested-scope", "source": "1037617c3d94ff114df915c28a4266b054bc437be89c6416d8d27c1be37030e5", "image": "e6d3adf6374c5a6810260951fa18a776a6bc881ea6bb201797516ca517404987", "diagnosis": "definite", "previous": "clear", "use": "c864ddff-2a77-41f0-b4f0-7a013a38c746", "transfers": [], "origins": ["9abb2f47-a02e-43cf-b338-b5d76d0f1575"], "observations": [[2, "expired"]]},
+    {"name": "destination", "source": "ab591690f2aed01b7656f30a0d40fc97b814b5c39bc609a92076f694208ff6c3", "image": "f50cde463f1a29d64a8ae091cb15592ad09969c6b8f991f7ccc13eb04154b507", "diagnosis": "definite", "previous": "clear", "use": "37a2f4f9-2593-4757-8126-d3a06b585bb3", "transfers": [], "origins": ["857dda19-62f9-4be1-93f9-0bf3dcca3acc"], "observations": [[2, "expired"]]},
+    {"name": "destination-forward", "source": "f1746f973cdc0cd891b94b8ac7142936196b229f6c38849594c869f6e8e3e08e", "image": "8b7e9bc7c72b65b6c8365d795a42dfddbb4291ccbbc9b19d7c1288378b0a6e12", "diagnosis": "definite", "previous": "clear", "use": "f856e8c4-051d-42fa-8a6d-a1ccdb0b22ea", "transfers": [], "origins": ["4558e25e-54d9-4417-8425-b3e12199cf97"], "observations": [[2, "expired"]]},
+    {"name": "destination-live", "source": "e4410d7333d493a885b1dd7b6454ae4150729d447c5c49e96b27c5e849652872", "image": "7f1970224fd8349adf8ec62cde68cc7e10a8ce53c49d0f8f71d0e64a8a97e9ac", "diagnosis": "clear", "previous": "clear", "observations": [[3, "read"]]},
+    {"name": "reopen", "source": "6f68b6cc5cfdbd5144ceade294b778ee299bec782a9c3d15e17e7a31439dbc35", "image": "4d1b6ecefe7164b25f0285639c70264e590d7f0fa8659a581b887c412661421a", "diagnosis": "definite", "previous": "clear", "use": "63326e65-9185-4838-89df-0ca1043685d9", "transfers": [], "origins": ["c412ea7b-a934-4ad9-ac01-a7b8317e0a4c"], "observations": [[1, "expired"]]},
+    {"name": "expired-move", "source": "64cf6680e52e1ff438b61102aab3c51a6f212b0b43d15d9164a4da37e22bc3c9", "image": "4505a2ddfda4e94e825ebe9eb5addf57dae3a96e92d526630515075082b42026", "diagnosis": "definite", "previous": "clear", "use": "d60a3207-748e-41af-a6c8-7a7651b7dd18", "transfers": [], "origins": ["850eb0ba-db09-4f32-b4d6-e4f55d6ea952"], "observations": [[2, "expired"]]},
+    {"name": "korean", "source": "ce58b2dc06971592325eda551f9d40f11efd70ed2e3275484f9107aa8e253b7f", "image": "726dc5b5b8740bc616c32b00645e5399ae7fe196c77374751f4eb82be0d49bb6", "diagnosis": "definite", "previous": "clear", "use": "4657b615-2b9b-4aa7-9cd0-e28dac58b896", "transfers": [], "origins": ["78d503fc-d82d-4775-952f-81a09e0f0658"], "observations": [[1, "expired"]]},
+    {"name": "shared-move", "source": "b259d7c3459845d084a8b33a2f14046a393ab4d5a2a786867444d4a196656d2a", "image": "33f88fc449c7c4a16a900cd3cfac4ec08b5ef76d27feba465057cce411b8f4ba", "diagnosis": "definite", "previous": "clear", "use": "fadd7c2b-909a-45cf-a1ff-64c8df93f8ec", "transfers": ["9268593b-a8b1-4467-8fcc-06514e7aed07"], "origins": [], "observations": [[1, "expired"]]},
+    {"name": "shared-refused", "source": "4583aebcc354094eda2bdb92e46c08199b6cfeaf8a92efedd56b17b5c1ea06e5", "image": "b250cf612dab1ad02fdbfe9e08a60991214f51b8d3a201fdb69cfee9e147a06e", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "shared-borrow", "source": "2e04f1205cbb0c6be439fa68b9e020c43af272d48ffdcbc0f280a73d19a17897", "image": "e9aa90faf05e480f87e70336fc8c741a54ca4e55641d285b4f652dec38cd1fdc", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "shared-early", "source": "ef975875b1b75fa859f2c82576fbea528bc034f4c7f0cb74baed2309d33bc847", "image": "2a133326e3162c0b03fa6bf8c6f364c859deb25d8f24a8b6ca3c5140ad2f07d3", "diagnosis": "clear", "previous": "clear", "observations": [[1, "read"]]},
+    {"name": "shared-choose", "source": "a26906ad24b15f84e5ee5fa7b55b2f9b28cab7954fae1ae7911a78508b59cf22", "image": "8a3504b9f7e42074aafd5370708f99fba1e1356d483ea93ed9097fb200aaf6d0", "diagnosis": "conditional", "previous": "clear", "use": "30e442b4-0589-448c-b504-e17775835369", "transfers": ["c47368a8-f519-4bed-9ad9-aabd5a0ae8bd"], "origins": [], "observations": [[1, "expired"], [1, "read"]]},
+    {"name": "shared-repeated", "source": "d35b7c31f8f05e627369a7e00b5a8fa9c8c9dc2256bd3aefa08ff8bb3454d42f", "image": "566fecf8b9a1dd63821688e5eca7fbf544191906fd3376fc28782400fee411de", "diagnosis": "definite", "previous": "clear", "use": "55d9ec7b-16ca-476a-87e6-ffa9470c0914", "transfers": ["a385eba5-b635-4d1a-8197-be5dd41e5066"], "origins": [], "observations": [[1, "expired"]]},
+    {"name": "shared-sync", "source": "dce1422cf5f002684a7ef8a1fec299bf1fbcb00e8527dbb30a3e57a0633a2f86", "image": "a8f09081f16f0e6e49d7cd79f4b31a792eb092d1cc17e2da710713171012a7f2", "diagnosis": "definite", "previous": "clear", "use": "3ca12f7b-06ac-4fde-b8aa-b61b91282910", "transfers": ["3ad78623-108b-47d1-951b-918890d7c123"], "origins": [], "observations": [[1, "expired"]]},
+    {"name": "shared-two", "source": "67c16ca4fbcbaf18b77c5944a8755c0fc82d73c962cc90ec760ee4df734f5b4d", "image": "12cd73ed0fadf6dba318e61b3990bf7c9297a4ef07b9a40ced58ca67c2c64d12", "diagnosis": "definite", "previous": "clear", "use": "2dc3b46a-a63f-4e71-a481-4d0ce7c6c74b", "transfers": ["ef8bd071-0f79-4a68-944a-54fc0542ce4b"], "origins": [], "observations": [[2, "expired"]]}
+  ]
+}

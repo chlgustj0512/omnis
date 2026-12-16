@@ -32,11 +32,12 @@ $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
 $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 # A prepared host also supplies the source reader, OBC contracts and task
 # tracing implementation. Pre-expansion caches cannot address later rows.
-# Both manifests have identical assembly inputs and differ only in the
-# initial executable. Its two generated rules are verified below.
+# The approved manifests share all assembly inputs and differ only in
+# the host executable. Both of its generated rules are verified below.
 $approvedBases=@(
     '422e17444c6f1f5647f2b04ceae3d5ad14bf9720d7267ab6d8d9cc84317955be',
-    'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc'
+    'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc',
+    '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -135,7 +136,7 @@ try {
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
         'seed/tasks.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
-        'seed/file_resources.inc','seed/reader_review.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
+        'seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {
         $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash

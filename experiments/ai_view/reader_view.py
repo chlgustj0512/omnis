@@ -18,6 +18,8 @@ class ReaderView:
 
     def overview(self):
         result = {"report": self.digest}
+        if "unexpandedCalls" in self.report:
+            result["unexpandedCalls"] = self.report["unexpandedCalls"]
         for group in ("findings", "conditional"):
             result[group] = [{"use": {k: hit["use"][k] for k in ("unit", "path")},
                               "operation": hit["operation"]} for hit in self.report[group]]

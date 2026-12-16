@@ -307,9 +307,16 @@ def lifetimes(exe, work, previous):
             assert len(moves) == len(closes) == 1
         results[name] = dict(moves=[list(m) for m in moves], closes=closes, result=expected)
         if name == "reopen":
-            # This case expires at scope exit without a transfer. Measure
-            # current coverage separately, without requiring a missed issue.
+            # The successful first read belongs to the new grant. Only
+            # the second read uses a generation from the completed scope.
             report = review(exe, "review-readers", src)
+            hit, = report["findings"]
+            origin, = hit["scopeExits"]
+            sites = {row["site"]: row["id"] for row in rows if row["event"] == "site" and "id" in row}
+            assert not report["conditional"] and not hit["transfers"]
+            assert hit["use"]["id"] == sites[reads[-1]["site"]] == fixed_id("life/reopen/1/2-6")
+            assert [s["path"] for s in hit["via"]] == ["9-5-2-1"]
+            assert (origin["site"]["path"], origin["acquire"]["path"]) == ("9-4", "1-3")
             results[name]["scopeReview"] = {k: len(report[k]) for k in ("findings", "conditional")}
     assert len(results) == 18
     return results

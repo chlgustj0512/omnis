@@ -55,7 +55,18 @@ class Readers(NativeFixture):
             with self.subTest(name=name):
                 report=self.review("review-readers",self.write(source))
                 found=[(row["use"]["path"],row["operation"]) for row in report["findings"]]
-                self.assertEqual(found,[("1-7","file.byte_at"),("1-7-1-1","file.move_read")] if name=="revoked-alias" else [])
+                expected={
+                    "revoked-alias":[("1-7","file.byte_at"),("1-7-1-1","file.move_read")],
+                    "after-destination":[("9-3-2-1-2-1","file.byte_at")],
+                }
+                self.assertEqual(found,expected.get(name,[]))
+                self.assertEqual(report["conditional"],[])
+                if name=="after-destination":
+                    hit,=report["findings"]
+                    origin,=hit["scopeExits"]
+                    self.assertEqual(hit["transfers"],[])
+                    self.assertEqual((origin["site"]["path"],origin["acquire"]["path"],origin["operation"]),
+                                     ("9-3","1-5","file.move_read"))
 
     def test_location_identity_bom_and_execution(self):
         source=SAMPLE.read_bytes()

@@ -21,7 +21,7 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 기본 실행기로 잠금 파일과 패키지를 함께 빌드하면 [한 번 검사한 함수 본문을 연결할 때 다시 쓴다](docs/implementation/LINKED-UNITS.md). `build`에서 일반 `.obc`를 만들 때 `--stats`의 `bodyChecks`와 `reusedBodies`로 실제 검사 횟수와 재사용 횟수를 구분한다. `build`와 `check-target`에 `--lock`, `--library`와 함께 `--recheck-libraries`를 주면 본문을 전부 다시 검사한다. 출력 파일을 비교할 때는 서로 다른 새 이름을 지정한다.
 
-[읽기표 수명 검사](docs/implementation/READER-LIFETIME.md)에서 `review-readers`와 `review-readers-linked`는 실행 전에 인계한 표의 옛 복사본을 찾는다. `trace-files`는 실제로 `.obc` 파일을 실행한다. `--effects`를 추가하면 열기·인계·닫기와 읽기에 사용한 표 번호를 대조할 수 있다.
+[읽기표 수명 검사](docs/implementation/READER-LIFETIME.md)에서 `review-readers`와 `review-readers-linked`는 실행 전에 인계한 표의 옛 복사본과 [작업 구역 종료 뒤 사용한 표](docs/implementation/READER-SCOPES.md)를 찾는다. `unexpandedCalls`가 있으면 분석을 끝까지 펼치지 못한 호출이 있다. `trace-files`는 실제로 `.obc` 파일을 실행한다. `--effects`를 추가하면 열기·인계·닫기와 읽기에 사용한 표 번호를 대조할 수 있다.
 
 실행 환경을 정하기 전에 아래 명령으로 변환을 시험할 수 있다. 파일을 저장하거나 프로그램을 실행하지 않는다. 첫 예제는 값에 따라 정수 범위를 넘을 수 있는 위치 세 곳을 보여 준다. 두 번째 예제는 정확 계산을 지원하는 시험 보드를 선택한다. [대상별 차이와 결과 해석](docs/implementation/CHECK-TARGET.md)
 

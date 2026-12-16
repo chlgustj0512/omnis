@@ -101,6 +101,7 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     uint64_t total=(uint64_t)length.QuadPart,offset=0,chunks=0;
 #ifdef OMNIS_FOLD_BUDGET
 #ifdef OMNIS_FOLD_PACE
+    fold_progress_prepare(total);
     pace_prepare(file,total);
 #endif
     om_memory_begin(); /* One execution budget for start, all chunks and finish. */
@@ -113,6 +114,8 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     args[0]=fold_call(entries[0],NULL);
     fold_observe(FOLD_START,0);
 #ifdef OMNIS_FOLD_PACE
+    om_cooperation_begin(&fold_share);
+    if(fold_share.trace) fold_progress.origin=fold_clock();
     pace_start();
 #endif
     while(offset<total) {
@@ -151,8 +154,15 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         core_require(answer.tag==V_OK);
         args[0]=unwrap(answer);
         args[1]=(Value){0};
+#ifdef OMNIS_FOLD_PACE
+        if(fold_share.trace)
+            fold_progress.commits[fold_progress.count++]=fold_elapsed(fold_progress.origin);
+        if(offset<total && fold_share.every) om_cooperate(&fold_share,chunks,fold_usage.enabled);
+#endif
     }
 #ifdef OMNIS_FOLD_PACE
+    if(fold_share.trace) fold_progress.elapsed=fold_elapsed(fold_progress.origin);
+    om_cooperation_end(&fold_share);
     if(!pace_release()) om_fail("E_PACE_CLOSE","주기 입력 작업을 정리하지 못했습니다.");
 #endif
     int completed=answer.tag!=V_ERR;
@@ -174,6 +184,7 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         fold_usage_emit(completed);
 #ifdef OMNIS_FOLD_PACE
         pace_emit(chunks);
+        fold_progress_emit();
 #endif
         puts("}");
     } else

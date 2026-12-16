@@ -2,10 +2,11 @@
    before timing starts. Only independent, verified region calls can observe
    this input. A lost arrival is never passed to the VM as a synthetic value. */
 #include "pace_clock.inc"
+#include "cooperate.inc"
 #include "front/block_timer.inc"
 
 #define OM_BLOCK_USAGE "omnis run-blocks 파일.obc 함수 --read-file 파일 [--arg 값 | --state 초깃값] ... " \
-                       "[--expect 파일지문] [--pace-bytes 초당바이트 [--slots 칸수]]"
+                       "[--expect 파일지문] [--pace-bytes 초당바이트 [--slots 칸수]] [--yield-every 조각수] [--lower-priority] [--trace-progress]"
 typedef struct {
     uint64_t taken, start, returned, done;
     unsigned long instructions;
@@ -19,7 +20,8 @@ typedef struct {
     Expr *literals[MAX_PARAMS];
     unsigned count, capacity, lost, late, resets;
     size_t size, width, out_width, stride;
-    uint64_t frequency, rate, instructions;
+    uint64_t frequency, rate, instructions, origin;
+    OmCooperation share;
     unsigned char *source,*output;
     BlockSample *rows;
     OmRegionCase binding;
@@ -132,8 +134,10 @@ static void block_execute(BlockRun *b) {
     size_t before=allocated,cycles=gc_stats.cycles;
     unsigned head=0,pending=0,next=0,previous=0;
     uint64_t done=0;
+    om_cooperation_begin(&b->share);
     om_blocks_active=1;
     BlockClock clock=block_clock(b->rate&&b->count);
+    b->origin=clock.origin;
     b->frequency=clock.frequency;
     b->high_resolution=clock.high_resolution;
     if(b->rate) pace_validate(b->count,b->frequency,b->rate);
@@ -183,9 +187,12 @@ static void block_execute(BlockRun *b) {
         if(taken>r->start||r->start>r->returned||r->returned>done)
             om_fail("E_CLOCK","조각 실행 시간이 거꾸로 갔습니다.");
         if(b->rate && done>block_target(b,i+1)) ++b->late;
+        if(b->share.every && (next<b->count||pending))
+            om_cooperate(&b->share,(uint64_t)om_region_pool.completed,1);
     }
     block_close(&clock);
     om_blocks_active=0;
+    om_cooperation_end(&b->share);
     if(allocated!=before || gc_stats.cycles!=cycles || om_region_running ||
        (unsigned)om_region_pool.completed!=b->count-b->lost)
         om_fail("E_REGION_GUARD","주기 입력 도중 확보한 공간 또는 보호된 호출 수가 다릅니다.");
@@ -228,7 +235,10 @@ static void block_emit(const BlockRun *b,const char *hash,const char *input_hash
         }
         putchar('}');
     }
-    if(puts("]}")==EOF || ferror(stdout) || fflush(stdout))
+    putchar(']');
+    om_cooperation_emit(&b->share);
+    if(b->share.trace) printf(",\"progress\":{\"originTicks\":\"%llu\"}",b->origin);
+    if(puts("}")==EOF || ferror(stdout) || fflush(stdout))
         om_fail("E_IO","주기 입력 결과를 출력하지 못했습니다.");
 }
 
@@ -239,11 +249,15 @@ static int om_run_blocks(int argc,wchar_t **argv) {
     const wchar_t *path=NULL,*expected=NULL,*params[MAX_PARAMS]={0};
     int count=0,state=-1;
     BlockRun b={0};
-    for(int k=4;k<argc;k+=2) {
-        if(k+1>=argc || !*argv[k+1]) block_usage();
-        const wchar_t *flag=argv[k],*value=argv[k+1];
+    for(int k=4;k<argc;) {
+        const wchar_t *flag=argv[k++];
+        if(!b.share.lower&&!wcscmp(flag,L"--lower-priority")) { b.share.lower=1; continue; }
+        if(!b.share.trace&&!wcscmp(flag,L"--trace-progress")) { b.share.trace=1; continue; }
+        if(k>=argc || !*argv[k]) block_usage();
+        const wchar_t *value=argv[k++];
         if(!path&&!wcscmp(flag,L"--read-file")) path=value;
         else if(!expected&&!wcscmp(flag,L"--expect")) expected=value;
+        else if(!b.share.every&&!wcscmp(flag,L"--yield-every")) b.share.every=(unsigned)fold_byte_count(utf8(value));
         else if(!b.rate&&!wcscmp(flag,L"--pace-bytes")) b.rate=fold_byte_count(utf8(value));
         else if(!b.capacity&&!wcscmp(flag,L"--slots")) b.capacity=(unsigned)fold_byte_count(utf8(value));
         else if(count<MAX_PARAMS&&!wcscmp(flag,L"--arg")) params[count++]=value;

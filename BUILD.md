@@ -71,6 +71,8 @@ $report.root.payload.fields.총합
 
 [멈출 수 없는 입력 재현](docs/implementation/PACED-REGIONS.md)은 검증된 실행 파일에 `run-blocks`를 사용한다. 속도를 생략하면 모든 조각을 순서대로 계산한다. `--pace-bytes 192000 --slots 2`를 지정하면 두 칸이 가득 찼을 때 들어오는 조각을 잃는 조건을 재현한다. 유실되면 종료 상태는 1이고 결과에 빠진 번호가 남는다. 기존 `fold-file`은 칸이 빌 때까지 기다린다.
 
+[같은 CPU에서 두 작업 진행](docs/implementation/COOPERATION.md)에서 실행할 계산을 골라 `fold-file` 또는 `run-blocks`에 `--yield-every 4`를 주면 네 조각마다 다음 작업에 실행 기회를 양보한다. `--lower-priority`는 조각을 처리하는 동안만 현재 스레드의 우선순위를 낮춘다. `--trace-progress`는 두 실행의 시각을 대조할 때 쓴다. 세 옵션은 서로 독립적이며 기본값은 모두 꺼짐이다.
+
 ### 1-4. 반복 계산에 필요한 공간을 미리 준비하기
 
 ```powershell

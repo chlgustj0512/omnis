@@ -16,6 +16,10 @@ int wmain(int argc,wchar_t **wargv) {
             if(!require_ok&&equal(argv[k],"--require-ok")) require_ok=1;
             else if(!measure&&equal(argv[k],"--usage")) measure=1;
 #ifdef OMNIS_FOLD_PACE
+            else if(!fold_share.lower&&equal(argv[k],"--lower-priority")) fold_share.lower=1;
+            else if(!fold_share.every&&equal(argv[k],"--yield-every")&&k+1<argc)
+                fold_share.every=(unsigned)fold_byte_count(argv[++k]);
+            else if(!fold_share.trace&&equal(argv[k],"--trace-progress")) fold_share.trace=1;
             else if(!pace_rate&&equal(argv[k],"--pace-bytes")&&k+1<argc) pace_rate=fold_byte_count(argv[++k]);
             else if(!fold_usage.growth_limit&&equal(argv[k],"--gc-growth-bytes")&&k+1<argc)
                 fold_usage.growth_limit=(size_t)fold_byte_count(argv[++k]);
@@ -23,7 +27,7 @@ int wmain(int argc,wchar_t **wargv) {
             else om_fail("E_ARGUMENT","fold-file의 옵션과 값을 확인하세요. 같은 옵션을 두 번 지정할 수 없습니다.");
         }
 #ifdef OMNIS_FOLD_PACE
-        if(pace_rate) measure=1;
+        if(pace_rate||fold_share.trace) measure=1;
 #endif
         if(measure) fold_measure();
         return fold_file(argv,wargv[7],require_ok);

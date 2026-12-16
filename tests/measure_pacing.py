@@ -60,9 +60,10 @@ def use_cpu(selected):
 
 
 @contextmanager
-def child(args, mask):
+def child(args, mask, *, creationflags=0):
     with use_cpu(mask):
-        proc = subprocess.Popen(list(map(str, args)), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(list(map(str, args)), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=creationflags)
     with proc:
         try:
             handle = checked(K.OpenProcess(0x1000, False, proc.pid))  # query only

@@ -23,6 +23,30 @@ static PaceSource *pace;
 static uint64_t pace_rate;
 
 #include "pace_clock.inc"
+#include "cooperate.inc"
+
+static OmCooperation fold_share;
+static struct {
+    uint64_t origin, elapsed, *commits, count;
+} fold_progress;
+
+static void fold_progress_prepare(uint64_t bytes) {
+    if(!fold_share.trace || !bytes) return;
+    uint64_t count=(bytes+FOLD_CHUNK_BYTES-1)/FOLD_CHUNK_BYTES;
+    if(count>MEMORY_LIMIT/sizeof(uint64_t))
+        om_fail("E_RESOURCE","조각별 진행 기록을 준비할 수 없습니다. 더 짧은 입력을 지정하세요.");
+    fold_progress.commits=om_alloc((size_t)count*sizeof(uint64_t));
+}
+
+static void fold_progress_emit(void) {
+    om_cooperation_emit(&fold_share);
+    if(!fold_share.trace) return;
+    printf(",\"progress\":{\"originTicks\":\"%llu\",\"elapsedTicks\":%llu,\"commitTicks\":[",
+           fold_progress.origin,fold_progress.elapsed);
+    for(uint64_t i=0;i<fold_progress.count;++i)
+        printf("%s%llu",i?",":"",fold_progress.commits[i]);
+    fputs("]}",stdout);
+}
 
 /* Calculate every boundary from the original clock, including after a late
    callback. The multiplication bound is checked before either thread starts. */

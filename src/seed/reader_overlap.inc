@@ -9,6 +9,7 @@ struct ReaderAccess {
     ExprKind op;
     int depth;
     ReaderProof *conflicts;
+    ReaderIteration *iteration;
     ReaderAccess *next,*warning;
     Node *via[];
 };
@@ -75,6 +76,7 @@ static void reader_remember(ReaderReview *r,unsigned id,Node *site,Expr *expr,Ex
     if(!id||!r->window) return;
     ReaderAccess *u=om_alloc(sizeof(*u)+(size_t)r->depth*sizeof(Node *));
     u->id=id; u->fn=r->fn; u->site=site; u->expr=expr; u->arg=arg; u->op=op;
+    u->iteration=r->iteration;
     u->depth=r->depth; u->branch=r->branch;
     for(ReaderReview *p=r;p->parent;p=p->parent) u->via[p->depth-1]=p->via;
     u->next=r->window->uses; r->window->uses=u;

@@ -12,7 +12,7 @@ void om_image_header(unsigned char *bytes,int length,int address,int align) {
     if(reply.tag!=V_OK || result.length!=120)
         om_fail("E_RV_HEADER","실행 머리는 120바이트여야 합니다.");
     for(int i=0;i<120;i++)
-        bytes[i]=(unsigned char)generator_index(result.storage->items[i],255u);
+        bytes[i]=(unsigned char)generator_index(list_item(result,i),255u);
     gc_pop(&keep);
     release_since(gc_base,gc_base_bytes);
 }

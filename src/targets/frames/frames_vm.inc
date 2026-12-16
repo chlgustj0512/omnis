@@ -17,7 +17,7 @@ int om_frame_plan(int call,const int *scalars,const int *items,int count,int *ou
     int length=(int)result.length;
     for(int i=0;i<length;i++) {
         unsigned v;
-        if(!num_bounded_unsigned(result.storage->items[i].number,2032,&v))
+        if(!num_bounded_unsigned(list_item(result,i).number,2032,&v))
             om_fail("E_RV_ABI","함수 호출 배치에 잘못된 값이 있습니다.");
         out[i]=(int)v;
     }

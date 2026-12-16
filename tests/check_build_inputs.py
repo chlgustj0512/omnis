@@ -9,6 +9,15 @@ import subprocess
 from check_refactor import ROOT, digest, read
 
 
+# These generator inputs once arrived as line-edited copies from the
+# bootstrap. Even an older approved cache must not shadow current sources.
+GENERATOR_INPUTS = {
+    "targets/arithmetic/arithmetic_vm.inc", "targets/constants/constant_vm.inc", "targets/current/conversion_vm.inc",
+    "targets/elf/header_vm.inc", "targets/frames/frames_vm.inc", "targets/profile/origin_vm.inc",
+    "targets/widths/width_vm.inc", "targets/blocks/graph_vm.inc", "states/state_vm.inc", "rom/rom_vm.inc",
+}
+
+
 def include_map(zig, stage, meta):
     """Use the pinned preprocessor to resolve quoted headers, including nested ones.
 
@@ -62,8 +71,10 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc"):
+        for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc"):
             assert (reader_file in names) == (unit == "compiler/compiler.c"), unit
+    generator = {key for _, key in result["stage:address_vm.c"]}
+    assert GENERATOR_INPUTS <= generator, GENERATOR_INPUTS - generator
     reached = set(result) | {key for rows in result.values() for _, key in rows}
     assert "stage:stage/bootstrap/lower/expr_link.c" in reached
     reached.add("compiler/expr_link.c")  # identical copy checked below
@@ -87,8 +98,9 @@ def check(dest, zig=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
+    files.update(GENERATOR_INPUTS)
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key
@@ -98,6 +110,8 @@ def check(dest, zig=None):
                                      "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c",
                                      "dense_tasks.inc", "dense_audit.inc", "dense_responsibility.inc",
                                      "gc.inc", "result_at.inc", "flat_list.inc"})
+    assert not any(key.startswith("targets/") or key in ("conversion_vm.inc", "state_vm.inc", "rom_vm.inc")
+                   for key in imports)
     images = {key for key in imports if key.endswith(".obc")}
     assert images == {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
                                                  "spans", "contrast", "logic", "relocation", "doctor")}

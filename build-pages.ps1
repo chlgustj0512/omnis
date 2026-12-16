@@ -26,8 +26,8 @@ $states=Join-Path $source 'states'
 $assembly=Join-Path $source 'assembly'
 $inputs=@('seed/main.c','seed/circuit.inc','bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/lower/standalone.inc','bootstrap/portable/wiring_seed.h','bootstrap/portable/board.inc','bootstrap/lower/expr_link.c','bootstrap/portable/board.c','targets/current/compiler.c')
 $outputs=@('gates_front.inc','gates_net.inc','readback_words.inc','readback_imports.inc','stage/bootstrap/lower/standalone.inc','stage/seed/main.c','stage/bootstrap/portable/board.inc','stage/bootstrap/lower/expr_link.c','stage/bootstrap/portable/board.c','compiler.c')
-$denseInputs=@('prev/gates_front.inc','seed/main.c','bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc','bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc','prev/address_vm.c','targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc','targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc','targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','states/state_vm.inc','rom/rom_vm.inc')
-$denseOutputs=@('gates_front.inc','dense_main.c','renew.inc','dense_project.inc','dense_probes.inc','spans.inc','contrast.inc','wiring_generator.c','dense_vm.c','word_vm.inc','address_vm.c','targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','conversion_vm.inc','targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc','targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','state_vm.inc','rom_vm.inc')
+$denseInputs=@('prev/gates_front.inc','seed/main.c','bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc','bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc','prev/address_vm.c')
+$denseOutputs=@('gates_front.inc','dense_main.c','renew.inc','dense_project.inc','dense_probes.inc','spans.inc','contrast.inc','wiring_generator.c','dense_vm.c','word_vm.inc','address_vm.c')
 $pagesInputs=@('prior20/gates_front.inc','prior20/dense_main.c','prior20/dense_vm.c','prior20/wiring_generator.c','prior20/word_vm.inc')
 $pagesOutputs=@('gates_front.inc','dense_main.c','dense_vm.c','wiring_generator.c','word_vm.inc')
 function New-OmnisView([string]$Tool,[string]$Work) {
@@ -64,7 +64,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_DENSE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'da250054db59477250745bebdac5903ac65fe54f29dd2681ef7298fd5deaa29a') { throw 'E_DENSE_RULE' }
+    if ((Get-OmnisDigest $view) -cne '95999fb86461430c02e840715387ab533fc9e9da57ae0d44ddc324b6b184fa13') { throw 'E_DENSE_RULE' }
     Write-OmnisViews $Tool $Work $view '목록대상' $denseInputs $denseOutputs 'denseviews.json'
     $view=Join-Path $Work 'pageview.obc'
     $combined=Join-Path $Work '묶음원문.omni'
@@ -73,7 +73,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_PAGE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne '4170d322b1859fc1d01d4307b8ccd2c64244725dc35740bb9f5edc22fe7c8095') { throw 'E_PAGE_RULE' }
+    if ((Get-OmnisDigest $view) -cne '5a3d91b36954ea652d9bd8baec3266c27b1293e65ec3e80b3e97f32ab4d1149c') { throw 'E_PAGE_RULE' }
     Write-OmnisViews $Tool $Work $view '묶음대상' $pagesInputs $pagesOutputs 'pageviews.json'
 }
 function Write-OmnisViews($Tool,$Work,$view,$entry,$inputs,$outputs,$report) {
@@ -266,7 +266,7 @@ try {
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
             'prev/gates_front.inc','prev/address_vm.c','목록원문.omni','denseview.obc','denseviews.json',
-            'dense_main.c','renew.inc','dense_project.inc','dense_probes.inc','spans.inc','contrast.inc','wiring_generator.c','dense_vm.c','word_vm.inc','targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','conversion_vm.inc','targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc','targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','state_vm.inc','rom_vm.inc',
+            'dense_main.c','renew.inc','dense_project.inc','dense_probes.inc','spans.inc','contrast.inc','wiring_generator.c','dense_vm.c','word_vm.inc',
             '묶음원문.omni','pageview.obc','pageviews.json',
             'prior20/gates_front.inc','prior20/dense_main.c','prior20/dense_vm.c','prior20/wiring_generator.c','prior20/word_vm.inc',
             'base/address_vm.c','base/rv64.inc','base/rv_board.inc','base/stage/bootstrap/lower/expr_link.c',

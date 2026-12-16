@@ -28,6 +28,10 @@ try {
         $stages[0] -cne $stages[1] -or $stages[0] -cne $stages[2]) { throw 'E_GENERATION' }
     python -B -X utf8 -u tests/check_build_inputs.py $dest --zig $zig
     if ($LASTEXITCODE) { throw 'E_BUILD_INPUTS' }
+    python -B -X utf8 -u tests/test_bootstrap_views.py
+    if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_POLICY' }
+    python -B -X utf8 -u tests/probe_bootstrap_views.py $dest --baseline docs/implementation/TARGET-INPUTS-CHECK.json
+    if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_VIEWS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
     python -B -X utf8 -u tests/check_checkout.py $runner
@@ -110,6 +114,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_STOPS' }
     python -B -X utf8 -u tests/check_reader_overlap.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_READER_OVERLAP' }
+    python -B -X utf8 -u tests/check_reader_carry.py --exe $runner --base (Join-Path $dest 'base')
+    if ($LASTEXITCODE) { throw 'E_READER_CARRY' }
     python -B -X utf8 -u tests/check_linked_units.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_LINKED_UNIT_REUSE' }
     python -B -X utf8 -u tests/check_document_scale.py --exe $runner @virtArgs

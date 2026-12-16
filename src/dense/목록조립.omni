@@ -90,67 +90,6 @@
     교체(첫줄:102,끝줄:102,처음:"        Value v=result.storage->items[i];",마지막:"        Value v=result.storage->items[i];",새글:"        Value v=list_item(result,i);\n")
 ])
 
-51 함수 산술열
-51-1 출력 조립상태
-51-2 반환 준비([
-    교체(첫줄:15,끝줄:15,처음:"        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))",마지막:"        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))",새글:"        if(!num_bounded_unsigned(list_item(result,i).number,2047,&v))\n")
-])
-
-52 함수 상수열
-52-1 출력 조립상태
-52-2 반환 준비([
-    교체(첫줄:15,끝줄:15,처음:"        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))",마지막:"        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))",새글:"        if(!num_bounded_unsigned(list_item(result,i).number,2047,&v))\n")
-])
-
-53 함수 정수열
-53-1 출력 조립상태
-53-2 반환 준비([
-    교체(첫줄:14,끝줄:14,처음:"        if(!num_bounded_unsigned(result.storage->items[i].number,1087,&item))",마지막:"        if(!num_bounded_unsigned(result.storage->items[i].number,1087,&item))",새글:"        if(!num_bounded_unsigned(list_item(result,i).number,1087,&item))\n")
-])
-
-54 함수 머리열
-54-1 출력 조립상태
-54-2 반환 준비([
-    교체(첫줄:15,끝줄:15,처음:"        bytes[i]=(unsigned char)generator_index(result.storage->items[i],255u);",마지막:"        bytes[i]=(unsigned char)generator_index(result.storage->items[i],255u);",새글:"        bytes[i]=(unsigned char)generator_index(list_item(result,i),255u);\n")
-])
-
-55 함수 호출열
-55-1 출력 조립상태
-55-2 반환 준비([
-    교체(첫줄:20,끝줄:20,처음:"        if(!num_bounded_unsigned(result.storage->items[i].number,2032,&v))",마지막:"        if(!num_bounded_unsigned(result.storage->items[i].number,2032,&v))",새글:"        if(!num_bounded_unsigned(list_item(result,i).number,2032,&v))\n")
-])
-
-56 함수 위치열
-56-1 출력 조립상태
-56-2 반환 준비([
-    교체(첫줄:15,끝줄:15,처음:"    for(int i=0;i<n;i++) out[i]=generator_index(result.storage->items[i],1048576u);",마지막:"    for(int i=0;i<n;i++) out[i]=generator_index(result.storage->items[i],1048576u);",새글:"    for(int i=0;i<n;i++) out[i]=generator_index(list_item(result,i),1048576u);\n")
-])
-
-57 함수 너비열
-57-1 출력 조립상태
-57-2 반환 준비([
-    교체(첫줄:16,끝줄:16,처음:"        if(!num_bounded_unsigned(result.storage->items[i].number,4095,&v))",마지막:"        if(!num_bounded_unsigned(result.storage->items[i].number,4095,&v))",새글:"        if(!num_bounded_unsigned(list_item(result,i).number,4095,&v))\n")
-])
-
-58 함수 경로열
-58-1 출력 조립상태
-58-2 반환 준비([
-    교체(첫줄:27,끝줄:28,처음:"        parent[i]=generator_index(result.storage->items[i],(unsigned)n);",마지막:"        ends[i]=generator_index(result.storage->items[i+n],1048576u);",새글:"        parent[i]=generator_index(list_item(result,i),(unsigned)n);\n        ends[i]=generator_index(list_item(result,i+n),1048576u);\n")
-])
-
-59 함수 상태열
-59-1 출력 조립상태
-59-2 반환 준비([
-    교체(첫줄:10,끝줄:10,처음:"        if(!num_nonnegative_i64(result.storage->items[j].number,out+j))",마지막:"        if(!num_nonnegative_i64(result.storage->items[j].number,out+j))",새글:"        if(!num_nonnegative_i64(list_item(result,j).number,out+j))\n")
-])
-
-60 함수 읽기열
-60-1 출력 조립상태
-60-2 반환 준비([
-    교체(첫줄:13,끝줄:13,처음:"    for(int i=0;i<=count;i++) out[i]=generator_index(list.storage->items[i],2097152);",마지막:"    for(int i=0;i<=count;i++) out[i]=generator_index(list.storage->items[i],2097152);",새글:"    for(int i=0;i<=count;i++) out[i]=generator_index(list_item(list,i),2097152);\n"),
-    교체(첫줄:27,끝줄:27,처음:"    for(int i=0;i<176;i++) file[i]=(unsigned char)generator_index(list.storage->items[i],255);",마지막:"    for(int i=0;i<176;i++) file[i]=(unsigned char)generator_index(list.storage->items[i],255);",새글:"    for(int i=0;i<176;i++) file[i]=(unsigned char)generator_index(list_item(list,i),255);\n")
-])
-
 61 함수 목록대상
 61-1 출력 목록<목록<글자>>
 61-2 반환 [
@@ -164,16 +103,5 @@
     ["생성목록","bootstrap/portable/wiring_generator.c","wiring_generator.c","1fd7448246b882f9824a7530a2c5517c6b36ee105b25a5efc7a56bd87db0de36","4813341c10414f4a58105eaea3db98a36347febc57a3f741bc737e2117723de9"],
     ["전달목록","bootstrap/lower/generator_vm.c","dense_vm.c","125c1140796761bda320191d0419936300b374811435c76f9b3758953b1a2ddd","93b1e8e68457476d05593178b61f61dc068557d7ee603a0cbfd0b2b1be551c95"],
     ["낱말목록","bootstrap/lower/word_vm.inc","word_vm.inc","7b1728fdc027915a5fb765236d1d25cc93a19de92839f5e958641c844fd164c7","7dfccd1a3ab7ce4585fd4e6414fd8133100a0c109ed7f321a8c8887b16256472"],
-    ["주소목록","prev/address_vm.c","address_vm.c","76ab2a34de3feadf8c07855f6e956951a47fb06819f2d42b032d19676e977ba7","de0ea0e3128c39fff23594ecf17baff8135de07f11c927163c42c910a597520d"],
-    ["산술열","targets/arithmetic/arithmetic_vm.inc","targets/arithmetic/arithmetic_vm.inc","c916e1ebe33889993701174e33f2afef6ab145c1a87ad89aa66a04821262a25c","5ab6bbd0210652f3ee42eee8fa4ff125d900fd7271577926980e4a91f59f4729"],
-    ["상수열","targets/constants/constant_vm.inc","targets/constants/constant_vm.inc","c486a9e6d82b1d895c72103d71a7acf27d1e45811249920ea603b64c94a514e4","b59a930fdb855f2a966371e6f21fc6fcc6ad11aaad801dcb085acee8b85f5429"],
-    ["정수열","targets/current/conversion_vm.inc","conversion_vm.inc","b2e89cc97e13e011164e40208090e2a44d62025008a016785a26e5a5f95ef0ca","858269bdaca9ef0be53b9bf66078e3de9a39f3935c0256bce752289e3c9f8b83"],
-    ["머리열","targets/elf/header_vm.inc","targets/elf/header_vm.inc","f253465f69e4c74f9614a035613e6880325e663588ecca2d3c2b8745c3347f7c","7680461f65e6c2565c3517bae70357ce1979a3f46389618452b26447fe3f5bcf"],
-    ["호출열","targets/frames/frames_vm.inc","targets/frames/frames_vm.inc","a4d743827cd0ecc5c42be58f36a82f689842d918810a84ac4df372ee94cd80ff","a286f042485eb7d71569eb4e65c6891f7efe3d78afaa13d27b3250f45068c366"],
-    ["위치열","targets/profile/origin_vm.inc","targets/profile/origin_vm.inc","52ab8ef66359a95a4e1a0bad4d6ce820dc7c6214d9e68547755f6879a246ed77","74dad92e20346106de5511e41ac4e02163f69ab7368dc6f8ef5882272a896929"],
-    ["너비열","targets/widths/width_vm.inc","targets/widths/width_vm.inc","e2bc946915a47b769e9854f6aa3461f0b3675ff5e51b63744e88ac8a2a303cc4","2380c5dfaf52a036dcf4d4b1ad88868e188eef145d5a2ed3c635b398312745df"],
-    ["경로열","targets/blocks/graph_vm.inc","targets/blocks/graph_vm.inc","c5b01a63af955f53d8b9cd66703b9ba982e7334f3e961bec54a6cbb642af7b1f","cd2bc2de2ba1e60e570c4b9e7d7dc0f8e0db70f3234fa8ce1524436c8202fcfd"],
-    ["상태열","states/state_vm.inc","state_vm.inc","5397ae2eb7f634ad96a1a63eca3206858fbccd255090a21a587c22bbfee78429","cf94aee239532c45fbf2ca69ebe1f88fff267e0813724adacee71adbd237f9bb"],
-    ["읽기열","rom/rom_vm.inc","rom_vm.inc","e4ac4284dec19ba589de2a8e5cfb96a5412d7cceea8e497d95118c5cab8fd368","27e4ab74e541cb898c98f790ac3e5993fcb024e1251cd64df9f2b8967e9a38e8"]
+    ["주소목록","prev/address_vm.c","address_vm.c","76ab2a34de3feadf8c07855f6e956951a47fb06819f2d42b032d19676e977ba7","de0ea0e3128c39fff23594ecf17baff8135de07f11c927163c42c910a597520d"]
 ]
-

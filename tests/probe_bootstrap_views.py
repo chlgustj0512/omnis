@@ -1,6 +1,6 @@
 """Measure line sensitivity in the page bootstrap without editing build inputs.
 
-Use a page build produced locally from this checkout. This optional probe
+Use a page build produced locally from this checkout. This probe
 executes that build, never participates in constructing it, and treats
 improvements in line independence as observations, not test failures.
 """
@@ -106,9 +106,42 @@ def consumers(rows, dest, host):
     return dict(Counter(r["usage"] for r in rows))
 
 
+def check_regressions(rows, baseline):
+    """Only existing fragile transformations may remain on the compiler path."""
+    if baseline.get("format") != "omnis-view-probe/1" or baseline.get("generations") != 2:
+        raise ValueError("expected a two-generation view probe report")
+
+    def identity(row):
+        return row["stage"], row["rule"], row["source"], row["output"]
+
+    def on_path(row):
+        return row["usage"] in ("direct", "upstream")
+
+    failures = {"E_VIEW_START", "E_VIEW_END", "E_VIEW_ORDER"}
+    known = {identity(row): row for row in baseline["rows"] if row["outcome"] in failures}
+    issues = []
+    sensitive = Counter()
+    for row in rows:
+        if row["outcome"] in ("identical", "leading-newline"):
+            continue
+        key = identity(row)
+        old = known.get(key)
+        sensitive[row["usage"]] += 1
+        if row["outcome"] not in failures:
+            issues.append(("unexpected output", key, row["outcome"]))
+        elif not old:
+            issues.append(("new line dependency", key))
+        elif on_path(row) and not on_path(old):
+            issues.append(("now used by compiler", key))
+    if issues:
+        raise ValueError(f"bootstrap view regressions: {issues}")
+    return sensitive
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dest", type=Path, help="local build-check output with the include map")
+    cli.add_argument("--baseline", type=Path, help="reject new line dependencies against this report")
     cli.add_argument("--report", type=Path)
     args = cli.parse_args()
     dest = args.dest.resolve(strict=True)
@@ -130,6 +163,10 @@ def main():
     totals = dict(Counter(r["outcome"] for r in rows))
     usage = consumers(rows, dest, meta["verified"]["omnis.exe"])
     print("두 세대 일치", len(rows), totals, usage)
+    if args.baseline:
+        fragile = check_regressions(rows, json.loads(args.baseline.read_bytes()))
+        print(f"줄 위치 의존 · 직접 {fragile['direct']}개, 선행 {fragile['upstream']}개, "
+              f"그 밖의 조립 {fragile['copied'] + fragile['bootstrap']}개, 새 의존 없음")
     if args.report:
         header = dict(format="omnis-view-probe/1", host=meta["verified"]["omnis.exe"],
                       generations=2, totals=totals, usage=usage)

@@ -73,4 +73,6 @@
 python -B -X utf8 tests/check_reader_overlap.py --exe build/first/omnis.exe --base build/first/base --previous build/previous/omnis.exe --report reader-overlap.json
 ```
 
+[후속 검사](READER-CARRY.md)에서 반복마다 표가 바뀌거나 여러 작업이 표를 차례로 넘기는 경우를 추가했다.
+
 **검증 경계**　문제를 재현하기 위해 만든 사례다. 임의의 프로그램의 검출률, AI 편집 성공률, 실물 기기에서의 동작은 측정하지 않았다. 여러 갈래에서 섞인 작업표, 반복마다 달라지는 별칭, 재귀, 전달 경로가 긴 여러 작업 사이의 순서까지 증명하지 않는다. 함수 하나를 지정한 검사는 호출한 함수들 내부의 모든 독립된 진단을 모으지 않는다. 예를 들어 한 함수 안에서 넘기고 옛표를 다시 쓰는 국소 문제는 그 함수나 문서 전체를 검사한다. 호출을 끝까지 분석하지 못하면 `unexpandedCalls`가 나올 수 있다. 실행 중의 표 검사는 계속 필요하다.

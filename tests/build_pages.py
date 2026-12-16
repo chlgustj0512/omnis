@@ -23,12 +23,14 @@ def verify_generation(folder=BUILD):
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
     keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc address_vm.c".split())
     keys.update("base/address_vm.c base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
-    keys.update("prev/gates_front.inc prev/address_vm.c 목록원문.omni denseview.obc denseviews.json dense_main.c renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc targets/arithmetic/arithmetic_vm.inc targets/constants/constant_vm.inc conversion_vm.inc targets/elf/header_vm.inc targets/frames/frames_vm.inc targets/profile/origin_vm.inc targets/widths/width_vm.inc targets/blocks/graph_vm.inc state_vm.inc rom_vm.inc".split())
+    keys.update("prev/gates_front.inc prev/address_vm.c 목록원문.omni denseview.obc denseviews.json dense_main.c renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc".split())
     keys.update("묶음원문.omni pageview.obc pageviews.json prior20/gates_front.inc prior20/dense_main.c prior20/dense_vm.c prior20/wiring_generator.c prior20/word_vm.inc".split())
+    targets=previous.rewritten_targets(doc)
+    keys.update(targets)
     historical=previous.legacy_dense(doc)
     if historical:
         keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc flat_list.inc prior20/gc.inc".split())
-    assert set(doc["verified"])==keys and len(keys)==(92 if historical else 84)
+    assert set(doc["verified"])==keys and len(keys)==(82 if historical else 74)+len(targets)
     for p,h in doc["verified"].items():
         assert digest(folder/"first"/p)==digest(folder/"second"/p)==h,p
     assert digest(folder/"omnis.exe")==doc["verified"]["omnis.exe"]
@@ -55,9 +57,9 @@ def verify_predecessor():
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
     assert len(views)==21
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
-    assert len(views)==(48 if previous.legacy_dense(doc) else 42)
+    assert len(views)==(38 if previous.legacy_dense(doc) else 32)+len(previous.rewritten_targets(doc))
     views.extend(json.loads((DEST/"pageviews.json").read_text("utf8")))
-    assert len(views)==(55 if previous.legacy_dense(doc) else 47)
+    assert len(views)==(45 if previous.legacy_dense(doc) else 37)+len(previous.rewritten_targets(doc))
     for i,row in enumerate(views):
         src=(DEST if row["source"].startswith(("prev/","base/","prior20/")) else ROOT/"src")/row["source"]
         filename=row["output"]

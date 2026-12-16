@@ -18,11 +18,18 @@ class ReaderView:
 
     def overview(self):
         result = {"report": self.digest}
-        if "unexpandedCalls" in self.report:
-            result["unexpandedCalls"] = self.report["unexpandedCalls"]
+        for key in ("unexpandedCalls", "unexpandedLoops"):
+            if key in self.report:
+                result[key] = self.report[key]
         for group in ("findings", "conditional"):
-            result[group] = [{"use": {k: hit["use"][k] for k in ("unit", "path")},
-                              "operation": hit["operation"]} for hit in self.report[group]]
+            result[group] = []
+            for hit in self.report[group]:
+                row = {"use": {k: hit["use"][k] for k in ("unit", "path")},
+                       "operation": hit["operation"]}
+                if "iterations" in hit:
+                    row["iterations"] = [{"unit": v["loop"]["unit"], "path": v["loop"]["path"],
+                                          "visit": v["visit"]} for v in hit["iterations"]]
+                result[group].append(row)
         return result
 
     def detail(self, digest, group, index):

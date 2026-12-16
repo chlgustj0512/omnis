@@ -16,6 +16,8 @@
 
 ## 10-3-4-12-2 · 조립과 의존성
 
+아래 표는 12월 16일의 첫 변경이다. 12월 17일에 줄 교체 규칙 10개를 추가로 걷어낸 결과는 바로 다음 표에 있다.
+
 | 같은 절차로 센 항목 | 이전 | 변경 후 |
 |---|---:|---:|
 | 초기 조립 규칙 | 55 | 47 |
@@ -29,6 +31,42 @@
 [이전 결과](BOOTSTRAP-VIEWS-CHECK.json)와 [새 결과](DIRECT-INPUTS-CHECK.json)를 대조했다. [목록](../../src/dense/목록조립.omni)에서 6개, [묶음](../../src/pages/묶음조립.omni)에서 2개를 없앴다. 회수 코드는 두 번 조립하던 파일이다. 남은 47개 중 첫 줄 이동에 민감한 것은 직접 26개, 앞 단계 5개, 초기 제작 전용 15개다. 규칙 수는 평소 편집의 실패 확률, 작업 시간 또는 실행 속도를 뜻하지 않는다.
 
 **복사 목록이 따로 줄어든 이유**　조립을 없앤 파일 중 현재판에 복사하던 5개를 빼고, 실행기에 실제로 [내장하는 자료](../../src/assembly/data.c) 9개만 이름으로 선택해 사용하지 않던 실행용 파일 9개도 뺐다. 남은 40개는 이전·새 제작본에서 파일별로 일치한다. 이전 검증 목록의 항목을 임의로 빼고 재사용할 수는 없다. 사본의 승인 목록에서 실행기를 빼면 `E_BOOTSTRAP_ID`, 승인된 목록을 그대로 두고 첫 세대의 `generator.obc`를 바꾸면 `E_INPUT`으로 중단됐고 최종 실행기는 생기지 않았다.
+
+### 10-3-4-12-2-1 · 2026-12-17에 추가로 제거한 규칙
+
+[기존판](https://github.com/chlgustj0512/omnis/commit/eb5ae7f23a13b67aa017d6d02059fb220a0afdeb)에서는 기기 명령을 만드는 코드가 목록을 직접 읽었다. 이를 빌드 중에 특정 줄에서 찾아 현재 저장 방식에 맞는 읽기 함수로 교체했다. 이제 아래 파일은 원문에서 공용 함수 `list_item`을 호출한다. 기기별 수치 범위, 명령 수와 오류 검사, 출력 순서는 유지했다.
+
+| 공통으로 바꾼 부분 | 원문 |
+|---|---|
+| 정수 연산과 변환 | [산술](../../src/targets/arithmetic/arithmetic_vm.inc), [상수](../../src/targets/constants/constant_vm.inc), [정수 변환](../../src/targets/current/conversion_vm.inc), [폭](../../src/targets/widths/width_vm.inc) |
+| 기기 명령 모음과 원문 위치 | [실행 파일 머리](../../src/targets/elf/header_vm.inc), [호출](../../src/targets/frames/frames_vm.inc), [위치](../../src/targets/profile/origin_vm.inc), [경로](../../src/targets/blocks/graph_vm.inc) |
+| 상태와 읽기 전용 자료 | [상태](../../src/states/state_vm.inc), [읽기](../../src/rom/rom_vm.inc) |
+
+| 대조 항목 | [기존판](DIRECT-INPUTS-CHECK.json) | [변경 후](TARGET-INPUTS-CHECK.json) |
+|---|---:|---:|
+| 전체 조립 규칙 | 47 | 37 |
+| 첫 줄을 옮기면 조립이 멈추는 규칙 | 46 | 36 |
+| 그중 결과가 현재 컴파일러에 직접 들어가는 규칙 | 26 | 16 |
+| 그중 직접 입력을 만들 때 필요한 선행 규칙 | 5 | 5 |
+| 그중 나머지 초기 제작용 규칙 | 15 | 15 |
+| 두 세대의 초기 제작 결과 대조 항목 | 84 | 74 |
+| 현재 컴파일러가 초기 제작본에서 복사하는 항목 | 40 | 30 |
+
+전체 37개 중 17개는 현재 컴파일러가 직접 읽는다. 17개 중 1개는 첫 줄 이동 실험을 통과했다. 36개는 입력에 빈 줄을 넣었을 때 **해당 조립 단계가 멈춘 수**다. 정상 빌드의 실패 횟수나 보통의 코드 수정이 실패할 확률은 측정하지 않았다.
+
+- **가공 단계 제거**　이전 두 세대의 출력 10개와 현재 원문 10개가 바이트 단위로 일치했다. [빌드 입력 검사](../../tests/check_build_inputs.py)는 실제 전처리 결과에서 생성기가 이 원문 10개를 직접 선택했는지 확인한다. 승인된 이전 제작본을 재사용하는 경우에도 가공본이 현재 원문을 가리지 않도록 복사 목록에서 제외했다.
+- **변경 분리**　읽기표 검사를 반영한 상태에서 조립 변경만 적용하기 전후에 초기 씨앗, 묶음 저장을 쓰는 초기 제작기, 현재 컴파일러 두 세대와 최종 실행기가 각각 일치했다. 초기 제작 결과 74개 중 달라진 5개는 조립 지침 자체와 그 기록이다. [이전 공개판과 비교한 실행기 크기](READER-CARRY.md)에는 읽기표 진단의 변경도 들어 있다.
+- **원문 이동**　[입력 사본 실험](../../tests/probe_target_inputs.py)에서 10개 파일 모두 맨 앞에 빈 줄을 하나씩 넣었다. 이전 조립 규칙 없이 씨앗부터 새로 만들었다. 10개 파일의 입력 지문은 각각 달라졌고 씨앗, 초기 제작기, 현재 컴파일러 두 세대와 최종 실행기는 원래 빌드와 같았다.
+- **실행 대조**　[목록 시험](../../tests/check_list_access.py)에서 새 씨앗·초기 제작기·현재 실행기, 이전 공개 실행기, 묶음 없이 저장하는 두 판본의 6경로를 비교했다. 작업표 1,025곳을 거치는 이력 96,656바이트가 일치했다. 기기별 수치와 오류는 [공통 의미](../../tests/check_common_semantics.py)와 [자료형](../../tests/check_type_context.py) 검사에서 별도로 확인한다.
+
+### 10-3-4-12-2-2 · 새 줄 번호 의존성 방지
+
+[현재 빌드 검사](../../build-check.ps1)에 [빈 줄 실험](../../tests/probe_bootstrap_views.py)을 포함했다. 원본과 빌드 산출물은 보존하고 임시 사본에서만 맨 앞에 빈 줄을 넣는다. 두 세대의 결과가 일치해야 한다. [현재 기준 기록](TARGET-INPUTS-CHECK.json)은 이 실험의 출력이다.
+
+- [비교 검사](../../tests/test_bootstrap_views.py)는 단계·규칙 이름·입력·출력으로 기존 문제를 구별한다. 한 문제를 지우고 다른 문제를 더해도 새 의존성을 잡는다. 기존에 줄 이동을 견디던 규칙이 실패하거나, 초기 제작에만 있던 취약한 규칙의 출력이 현재 컴파일러의 직접 또는 선행 입력이 되면 실패한다.
+- 규칙을 지우거나, 줄을 옮긴 뒤에도 기존 출력 또는 앞에 빈 줄만 추가된 출력이 나오면 통과한다. 실행에 성공했어도 출력에 그 밖의 차이가 생기면 실패한다. 의도한 변경도 검토 대상으로 남긴다.
+- 빌드가 끝난 후 비교한다. 과거 보고서는 검사의 기준으로만 쓰고 컴파일러의 코드 생성은 이 파일을 읽지 않는다. 기준을 갱신할 때 해소한 의존성은 목록에서 뺀다. 새 문제가 발견됐다는 이유로 기준 기록을 자동으로 덮어쓰지 않는다.
+- 이 검사는 다섯 조립 단계에서 특정 변경 한 가지를 본다. 파일 중간에 문장을 끼워 넣을 때의 영향이나 다른 빌드 스크립트의 모든 문자열 교체까지 검출하지는 않는다.
 
 **실제 수정 실험**　별도 소스 사본에서 `src/seed` 아래의 `core_execute.inc`, `tasks.inc`, `task_audit.inc`, `task_responsibility.inc`, `result_at.inc`, `gc.inc`와 `src/dense` 아래의 `dense_list.inc`, `flat_list.inc` 앞에 각각 줄바꿈 한 바이트를 넣었다. 준비본 없이 [빌드](../../build-sources.ps1)했다. 현재판의 원문 목록에는 7개 파일의 지문 변경이 나타났다. `dense_list.inc`는 묶음을 쓰지 않는 별도 [초기 제작 경로](../../build-dense.ps1)의 파일이다. 두 제작 경로를 따로 실행했다. 묶음 제작의 84개와 묶음 없이 만든 경로의 76개가 각각 두 세대에서 원래 입력으로 만든 결과와 일치했다. 묶음 제작에서 이어 만든 최종 실행 파일도 대조군과 같았다.
 
@@ -64,12 +102,18 @@
 
 ## 10-3-4-12-5 · 재검사
 
-[빌드 안내](../../BUILD.md)의 전체 검사는 목록과 자료형 검사를 포함한다. 아래 첫 명령은 이미 만든 두 세대의 출력에 별도 조립 실험을 실행한다. 두 번째는 [이전판](https://github.com/chlgustj0512/omnis/tree/3a0ba6b325d8c49d1663bd0a91ff8ef146203f2e)의 빌드 폴더를 `build/previous`로 준비한 경우다. 세 번째는 [묶음 없는 제작기](../../build-dense.ps1)를 `build/dense`에 만든 경우다.
+[빌드 안내](../../BUILD.md)의 전체 검사는 목록과 자료형 검사를 포함한다. 아래 첫 명령은 이미 만든 두 세대에서 줄 이동 실험과 기준 대조만 다시 실행한다. 두 번째는 [이전판](https://github.com/chlgustj0512/omnis/tree/3a0ba6b325d8c49d1663bd0a91ff8ef146203f2e)의 빌드 폴더를 `build/previous`로 준비한 경우다. 세 번째는 [묶음 없는 제작기](../../build-dense.ps1)를 `build/dense`에 만든 경우다.
 
 ```powershell
-python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
+python -B -X utf8 tests/probe_bootstrap_views.py ./build/first --baseline docs/implementation/TARGET-INPUTS-CHECK.json
 python -B -X utf8 tests/check_list_access.py --exe ./build/first/omnis.exe --base ./build/first/base --peer ./build/previous/omnis.exe --peer ./build/previous/base/omnis.exe --peer ./build/previous/base/seed.exe
 python -B -X utf8 tests/check_list_access.py --exe ./build/first/omnis.exe --base ./build/first/base --peer ./build/dense/omnis.exe
 ```
 
-⚠️[추정] 다음 조립 개선에서는 여러 기기에서 쓰는 수치 연산의 원문 선택부터 검토한다. 기기별 수치 범위나 오류 위치를 잃으면 공통화하지 않는다. 자료형 검사에서는 같은 입력을 함수 안에 직접 썼을 때와 다른 패키지로 분리했을 때를 대조한다.
+입력 사본 실험은 빌드 전체를 한 번 더 실행한다. 이미 만든 현재판과 [eb5ae7f](https://github.com/chlgustj0512/omnis/commit/eb5ae7f23a13b67aa017d6d02059fb220a0afdeb)의 전체 빌드 결과, 새로 만들 시험 폴더를 지정한다. 이전판이 없으면 `--previous`를 빼고 첫 줄 이동과 재빌드만 확인한다. 시험 폴더에 사본과 로그가 남는다.
+
+```powershell
+python -B -X utf8 tests/probe_target_inputs.py build/first build/shifted --previous build/previous
+```
+
+⚠️[추정] 다음 조립 개선에서는 구간 계산과 검산 목록을 검토한다. 이전 출력과 오류 위치를 보존할 수 있는 부품부터 공용 읽기를 적용한다.

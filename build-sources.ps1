@@ -39,7 +39,8 @@ $approvedBases=@(
     'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc',
     '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07',
     '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee',
-    'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846'
+    'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846',
+    '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -49,13 +50,13 @@ if ($bootstrap -cnotin $approvedBases) {
 # its compiler.c, gates_front.inc, core_execute.inc and embedded.o are unused.
 $imports=@(
     'address_id.h','component_ids.h','gate_words.h','generated_fields.h',
-    'address_vm.c','wiring_generator.c','word_vm.inc','conversion_vm.inc','state_vm.inc','rom_vm.inc',
+    'address_vm.c','wiring_generator.c','word_vm.inc',
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
     'logic.obc','relocation.obc','doctor.obc',
     'renew.inc','dense_project.inc','contrast.inc','spans.inc','gates_net.inc',
     'readback_imports.inc','readback_words.inc','rom_origins.inc','rv_board.inc','states.inc','state_read.inc',
     'stage/seed/main.c','stage/bootstrap/portable/board.c','stage/bootstrap/portable/board.inc'
-) + @($keys | Where-Object { $_.StartsWith('targets/') })
+)
 $units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
          'bootstrap/portable/generator_number.c')
 $includes=@('compiler','trace','stdlib/groups','stream','values','pages','dense','rom','states',
@@ -137,10 +138,13 @@ try {
         'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
         'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
+        'targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc',
+        'targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc',
+        'targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','states/state_vm.inc','rom/rom_vm.inc',
         'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
-        'seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
+        'seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {
         $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash

@@ -118,6 +118,7 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     int expand=relevant&&reader_expand(r,fn);
     if(relevant&&!expand) ++r->skipped;
     ReaderReview nested={.fn=fn,.parent=r,.via=n,.zone=r->zone,.depth=r->depth+1,
+                         .loops=r->loops,.iteration=r->iteration,
                          .branch=r->parent?r->branch:e,.focused=r->focused,.cost=r->cost};
     ReaderFrame *frame=expand?reader_frame(&nested,NULL):NULL;
     /* Arguments run once, in caller order, even for a refused start. */

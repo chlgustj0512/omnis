@@ -24,8 +24,8 @@ void om_helper_plan(int base,int n,const int *width,const int *roots,int nr,
     }
     require_generator(reply.tag==V_OK && result.length==2u*(unsigned)n);
     for(int i=0;i<n;i++) {
-        parent[i]=generator_index(result.storage->items[i],(unsigned)n);
-        ends[i]=generator_index(result.storage->items[i+n],1048576u);
+        parent[i]=generator_index(list_item(result,i),(unsigned)n);
+        ends[i]=generator_index(list_item(result,i+n),1048576u);
     }
     gc_pop(&keep);
     release_since(gc_base,gc_base_bytes);

@@ -1,0 +1,288 @@
+{
+  "format": "omnis-reader-carry/1",
+  "runner": "cad8b9a7a8763c5a6c6661d581621fd499a959e475ee3a21874b47d7799de8ba",
+  "cases": [
+    {
+      "name": "assign-0",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "76ed23d139f93cc27ad0dee0f281375babab40cfe62a6c7925cfdf6c13ce23c8",
+      "previous": "clear"
+    },
+    {
+      "name": "assign-1",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "20dee66c3760a701590fa5fc360f2c268991be50006c681699ccb4e25473331a",
+      "previous": "definite"
+    },
+    {
+      "name": "assign-2",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "7134c8b4a347bb248390f5c6723dfc81bbf4d530beae71f635a93e0884295ef2",
+      "previous": "clear"
+    },
+    {
+      "name": "swap-2",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "79cec1f6fd2d43a0977736feedbf70a3236b1b42878d2384c7cef4144bfb0156",
+      "previous": "clear"
+    },
+    {
+      "name": "swap-3",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "dc5fcfbd4caf566d4f674bd58bc1fd8dcfd1987661ba10c98a0767cbcff199d5",
+      "previous": "clear"
+    },
+    {
+      "name": "swap-64",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "c1090aaf3cf7f8edd9e7dbe31938bf634718396964f23739a079817cfbd26351",
+      "previous": "clear"
+    },
+    {
+      "name": "swap-65",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "69dd8996337079f0212720a76b32f4c1590317db27a9e5f3415d3c1f002ac874",
+      "previous": "clear"
+    },
+    {
+      "name": "swap-66",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "8129a3da77f36c63354b6c024c32083b417f97c7f08283a000a64bcd405c3052",
+      "previous": "clear"
+    },
+    {
+      "name": "rotate-72",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "ecaf41b1e0c258af8ed6144d05e265b142d8255daa237d4017f5a6bc4d29bd87",
+      "previous": "clear"
+    },
+    {
+      "name": "rotate-73",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "68419e758f4df7bb4a1239f99b9a8033d30b27af0f832e22e7ee2d6d3612abea",
+      "previous": "clear"
+    },
+    {
+      "name": "rotate-74",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "c4aa0acc52a4333d94d5bfcfa0647980c86197914ad00358f2bce938a5262a0b",
+      "previous": "clear"
+    },
+    {
+      "name": "items-r-fresh",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "40d5e760788cb43db368948f5d70d765ebac7292ed8ad115ab82dfe7b6f53167",
+      "previous": "clear"
+    },
+    {
+      "name": "items-fresh-r",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "73a1cd4f4199f36e43dbcc10b918e68c4695d94aa6383adb3401e27865b0bea0",
+      "previous": "clear"
+    },
+    {
+      "name": "items-other-r",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "0f0574b77cc53447a9aa1513d1983fa184b162da8c3617a4978831b19479b6d8",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-64-0",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "6011cce4bd199c92c89a91cc14863ff91d01db346ed0713c2e029ee36df7d0b7",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-64-1",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "ee2a506096abcb88a564eb519eac2d22ca8189c939539cac6c25dfbe30b04c0b",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-65-0",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "88daabf40e7ac62cebc7893234e1b0fee58a492e36aa6428ce0534126268ca81",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-65-1",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "9dcf62c700393733e8a3bacc602524164475296e6297f19ed2f43aad40160c2a",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-79-0",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "e76d8734c4f9b6002b0adc3b7c8c070655034857eaf3fa24d200ac3f0487cf8c",
+      "previous": "clear"
+    },
+    {
+      "name": "previous-79-1",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "0adb707985990256448478ecd8f5e267a4dd41864c3b60a5d10e13b27ea7c5c3",
+      "previous": "clear"
+    },
+    {
+      "name": "before-old",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "49110eceb249eadc414e969aa8bd71eb67e949ae197a0a7573342fe4c2897bd0",
+      "previous": "clear"
+    },
+    {
+      "name": "before-other",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "66e4b372ce8f3aa125129fe427f4f2daf1bb6bb32e617c7a3721c06c4d81c67d",
+      "previous": "clear"
+    },
+    {
+      "name": "either-old",
+      "diagnosis": "conditional",
+      "expired": true,
+      "image": "58e92e99bab03ef119c8c6de84f5f6b6051e7e8e3c78e68c70ebbe91ee2de48d",
+      "previous": "clear"
+    },
+    {
+      "name": "either-new",
+      "diagnosis": "conditional",
+      "expired": false,
+      "image": "7dbb23818d7674b57409f36798402a253c690a8252f2816a14389d08dd362fdc",
+      "previous": "clear"
+    },
+    {
+      "name": "both-old",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "bebdc823288bc5e501b5f66b9fc4a71358749597af63b85ea172212038d5fe2e",
+      "previous": "clear"
+    },
+    {
+      "name": "both-valid",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "95beaa911d7127e84d89540d8254e3d3f7becdf8d98908ef11f963340b03bc46",
+      "previous": "clear"
+    },
+    {
+      "name": "second-move",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "8b52825498af4f579216b586c3daadd4a70f44ce63642216876a2c638f517192",
+      "visits": [
+        2
+      ],
+      "previous": "clear"
+    },
+    {
+      "name": "reopen",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "5f18febb7fc3f5189e35868b3ed28191c33aa61d64c061fbb0cb8b42bcc16795",
+      "previous": "clear"
+    },
+    {
+      "name": "third-read",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "5522233203df3b3ec0d8c7d27e5e5ad460857b26774964fc98f46335c5d935b6",
+      "visits": [
+        3
+      ],
+      "previous": "clear"
+    },
+    {
+      "name": "nested",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "2ddf25fc2c06ab884caa5a1100410c3fccaaf383550f64db8851e370df56228c",
+      "visits": [
+        1,
+        2
+      ],
+      "previous": "clear"
+    },
+    {
+      "name": "nested-live",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "5ab955a4888836e42ac47e7a47b0430d45fd889ca87bac6dc8697abfa263b46d",
+      "previous": "clear"
+    },
+    {
+      "name": "hop-direct-answer",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "85d637414cadf9f7f35a91ae915fe22a8e9ea7064198652cf9f3ccdd77ac1617",
+      "previous": "definite"
+    },
+    {
+      "name": "hop-direct-fresh",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "6080d9c19c854be65e6e7b6e6e10ddaf234a5765297e68bac829b36da3ce738d",
+      "previous": "clear"
+    },
+    {
+      "name": "hop-start-answer",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "7ed3bde5763daad32cf9da6cc39b886faa4882631d8c84fa5fa571ea44303039",
+      "previous": "definite"
+    },
+    {
+      "name": "hop-start-fresh",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "75b8e5ff674d3e7a3b517b747b205b1ca504c8ba7b3037e725c7ea093fdecdb3",
+      "previous": "clear"
+    },
+    {
+      "name": "hop-list-old",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "e6a5f7370b117631324b0d5df0aba7ca6fdc5c8faf5f6c8ba0e645bb2154c3c0",
+      "previous": "clear"
+    },
+    {
+      "name": "hop-list-new",
+      "diagnosis": "clear",
+      "expired": false,
+      "image": "3f6fd1376cd550490e158f015acfe74c9365d1e915a4b06c964f83dc738c8ca2",
+      "previous": "clear"
+    },
+    {
+      "name": "wait",
+      "diagnosis": "definite",
+      "expired": true,
+      "image": "210680f09373e3d421d4c7e7d575abf371b03144e18b9b9fa70dbfaa473c6fd7",
+      "previous": "overlap"
+    }
+  ],
+  "previous": "978a320c21e39e43145bb9350a25bf7d78a8f175381572f0a2307c7c220dca13",
+  "copySample": {
+    "seed": 2657,
+    "read": 40,
+    "expired": 32
+  }
+}

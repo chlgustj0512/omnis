@@ -12,7 +12,7 @@ int om_arithmetic_plan(const char *op,int uns,int *out) {
     int n=(int)result.length;
     for(int i=0;i<n;i++) {
         unsigned v;
-        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))
+        if(!num_bounded_unsigned(list_item(result,i).number,2047,&v))
             om_fail("E_RV_PLAN","정수 연산의 명령 값이 잘못되었습니다.");
         out[i]=(int)v;
     }

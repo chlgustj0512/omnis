@@ -12,7 +12,7 @@ int om_constant_plan(uint64_t value,int *out) {
     int n=(int)result.length;
     for(int i=0;i<n;i++) {
         unsigned v;
-        if(!num_bounded_unsigned(result.storage->items[i].number,2047,&v))
+        if(!num_bounded_unsigned(list_item(result,i).number,2047,&v))
             om_fail("E_RV_CONSTANT","상수 명령의 값이 범위를 벗어났습니다.");
         out[i]=(int)v;
     }

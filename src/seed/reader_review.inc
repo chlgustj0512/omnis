@@ -75,9 +75,14 @@ typedef struct ReaderAccess ReaderAccess;
 typedef struct ReaderFrame ReaderFrame;
 struct ReaderFrame { ReaderFrame *next; ReaderOpen *open; ReaderContext context; int live; unsigned fuel; ReaderFact slots[]; };
 typedef struct ReaderReview ReaderReview;
+typedef struct { unsigned remaining,summarized; } ReaderLoops;
+typedef struct ReaderIteration ReaderIteration;
+struct ReaderIteration { ReaderIteration *outer; Node *loop; unsigned visit; };
 typedef struct { ReaderFact value; int seen; } ReaderOutput;
 struct ReaderReview {
     ReaderReview *parent;
+    ReaderLoops *loops;
+    ReaderIteration *iteration;
     ReaderWindow *window;
     ReaderOpen *exits;
     ReaderAccess *warnings;
@@ -598,6 +603,12 @@ static void reader_invocations(Buffer *out,ReaderReview *r) {
     if(r->parent->parent) append(out,",");
     write_location(out,r->via,1);
 }
+static void reader_visits(Buffer *out,ReaderIteration *v) {
+    if(v->outer) { reader_visits(out,v->outer); append(out,","); }
+    append(out,"{\"loop\":"); write_location(out,v->loop,1);
+    char text[40]; snprintf(text,sizeof(text),",\"visit\":%u}",v->visit);
+    append(out,text);
+}
 static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite,int concurrent,ReaderAccess *earlier) {
     int exits=0,crosses=0,members=0;
     for(int k=0;k<proof->count;++k) {
@@ -615,6 +626,10 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
     if((*count)++) append(out,",");
     append(out,definite?"{\"code\":\"expired-reader\"":"{\"code\":\"conditional-reader\"");
     if(concurrent) append(out,",\"concurrent\":true");
+    ReaderIteration *visit=earlier?earlier->iteration:r->iteration;
+    if(visit) {
+        append(out,",\"iterations\":["); reader_visits(out,visit); append(out,"]");
+    }
     append(out,",\"function\":"); write_location(out,earlier?earlier->fn->node:r->fn->node,1);
     append(out,",\"use\":"); write_location(out,n,1);
     append(out,",\"operation\":"); json_string(out,op==EX_FILE_MOVE?"file.move_read":op==EX_FILE_CHUNK?"file.read_chunk":"file.byte_at");
@@ -793,70 +808,10 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
     }
     return reader_identify(r,e->type,none);
 }
-/* Loop-carried assignments may differ on every visit, including exits via
-   named breaks. Forget those bindings, retaining facts about immutable copies. */
-static void reader_forget_writes(ReaderFrame *f,Node *list) {
-    for(Node *n=list;n;n=n->next) {
-        if(n->kind==K_SET) f->slots[n->slot]=(ReaderFact){0};
-        reader_forget_writes(f,n->child);
-    }
-}
-/* Only a normal path through a nonempty loop proves the effects of
-   its first iteration. Even a named jump in a nested loop may bypass
-   a wait, so keep the zero-iteration alternative in that case. */
-static int reader_loop_jump(Node *list) {
-    for(Node *n=list;n;n=n->next)
-        if(n->kind==K_BREAK||n->kind==K_CONTINUE||reader_loop_jump(n->child)) return 1;
-    return 0;
-}
-static int reader_iterations(Node *n,ReaderFact items,unsigned *count) {
-    if(n->mode==LOOP_EACH&&items.record&&items.record->extent) {
-        *count=items.record->extent-1;
-        return 1;
-    }
-    *count=0;
-    if(n->mode==LOOP_TIMES) {
-        if(n->expr->kind==EX_VALUE&&n->expr->value.number.sign<=0) return 1;
-        return reader_offset(n->expr,0,count)>0;
-    }
-    return n->mode==LOOP_WHILE&&n->expr->kind==EX_VALUE&&n->expr->value.boolean==LOGIC_FALSE;
-}
+#include "reader_loops.inc"
 static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
     for(Node *n=list;n&&reader_step(f);n=n->next) { /* statement tick */
-        if(n->kind==K_LOOP) {
-            ReaderFact items={0};
-            if(n->mode!=LOOP_WHILE) items=reader_expr(r,f,n,n->expr);
-            if(!f->live) return;
-            unsigned count=0;
-            int known=reader_iterations(n,items,&count);
-            if(known&&!count) continue;
-            int guaranteed=known&&!reader_loop_jump(n->child);
-            if(guaranteed&&count==1) {
-                if(n->mode==LOOP_EACH)
-                    f->slots[n->slot]=reader_lookup(r,items.record,NULL,0,types[n->expr->type].first);
-                reader_body(r,f,n->child);
-                continue;
-            }
-            reader_forget_writes(f,n->child);
-            if(n->mode==LOOP_WHILE) reader_expr(r,f,n,n->expr);
-            ReaderFrame *body=reader_frame(r,f);
-            if(n->mode==LOOP_EACH&&known&&count==1)
-                body->slots[n->slot]=reader_lookup(r,items.record,NULL,0,types[n->expr->type].first);
-            reader_body(r,body,n->child);
-            if(guaranteed) {
-                /* Revocation and completion cannot be undone on a later
-                   visit. Do not infer the final contents of mutable slots. */
-                f->context=body->context; f->open=body->open;
-                f->live=body->live; f->fuel=body->fuel;
-            } else if(body->live) {
-                ReaderState *change=reader_changes(f->context.base,body->context.base);
-                reader_publish(&f->context,reader_merge_states(NULL,change));
-                f->open=reader_open_union(f->open,body->open);
-            }
-            reader_recycle(r,body);
-            reader_forget_writes(f,n->child);
-            continue;
-        }
+        if(n->kind==K_LOOP) { reader_loop(r,f,n); continue; }
         ReaderFact value=reader_expr(r,f,n,n->expr);
         if(!f->live) return;
         switch(n->kind) {
@@ -900,7 +855,8 @@ static int write_reader_review(Buffer *out,Node *selected) {
     if(selected) write_location(out,selected,1); else append(out,"null");
     append(out,",\"findings\":[");
     ReaderZone root={0};
-    ReaderReview r={.zone=&root,.summaries=reader_summaries(),.out=out,.remaining=65536,.focused=selected!=NULL,
+    ReaderLoops loops={.remaining=65536};
+    ReaderReview r={.zone=&root,.loops=&loops,.summaries=reader_summaries(),.out=out,.remaining=65536,.focused=selected!=NULL,
                     .cost=om_alloc((size_t)function_count*sizeof(int))};
     for(int i=0;i<function_count;++i) if(!selected||functions[i].node==selected) {
         r.fn=&functions[i]; r.spares=NULL;
@@ -917,6 +873,10 @@ static int write_reader_review(Buffer *out,Node *selected) {
     append(out,"],\"conditional\":[");
     if(r.candidates) append(out,r.conditional.data);
     append(out,"]");
+    if(loops.summarized) {
+        char count[72]; snprintf(count,sizeof(count),",\"unexpandedLoops\":%u",loops.summarized);
+        append(out,count);
+    }
     if(r.skipped) {
         char count[72]; snprintf(count,sizeof(count),",\"unexpandedCalls\":%d",r.skipped);
         append(out,count);

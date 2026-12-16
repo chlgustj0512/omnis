@@ -13,7 +13,7 @@ int om_width_plan(const char *op,int width,int uns,int mode,unsigned short *out)
     int n=(int)result.length;
     for(int i=0;i<n;++i) {
         unsigned v;
-        if(!num_bounded_unsigned(result.storage->items[i].number,4095,&v))
+        if(!num_bounded_unsigned(list_item(result,i).number,4095,&v))
             om_fail("E_RV_WIDTH_PLAN","고정 폭 명령의 값이 잘못되었습니다.");
         out[i]=(unsigned short)v;
     }

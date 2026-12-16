@@ -7,7 +7,7 @@ static void om_state_reply(int fn,Value *args,int n,uint64_t *out,int count) {
     if(reply.tag!=V_OK || (int)result.length!=count)
         om_fail("E_RV_STATE_RULE","보드 상태 규칙이 잘못된 결과를 반환했습니다.");
     for(int j=0;j<count;j++)
-        if(!num_nonnegative_i64(result.storage->items[j].number,out+j))
+        if(!num_nonnegative_i64(list_item(result,j).number,out+j))
             om_fail("E_RV_STATE_RULE","보드 상태 규칙의 값이 범위를 벗어났습니다.");
     gc_pop(&root);
     release_since(gc_base,gc_base_bytes);

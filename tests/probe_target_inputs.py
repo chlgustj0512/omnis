@@ -1,0 +1,58 @@
+"""Optional clean rebuild with one leading newline in ten generator inputs."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from check_build_inputs import GENERATOR_INPUTS, ROOT, digest
+
+
+def compare(build, other, keys):
+    for key in keys:
+        assert digest(build / key) == digest(other / key), key
+
+
+def probe(build, work, zig, previous):
+    original = {key: digest(ROOT / "src" / key) for key in GENERATOR_INPUTS}
+    if previous:
+        # The old generation rewrote these files before compiling them.
+        old = json.loads((previous / "base/first/denseviews.json").read_bytes())
+        copies = {row["source"]: row["output"] for row in old if row["source"] in original}
+        assert copies.keys() == original.keys()
+        for name in ("first", "second"):
+            for source, target in copies.items():
+                assert digest(previous / "base" / name / target) == original[source], source
+        print(f"이전 조립본과 현재 원문 · {len(copies)}개, 두 세대 일치", flush=True)
+
+    if work.is_relative_to(ROOT / "src"):
+        raise ValueError("Choose a new directory outside src")
+    work.mkdir()
+    for script in ("build-sources.ps1", "build-pages.ps1"):
+        shutil.copyfile(ROOT / script, work / script)
+    shutil.copytree(ROOT / "src", work / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    for key in original:
+        path = work / "src" / key
+        path.write_bytes(b"\n" + path.read_bytes())
+    trial = work / "trial"
+    command = ["pwsh", "-NoProfile", "-File", work / "build-sources.ps1",
+               "-ZigPath", zig, "-Destination", trial]
+    with (work / "build.log").open("xb") as log:
+        subprocess.run(command, cwd=work, stdout=log, check=True)
+    meta = json.loads((trial / "rebuild.json").read_bytes())
+    assert len(meta["compiler"]) == 2 and meta["compiler"][0] == meta["compiler"][1]
+    for key, before in original.items():
+        assert digest(ROOT / "src" / key) == before
+        assert before != meta["current"][key].lower() == digest(work / "src" / key)
+    compare(build, trial, ("base/seed.exe", "base/omnis.exe", "first/omnis.exe", "second/omnis.exe", "omnis.exe"))
+    print(f"원문 {len(original)}개 첫 줄 이동 후 재빌드 · 초기 제작기와 두 세대 실행기 일치")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path, help="unmodified clean build")
+    parser.add_argument("work", type=Path, help="new directory for the copy, build and log")
+    parser.add_argument("--previous", type=Path, help="optional clean build before removing the ten rewrites")
+    parser.add_argument("--zig", type=Path, default=ROOT / ".tools/zig-x86_64-windows-0.17.0/zig.exe")
+    args = parser.parse_args()
+    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous)

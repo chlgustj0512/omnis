@@ -1,3 +1,4 @@
+#include "turns.inc"
 int wmain(int argc,wchar_t **wargv) {
     atexit(cleanup);
     SetConsoleOutputCP(CP_UTF8);
@@ -113,6 +114,7 @@ int wmain(int argc,wchar_t **wargv) {
     int use_core=equal(argv[1],"run-ir")||tracing, dump=equal(argv[1],"ir"), check=equal(argv[1],"check");
     if(argc<3||(!equal(argv[1],"run")&&!project_result&&!result_tree&&!use_core&&!dump&&!check)||((check||dump)&&argc!=3)) { usage(); return 2; }
     int at=3;
+    if(task_trace) at=task_trace_options(argc,wargv);
     while(task_audit && at<argc) {
         int *flag=equal(argv[at],"--events")?&audit_events:
                   equal(argv[at],"--responsibility")?&audit_responsibility:
@@ -136,29 +138,22 @@ int wmain(int argc,wchar_t **wargv) {
     }
     const char *entry=NULL;
     if(at<argc && !equal(argv[at],"--arg")&&!equal(argv[at],"--read-file")&&!equal(argv[at],"--channel-bytes")&&!equal(argv[at],"--chunk-bytes")
-       &&!(project_result&&equal(argv[at],"--member"))) entry=argv[at++];
+       &&!equal(argv[at],"--task-quantum")&&!(project_result&&equal(argv[at],"--member"))) entry=argv[at++];
     int options_start=at,selectors=0;
-    int input_args[MAX_PARAMS],count=0,budget_set=0,has_grant=0,has_data=0;
+    int input_args[MAX_PARAMS],count=0,has_grant=0,has_data=0;
     while(at<argc) {
-        if(at+1==argc) { usage(); return 2; }
+        if(at+1==argc) {
+            if(equal(argv[at],"--task-quantum")) om_fail("E_ARGUMENT","차례당 명령 수를 지정하세요.");
+            usage(); return 2;
+        }
         if(equal(argv[at],"--read-file")||equal(argv[at],"--arg")) {
             if(count==MAX_PARAMS) om_fail("E_ENTRY","시작 함수의 입력 수 한도를 넘었습니다.");
             input_args[count++]=at;
             if(equal(argv[at],"--arg")) has_data=1; else has_grant=1;
         }
         else if(project_result&&equal(argv[at],"--member")) ++selectors;
-        else if((equal(argv[at],"--channel-bytes")&&!budget_set)||(equal(argv[at],"--chunk-bytes")&&!chunk_pool.enabled)) {
-            int chunks=equal(argv[at],"--chunk-bytes");
-            const char *p=argv[at+1]; size_t bytes=0;
-            if(!*p) { usage(); return 2; }
-            for(;*p;++p) {
-                if(!digit(*p)||bytes>(MEMORY_LIMIT-(unsigned)(*p-'0'))/10)
-                    om_fail(chunks?"E_CHUNK_BUDGET":"E_CHANNEL_BUDGET","예산은 0~134217728 사이의 바이트 수입니다.");
-                bytes=10*bytes+(unsigned)(*p-'0');
-            }
-            if(chunks) { chunk_pool.enabled=1; chunk_pool.limit=bytes; }
-            else { channel_budget=bytes; budget_set=1; }
-        } else { usage(); return 2; }
+        else if(!task_execution_option(argv[at],argv[at+1],task_trace||equal(argv[1],"run")))
+            om_fail("E_ARGUMENT","지원하는 실행 옵션과 중복 여부를 확인하세요.");
         at+=2;
     }
     if(project_result&&!selectors) { usage(); return 2; }
@@ -229,6 +224,7 @@ int wmain(int argc,wchar_t **wargv) {
         if(audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) puts("}");
     }
+    begin_task_trace();
     Value result=run_prepared_entry(index,use_core,count?args:NULL,count?slots:NULL);
     free(watch_offsets); watch_offsets=NULL;
     DWORD release_error=file_release_grants();
@@ -250,20 +246,10 @@ int wmain(int argc,wchar_t **wargv) {
     if(tracing) {
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
-        printf(",\"started\":%u,\"peak\":%u,\"waits\":%u,\"turns\":%u",
-               task_stats.started,task_stats.peak,task_stats.waits,task_stats.turns);
-        if(task_audit) audit_counts();
-        if(channel_serial) printf(",\"channelParks\":%u",channel_parks);
-        if(file_trace||watching||operand_trace) printf(",\"fileObservations\":%u",file_observations);
-        if(operand_trace) printf(",\"operandDefinitions\":%u",operand_count);
-        if(watching) printf(",\"valueReads\":%u,\"valueWrites\":%u",watch_reads,watch_writes);
-        if(chunk_pool.enabled) printf(",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
-                                     chunk_pool.limit,chunk_pool.peak,chunk_pool.parks,chunk_pool.refusals);
-        fputs(",\"value\":",stdout);
-        print_core_string(out.data); puts("}");
+        trace_execution_result(out.data,watching);
     } else puts(out.data);
     if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
-    if(task_audit && (fflush(stdout)==EOF || ferror(stdout))) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");
+    if((task_audit||task_trace) && (fflush(stdout)==EOF || ferror(stdout))) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");
     /* This status belongs to the explicit audit command, never to run. */
     return audit_require_read && audit.unread_errors ? 3 : 0;
 }

@@ -120,7 +120,8 @@ static Node *select_watch(const char *label,const char *slot_label) {
 }
 static void usage(void) {
     puts("Omnis seed 0.23.0-dev\n"
-         "  omnis run|run-ir|trace-tasks <프로그램> [시작 함수] [--arg <값> | --read-file <파일>]... [--channel-bytes <예산>] [--chunk-bytes <예산>]\n"
+         "  omnis run|trace-tasks <프로그램> [시작 함수] [--task-quantum <차례당 명령 수>] [--arg <값> | --read-file <파일>]... [--channel-bytes <예산>] [--chunk-bytes <예산>]\n"
+         "  omnis trace-tasks <프로그램> --turns [시작 함수] [실행 옵션]  (매 차례와 재개할 위치, 기본 32명령)\n"
          "  omnis check-tasks <실행파일.obc> [시작 함수]  (실행 전 작업표 경로)\n"
          "  omnis audit-tasks <프로그램> [--events] [--responsibility] [--require-read] [시작 함수] [실행 옵션]\n"
          "  omnis trace-waits <프로그램> [시작 함수] [--channel-bytes <칸 예산>] [--chunk-bytes <조각 보관 예산>] [--read-file <읽을 파일>]...  (기다림과 원문 위치)\n"

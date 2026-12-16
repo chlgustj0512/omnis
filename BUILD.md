@@ -73,6 +73,12 @@ $report.root.payload.fields.총합
 
 [같은 CPU에서 두 작업 진행](docs/implementation/COOPERATION.md)에서 실행할 계산을 골라 `fold-file` 또는 `run-blocks`에 `--yield-every 4`를 주면 네 조각마다 다음 작업에 실행 기회를 양보한다. `--lower-priority`는 조각을 처리하는 동안만 현재 스레드의 우선순위를 낮춘다. `--trace-progress`는 두 실행의 시각을 대조할 때 쓴다. 세 옵션은 서로 독립적이며 기본값은 모두 꺼짐이다.
 
+[한 프로그램 안의 작업 전환](docs/implementation/TASK-TURNS.md)은 Windows에서 다음과 같이 확인한다. 숫자 7은 한 차례에 실행하는 중간 명령 수의 상한이다. 기본값은 32다. 모든 작업이 멈췄을 때에는 `--turns`를 빼도 대기 대상이 나온다.
+
+~~~powershell
+.\build\first\omnis.exe trace-tasks .\examples\systems\첫값만받기.omni --turns --task-quantum 7
+~~~
+
 ### 1-4. 반복 계산에 필요한 공간을 미리 준비하기
 
 ```powershell

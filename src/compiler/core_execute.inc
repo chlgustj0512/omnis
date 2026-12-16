@@ -283,6 +283,7 @@ static void gc_core_roots(void) {
         for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) gc_machine_roots(pending);
     }
 }
+enum { TASK_SCOPE_LIMIT=16000000 };
 static unsigned long obc_dispatches,task_scope_dispatches;
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
@@ -355,7 +356,7 @@ resume: ;
             frame->pc=pc; frame->sp=sp; frame->live=f->slots+sp;
             return 0;
         }
-        if(budget&&++task_scope_dispatches>16000000ul) {
+        if(budget&&++task_scope_dispatches>TASK_SCOPE_LIMIT) {
             task_resource_trap=NULL;
             om_fail("E_RESOURCE","전체 작업 구역의 명령 예산을 넘었습니다.");
         }

@@ -128,7 +128,7 @@ def include_map(zig, stage, meta):
     for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
         assert ("compiler/front/fold_pace.inc" in names) == (unit == "stage:address_vm.c"), unit
-        for key in ("compiler/front/pace_clock.inc", "compiler/front/cooperate.inc"):
+        for key in ("compiler/front/pace_clock.inc", "compiler/front/cooperate.inc", "compiler/front/turns.inc"):
             assert (key in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/blocks.inc", "compiler/front/block_timer.inc"):
             assert (key in names) == (unit == "compiler/compiler.c"), unit

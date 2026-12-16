@@ -6,14 +6,28 @@ static int portable_go(int argc,wchar_t **argv) {
     if(argc<3) om_fail("E_ARGUMENT","omnis go 원본 [함수] [--lock 잠금 --library 패키지] [--arg 값 | --read-file 파일 ...]");
     const char *path=utf8(argv[2]);
     int at=3;
+#ifdef OMNIS_TASK_TURNS
+    if(!wcscmp(argv[1],L"trace-tasks")) at=task_trace_options(argc,argv);
+#endif
     const char *entry=at<argc && wcsncmp(argv[at],L"--",2)?utf8(argv[at++]):NULL;
-    if((argc-at)%2) om_fail("E_ENTRY","함수 입력의 수와 값을 확인하세요.");
+    if((argc-at)%2) {
+#ifdef OMNIS_TASK_TURNS
+        if(!wcscmp(argv[argc-1],L"--task-quantum")) om_fail("E_ARGUMENT","차례당 명령 수를 지정하세요.");
+#endif
+        om_fail("E_ENTRY","함수 입력의 수와 값을 확인하세요.");
+    }
     int offsets[MAX_PARAMS],count=0,grants=0,lib_count=0;
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     const char *lock_path=NULL;
     for(int i=at;i<argc;i+=2) {
         if(!wcscmp(argv[i],L"--lock")&&!lock_path) { lock_path=utf8(argv[i+1]);continue; }
         if(!wcscmp(argv[i],L"--library")) { libs[lib_count++]=utf8(argv[i+1]);continue; }
+#ifdef OMNIS_TASK_TURNS
+        if(wcscmp(argv[i],L"--read-file")&&wcscmp(argv[i],L"--arg")) {
+            if(task_execution_option(utf8(argv[i]),utf8(argv[i+1]),1)) continue;
+            om_fail("E_ARGUMENT","지원하는 실행 옵션과 중복 여부를 확인하세요.");
+        }
+#endif
         if(!wcscmp(argv[i],L"--read-file")) ++grants;
         else if(wcscmp(argv[i],L"--arg")) om_fail("E_ARGUMENT","--lock, --library, --arg, --read-file 옵션을 확인하세요.");
         if(count==MAX_PARAMS) om_fail("E_ENTRY","함수 입력의 수와 값을 확인하세요.");
@@ -53,9 +67,20 @@ static int portable_go(int argc,wchar_t **argv) {
     for(int i=0;i<count;i++) if(!literals[i])
         args[i]=file_grant(functions[fn].inputs[i]->declared,i,argv[offsets[i]+1]);
     (void)prepare_entry(fn,1,args,literals);
+#ifdef OMNIS_TASK_TURNS
+    begin_task_trace();
+#endif
     Value result=run_prepared_entry(fn,1,count?args:NULL,count?slots:NULL);
     if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다.");
     Buffer out={0};render_value(&out,result,0);
+#ifdef OMNIS_TASK_TURNS
+    if(task_trace) {
+        fputs("{\"event\":\"result\"",stdout);
+        trace_execution_result(out.data,0);
+        if(fflush(stdout)==EOF||ferror(stdout)) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");
+        return 0;
+    }
+#endif
     if(puts(out.data?out.data:"")==EOF||fflush(stdout)) om_fail("E_IO","실행 결과를 출력할 수 없습니다.");
     return 0;
 }

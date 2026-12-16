@@ -142,6 +142,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_STATE_IDENTITY' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_TEST' }
+    python -B -X utf8 -u tests/check_task_turns.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_TASK_TURNS' }
     python -B -X utf8 -u tests/check_virt_tasks.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_TASK_TEST' }
     python -B -X utf8 -u tests/check_virt_channels.py --exe $runner @virtArgs

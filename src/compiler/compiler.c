@@ -54,6 +54,13 @@ int wmain(int argc,wchar_t **argv) {
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help")))
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts(OM_BLOCK_USAGE);
+    if(argc>=3 && !wcscmp(argv[1],L"trace-tasks")) {
+        const wchar_t *ext=wcsrchr(argv[2],L'.');
+        if(ext&&(!_wcsicmp(ext,L".omni")||!_wcsicmp(ext,L".ons"))) {
+            SetConsoleOutputCP(CP_UTF8);
+            return portable_go(argc,argv);
+        }
+    }
     if(argc>=2 && !wcscmp(argv[1],L"run-blocks")) return om_run_blocks(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis build 원본 새파일.elf --rv64-virt [함수] [--uart-block 바이트수] [--stats]\nomnis build 원본 새파일.elf --rv64-virt (--task 함수 | --file-in 파일함수 | --disk-in 파일함수 | --uart-in 입력함수 | --uart-out 출력함수 | --uart-io 입출력함수) ... [--slice-us 마이크로초] [--list-reserve 칸수] [--trace-switches] [--stats]\nomnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");

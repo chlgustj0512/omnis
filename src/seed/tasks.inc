@@ -2,7 +2,11 @@
    completion cell. Finishing releases the machine's stack and its active
    slot, even if several consumers retain tickets to the same result. */
 #define TASK_SLOTS 64
-#define TASK_QUANTUM 32
+static unsigned task_quantum=32;
+/* Inspect saved frames before publication. A stall is reported only
+   after all retryable reads have been ruled out. */
+static void (*task_observer)(CoreMachine *,int,unsigned long);
+static void (*task_stall)(void);
 #define TASK_DEFAULT_FUEL 250000u
 static unsigned task_count,task_actor;
 static int task_trace,wait_trace;
@@ -249,7 +253,7 @@ static int task_turn(CoreMachine *m) {
         return CORE_LIMIT;
     }
     task_resource_trap=&trap;
-    int status=core_turn(m,TASK_QUANTUM);
+    int status=core_turn(m,task_quantum);
     m->ticks=steps; steps=root_ticks; task_resource_trap=NULL;
     return status;
 }
@@ -273,8 +277,10 @@ static void task_schedule(void) {
             }
             m->waiting=NULL;
             task_actor=m->serial;
-            int status=m->closing?m->closing:m->ticket?task_turn(m):core_turn(m,TASK_QUANTUM);
+            unsigned long before=task_scope_dispatches;
+            int status=m->closing?m->closing:m->ticket?task_turn(m):core_turn(m,task_quantum);
             ++task_stats.turns; progress=1;
+            if(task_observer) task_observer(m,status,task_scope_dispatches-before);
             if(status==CORE_WAITING) ++task_stats.waits;
             if(status==CORE_DONE||status==CORE_LIMIT) {
                 channel_finish(m,status==CORE_DONE?(m->result.tag==V_ERR?CH_FAILED:CH_CLOSED):
@@ -315,7 +321,10 @@ static void task_schedule(void) {
                were already evaluated and it has not issued any host read. */
             CoreMachine *reader=core_machines;
             while(reader&&reader->chunk_wait!=CHUNK_PARKED) reader=reader->next;
-            if(!reader) om_fail("E_TASK_CYCLE","모든 작업이 완료되지 않은 다른 작업을 기다립니다.");
+            if(!reader) {
+                if(task_stall) task_stall();
+                om_fail("E_TASK_CYCLE","모든 작업이 완료되지 않은 다른 작업을 기다립니다.");
+            }
             reader->chunk_wait=CHUNK_RETRY;
         }
     }

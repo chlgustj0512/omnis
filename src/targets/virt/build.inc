@@ -177,7 +177,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     fputs("]}",stdout);
 }
 static int virt_build(const char *output,const char *name,int block,int stats,int sites,int generated,VirtTasks *v) {
-    if(!rv_elf_name(output)) om_fail("E_RV_FILE","독립 실행에는 .elf 파일을 지정하세요.");
+    if(output&&!rv_elf_name(output)) om_fail("E_RV_FILE","독립 실행에는 .elf 파일을 지정하세요.");
     VirtBoot boot={.block=block};
     int entry;
     if(v->count) {
@@ -206,6 +206,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
     RvTrace trace={0};
     if(stats) trace=rv_trace_plan(&e);
     const char *hash=revision_hash((const char *)e.file,e.file_size);
+    if(target_view.active) return target_ready(e.file_size,hash);
     publish_bytes(output,(const char *)e.file,e.file_size,0,0);
     printf("{\"target\":\"rv64-virt\",\"profile\":\"%s\",\"bytes\":%u,\"sha256\":\"%s\","
            "\"sites\":%d,\"generated\":%d,\"reused\":%d,\"base\":%u,\"stackBase\":%u,"

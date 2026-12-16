@@ -194,10 +194,6 @@ static void vc_type(VirtIO *io,Type t) {
     }
     vc_reject();
 }
-static void vc_contract(VirtIO *io,CoreFunction *f) {
-    vc_type(io,f->result);
-    for(int j=0;j<f->params;j++) vc_type(io,f->locals[j]);
-}
 /* Preserve every outer result bit on the way back to a root. A child
    returns a value or an error, possibly relayed through other waits. */
 enum { VC_PLAIN, VC_CHECKED, VC_START_RESULT, VC_WAIT_RESULT, VC_NESTED, VC_REPORT };

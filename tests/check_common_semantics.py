@@ -11,6 +11,7 @@ import re
 from tempfile import TemporaryDirectory
 
 from check_refactor import digest, run
+from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
 from check_virt_disk import DISK, counts, device, pack as pack_disk
@@ -102,7 +103,9 @@ def suite(exe, work, qemu):
     for name, program, expected, diagnostic, data in rejected:
         doc = host(exe, work, name, program, expected, data)
         image = doc.with_suffix(".elf")
-        run(exe, "build", doc, image, TARGET, FILE if data else "--task", "main", TRACE, error=diagnostic)
+        flags = [TARGET, FILE if data else "--task", "main", TRACE]
+        assert preview(exe, doc, *flags, error=diagnostic)["phase"] == "target"
+        run(exe, "build", doc, image, *flags, error=diagnostic)
         assert not image.exists(), (name, image)
     for name, expr, value, tag in [
         ("min", str(-MAX-1), -MAX-1, 0), ("max", str(MAX), MAX, 0),
@@ -111,7 +114,14 @@ def suite(exe, work, qemu):
         program = scalar(expr, "논리" if tag == 2 else "integer")
         doc = host(exe, work, name, program, str(value))
         image = doc.with_suffix(".elf")
+        report = preview(exe, doc, TARGET, "--task", "main", TRACE)
         run(exe, "build", doc, image, TARGET, "--task", "main", TRACE)
+        assert report["sha256"] == digest(image)
+        if tag is None:
+            overflow, = report["runtimeChecks"]
+            assert overflow["reason"] == "integer-range" and overflow["condition"] == "fails-if-reached"
+        else:
+            assert not report["runtimeChecks"]
         if qemu:
             result, _ = guest(qemu, image, ICOUNT, 6 if tag is None else 0)
             if tag is None:

@@ -349,7 +349,7 @@ static Buffer build_output(const char *input,const char *output,int circuit,int 
         return net_hdl(*net,&core_functions[fn]);
     }
     if(rv64) {
-        unsigned prefix=rv_elf_name(output)?RV_ELF:0;
+        unsigned prefix=!output||rv_elf_name(output)?RV_ELF:0;
         RvEmit machine=rv_emit_entry(find_entry(*entry?entry:NULL),prefix,rv64-1);
         return (Buffer){.data=(char *)machine.file,.length=machine.file_size};
     }
@@ -408,6 +408,7 @@ int wmain(int argc,wchar_t **argv) {
                "omnis-build patch 패키지 판본 새패키지 고정ID 속성 값 [고정ID 속성 값 ...]");
         return 0;
     }
+    if(argc>1 && !wcscmp(argv[1],L"check-target")) return target_check_command(argc,argv);
     if(argc>1 && (!wcscmp(argv[1],L"build")||!wcscmp(argv[1],L"map-rv64")||
                   !wcscmp(argv[1],L"verify-rv64"))) return standalone_build(argc,argv);
     if((argc>=4 && !wcscmp(argv[1],L"effects")) || (argc>=5 && !wcscmp(argv[1],L"effects-linked")) ||

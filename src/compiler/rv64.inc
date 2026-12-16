@@ -63,7 +63,10 @@ static void rv_sd(RvEmit *e,int reg,int slot) {
 }
 static void rv_ld(RvEmit *e,int reg,int slot) { rv_i(e,3,reg,3,SP,slot*8); }
 static void rv_stop(RvEmit *e,int reason) { rv_addi(e,A1,0,reason); if(e->boot) rv_j(e,VT_LINK,e->boot->fault); else rv_fields(e,FORM_I,115,0,0,0,0,1); }
+#include "target_guards.inc"
 static void rv_guard(RvEmit *e,enum RvTest fn,int a,int b,int reason) {
+    if(target_view.active&&e->code&&!e->omit&&(unsigned)reason<32)
+        target_view.guards|=1u<<reason;
     RV_OVER(fn,a,b,rv_stop(e,reason));
 }
 static void rv_goto(RvEmit *e,int target) { rv_j(e,0,e->layout->offset[target]); }
@@ -104,17 +107,22 @@ static int rv_min_pair(CoreFunction *f,int pc) {
     Number n=a->literal->number;
     return n.word&&n.sign>0&&n.n==(UINT64_C(1)<<63);
 }
-/* Combine adjacent budget tests only when a jump cannot bypass the
-   first test and the reported source location stays identical. */
-static void rv_ticks(CoreFunction *f,RvLayout *l) {
-    l->ticks=om_alloc((size_t)f->count*sizeof(int));
+static unsigned char *rv_jump_targets(CoreFunction *f) {
     unsigned char *target=om_alloc((size_t)f->count);
+    if(target_view.active) target_view.jumps[f-core_functions]=target;
     for(int j=0;j<f->count;++j) {
         CoreInst *i=f->code+j;
         if(i->op==IR_JUMP||i->op==IR_BRANCH||i->op==IR_TAG_BRANCH) target[i->a]=1;
         if(i->op==IR_BRANCH||i->op==IR_TAG_BRANCH||i->op==IR_SHORT) target[i->b]=1;
         if(i->op==IR_BRANCH||i->op==IR_ITER_NEXT) target[i->c]=1;
     }
+    return target;
+}
+/* Combine adjacent budget tests only when a jump cannot bypass the
+   first test and the reported source location stays identical. */
+static void rv_ticks(CoreFunction *f,RvLayout *l) {
+    l->ticks=om_alloc((size_t)f->count*sizeof(int));
+    unsigned char *target=rv_jump_targets(f);
     for(int j=0;j<f->count;++j) {
         CoreInst *i=f->code+j;
         if(i->op!=IR_TICK||l->depth[j]<0) continue;
@@ -279,6 +287,19 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     }
     if(vc_active(e)) vc_range(e,i,h); else state_range(e,i,h);
 }
+/* A type refusal belongs to its declaration, including in linked packages. */
+static Node *rv_output_node(CoreFunction *f) {
+    for(Node *n=f->source->child;n;n=n->next) if(n->kind==K_OUTPUT) return n;
+    return f->source;
+}
+static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
+    location(declaration);
+    if(target_view.active) target_view.subject=type;
+    if(e->rx) (void)rx_type(type);
+    else if(vc_active(e)) vc_type(e->boot->tasks->io,type);
+    else (void)rv_type(type);
+    target_view.subject=0;
+}
 #include "targets/virt/boot.inc"
 static void rv_board_start(RvEmit *e,int entry) {
     e->pc=0;
@@ -305,7 +326,17 @@ static void rv_pass(RvEmit *e,int entry) {
         rv_frame_inputs(e,f->params);
         if(vc_active(e)) vr_inputs(e,f);
         for(int pc=0;pc<f->count;++pc) {
-            rv_boundary(e,l->offset+pc); rv_inst(e,f,pc);
+            rv_boundary(e,l->offset+pc);
+            int observe=target_view.active&&e->code&&l->depth[pc]>=0;
+            if(target_view.active) {
+                CoreInst *i=f->code+pc;
+                target_view.guards=0;
+                target_view.operation=(i->op==IR_UNARY||i->op==IR_BINARY)&&i->primitive?
+                                      i->primitive:core_names[i->op];
+            }
+            rv_inst(e,f,pc);
+            if(target_view.active) target_view.operation=NULL;
+            if(observe) target_observe(e,f,pc);
         }
         rv_boundary(e,l->offset+f->count);
     }
@@ -359,10 +390,14 @@ static void rv_map(RvEmit *e) {
 static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot) {
     if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count);
     else compile_core(entry);
-    if(types[core_functions[entry].result].family==F_ARRAY)
+    if(types[core_functions[entry].result].family==F_ARRAY) {
+        location(rv_output_node(core_functions+entry));
+        if(target_view.active) target_view.subject=core_functions[entry].result;
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
+    }
     RvEmit e={.functions=om_alloc((size_t)function_count*sizeof(RvLayout))};
     e.boot=boot;
+    if(target_view.active) target_view.jumps=om_alloc((size_t)function_count*sizeof(*target_view.jumps));
     if(boot && boot->tasks) vc_prepare(boot->tasks);
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
@@ -370,17 +405,9 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
         RvLayout *l=e.functions+k;
+        rv_signature_type(&e,rv_output_node(f),f->result);
+        for(int j=0;j<f->params;++j) rv_signature_type(&e,functions[k].inputs[j],f->locals[j]);
         location(f->source);
-        if(exact) {
-            (void)rx_type(f->result);
-            for(int j=0;j<f->params;++j) (void)rx_type(f->locals[j]);
-        } else {
-            if(vc_active(&e)) vc_contract(boot->tasks->io,f);
-            else {
-                (void)rv_type(f->result);
-                for(int j=0;j<f->params;++j) (void)rv_type(f->locals[j]);
-            }
-        }
         rv_frame_rule(f,l);
         l->depth=om_alloc((size_t)f->count*sizeof(int));
         l->offset=om_alloc(((size_t)f->count+1)*sizeof(int));

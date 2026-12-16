@@ -235,6 +235,7 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
     return source;
 }
 #include "region.inc"
+#include "target_report.inc"
 #include "targets/virt/build.inc"
 static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
@@ -246,17 +247,20 @@ static int standalone_build(int argc,wchar_t **argv) {
     const char *why=NULL;int summary=0,callers=0,operands=0;
     FindView selection={0},*find=NULL;
 #endif
-    int first=(map||preview)?3:4;
+    int inspect=target_view.active;
+    int first=(map||preview||inspect)?3:4;
     if(argc<first) om_fail("E_ARGUMENT","빌드 또는 기계어 검증에 필요한 파일을 지정하세요.");
     atexit(cleanup);
-    const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview)?NULL:utf8(argv[verify?2:3]);
+    const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview||inspect)?NULL:utf8(argv[verify?2:3]);
     const char *entry="",*lock_path=NULL,*generator=NULL,*checker=NULL;
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
     const char *task_entry=NULL;
+    int json_seen=0;
     if(rv64&&first<argc&&wcsncmp(argv[first],L"--",2)) entry=utf8(argv[first++]);
     for(int i=first;i<argc;++i) {
         const wchar_t *arg=argv[i];
+        if(inspect&&!wcscmp(arg,L"--json")&&!json_seen) { json_seen=1; continue; }
 #ifdef OMNIS_PORTABLE
         if(preview) {
             int many=!wcscmp(arg,L"--find-many"),search=many||!wcscmp(arg,L"--find");
@@ -289,7 +293,7 @@ static int standalone_build(int argc,wchar_t **argv) {
         if(rv64==1&&!wcscmp(arg,L"--exact-small")) { rv64=3; continue; }
         if(rv64==1&&!wcscmp(arg,L"--exact-opt")) { rv64=4; continue; }
         if(rv64==5 && !wcscmp(arg,L"--trace-switches") && !virt_tasks.trace) { virt_tasks.trace=1; continue; }
-        if(!wcscmp(arg,L"--rv64-virt") && !wcscmp(argv[1],L"build") && !circuit && !rv64) {
+        if(!wcscmp(arg,L"--rv64-virt") && (inspect||!wcscmp(argv[1],L"build")) && !circuit && !rv64) {
             rv64=5;
             if(i+1<argc && wcsncmp(argv[i+1],L"--",2)) entry=utf8(argv[++i]);
             continue;
@@ -315,7 +319,7 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(rv64==5 && !wcscmp(arg,L"--list-reserve") && !virt_tasks.list_reserve) virt_tasks.list_reserve=vt_list_reserve(v);
         else if(rv64==5 && !wcscmp(arg,L"--slice-us") && !virt_tasks.slice_us) virt_tasks.slice_us=vt_slice(v);
         else if(!wcscmp(arg,L"--task-entry") && !task_entry) task_entry=v;
-        else if(!wcscmp(arg,L"--require-region") && *v && !wcscmp(argv[1],L"build")) {
+        else if(!wcscmp(arg,L"--require-region") && *v && (inspect||!wcscmp(argv[1],L"build"))) {
             if(!regions) regions=om_alloc((size_t)argc*sizeof(*regions));
             regions[region_count++]=v;
         }
@@ -329,10 +333,15 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
         else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
     }
+    if(inspect) {
+        target_view.rv64=rv64; target_view.circuit=circuit;
+        target_view.target=build_target_name(circuit,rv64);
+    }
     if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
     if((flow&&(circuit||rv64))||(task_entry&&!flow))
         om_fail("E_ARGUMENT","작업표 경로 검사는 .obc 빌드에서 --review-tasks 또는 --reject-dropped와 함께 사용하세요.");
     if(lib_count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
+    if(inspect) target_view.phase="source";
     open_standalone_checker(checker,generator);
     /* A user-supplied generator may impose extra checks in its statement
        entry. Always invoke that entry for every expression in that mode. */
@@ -355,17 +364,20 @@ static int standalone_build(int argc,wchar_t **argv) {
         }
         return rv_run_checked(output,stats,source_path,NULL,&machine,rv64-1);
     }
+    if(inspect) target_view.phase="target";
     if(rv64==5) return virt_build(output,*entry?entry:NULL,uart_block,stats,sites,generated,&virt_tasks);
     Net *net=NULL;
     Buffer image=build_output(source_path,output,circuit,rv64,entry,&net);
+    if(inspect&&!rv64&&!circuit) target_bytecode();
     Buffer review={0};
     if(flow) review=ticket_review(task_entry,revision_hash(image.data,image.length),flow==2);
     Buffer region_report={0};
     if(region_count) region_report=om_region_build(image,source_path,region_count,regions);
+    if(inspect) return target_ready(image.length,revision_hash(image.data,image.length));
     publish_bytes(output,image.data,(DWORD)image.length,0,0);
 
     printf("{\"sites\":%d,\"generated\":%d,\"reused\":%d,\"target\":\"%s\",\"bytes\":%zu",
-           sites,generated,sites-generated,circuit?"verilog":rv64==4?"rv64-exact-opt":rv64==3?"rv64-exact-small":rv64==2?"rv64-exact":rv64?"rv64":"obc",image.length);
+           sites,generated,sites-generated,build_target_name(circuit,rv64),image.length);
     if(flow) printf(",\"taskFlow\":%s",review.data);
     if(region_count) printf(",\"region\":%s",region_report.data);
 #ifdef OMNIS_PORTABLE
@@ -429,6 +441,21 @@ static int standalone_build(int argc,wchar_t **argv) {
                      stage_steps,stage_calls,stage_reuses);
     puts("}");
     return 0;
+}
+
+/* The CLI runs exactly one review per process. Preserve the same diagnostic,
+   source location, and status as the build. Never invent an output pathname. */
+static int target_check_command(int argc,wchar_t **argv) {
+    static ReviewFailure failure;
+    target_view.active=1;
+    target_view.phase="arguments";
+    for(int j=3;j<argc;j++) if(!wcscmp(argv[j],L"--json")) target_view.json=1;
+    if(setjmp(failure.jump)) {
+        review_failure=NULL;
+        return target_refusal(&failure);
+    }
+    review_failure=&failure;
+    return standalone_build(argc,argv);
 }
 
 #ifdef OMNIS_PORTABLE

@@ -2,7 +2,7 @@
 
 한글과 영어를 섞어 쓰고, 분수와 큰 정수를 정확히 계산하며, 같은 프로그램을 여러 표기로 읽을 수 있는 개발 중인 언어입니다. 현재 소스에서 빌드하는 실행기는 Windows x64용입니다.
 
-**[언어의 현재 수준과 우선순위](docs/implementation/LANGUAGE-FOUNDATION.md) · [빌드 안내](BUILD.md) · [운영체제와 실시간 처리 목표](docs/implementation/SYSTEMS.md) · [주문 정산](src/tools/정산.ps1) · [AI 편집 검토와 실험](docs/implementation/REVIEW-150.md) · [누적 개발 기록](HISTORY.md)**
+**[언어의 현재 수준과 우선순위](docs/implementation/LANGUAGE-FOUNDATION.md) · [빌드 안내](BUILD.md) · [내 코드의 실행 대상 검사](docs/implementation/CHECK-TARGET.md) · [운영체제와 실시간 처리 목표](docs/implementation/SYSTEMS.md) · [주문 정산](src/tools/정산.ps1) · [AI 편집 검토와 실험](docs/implementation/REVIEW-150.md) · [누적 개발 기록](HISTORY.md)**
 
 ## 처음 실행하기
 

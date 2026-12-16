@@ -15,8 +15,16 @@ int wmain(int argc,wchar_t **wargv) {
         for(int k=8;k<argc;++k) {
             if(!require_ok&&equal(argv[k],"--require-ok")) require_ok=1;
             else if(!measure&&equal(argv[k],"--usage")) measure=1;
-            else om_fail("E_ARGUMENT","fold-file 뒤에는 --require-ok와 --usage를 한 번씩만 쓸 수 있습니다.");
+#ifdef OMNIS_FOLD_PACE
+            else if(!pace_rate&&equal(argv[k],"--pace-bytes")&&k+1<argc) pace_rate=fold_byte_count(argv[++k]);
+            else if(!fold_usage.growth_limit&&equal(argv[k],"--gc-growth-bytes")&&k+1<argc)
+                fold_usage.growth_limit=(size_t)fold_byte_count(argv[++k]);
+#endif
+            else om_fail("E_ARGUMENT","fold-file의 옵션과 값을 확인하세요. 같은 옵션을 두 번 지정할 수 없습니다.");
         }
+#ifdef OMNIS_FOLD_PACE
+        if(pace_rate) measure=1;
+#endif
         if(measure) fold_measure();
         return fold_file(argv,wargv[7],require_ok);
     }

@@ -51,6 +51,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [작업이 끝난 뒤 쓴 읽기표 찾기](docs/implementation/READER-SCOPES.md) | [작업 구역에서 돌려받은 표](examples/files/구역만료.omni)가 언제 만료되는지 확인합니다. 빌려온 표와 정상 인계한 표를 구별합니다. |
 | [중단 뒤 옛 표를 써도 될까](docs/implementation/READER-STOPS.md) | [한글 예제](examples/files/인계중단.omni)로 인계 전 중단, 인계 직후 중단, 정상 반환을 비교합니다. |
 | [이미 넘긴 읽기표 찾기](docs/implementation/READER-LIFETIME.md) | [목록에 넣었던 표](examples/files/목록인계.omni)를 꺼내 읽으면 어떤 일이 생기는지 실행 전 진단과 실제 인계·닫기 기록으로 비교합니다. |
+| [제때 처리하지 못한 소리 조각 찾기](docs/implementation/PACED-INPUT.md) | [스테레오](examples/media/스테레오.omni)의 왼쪽과 오른쪽 신호를 계산합니다. 파일을 일정한 속도로 공급해 어느 조각이 늦었는지, 메모리 회수가 언제 겹쳤는지 확인합니다. |
 | [녹음과 지형 파일 분석](docs/implementation/BINARY-STREAM.md) | [녹음](examples/media/녹음.omni)의 최대 진폭과 [지형](examples/media/지형.omni)의 평균 높이를 같은 패키지로 구합니다. 잘린 자료와 0을 구별합니다. [가장 오래 걸린 조각과 메모리 회수 시간](docs/implementation/EXECUTION-COST.md)도 확인할 수 있습니다. |
 | [같은 파일을 두 환경에서 읽기](docs/implementation/VIRT-FILE.md) | [조각 전달](examples/files/조각전달.omni)을 그대로 실행합니다. 입력을 바꿔도 가상 기기용 프로그램을 다시 만들 필요가 없습니다. |
 | [메모리보다 큰 파일 읽기](docs/implementation/VIRT-DISK.md) | 64 MiB 가상 기기에서 [파일 길이](examples/files/파일길이.omni)를 실행해 256 MiB와 마지막 1바이트를 읽었습니다. |

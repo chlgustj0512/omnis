@@ -1,6 +1,10 @@
 /* Each synchronous callback is an ordinary bounded computation. Only progress
    through one open, write-excluded disk file can trigger another update. */
 enum { FOLD_CHUNK_BYTES=512 };
+#if defined(OMNIS_FOLD_BUDGET) && defined(OMNIS_GENERATOR_EXPORT)
+#define OMNIS_FOLD_PACE
+#include "front/fold_pace.inc"
+#endif
 
 static void fold_require_pure(const int *entries,int entry_count) {
     unsigned char *seen=om_alloc((size_t)function_count);
@@ -66,6 +70,7 @@ static void fold_usage_emit(int completed) {
            gc_stats.cycles,fold_usage.collection,fold_usage.longest_collection,
            gc_stats.peak,gc_stats.reclaimed);
     if(loaded_obc) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
+    if(fold_usage.growth_limit) printf(",\"gcGrowthBytes\":%zu",fold_usage.growth_limit);
     putchar('}');
 }
 #else
@@ -95,6 +100,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         om_fail("E_FILE_GRANT","누적 입력에는 크기가 있는 일반 파일을 지정하세요.");
     uint64_t total=(uint64_t)length.QuadPart,offset=0,chunks=0;
 #ifdef OMNIS_FOLD_BUDGET
+#ifdef OMNIS_FOLD_PACE
+    pace_prepare(file,total);
+#endif
     om_memory_begin(); /* One execution budget for start, all chunks and finish. */
 #endif
     gc_begin();
@@ -104,11 +112,23 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     fold_observe(FOLD_BEGIN,0);
     args[0]=fold_call(entries[0],NULL);
     fold_observe(FOLD_START,0);
+#ifdef OMNIS_FOLD_PACE
+    pace_start();
+#endif
     while(offset<total) {
+#ifdef OMNIS_FOLD_PACE
+        if(pace) pace_take(chunks);
+#endif
         fold_observe(FOLD_BEGIN,chunks);
         DWORD wanted=(DWORD)(total-offset<FOLD_CHUNK_BYTES?total-offset:FOLD_CHUNK_BYTES);
         char *data=om_alloc(wanted);
         DWORD used=0;
+#ifdef OMNIS_FOLD_PACE
+        if(pace) {
+            pace_copy(chunks,data,wanted);
+            used=wanted;
+        }
+#endif
         while(used<wanted) {
             DWORD got=0;
             if(!ReadFile(file,data+used,wanted-used,&got,NULL))
@@ -121,6 +141,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         answer=fold_call(entries[1],args);
         offset+=wanted; ++chunks;
         fold_observe(FOLD_STEP,chunks);
+#ifdef OMNIS_FOLD_PACE
+        if(pace) pace_done(chunks-1);
+#endif
         if(answer.tag==V_ERR) {
             answer.type=end->result; /* The error payload has the identical type. */
             break;
@@ -129,6 +152,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         args[0]=unwrap(answer);
         args[1]=(Value){0};
     }
+#ifdef OMNIS_FOLD_PACE
+    if(!pace_release()) om_fail("E_PACE_CLOSE","주기 입력 작업을 정리하지 못했습니다.");
+#endif
     int completed=answer.tag!=V_ERR;
     if(completed) {
         fold_observe(FOLD_BEGIN,chunks);
@@ -146,6 +172,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     if(fold_usage.enabled) {
         printf(FOLD_REPORT,completed?"finish":"step",(unsigned long long)offset,(unsigned long long)chunks,out.data);
         fold_usage_emit(completed);
+#ifdef OMNIS_FOLD_PACE
+        pace_emit(chunks);
+#endif
         puts("}");
     } else
 #endif

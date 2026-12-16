@@ -120,6 +120,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_CARRY' }
     python -B -X utf8 -u tests/check_binary_stream.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_BINARY_STREAM' }
+    python -B -X utf8 -u tests/check_pacing.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_PACING_TEST' }
     python -B -X utf8 -u tests/check_execution_cost.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_EXECUTION_COST' }
     python -B -X utf8 -u tests/check_linked_units.py --exe $runner

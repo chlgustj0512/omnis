@@ -71,6 +71,9 @@ static void gc_threshold(void) {
     size_t growth=allocated-gc_base_bytes;
     if(growth<4u*1024u*1024u) growth=4u*1024u*1024u;
     if(growth>available_bytes()/2) growth=available_bytes()/2;
+#ifdef OMNIS_FOLD_BUDGET
+    if(fold_usage.growth_limit&&growth>fold_usage.growth_limit) growth=fold_usage.growth_limit;
+#endif
     gc_next=allocated+(growth?growth:1);
 }
 static void gc_begin(void) {

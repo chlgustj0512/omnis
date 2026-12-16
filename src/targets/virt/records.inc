@@ -115,7 +115,8 @@ static void vr_read(RvEmit *e,VrWord *w,int slot,int reg,int offset) {
        the left shift: it already discards every out-of-field sign bit. */
     int left=64-w->bits;
     core_require(offset>=0 && offset<=left);
-    if(!offset && w->bits<=11) rv_i(e,19,reg,7,reg,(int)vr_low(w->bits));
+    /* The test board accepts the two shifts but has no ANDI decoder. */
+    if(e->boot && !offset && w->bits<=11) rv_i(e,19,reg,7,reg,(int)vr_low(w->bits));
     else {
         if(left) rv_i(e,19,reg,1,reg,left);
         if(left>offset) rv_i(e,19,reg,5,reg,left-offset);

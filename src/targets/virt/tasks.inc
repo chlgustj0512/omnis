@@ -377,7 +377,10 @@ static void vt_kernel(RvEmit *e) {
             if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE))
                 om_fail("E_VIRT_FILE","%s 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.",v->disk?"--disk-in":"--file-in");
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
+            location(rv_output_node(f));
+            if(target_view.active) target_view.subject=f->result;
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
+            target_view.subject=0;
             if(vs_leaf(f->result)) v->io->causes=1;
             if(vi_report(f->result)) v->io->reports=1;
         } else virt_contract(e,f);

@@ -143,6 +143,11 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     CoreInst *i=f->code+pc; Type t=i->type;
     location(i->source); current_line=i->line;
     /* Only immutable, interned string constants enter the state extension. */
+    /* Bare virt has no board text storage. Local reasons are interned
+       symbols, valid for equality and matching, never guest addresses. */
+    if(e->boot&&!vc_active(e) && ((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||
+                                 (i->op==IR_BINARY&&i->c==EX_TEXT_AT)))
+        om_fail("E_VIRT_TYPE","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
     if(vc_active(e)) { if(vc_instruction(e,i,h)) return; }
     else if(e->rx&&t) (void)rx_type(t);
     else if(t&&!(t==TY_TEXT&&i->op==IR_STORE)) (void)rv_type(t);
@@ -240,6 +245,21 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 om_fail("E_RV_OP","보드 글자는 같음과 다름만 비교할 수 있습니다.");
             if(e->rx&&numeric(i->a)&&numeric(i->b)) { rx_binary(e,i,top-1); break; }
             if(i->c==EX_FIXED&&bit_arity(i->primitive)) { rv_bitop(e,i,top-1,1); break; }
+            if(!e->rx && types[i->a].family==F_OPTION) {
+                Type leaf=vc_option_leaf(i->a);
+                int levels=types[i->a].depth-types[leaf].depth;
+                if(leaf==TY_INTEGER || channel_scalar(leaf)) {
+                    /* Transient comparison layout only. Presence is distinct
+                       from the entire value word, including the sign bit.
+                       Three-valued logic also needs its unknown-bit mask. */
+                    core_require(levels<=62);
+                    uint64_t mask=UINT64_C(2)<<levels;
+                    VrWord layout={.bits=levels+(leaf==TY_LOGIC?2:64),.options=levels,
+                                   .leaf=leaf,.unknown=leaf==TY_LOGIC?&mask:NULL};
+                    vr_compare(e,&layout,i,top-1);
+                    break;
+                }
+            }
             if(rv_checked(i->a)) om_fail("E_RV_OP","결과를 먼저 대조해 숫자를 꺼내세요.");
             if(i->c==EX_FIXED||(fixed(i->a)&&fixed_math(i->primitive))) {
                 rv_narrow(e,i,top-1,1); break;
@@ -401,12 +421,19 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
     if(boot && boot->tasks) vc_prepare(boot->tasks);
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
+    /* A caller can materialize a parameter or result type before its
+       definition, especially when the callee lives in a linked package.
+       Check all selected declarations before inspecting any caller body. */
+    for(int k=0;k<function_count;++k) {
+        CoreFunction *f=core_functions+k;
+        if(!f->source) continue;
+        rv_signature_type(&e,rv_output_node(f),f->result);
+        for(int j=0;j<f->params;++j) rv_signature_type(&e,functions[k].inputs[j],f->locals[j]);
+    }
     for(int k=0;k<function_count;++k) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
         RvLayout *l=e.functions+k;
-        rv_signature_type(&e,rv_output_node(f),f->result);
-        for(int j=0;j<f->params;++j) rv_signature_type(&e,functions[k].inputs[j],f->locals[j]);
         location(f->source);
         rv_frame_rule(f,l);
         l->depth=om_alloc((size_t)f->count*sizeof(int));
@@ -416,7 +443,16 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
         if(!vc_active(&e)) state_collect(&e,f,l);
     }
     if(exact) rx_pool(&e);
-    else rom_plan(&e);
+    else if(boot) {
+        /* The virt image contains no board ROM segment. For local tag
+           payloads use nonzero, image-local symbol numbers instead. A
+           user-written "E_RANGE" and an arithmetic failure must agree. */
+        if(e.states) {
+            if(e.range_site) state_string(e.states,"E_RANGE",e.range_site);
+            int id=0;
+            for(RomWord *r=e.states->first;r;r=r->next) r->address=++id;
+        }
+    } else rom_plan(&e);
     rv_pass(&e,entry);
     unsigned size=(unsigned)e.pc;
     rom_file(&e,prefix,boot && boot->tasks?vt_end(size):size);

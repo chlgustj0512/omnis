@@ -118,6 +118,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TYPE_CONTEXT' }
+    python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_STATE_IDENTITY' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_TEST' }
     python -B -X utf8 -u tests/check_virt_tasks.py --exe $runner @virtArgs

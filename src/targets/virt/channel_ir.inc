@@ -87,6 +87,12 @@ static void vc_prepare(VirtTasks *v) {
         if(vr_result(f->result)) active=1;
         for(int j=0;j<f->count;j++) {
             CoreInst *i=f->code+j;
+            /* Request the task state machinery from the value itself. A
+               separate list or record must not be needed to carry a tag.
+               Keep the scalar checked-arithmetic path when it suffices. */
+            Family kind=types[i->type].family;
+            if(kind==F_OPTION||kind==F_OBSERVATION||(kind==F_RESULT&&!state_legacy(i->type))||
+               ((i->op==IR_VARIANT||i->op==IR_MAKE_VARIANT)&&i->a==V_ERR)) active=1;
             if(vi_inspect(i)) issues=1;
             Type seq=vl_list(i->type)?i->type:vl_type(i);
             if(seq) {
@@ -136,6 +142,8 @@ static void vc_reject(void) {
 static void vc_reject_type(Type t) {
     if(types[t].family==F_LIST && types[types[t].first].family==F_LIST)
         om_fail("E_VIRT_CHANNEL","이 가상 기기는 %s처럼 목록 안에 목록이 있는 자료형을 지원하지 않습니다. 이 구조를 유지하려면 일반 실행기에서 실행하세요.",type_name(t));
+    if(types[t].family==F_OPTION||types[t].family==F_OBSERVATION||types[t].family==F_RESULT)
+        om_fail("E_VIRT_CHANNEL","이 기기에서는 이 위치에 %s 전체를 쓸 수 없습니다. 상태별로 대조해 처리하세요.",type_name(t));
     vc_reject();
 }
 static int vc_error(Type t) {
@@ -152,11 +160,22 @@ static int vc_wait_result(Type t) {
     return types[t].family==F_RESULT && vc_word(types[t].first) &&
            types[types[t].second].family==F_TASK_REASON && vc_failure_type(types[t].second);
 }
+/* Local choices travel as a payload word and a distinct tag word.
+   The type constructor bounds the nesting depth. These are not record
+   field layouts, channel payloads or task completion formats. */
+static Type vc_option_leaf(Type t) {
+    while(types[t].family==F_OPTION) t=types[t].first;
+    return t;
+}
+static int vc_observed_scalar(Type t) {
+    while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION)
+        t=types[t].first;
+    return t==TY_INTEGER||truth_type(t)||machine_scalar(t);
+}
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
     if(io->files) {
         if(kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK) return;
-        if(kind==F_OPTION && types[t].first==TY_INTEGER) return;
         if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
            types[types[t].first].family==F_OPTION) {
             vc_type(io,types[t].first);
@@ -173,9 +192,10 @@ static void vc_type(VirtIO *io,Type t) {
     }
     if(vc_word(t)||vc_error(t)||kind==F_START_ERROR||kind==F_STOP_REASON) return;
     if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
+    if(kind==F_OBSERVATION && vc_observed_scalar(t)) return;
     if(kind==F_OPTION) {
         Type inner=types[t].first;
-        if(vl_list(inner)||(io->lists && inner==TY_INTEGER)) return;
+        if(vl_list(inner)||vc_option_leaf(t)==TY_INTEGER) return;
         if(vi_list(inner)||types[inner].family==F_ISSUE||
            (types[inner].family==F_TASK_REASON&&vc_failure_type(inner))) return;
         (void)vr_plan(io,t,0);
@@ -186,6 +206,12 @@ static void vc_type(VirtIO *io,Type t) {
     if(kind==F_TASK && vc_word(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
+    if(kind==F_RESULT && types[t].second==TY_TEXT &&
+       (types[types[t].first].family==F_OPTION||types[types[t].first].family==F_OBSERVATION) &&
+       vc_observed_scalar(types[t].first)) {
+        vc_type(io,types[t].first);
+        return;
+    }
     if(kind==F_RESULT && types[types[t].first].family==F_RESULT) {
         for(int n=0;types[types[t].first].family==F_RESULT;n++) {
             if(n>=16) om_fail("E_RV_DEPTH","가상 기기의 겹친 결과가 16단계를 넘었습니다.");

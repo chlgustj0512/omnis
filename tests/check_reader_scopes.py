@@ -249,6 +249,11 @@ def compare(exe, previous, home, name, source, flags):
                     [m["site"]["id"] for m in h["transfers"]])
         assert list(map(facts, report[group])) == list(map(facts, reports[1][group]))
     want = "definite" if set(flags) == {"x"} else "conditional" if "x" in flags else "clear"
+    # This execution reads first, but the program has no ordering edge
+    # from its read to the parallel handoff. Keep the trace assertion above.
+    if name == "shared-early":
+        want = "conditional"
+        assert all(r["conditional"][0]["concurrent"] is True for r in reports)
     assert all(diagnosis(r) == want for r in reports), (name, reports)
     item = dict(name=name, source=first, image=digest(image), diagnosis=want)
     if previous:
@@ -497,7 +502,7 @@ def main():
     totals = {kind: sum(row["diagnosis"] == kind for row in rows)
               for kind in ("definite", "conditional", "clear")}
     observations = [v[1] for row in rows for v in row["observations"]]
-    assert totals == dict(definite=24, conditional=3, clear=14) and len(rows) == 41
+    assert totals == dict(definite=24, conditional=4, clear=13) and len(rows) == 41
     assert observations.count("expired") == 28 and observations.count("read") == 18
     if args.report:
         obj = dict(format="omnis-reader-scopes/1", exe=digest(exe), totals=totals,

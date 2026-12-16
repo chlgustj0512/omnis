@@ -62,7 +62,8 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        assert ("seed/reader_scopes.inc" in names) == (unit == "compiler/compiler.c"), unit
+        for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc"):
+            assert (reader_file in names) == (unit == "compiler/compiler.c"), unit
     reached = set(result) | {key for rows in result.values() for _, key in rows}
     assert "stage:stage/bootstrap/lower/expr_link.c" in reached
     reached.add("compiler/expr_link.c")  # identical copy checked below
@@ -86,7 +87,7 @@ def check(dest, zig=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
     assert set(meta["current"]) == files
     for key in files:

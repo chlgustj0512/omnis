@@ -44,6 +44,7 @@ static int reader_may_move(ReaderReview *r,ReaderFact reader,ReaderZone *destina
     return 0;
 }
 static void reader_exit(ReaderReview *r,ReaderFrame *f,int failed,ReaderState *effects,ReaderFact value) {
+    r->exits=reader_open_union(r->exits,f->open);
     ReaderState *delta=reader_changes(r->entry,reader_apply(f->context.base,effects));
     ReaderState **changes=failed?&r->on_failure:&r->on_success;
     *changes=r->returned[failed].seen?reader_merge_states(*changes,delta):delta;
@@ -145,6 +146,8 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     frame->fuel=task?fuel:f->fuel;
     nested.member=task?(e->kind==EX_START?n:NULL):r->member;
     frame->context=f->context; nested.entry=f->context.base;
+    if(e->kind!=EX_CLEANUP) frame->open=f->open;
+    nested.window=task?om_alloc(sizeof(ReaderWindow)):r->window;
     nested.summaries=r->summaries; nested.remaining=r->remaining;
     nested.serial=r->serial; nested.out=r->out; nested.conditional=r->conditional;
     nested.findings=r->findings; nested.candidates=r->candidates;
@@ -155,6 +158,7 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
 
     ReaderOutput *success=&nested.returned[0],*failure=&nested.returned[1];
     if(e->kind==EX_CLEANUP) return (ReaderFact){0};
+    if(!task&&(success->seen||failure->seen)) f->open=nested.exits;
     if(r->member&&nested.interruptions)
         r->interruptions=reader_apply(r->interruptions,nested.interruptions);
     if(types[fn->result].family!=F_RESULT) {
@@ -196,6 +200,14 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     /* A start, a wait, and a body's result are independent decisions.
        The task retains a wait-shaped payload for every alias of its ticket. */
     ReaderFact started=reader_wrap(r,e->type,V_OK,result);
+    ReaderWindow *window=nested.window;
+    if(e->kind==EX_START) window->moves=nested.interruptions;
+    if(window->moves||window->uses) {
+        window->start=started.record;
+        window->ticket=result.record;
+        window->order=++r->serial;
+        f->open=reader_link(window,f->open,0);
+    }
     started.known=V_INVALID;
     return started;
 }

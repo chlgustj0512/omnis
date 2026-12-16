@@ -1,0 +1,301 @@
+{
+  "format": "omnis-reader-overlap/1",
+  "runner": "978a320c21e39e43145bb9350a25bf7d78a8f175381572f0a2307c7c220dca13",
+  "cases": [
+    {
+      "name": "parent-early",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "ed792a61cc301e9b609e2904bb3b6c4db805859751e2ac7c34840b2607798b10",
+      "previous": "clear"
+    },
+    {
+      "name": "parent-late",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "691c9f6e9aaadd5f036393debce90a63462922e66fa2a847d7b261e4eead02ec",
+      "previous": "clear"
+    },
+    {
+      "name": "copy",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "8d53042185e89e98020d63fb148c6df6406ead1da5f41d1566b3eddc0b3727f7",
+      "previous": "clear"
+    },
+    {
+      "name": "chunk",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "3eab53f9ab3607807d356f7dad453cae4ccdb185abffbcf8ac209fa3f4f04476",
+      "previous": "clear"
+    },
+    {
+      "name": "cancel",
+      "diagnosis": "overlap",
+      "observed": "no-move",
+      "image": "ff75888e1fe1494f8ffb4128bc66f927816e7645451b25ad22fdab0ce8aa1eb7",
+      "previous": "clear"
+    },
+    {
+      "name": "late-cancel",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "1e940ea00ff088d7c6faf09b2781af99384d2a462d15440231f76230095f3012",
+      "previous": "clear"
+    },
+    {
+      "name": "borrow",
+      "diagnosis": "clear",
+      "observed": "denied",
+      "image": "4baf4a1e8c4dff9d1c58cb61feb2979229cf271e01b5886d6ce7c3bb81e7fc84",
+      "previous": "clear"
+    },
+    {
+      "name": "refused",
+      "diagnosis": "clear",
+      "observed": "no-move",
+      "image": "528caedce5727d96c4adfa81c31f57ae784209d674bac2b38331421501b7f4ce",
+      "previous": "clear"
+    },
+    {
+      "name": "budget-before",
+      "diagnosis": "clear",
+      "observed": "no-move",
+      "image": "c1418e67a74566be4cf8a623040cfc268c934c5531361d0c3a7705e91788a114",
+      "previous": "clear"
+    },
+    {
+      "name": "budget-after",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "bf81432c9e6f6a62705f4f2db3d7140cf7acf9fbb40e6c4164a436fcbb544f46",
+      "previous": "clear"
+    },
+    {
+      "name": "unexamined",
+      "diagnosis": "conditional",
+      "observed": "expired",
+      "image": "27bc9568745399199222d84a9eb58c2ad5dac65909acf925b28f8d0478f7a192",
+      "previous": "clear"
+    },
+    {
+      "name": "parent-moves",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "769726209a11b2174efbbe289995a8baeecb4c8935b338cb2ae4f5bd53c33db0",
+      "previous": "clear"
+    },
+    {
+      "name": "borrower-reads",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "5ecaf9652d883c8ec149be77bfde51bf698e9a2458ae7d228048b3fb54ae48c9",
+      "previous": "clear"
+    },
+    {
+      "name": "joined",
+      "diagnosis": "clear",
+      "observed": "first",
+      "image": "179b6eefbe7a70021325640f90423cd0390be5ea24b022c4d48329ba9b2ec23e",
+      "previous": "clear"
+    },
+    {
+      "name": "helper",
+      "diagnosis": "clear",
+      "observed": "first",
+      "image": "1c1b39a0ba37e3230ce066381d6417e4ec221528a6316ce5444e5747efebc34b",
+      "previous": "clear"
+    },
+    {
+      "name": "reader-early",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "29be928f941382ba0117815169c7e08d84471c1cbdfa1bdf9ca0f791a3480cd7",
+      "previous": "clear"
+    },
+    {
+      "name": "reader-late",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "5d57f49d74ff3022311c5dc5e9e0f92093a9ed0127cd09c26e7e32919099bf1b",
+      "previous": "clear"
+    },
+    {
+      "name": "ordered-read",
+      "diagnosis": "clear",
+      "observed": "first",
+      "image": "91b9127d74caac391a6d2f433fed0c577feac1bb0d7d5dced97706ca8dc10941",
+      "previous": "clear"
+    },
+    {
+      "name": "mover-first",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "1554aa12bcff8eab6315a86441ec23d52eb0312b11f1365ae04e7a9aea40ad5f",
+      "previous": "clear"
+    },
+    {
+      "name": "ordered-move",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "bdca338a40058a7af5ac6449d06f0813cbc95a2645085ac076729139e1558387",
+      "previous": "definite"
+    },
+    {
+      "name": "independent",
+      "diagnosis": "clear",
+      "observed": "independent",
+      "image": "9ceefc958b82ab7fce28521eb1277edb16fbd28094f5d2108e73581a916af033",
+      "previous": "clear"
+    },
+    {
+      "name": "alias-wait",
+      "diagnosis": "clear",
+      "observed": "first",
+      "image": "9c2a86f97ad6c8ea9793cea3271e56a382f679cb42b30a5bcec0d2ae5b08929b",
+      "previous": "clear"
+    },
+    {
+      "name": "unrelated-wait",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "440377ed67a61e67d0f00fc0195262eaee64f9f4dc5a1417ce05ee018c7ee825",
+      "previous": "clear"
+    },
+    {
+      "name": "branch-wait",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "6d37238bea1e3394c2fb9e1ebe13ce3726b0e87709c1cdd2951e24c9f5d8c1ef",
+      "previous": "clear"
+    },
+    {
+      "name": "branch-skips",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "bf7c3d2ae124f79048af9566113c7155b8d9035ed65a03cd1a2d623411527eca",
+      "previous": "clear"
+    },
+    {
+      "name": "ko-fast",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "4cbf85d17dbbb60ef9a20135ece666b1f4298581b5d4184ca0596d537214b66d",
+      "previous": "clear"
+    },
+    {
+      "name": "ko-slow",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "83360c9050ed6aa0fec3fbf4ff5833b45a06e3d5b5b0d05b5034b6e2d7b08281",
+      "previous": "clear"
+    },
+    {
+      "name": "ko-fixed",
+      "diagnosis": "clear",
+      "observed": "fresh",
+      "image": "2859ce95dd87217447848ccfb2dc4763935743901885ca7a5c23b411632aa74c",
+      "previous": "clear"
+    },
+    {
+      "name": "times-0",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "b5e3ccb9a5cdc9140f4c624a2ac60346035f28a379e7e0e356d19e5f4b67cbb6",
+      "previous": "clear"
+    },
+    {
+      "name": "times-1",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "2913f00f005e5ed9adab5fdf72f96ccf482b3c364b68f73fa134edb1ec4a0e81",
+      "previous": "clear"
+    },
+    {
+      "name": "times-2",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "f9edbdd0ba1f1bd9fa77b1c62eeb7533d5d3bdb4883e55aa4079ae7da9fbe1f4",
+      "previous": "clear"
+    },
+    {
+      "name": "times-8",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "d0f273447b01876c56be7661b0cbaf4717070e13923a4aada3a15f8a81948827",
+      "previous": "clear"
+    },
+    {
+      "name": "dynamic-0",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "dc21d108e75466af8643f213179899e30463a33abb6032a2a0ada973fe496b9c",
+      "previous": "clear"
+    },
+    {
+      "name": "dynamic-2",
+      "diagnosis": "overlap",
+      "observed": "expired",
+      "image": "6d23f9ee9efdf7e7f037b3b5a276da80ab8179af32d3b6ef3e8717a70a57b629",
+      "previous": "clear"
+    },
+    {
+      "name": "each-1",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "73f4c994d94caa7ec0d709b151680644e3767f541ed27cde859c745990dfda60",
+      "previous": "clear"
+    },
+    {
+      "name": "each-2",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "3d0ff837d237055b2ec004052c28c5cefd03b79feeceb00ef658c4d25bf5361f",
+      "previous": "clear"
+    },
+    {
+      "name": "break",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "352c958672851a53eee5083719a3d2599741a9893bd3bdfe3804b99e609910d3",
+      "previous": "clear"
+    },
+    {
+      "name": "continue",
+      "diagnosis": "overlap",
+      "observed": "first",
+      "image": "96560f3bc5b3b888bf283c3c9461ef71270e201cf219b1dc461f072d9fc8b24e",
+      "previous": "clear"
+    },
+    {
+      "name": "direct-0",
+      "diagnosis": "clear",
+      "observed": "no-move",
+      "image": "3f37e6270378e05c18f1f483b591ee5e86ef3a2d6fe8cbeb5946192dee9de787",
+      "previous": "clear"
+    },
+    {
+      "name": "maybe-0",
+      "diagnosis": "conditional",
+      "observed": "no-move",
+      "image": "609553b2c8966484d816772644ace467881b1da15d0d2cd48ea3a7555a0bb8c9",
+      "previous": "clear"
+    },
+    {
+      "name": "direct-1",
+      "diagnosis": "definite",
+      "observed": "expired",
+      "image": "b30b3d77b3af3797953e930495e0480d9a53f24de8be3d93ca638f607a8ee5bb",
+      "previous": "clear"
+    },
+    {
+      "name": "maybe-1",
+      "diagnosis": "conditional",
+      "observed": "expired",
+      "image": "8c6e1be0f4ef23ba1c8b78b6f025d12bf67d2c09e4d3fa0d68dddef4fd7ec1e3",
+      "previous": "clear"
+    }
+  ],
+  "previous": "4176d1a832cf0d8edc47c0889890fb071af23b7e48ce587f6ad80104ae36c838"
+}

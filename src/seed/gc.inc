@@ -92,6 +92,9 @@ static void gc_collect(void) {
 #ifdef OM_REGION_CELLS
     if(om_region_running) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
 #endif
+#ifdef OMNIS_FOLD_BUDGET
+    uint64_t fold_begin=fold_usage.enabled?fold_clock():0;
+#endif
     gc_peak(); gc_stats.cycles++;
     channel_reserved=0;
     memset(gc_buckets,0,sizeof(gc_buckets));
@@ -163,6 +166,9 @@ static void gc_collect(void) {
         }
     }
     gc_threshold();
+#ifdef OMNIS_FOLD_BUDGET
+    if(fold_usage.enabled) fold_gc_elapsed(fold_begin);
+#endif
 }
 static int gc_due(void) {
 #ifdef OMNIS_GC_STRESS

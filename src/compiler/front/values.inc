@@ -159,8 +159,7 @@ static void list_elements(Parser *p,Expr *e,const char *closing,int depth) {
     } while(take(p,","));
     expect(p,closing);
 }
-static int precedence(const char *op) {
-    op=canonical(op);
+static int operator_precedence(const char *op) {
     if(equal(op,"or")) return 10;
     if(equal(op,"and")) return 20;
     if(equal(op,"=")||equal(op,"!=")||equal(op,"<")||equal(op,">")||equal(op,"<=")||equal(op,">=")) return 30;
@@ -168,4 +167,10 @@ static int precedence(const char *op) {
     if(equal(op,"*")||equal(op,"/")||equal(op,"%")) return 50;
     if(equal(op,"^")) return 70;
     return 0;
+}
+static int precedence(const char *op) {
+    /* Symbols and already normalized operators dominate evaluation. Only
+       unresolved spellings need the multilingual name lookup. */
+    int rank=operator_precedence(op);
+    return rank?rank:operator_precedence(canonical(op));
 }

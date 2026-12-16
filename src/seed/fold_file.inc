@@ -27,6 +27,51 @@ static Value fold_call(int entry,const Value *values) {
     return run_core_args(entry,values,slots);
 }
 
+typedef enum { FOLD_BEGIN, FOLD_START, FOLD_READ, FOLD_STEP, FOLD_FINISH } FoldPhase;
+#ifdef OMNIS_FOLD_BUDGET
+static void fold_observe(FoldPhase phase,uint64_t chunks) {
+    if(!fold_usage.enabled) return;
+    if(phase==FOLD_BEGIN) {
+        fold_usage.begin=fold_clock();
+        return;
+    }
+    uint64_t ticks=fold_elapsed(fold_usage.begin);
+    if(phase==FOLD_READ) {
+        fold_usage.read+=ticks;
+        fold_usage.last_read=ticks;
+        return;
+    }
+    if(phase==FOLD_STEP) {
+        if(ticks<fold_usage.last_read) om_fail("E_CLOCK","조각 실행 시간이 거꾸로 갔습니다.");
+        fold_usage.step+=ticks-fold_usage.last_read;
+        if(chunks==1||ticks>fold_usage.worst) {
+            fold_usage.worst=ticks; fold_usage.worst_chunk=chunks;
+        }
+    } else if(phase==FOLD_START) fold_usage.start=ticks;
+    else fold_usage.finish=ticks;
+    if(UINT64_MAX-fold_usage.instructions<obc_dispatches)
+        om_fail("E_RESOURCE","누적 명령 수가 측정 범위를 넘었습니다.");
+    fold_usage.instructions+=obc_dispatches;
+    gc_peak();
+}
+static void fold_usage_emit(int completed) {
+    printf(",\"usage\":{\"ticksPerSecond\":%llu,\"startTicks\":%llu,\"readTicks\":%llu,"
+           "\"stepTicks\":%llu,\"finishTicks\":",fold_usage.frequency,fold_usage.start,
+           fold_usage.read,fold_usage.step);
+    if(completed) printf("%llu",fold_usage.finish); else fputs("null",stdout);
+    printf(",\"maxChunkTicks\":%llu,\"maxChunk\":",fold_usage.worst);
+    if(fold_usage.worst_chunk) printf("%llu",fold_usage.worst_chunk); else fputs("null",stdout);
+    printf(",\"collections\":%zu,\"collectionTicks\":%llu,\"maxCollectionTicks\":%llu,"
+           "\"gcPeakBytes\":%zu,\"reclaimedBytes\":%zu,\"instructions\":",
+           gc_stats.cycles,fold_usage.collection,fold_usage.longest_collection,
+           gc_stats.peak,gc_stats.reclaimed);
+    if(loaded_obc) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
+    putchar('}');
+}
+#else
+static void fold_observe(FoldPhase phase,uint64_t chunks) { (void)phase; (void)chunks; }
+#endif
+
 static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     int package=0;
     tool_document_location(argv[2]);
@@ -56,8 +101,11 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     Value args[2]={0},answer={0};
     GcRoot keep;
     gc_push(&keep,args,2);
+    fold_observe(FOLD_BEGIN,0);
     args[0]=fold_call(entries[0],NULL);
+    fold_observe(FOLD_START,0);
     while(offset<total) {
+        fold_observe(FOLD_BEGIN,chunks);
         DWORD wanted=(DWORD)(total-offset<FOLD_CHUNK_BYTES?total-offset:FOLD_CHUNK_BYTES);
         char *data=om_alloc(wanted);
         DWORD used=0;
@@ -69,8 +117,10 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
             used+=got;
         }
         args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=wanted};
+        fold_observe(FOLD_READ,chunks);
         answer=fold_call(entries[1],args);
         offset+=wanted; ++chunks;
+        fold_observe(FOLD_STEP,chunks);
         if(answer.tag==V_ERR) {
             answer.type=end->result; /* The error payload has the identical type. */
             break;
@@ -80,13 +130,28 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         args[1]=(Value){0};
     }
     int completed=answer.tag!=V_ERR;
-    if(completed) answer=fold_call(entries[2],args);
+    if(completed) {
+        fold_observe(FOLD_BEGIN,chunks);
+        answer=fold_call(entries[2],args);
+        fold_observe(FOLD_FINISH,chunks);
+    }
     gc_pop(&keep);
     DWORD error=file_release_grants();
     if(error) om_fail("E_FILE_GRANT_CLOSE","누적 입력을 닫지 못했습니다 (Win32 %lu).",error);
     Buffer out={0},scalar={0};
     result_tree_node(&out,&scalar,answer,package,0);
-    printf("{\"format\":\"omnis-fold-file/1\",\"phase\":\"%s\",\"bytesRead\":%llu,\"chunks\":%llu,\"root\":%s}\n",
-           completed?"finish":"step",(unsigned long long)offset,(unsigned long long)chunks,out.data);
+    /* Preserve the original format and single write in the bootstrap. */
+#define FOLD_REPORT "{\"format\":\"omnis-fold-file/1\",\"phase\":\"%s\",\"bytesRead\":%llu,\"chunks\":%llu,\"root\":%s"
+#ifdef OMNIS_FOLD_BUDGET
+    if(fold_usage.enabled) {
+        printf(FOLD_REPORT,completed?"finish":"step",(unsigned long long)offset,(unsigned long long)chunks,out.data);
+        fold_usage_emit(completed);
+        puts("}");
+    } else
+#endif
+    {
+        printf(FOLD_REPORT "}\n",completed?"finish":"step",(unsigned long long)offset,(unsigned long long)chunks,out.data);
+    }
+#undef FOLD_REPORT
     return require_ok&&answer.tag==V_ERR;
 }

@@ -10,8 +10,14 @@ int wmain(int argc,wchar_t **wargv) {
     if(equal(argv[1],"fold-rows")) return fold_rows(argc,argv,wargv);
 #endif
     if(equal(argv[1],"fold-file")) {
-        int require_ok=argc==9&&equal(argv[8],"--require-ok");
-        if((argc!=8&&!require_ok)||!equal(argv[6],"--read-file")) { usage(); return 2; }
+        if(argc<8||!equal(argv[6],"--read-file")) { usage(); return 2; }
+        int require_ok=0,measure=0;
+        for(int k=8;k<argc;++k) {
+            if(!require_ok&&equal(argv[k],"--require-ok")) require_ok=1;
+            else if(!measure&&equal(argv[k],"--usage")) measure=1;
+            else om_fail("E_ARGUMENT","fold-file 뒤에는 --require-ok와 --usage를 한 번씩만 쓸 수 있습니다.");
+        }
+        if(measure) fold_measure();
         return fold_file(argv,wargv[7],require_ok);
     }
     if((argc==4&&equal(argv[1],"map-clock"))||

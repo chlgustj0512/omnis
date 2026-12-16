@@ -1,0 +1,527 @@
+{
+  "format": "omnis-execution-cost/1",
+  "rounds": 6,
+  "previous": "28a89763e3187cf86e9ee7403a5142b9ebc120ac1dd434568f88e7ae8a06887a",
+  "current": "4a1663d4c022e03694c221130a648b7f6dc71859c011ae9008038b0d1a16b051",
+  "previousAudio": "3f7f3bef35f48199409c86a344fa82a8de3d2ff14d550d6099cd88d6cd536e83",
+  "currentAudio": "31a314c7ba55f302afbfb6565c619a27ffed9696915e169e16b4f23054ea6578",
+  "library": "392b993dbdaf07ece94f514a3276874bf256256cd2084058623f2bb7ce16e964",
+  "lock": "51cdb93e91550de3e6f3b6f9c0c3d0ddf2b27cc24ffb42ac3b9adc8472245fb7",
+  "expressionCases": 300,
+  "alignedPcm": {
+    "pairPerChunk": [
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 168,
+        "readTicks": 6876,
+        "stepTicks": 909349,
+        "finishTicks": 8,
+        "maxChunkTicks": 6021,
+        "maxChunk": 242,
+        "collections": 27,
+        "collectionTicks": 21853,
+        "maxCollectionTicks": 1998,
+        "gcPeakBytes": 526032,
+        "reclaimedBytes": 14113696,
+        "instructions": 13726889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 163,
+        "readTicks": 7924,
+        "stepTicks": 929917,
+        "finishTicks": 6,
+        "maxChunkTicks": 13678,
+        "maxChunk": 69,
+        "collections": 27,
+        "collectionTicks": 31100,
+        "maxCollectionTicks": 7256,
+        "gcPeakBytes": 526032,
+        "reclaimedBytes": 14113696,
+        "instructions": 13726889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 170,
+        "readTicks": 6909,
+        "stepTicks": 906909,
+        "finishTicks": 7,
+        "maxChunkTicks": 4087,
+        "maxChunk": 97,
+        "collections": 27,
+        "collectionTicks": 20831,
+        "maxCollectionTicks": 1878,
+        "gcPeakBytes": 526032,
+        "reclaimedBytes": 14113696,
+        "instructions": 13726889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 171,
+        "readTicks": 6482,
+        "stepTicks": 913798,
+        "finishTicks": 8,
+        "maxChunkTicks": 4850,
+        "maxChunk": 253,
+        "collections": 27,
+        "collectionTicks": 18041,
+        "maxCollectionTicks": 1062,
+        "gcPeakBytes": 526032,
+        "reclaimedBytes": 14113696,
+        "instructions": 13726889
+      }
+    ],
+    "pairPerSample": [
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 183,
+        "readTicks": 9304,
+        "stepTicks": 1107895,
+        "finishTicks": 43,
+        "maxChunkTicks": 5003,
+        "maxChunk": 215,
+        "collections": 69,
+        "collectionTicks": 63806,
+        "maxCollectionTicks": 2162,
+        "gcPeakBytes": 527224,
+        "reclaimedBytes": 36101368,
+        "instructions": 14683139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 164,
+        "readTicks": 8262,
+        "stepTicks": 1114155,
+        "finishTicks": 5,
+        "maxChunkTicks": 5202,
+        "maxChunk": 103,
+        "collections": 69,
+        "collectionTicks": 54925,
+        "maxCollectionTicks": 2321,
+        "gcPeakBytes": 527224,
+        "reclaimedBytes": 36101368,
+        "instructions": 14683139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 167,
+        "readTicks": 9121,
+        "stepTicks": 1116537,
+        "finishTicks": 7,
+        "maxChunkTicks": 5239,
+        "maxChunk": 129,
+        "collections": 69,
+        "collectionTicks": 63485,
+        "maxCollectionTicks": 2284,
+        "gcPeakBytes": 527224,
+        "reclaimedBytes": 36101368,
+        "instructions": 14683139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 171,
+        "readTicks": 9962,
+        "stepTicks": 1102958,
+        "finishTicks": 6,
+        "maxChunkTicks": 8666,
+        "maxChunk": 340,
+        "collections": 69,
+        "collectionTicks": 52547,
+        "maxCollectionTicks": 2219,
+        "gcPeakBytes": 527224,
+        "reclaimedBytes": 36101368,
+        "instructions": 14683139
+      }
+    ],
+    "generalPerChunk": [
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 155,
+        "readTicks": 11127,
+        "stepTicks": 2307734,
+        "finishTicks": 4,
+        "maxChunkTicks": 10901,
+        "maxChunk": 6,
+        "collections": 138,
+        "collectionTicks": 117958,
+        "maxCollectionTicks": 4135,
+        "gcPeakBytes": 528624,
+        "reclaimedBytes": 71973048,
+        "instructions": 29950889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 161,
+        "readTicks": 9930,
+        "stepTicks": 2319505,
+        "finishTicks": 6,
+        "maxChunkTicks": 13919,
+        "maxChunk": 228,
+        "collections": 138,
+        "collectionTicks": 106588,
+        "maxCollectionTicks": 3919,
+        "gcPeakBytes": 528624,
+        "reclaimedBytes": 71973048,
+        "instructions": 29950889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 174,
+        "readTicks": 9548,
+        "stepTicks": 2311560,
+        "finishTicks": 5,
+        "maxChunkTicks": 8676,
+        "maxChunk": 304,
+        "collections": 138,
+        "collectionTicks": 97604,
+        "maxCollectionTicks": 2113,
+        "gcPeakBytes": 528624,
+        "reclaimedBytes": 71973048,
+        "instructions": 29950889
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 164,
+        "readTicks": 9872,
+        "stepTicks": 2356592,
+        "finishTicks": 5,
+        "maxChunkTicks": 17277,
+        "maxChunk": 90,
+        "collections": 138,
+        "collectionTicks": 105925,
+        "maxCollectionTicks": 2464,
+        "gcPeakBytes": 528624,
+        "reclaimedBytes": 71973048,
+        "instructions": 29950889
+      }
+    ],
+    "generalPerSample": [
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 163,
+        "readTicks": 9259,
+        "stepTicks": 2402383,
+        "finishTicks": 5,
+        "maxChunkTicks": 10044,
+        "maxChunk": 27,
+        "collections": 181,
+        "collectionTicks": 122052,
+        "maxCollectionTicks": 2523,
+        "gcPeakBytes": 528848,
+        "reclaimedBytes": 94390936,
+        "instructions": 30907139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 165,
+        "readTicks": 10238,
+        "stepTicks": 2404410,
+        "finishTicks": 7,
+        "maxChunkTicks": 10890,
+        "maxChunk": 282,
+        "collections": 181,
+        "collectionTicks": 137347,
+        "maxCollectionTicks": 1889,
+        "gcPeakBytes": 528848,
+        "reclaimedBytes": 94390936,
+        "instructions": 30907139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 156,
+        "readTicks": 10487,
+        "stepTicks": 2410610,
+        "finishTicks": 9,
+        "maxChunkTicks": 11554,
+        "maxChunk": 204,
+        "collections": 181,
+        "collectionTicks": 122827,
+        "maxCollectionTicks": 1780,
+        "gcPeakBytes": 528848,
+        "reclaimedBytes": 94390936,
+        "instructions": 30907139
+      },
+      {
+        "ticksPerSecond": 10000000,
+        "startTicks": 159,
+        "readTicks": 9509,
+        "stepTicks": 2406706,
+        "finishTicks": 3,
+        "maxChunkTicks": 9829,
+        "maxChunk": 270,
+        "collections": 181,
+        "collectionTicks": 131670,
+        "maxCollectionTicks": 2012,
+        "gcPeakBytes": 528848,
+        "reclaimedBytes": 94390936,
+        "instructions": 30907139
+      }
+    ]
+  },
+  "integer": {
+    "image": "ae9ac9411431a39c2d4a960f5f10d5147bbe581ce2686760e6b250a0d7fa66d4",
+    "answer": 21092,
+    "before": {
+      "callbackNs": [
+        23323400,
+        23746700,
+        22829200,
+        23814100,
+        23008800,
+        23357500
+      ],
+      "processNs": [
+        44739800,
+        44579500,
+        43641000,
+        45346300,
+        45570200,
+        46193700
+      ]
+    },
+    "current": {
+      "callbackNs": [
+        6546100,
+        7202600,
+        6678100,
+        6759600,
+        6670200,
+        6832400
+      ],
+      "processNs": [
+        27469700,
+        30319100,
+        27262200,
+        28401900,
+        27998600,
+        27910400
+      ]
+    },
+    "shared": {
+      "instructions": 950014,
+      "gcPeakBytes": 544,
+      "collections": 0
+    }
+  },
+  "height": {
+    "bytes": 65551,
+    "input": "d6c8e997031e89083bd5070cd1540d06975f816d419ef6baf33f01437009b00c",
+    "chunks": 129,
+    "before": {
+      "image": "845699b60979430992e8b8ed2435422426a66ce2cfd61c80c285030e80aa97e4",
+      "imageBytes": 12847,
+      "processNs": [
+        562143200,
+        550511500,
+        554725000,
+        556538100,
+        554484500,
+        553485200
+      ],
+      "buildPeakBytes": 340819,
+      "runPeakBytes": 528528
+    },
+    "current": {
+      "image": "845699b60979430992e8b8ed2435422426a66ce2cfd61c80c285030e80aa97e4",
+      "imageBytes": 12847,
+      "processNs": [
+        184077700,
+        184068300,
+        182831400,
+        182425800,
+        180842500,
+        180371400
+      ],
+      "buildPeakBytes": 340819,
+      "runPeakBytes": 528528,
+      "usage": [
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 237,
+          "readTicks": 4903,
+          "stepTicks": 1688443,
+          "finishTicks": 28,
+          "maxChunkTicks": 16692,
+          "maxChunk": 37,
+          "collections": 75,
+          "collectionTicks": 58870,
+          "maxCollectionTicks": 1852,
+          "gcPeakBytes": 528528,
+          "reclaimedBytes": 39061648,
+          "instructions": 24987447
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 233,
+          "readTicks": 5915,
+          "stepTicks": 1751755,
+          "finishTicks": 33,
+          "maxChunkTicks": 26300,
+          "maxChunk": 33,
+          "collections": 75,
+          "collectionTicks": 70331,
+          "maxCollectionTicks": 7699,
+          "gcPeakBytes": 528528,
+          "reclaimedBytes": 39061648,
+          "instructions": 24987447
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 180,
+          "readTicks": 4755,
+          "stepTicks": 1670661,
+          "finishTicks": 28,
+          "maxChunkTicks": 16484,
+          "maxChunk": 83,
+          "collections": 75,
+          "collectionTicks": 56105,
+          "maxCollectionTicks": 2298,
+          "gcPeakBytes": 528528,
+          "reclaimedBytes": 39061648,
+          "instructions": 24987447
+        }
+      ]
+    }
+  },
+  "audio": {
+    "bytes": 192044,
+    "input": "44fb03ae378a11d197ab28829476bc7bb51039e077a926743a180e63c1e4c652",
+    "chunks": 376,
+    "before": {
+      "image": "b7250992627c0ae1c7ee03d082424bc5fa52ab0baf05dc56ed386319d743f21f",
+      "imageBytes": 17125,
+      "processNs": [
+        1154682600,
+        1144925400,
+        1144574900,
+        1136668400,
+        1135000300,
+        1163837300
+      ],
+      "buildPeakBytes": 462066,
+      "runPeakBytes": 529536
+    },
+    "current": {
+      "image": "b7250992627c0ae1c7ee03d082424bc5fa52ab0baf05dc56ed386319d743f21f",
+      "imageBytes": 17125,
+      "processNs": [
+        381839900,
+        373455500,
+        374801200,
+        373208000,
+        374104300,
+        378576800
+      ],
+      "buildPeakBytes": 462066,
+      "runPeakBytes": 529536,
+      "usage": [
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 164,
+          "readTicks": 8916,
+          "stepTicks": 3614109,
+          "finishTicks": 54,
+          "maxChunkTicks": 19179,
+          "maxChunk": 54,
+          "collections": 313,
+          "collectionTicks": 158569,
+          "maxCollectionTicks": 1027,
+          "gcPeakBytes": 529536,
+          "reclaimedBytes": 163093096,
+          "instructions": 47339155
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 206,
+          "readTicks": 10987,
+          "stepTicks": 3602397,
+          "finishTicks": 45,
+          "maxChunkTicks": 17382,
+          "maxChunk": 18,
+          "collections": 313,
+          "collectionTicks": 149128,
+          "maxCollectionTicks": 2233,
+          "gcPeakBytes": 529536,
+          "reclaimedBytes": 163093096,
+          "instructions": 47339155
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 168,
+          "readTicks": 9777,
+          "stepTicks": 3626100,
+          "finishTicks": 52,
+          "maxChunkTicks": 18251,
+          "maxChunk": 309,
+          "collections": 313,
+          "collectionTicks": 144037,
+          "maxCollectionTicks": 1830,
+          "gcPeakBytes": 529536,
+          "reclaimedBytes": 163093096,
+          "instructions": 47339155
+        }
+      ]
+    },
+    "both": {
+      "image": "023944e0394aefa9439a8950d3dd61349b92afc692a1541ac8468a9fb8af6572",
+      "imageBytes": 18301,
+      "processNs": [
+        161125600,
+        158407100,
+        159532100,
+        157832900,
+        160715300,
+        161042400
+      ],
+      "buildPeakBytes": 505981,
+      "runPeakBytes": 529992,
+      "usage": [
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 166,
+          "readTicks": 6845,
+          "stepTicks": 1435705,
+          "finishTicks": 53,
+          "maxChunkTicks": 6607,
+          "maxChunk": 168,
+          "collections": 31,
+          "collectionTicks": 24661,
+          "maxCollectionTicks": 1383,
+          "gcPeakBytes": 529992,
+          "reclaimedBytes": 16193096,
+          "instructions": 21405680
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 169,
+          "readTicks": 7012,
+          "stepTicks": 1442114,
+          "finishTicks": 65,
+          "maxChunkTicks": 5932,
+          "maxChunk": 336,
+          "collections": 31,
+          "collectionTicks": 26248,
+          "maxCollectionTicks": 1481,
+          "gcPeakBytes": 529992,
+          "reclaimedBytes": 16193096,
+          "instructions": 21405680
+        },
+        {
+          "ticksPerSecond": 10000000,
+          "startTicks": 174,
+          "readTicks": 7621,
+          "stepTicks": 1431616,
+          "finishTicks": 49,
+          "maxChunkTicks": 6008,
+          "maxChunk": 216,
+          "collections": 31,
+          "collectionTicks": 25320,
+          "maxCollectionTicks": 1070,
+          "gcPeakBytes": 529992,
+          "reclaimedBytes": 16193096,
+          "instructions": 21405680
+        }
+      ]
+    }
+  }
+}

@@ -379,7 +379,7 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지 [--recheck-libraries]]\n"
              "                  [--generator 생성기.obc] [--checker 검사기.obc] [--stats] [--explain-results] [--review-tasks | --reject-dropped] [--task-entry 함수]\n"
              "omnis-build run 실행파일.obc [함수] [--arg 값 ...]\n"
-             "omnis-build fold-file 프로그램 시작 누적 완료 --read-file 파일 [--require-ok]\n"
+             "omnis-build fold-file 프로그램 시작 누적 완료 --read-file 파일 [--require-ok] [--usage]\n"
              "omnis-build fold-files 실행파일.obc 시작 누적 완료 --read-file 파일 ... --write-text 새파일\n"
              "omnis-build fold-rows 실행파일.obc 시작 누적 완료 --read-file 표 [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok]\n"
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"

@@ -8,6 +8,8 @@
 #include "front/types.inc"
 #include "front/check_expression.inc"
 #include "front/check_body.inc"
+#define OMNIS_FOLD_BUDGET
+#include "front/fold_usage.inc"
 #include "front/evaluate.inc"
 #include "document_edit.inc"
 #include "ons_json.inc"
@@ -27,7 +29,6 @@
 #include "bytecode.inc"
 #include "front/entry.inc"
 #include "ticket_flow.inc"
-#define OMNIS_FOLD_BUDGET
 #include "fold_file.inc"
 #undef OMNIS_FOLD_BUDGET
 /* The standalone shell forwards row jobs to the image runtime. Do not

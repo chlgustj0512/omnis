@@ -104,6 +104,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_LIFETIME' }
     python -B -X utf8 -u tests/check_reader_scopes.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_READER_SCOPES' }
+    python -B -X utf8 -u tests/check_reader_stops.py --exe $runner --base (Join-Path $dest 'base')
+    if ($LASTEXITCODE) { throw 'E_READER_STOPS' }
     python -B -X utf8 -u tests/check_linked_units.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_LINKED_UNIT_REUSE' }
     python -B -X utf8 -u tests/check_document_scale.py --exe $runner @virtArgs

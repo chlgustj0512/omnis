@@ -1,7 +1,6 @@
-/* The public command and the seed own reader diagnostics. The two
-   private images execute verified contracts and generated instructions.
-   Their embedded drivers share the parser but never serve this query. */
-#if defined(OMNIS_LOCAL_VM_EXPORT) || defined(OMNIS_GENERATOR_EXPORT)
+/* The page host and private VMs share the parser but do not route this
+   query. Only the public compiler and standalone seed need the analysis. */
+#if defined(OMNIS_PAGES_HOST) || defined(OMNIS_LOCAL_VM_EXPORT) || defined(OMNIS_GENERATOR_EXPORT)
 static int write_reader_review(Buffer *out,Node *selected) {
     (void)out; (void)selected;
     om_fail("E_ARGUMENT","읽기표 검토는 공개 실행기에서 요청하세요.");
@@ -29,16 +28,21 @@ typedef struct {
     Expr *expression;
     ReaderZone *owner;             /* NULL for an explicit handoff */
     Expr *branch;                  /* first call from the review root */
+    Node *member;                  /* nearest shared task launch */
 } ReaderMove;
 typedef struct { int count; ReaderMove moves[]; } ReaderProof;
 typedef struct ReaderRecord ReaderRecord;
 typedef struct ReaderState ReaderState;
+/* A failed wait covers two distinct exits. Only an explicit execution
+   error proves that the task reached a return, not a stop. */
+typedef struct { ReaderState *any,*failed,*stopped; } ReaderFailure;
 typedef struct {
     unsigned id,consumed;
     ReaderProof *pending,*expired,*possible;
     ReaderProof *owners;           /* creation sites with known lifetime */
     ReaderZone *receiver;
     ReaderState *on_success;
+    ReaderFailure *failure,*reason;
     int unknown_owner;
     Variant known;
     ReaderRecord *record;
@@ -53,7 +57,9 @@ struct ReaderField { Node *field; unsigned key; ReaderFact value; ReaderField *n
 typedef struct ReaderMerge ReaderMerge;
 /* Preserve both arms of the latest join for transfers that take place after
    a record was selected. The base state survives subsequent joins. */
-typedef struct { ReaderState *base,*arms[2]; ReaderMerge *split; } ReaderContext;
+typedef struct ReaderPending ReaderPending;
+typedef struct { ReaderState *base,*arms[2]; ReaderMerge *split; ReaderPending *pending; } ReaderContext;
+struct ReaderPending { ReaderContext before; ReaderFailure *choice; };
 struct ReaderRecord {
     ReaderField *fields;
     unsigned extent; /* sequence length + 1, zero when unknown */
@@ -64,7 +70,7 @@ typedef struct ReaderPair ReaderPair;
 struct ReaderPair { unsigned left,right,id; ReaderPair *next; };
 struct ReaderMerge { ReaderContext left,right; ReaderRecord *pairs; ReaderPair *ids; };
 typedef struct ReaderFrame ReaderFrame;
-struct ReaderFrame { ReaderFrame *next; ReaderContext context; int live; ReaderFact slots[]; };
+struct ReaderFrame { ReaderFrame *next; ReaderContext context; int live; unsigned fuel; ReaderFact slots[]; };
 typedef struct ReaderReview ReaderReview;
 typedef struct { ReaderFact value; int seen; } ReaderOutput;
 struct ReaderReview {
@@ -75,7 +81,8 @@ struct ReaderReview {
     int focused;
     int *cost;
     ReaderOutput returned[2];       /* separate success and execution error */
-    ReaderState *entry,*on_success;
+    ReaderState *entry,*on_success,*on_failure,*interruptions;
+    Node *member;
     int depth,remaining,skipped;
     Function *fn; ReaderSummary *summaries;
     Buffer *out,conditional; int findings,candidates;
@@ -89,7 +96,9 @@ struct ReaderReview {
 static int reader_shape(Type t) {
     TypeInfo v=types[t];
     switch(v.family) {
-        case F_FILE_READER: case F_FILE_RECEIVER: case F_RECORD: return 1;
+        /* A helper with only a file source can open a grant, launch
+           a member and reuse the old grant, all within that helper. */
+        case F_FILE_SOURCE: case F_FILE_READER: case F_FILE_RECEIVER: case F_RECORD: return 1;
         case F_TASK: case F_RESULT: return reader_shape(v.first)||reader_shape(v.second);
         case F_TASK_REASON: case F_OPTION: case F_OBSERVATION: case F_ARRAY: case F_LIST: return reader_shape(v.first);
         default: return 0;
@@ -181,15 +190,16 @@ static ReaderFrame *reader_frame(ReaderReview *r,ReaderFrame *source) {
     ReaderFrame *f=r->spares;
     if(f) r->spares=f->next; else f=om_alloc(sizeof(*f)+bytes);
     f->live=source?source->live:1;
+    f->fuel=source?source->fuel:UINT_MAX;
     f->context=source?source->context:(ReaderContext){0};
     if(source) memcpy(f->slots,source->slots,bytes); else memset(f->slots,0,bytes);
     return f;
 }
 static void reader_recycle(ReaderReview *r,ReaderFrame *f) { f->next=r->spares; r->spares=f; }
-static int same_reader_move(ReaderMove a,ReaderMove b) { return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&a.branch==b.branch; }
+static int same_reader_move(ReaderMove a,ReaderMove b) { return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&a.branch==b.branch&&a.member==b.member; }
 static ReaderProof *reader_proof(ReaderReview *r,Node *n,Expr *e) {
     ReaderProof *p=om_alloc(sizeof(*p)+sizeof(ReaderMove));
-    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch}; return p;
+    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch,r->member}; return p;
 }
 /* Both arguments contain evidence. Preserve distinct transfer locations. */
 static ReaderProof *reader_union(ReaderProof *a,ReaderProof *b) {
@@ -266,6 +276,12 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
     a=reader_current(m->left,a); b=reader_current(m->right,b);
     if(a.receiver!=b.receiver) a.receiver=NULL;
     a.on_success=reader_merge_states(a.on_success,b.on_success);
+    if(a.reason!=b.reason) a.reason=NULL;
+    if(a.failure!=b.failure) {
+        ReaderFailure *effects=om_alloc(sizeof(*effects));
+        effects->any=reader_merge_states(a.failure?a.failure->any:NULL,b.failure?b.failure->any:NULL);
+        a.failure=effects;
+    }
     if(a.owners!=b.owners) {
         if(a.owners&&b.owners) a.owners=reader_union(a.owners,b.owners);
         else { a.unknown_owner=1; if(!a.owners) a.owners=b.owners; }
@@ -304,9 +320,11 @@ static void reader_join(ReaderReview *r,ReaderFrame *into,ReaderFrame *from) {
     if(!from->live) return;
     if(!into->live) {
         memcpy(into->slots,from->slots,(size_t)r->fn->slots*sizeof(ReaderFact));
-        into->live=1; into->context=from->context; return;
+        into->live=1; into->context=from->context; into->fuel=from->fuel; return;
     }
+    if(from->fuel>into->fuel) into->fuel=from->fuel;
     if(into->context.base==from->context.base&&into->context.split==from->context.split&&
+       into->context.pending==from->context.pending&&
        into->context.arms[0]==from->context.arms[0]&&into->context.arms[1]==from->context.arms[1]&&
        !memcmp(into->slots,from->slots,(size_t)r->fn->slots*sizeof(ReaderFact))) return;
     ReaderMerge *m=om_alloc(sizeof(*m)); m->left=into->context; m->right=from->context;
@@ -342,13 +360,16 @@ static ReaderState *reader_apply(ReaderState *current,ReaderState *changes) {
     ReaderState *result=om_alloc(sizeof(*result)); *result=update;
     return result;
 }
+static void reader_publish(ReaderContext *c,ReaderState *changes) {
+    if(!changes) return;
+    c->pending=NULL;
+    c->base=reader_apply(c->base,changes);
+    if(c->split) for(int i=0;i<2;++i) c->arms[i]=reader_apply(c->arms[i],changes);
+}
 static void reader_success(ReaderFrame *f,ReaderFact value) {
-    if(value.on_success) {
-        ReaderContext *c=&f->context;
-        c->base=reader_apply(c->base,value.on_success);
-        if(c->split) for(int i=0;i<2;++i) c->arms[i]=reader_apply(c->arms[i],value.on_success);
-    }
+    reader_publish(&f->context,value.on_success);
     if(value.consumed) {
+        f->context.pending=NULL;
         ReaderContext *c=&f->context;
         if(!c->split) c->base=reader_mark(c->base,value.consumed,value.pending);
         else {
@@ -411,6 +432,23 @@ static ReaderFact reader_wrap(ReaderReview *r,Type type,Variant tag,ReaderFact i
    selecting OK on the actual move result revokes the previous generation. */
 static ReaderFact reader_unwrap(ReaderReview *r,ReaderFrame *f,ReaderFact value,Variant tag,Type payload) {
     if(tag==V_OK) reader_success(f,value);
+    if(tag==V_ERR&&value.failure) {
+        ReaderContext before=f->context;
+        reader_publish(&f->context,value.failure->any);
+        if(value.failure->stopped||value.failure->failed) {
+            ReaderPending *p=om_alloc(sizeof(*p));
+            before.pending=NULL;
+            *p=(ReaderPending){before,value.failure};
+            f->context.pending=p;
+        }
+    }
+    /* A case may bind the reason and match it later. Narrow only the
+       matching wait, and never undo a subsequent handoff or branch join. */
+    if((tag==V_EXEC_FAILED||tag==V_STOPPED)&&f->context.pending&&
+       f->context.pending->choice==value.reason) {
+        f->context=f->context.pending->before;
+        reader_publish(&f->context,tag==V_EXEC_FAILED?value.reason->failed:value.reason->stopped);
+    }
     if(!value.record&&!reader_shape(payload)) return (ReaderFact){0};
     ReaderFact item=reader_lookup(r,value.record,NULL,tag,payload);
     return reader_current(f->context,item);
@@ -549,17 +587,17 @@ static void reader_invocations(Buffer *out,ReaderReview *r) {
     write_location(out,r->via,1);
 }
 static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite) {
-    int exits=0,crosses=0;
+    int exits=0,crosses=0,members=0;
     for(int k=0;k<proof->count;++k) {
         ReaderMove m=proof->moves[k];
         if(m.owner) ++exits;
+        if(m.member) ++members;
         if((m.owner?m.owner->branch:m.branch)!=r->branch) crosses=1;
     }
     /* In a document scan, an incident wholly inside one child is
        reported by that declaration's own pass. Keep cross-call evidence
-       and the scope route when the user selected one review root. A
-       transfer wholly inside another declaration stays local to it. */
-    if(r->parent&&!crosses&&!(exits&&r->focused)) return;
+       and task or scope routes when the user selected one review root. */
+    if(r->parent&&!crosses&&!((exits||members)&&r->focused)) return;
     Buffer *out=definite?r->out:&r->conditional;
     int *count=definite?&r->findings:&r->candidates;
     if((*count)++) append(out,",");
@@ -575,6 +613,9 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
         if(proof->moves[k].owner) continue;
         if(printed++) append(out,",");
         append(out,"{\"site\":"); write_location(out,proof->moves[k].statement,1);
+        if(proof->moves[k].member) {
+            append(out,",\"taskStart\":"); write_location(out,proof->moves[k].member,1);
+        }
         Expr *move=proof->moves[k].expression,*source=move->left;
         if(move->kind==EX_CALL) for(int j=0;j<move->argc;++j)
             if(move->arguments[j].slot+1==r->summaries[move->fn].parameter) source=move->arguments[j].value;
@@ -615,8 +656,9 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
 
 static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
     ReaderFact none={0};
-    if(!e||!f->live) return none;
+    if(!e||!reader_step(f)) return none; /* expression tick */
     if(e->kind==EX_REF) {
+        if(!reader_step(f)) return none; /* load */
         ReaderFact *slot=&f->slots[e->slot];
         *slot=reader_identify(r,e->type,*slot);
         return reader_current(f->context,*slot);
@@ -644,7 +686,8 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         return none;
     }
     if(e->kind==EX_PROPAGATE) {
-        if(f->live) reader_return(r,f,left,1);
+        if(!reader_step(f)) return none;
+        reader_return(r,f,left,1);
         if(left.known==V_ERR) { f->live=0; return none; }
         return reader_unwrap(r,f,left,V_OK,e->type);
     }
@@ -708,8 +751,16 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
                 for(ReaderPath *p=r->summaries[e->fn].destination_path;p;p=p->next)
                     right=reader_lookup(r,right.record,p->field,p->field?0:p->offset,p->type);
             }
+            if(!reader_step(f)) return none;
+            if(!reader_may_move(r,operand,right.receiver)) return (ReaderFact){.known=V_ERR};
             none=reader_grant(r,n,e,right.receiver);
             none.consumed=operand.id; none.pending=reader_proof(r,n,e);
+            /* A machine may stop immediately after the operation, even
+               before the next propagate, match, assignment or return. */
+            if(r->member) {
+                ReaderState *change=reader_mark(NULL,operand.id,none.pending);
+                r->interruptions=reader_apply(r->interruptions,reader_merge_states(NULL,change));
+            }
         }
     }
     return reader_identify(r,e->type,none);
@@ -728,7 +779,7 @@ static int reader_empty_loop(Node *n) {
     return n->mode==LOOP_EACH&&n->expr->kind==EX_LIST&&!n->expr->length;
 }
 static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
-    for(Node *n=list;n&&f->live;n=n->next) {
+    for(Node *n=list;n&&reader_step(f);n=n->next) { /* statement tick */
         if(n->kind==K_LOOP) {
             ReaderFact items={0};
             if(n->mode!=LOOP_WHILE) items=reader_expr(r,f,n,n->expr);
@@ -745,8 +796,12 @@ static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
         ReaderFact value=reader_expr(r,f,n,n->expr);
         if(!f->live) return;
         switch(n->kind) {
-            case K_CONST: case K_VAR: case K_SET: f->slots[n->slot]=value; break;
-            case K_RETURN: reader_return(r,f,value,0); f->live=0; break;
+            case K_CONST: case K_VAR: case K_SET:
+                if(reader_step(f)) f->slots[n->slot]=value;
+                break;
+            case K_RETURN:
+                if(reader_step(f)) reader_return(r,f,value,0);
+                f->live=0; break;
             case K_BREAK: case K_CONTINUE: f->live=0; break;
             case K_MATCH: case K_IF: {
                 ReaderFrame *joined=reader_frame(r,NULL); joined->live=0;
@@ -780,7 +835,8 @@ static int write_reader_review(Buffer *out,Node *selected) {
     append(out,"\"analysis\":\"reader-after-handoff\",\"selected\":");
     if(selected) write_location(out,selected,1); else append(out,"null");
     append(out,",\"findings\":[");
-    ReaderReview r={.summaries=reader_summaries(),.out=out,.remaining=65536,.focused=selected!=NULL,
+    ReaderZone root={0};
+    ReaderReview r={.zone=&root,.summaries=reader_summaries(),.out=out,.remaining=65536,.focused=selected!=NULL,
                     .cost=om_alloc((size_t)function_count*sizeof(int))};
     for(int i=0;i<function_count;++i) if(!selected||functions[i].node==selected) {
         r.fn=&functions[i]; r.spares=NULL;

@@ -37,7 +37,8 @@ $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($byte
 $approvedBases=@(
     '422e17444c6f1f5647f2b04ceae3d5ad14bf9720d7267ab6d8d9cc84317955be',
     'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc',
-    '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07'
+    '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07',
+    '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'

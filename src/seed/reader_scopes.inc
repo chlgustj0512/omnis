@@ -22,22 +22,49 @@ static void reader_collect(ReaderReview *r,ReaderFrame *f,int failure,ReaderFact
     out->value=reader_merge_fact(r,merge,out->value,v);
 }
 
+/* Count only mandatory instructions, never predict a scheduler turn.
+   The remaining value is an upper bound. A join keeps the larger budget.
+   Ticks, loads and the move itself are shared by both expression lowerers. */
+static int reader_step(ReaderFrame *f) {
+    if(!f->live) return 0;
+    if(!f->fuel) { f->live=0; return 0; }
+    if(f->fuel!=UINT_MAX) --f->fuel;
+    return 1;
+}
+static int reader_may_move(ReaderReview *r,ReaderFact reader,ReaderZone *destination) {
+    /* file_move requires both ownership and a strict ancestor receiver. */
+    if(destination) {
+        ReaderZone *outer=r->zone->outer;
+        while(outer&&outer!=destination) outer=outer->outer;
+        if(!outer) return 0;
+    }
+    if(!reader.owners||reader.unknown_owner) return 1;
+    for(int i=0;i<reader.owners->count;++i)
+        if(reader.owners->moves[i].owner==r->zone) return 1;
+    return 0;
+}
+static void reader_exit(ReaderReview *r,ReaderFrame *f,int failed,ReaderState *effects,ReaderFact value) {
+    ReaderState *delta=reader_changes(r->entry,reader_apply(f->context.base,effects));
+    ReaderState **changes=failed?&r->on_failure:&r->on_success;
+    *changes=r->returned[failed].seen?reader_merge_states(*changes,delta):delta;
+    reader_collect(r,f,failed,value);
+}
+
 /* An error can contain a reader too. In particular, a failed task can
    publish that reader through execution_failed, never through stopped. */
 static void reader_return(ReaderReview *r,ReaderFrame *f,ReaderFact result,int propagation) {
     if(!r->parent) return;
     TypeInfo type=types[r->fn->result];
     if(type.family!=F_RESULT) {
-        if(!propagation) reader_collect(r,f,0,result);
+        if(!propagation) reader_exit(r,f,0,NULL,result);
         return;
     }
     if(result.known!=V_OK)
-        reader_collect(r,f,1,reader_lookup(r,result.record,NULL,V_ERR,type.second));
+        reader_exit(r,f,1,result.failure?result.failure->any:NULL,
+                    reader_lookup(r,result.record,NULL,V_ERR,type.second));
     if(!propagation&&result.known!=V_ERR) {
         reader_success(f,result);
-        ReaderState *changes=reader_changes(r->entry,f->context.base);
-        r->on_success=r->returned[0].seen?reader_merge_states(r->on_success,changes):changes;
-        reader_collect(r,f,0,reader_lookup(r,result.record,NULL,V_OK,type.first));
+        reader_exit(r,f,0,NULL,reader_lookup(r,result.record,NULL,V_OK,type.first));
     }
 }
 
@@ -65,8 +92,8 @@ static int reader_expand(ReaderReview *r,Function *fn) {
 
 /* A negative or too-large literal is a start refusal in task_start.
    Even a one-step budget can only execute the first statement tick
-   (lower_body), never publish a return. Other budgets stay unknown. */
-static int reader_task_budget(Expr *e) {
+   (lower_body), never publish a return. Leave dynamic budgets unbounded. */
+static int reader_task_budget(Expr *e,unsigned *fuel) {
     int negative=0;
     while(e) {
         if(e->kind==EX_REF&&e->ref.declaration->kind==K_CONST) e=e->ref.declaration->expr;
@@ -75,17 +102,17 @@ static int reader_task_budget(Expr *e) {
         } else break;
     }
     if(!e||e->kind!=EX_VALUE) return 1;
-    unsigned budget;
     Number value=negative?num_neg(e->value.number):e->value.number;
-    if(!num_bounded_unsigned(value,UINT_MAX,&budget)) return -1;
-    return budget>1;
+    if(!num_bounded_unsigned(value,UINT_MAX,fuel)) return -1;
+    return *fuel>1;
 }
 
 static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
     int task=e->kind!=EX_CALL;
     Expr *call=task?e->left:e;
     Function *fn=&functions[call->fn];
-    int budget=task?reader_task_budget(e->right):1;
+    unsigned fuel=UINT_MAX;
+    int budget=task?reader_task_budget(e->right,&fuel):1;
     int relevant=budget>0&&reader_relevant(fn);
     int expand=relevant&&reader_expand(r,fn);
     if(relevant&&!expand) ++r->skipped;
@@ -99,7 +126,7 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
         if(expand) frame->slots[fn->inputs[arg->slot]->slot]=v;
     }
     if(task) reader_expr(r,f,n,e->right);
-    if(!f->live) return (ReaderFact){0};
+    if(!reader_step(f)) return (ReaderFact){0}; /* call or launch */
     if(budget<0) return (ReaderFact){.known=V_ERR};
     if(!budget&&e->kind!=EX_CLEANUP) {
         ReaderFact stopped={.known=V_ERR,.record=reader_record()};
@@ -113,8 +140,10 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
         nested.zone=om_alloc(sizeof(ReaderZone));
         *nested.zone=(ReaderZone){r->zone,n,e,r->branch};
     }
-    /* Give the child a snapshot. Changes to its frame cannot invalidate
-       a parent's reader on a failed start, cancelled wait or rejected move. */
+    /* A task starts with its own fuel. Ordinary calls run on the same
+       machine. Only members share the caller's ownership across a wait. */
+    frame->fuel=task?fuel:f->fuel;
+    nested.member=task?(e->kind==EX_START?n:NULL):r->member;
     frame->context=f->context; nested.entry=f->context.base;
     nested.summaries=r->summaries; nested.remaining=r->remaining;
     nested.serial=r->serial; nested.out=r->out; nested.conditional=r->conditional;
@@ -126,22 +155,40 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
 
     ReaderOutput *success=&nested.returned[0],*failure=&nested.returned[1];
     if(e->kind==EX_CLEANUP) return (ReaderFact){0};
-    if(types[fn->result].family!=F_RESULT) return success->value;
+    if(r->member&&nested.interruptions)
+        r->interruptions=reader_apply(r->interruptions,nested.interruptions);
+    if(types[fn->result].family!=F_RESULT) {
+        reader_publish(&f->context,nested.on_success);
+        return success->value;
+    }
     ReaderFact result={.record=reader_record()};
     /* A distinct scope cannot move a borrowed grant out of its parent.
        Ordinary members and synchronous calls share the caller's owner. */
-    if(e->kind==EX_START||!task) result.on_success=nested.on_success;
+    if(e->kind==EX_START||!task) {
+        result.on_success=nested.on_success;
+        if(nested.on_failure||nested.interruptions) {
+            ReaderFailure *effects=om_alloc(sizeof(*effects));
+            result.failure=effects;
+            effects->any=nested.on_failure;
+            if(task) {
+                effects->failed=nested.on_failure;
+                effects->stopped=nested.interruptions;
+                effects->any=failure->seen?reader_merge_states(effects->failed,effects->stopped):effects->stopped;
+            }
+        }
+    }
     if(success->seen) reader_store_field(result.record,NULL,V_OK,success->value);
-    if(failure->seen) {
+    if(failure->seen||task) {
         ReaderFact v=failure->value;
         if(task) {
             ReaderRecord *reason=reader_record();
-            reader_store_field(reason,NULL,V_EXEC_FAILED,v);
-            v=(ReaderFact){.record=reason};
+            if(failure->seen) reader_store_field(reason,NULL,V_EXEC_FAILED,v);
+            v=(ReaderFact){.record=reason,.reason=result.failure};
+            if(!failure->seen) v.known=V_STOPPED;
         }
         reader_store_field(result.record,NULL,V_ERR,v);
     }
-    if(!success->seen&&failure->seen) result.known=V_ERR;
+    if(!success->seen&&(failure->seen||task)) result.known=V_ERR;
     if(!task) {
         if(success->seen&&!failure->seen) result.known=V_OK;
         return result;

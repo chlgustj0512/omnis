@@ -425,11 +425,11 @@ def context(exe, work):
     assert report["unexpandedCalls"] == 1 and not report["findings"] and not report["conditional"]
 
 
-def target_check(exe, work):
+def target_check(exe, work, fixtures=(("구역만료", "2-3"), ("읽기인계", "1-2"))):
     # Do not count a target refusal as evidence about guest runtime behavior.
     work.mkdir()
     result = {}
-    for name, path in [("구역만료", "2-3"), ("읽기인계", "1-2")]:
+    for name, path in fixtures:
         sample = DATA.with_name(name + ".omni")
         image = work / (name + ".elf")
         flags = [TARGET, "--file-in", "주함수"]

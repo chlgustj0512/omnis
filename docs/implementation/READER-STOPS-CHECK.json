@@ -1,0 +1,56 @@
+{
+  "format": "omnis-reader-stops/1",
+  "exe": "d3bce7ff4f8ab397d6ca564917adfcd0789ca2154ab8c33495582ffea585b4db",
+  "data": "137524ea13f949143b05b909308e888c8cb4cf21ed128c89f106046470b944ee",
+  "totals": {
+    "definite": 7,
+    "conditional": 10,
+    "clear": 10
+  },
+  "example": {
+    "source": "a9cf0b76f2b40068f51506302b29e7e7e545cc168181e9e67ee3ec6aae5701e8",
+    "observed": {
+      "6": "\uc61b\ud45c\ub85c \uc77d\uc5c8\uc2b5\ub2c8\ub2e4.",
+      "7": "expired",
+      "8": "\uc778\uacc4\uc640 \ubc18\ud658\uc744 \ub9c8\ucce4\uc2b5\ub2c8\ub2e4."
+    },
+    "rv64Virt": {
+      "\uc778\uacc4\uc911\ub2e8": {
+        "compiled": false,
+        "executed": false,
+        "error": "E_VIRT_CHANNEL",
+        "path": "1-2"
+      }
+    }
+  },
+  "previous": "2e990f84f687c1e6dc02d5ce0e4d3749485fa6372a90d65a73380eddaa06ab23",
+  "cases": [
+    {"name": "steps-0", "source": "7109e9a6bb6dd006250c0ecb6b78aecb9b7a66407edaf0efbf0c3e6b8a8b50d1", "image": "43df2ded5bc86a62286bf1fa909b3456543a6e80b706040bf25f3d088e336d7b", "diagnosis": "clear", "outcome": "resource", "use": "b5fce0b3-d61f-4a75-a727-74ed3837e187", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "steps-1", "source": "a0944f4b47ba64c07724b0afae753d5d3e85827afc8475a59600f81faab68105", "image": "5c50e9e44d1e592127610ca60f039082634dec4f66aea7487c94eacc0f03e422", "diagnosis": "clear", "outcome": "resource", "use": "6ccda5ef-72df-4fc6-811a-d73f78a01d6f", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "steps-2", "source": "01d768eeee389f0aaf361c0ac92e77d7d39a0bccf69aff0102b302945316c839", "image": "752f1997064dbf56dbbdfc49a92c085be5789efd107e6532b711dde540e1114d", "diagnosis": "clear", "outcome": "resource", "use": "22a6dfd0-14c1-47f1-9c2a-5eecfd19601e", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "steps-6", "source": "b0f5cb860debe0c7add6aefe6949291ce4fe20d8f1d4647ba64621c45ef471d7", "image": "f5dbeaa94c3a2db9cbe68522bcffeb19b07889c2d888ecb7c1a9bf2b8afc939a", "diagnosis": "clear", "outcome": "resource", "use": "6d4b9cf3-00f2-4c62-92e3-b87a67cf0fcf", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "steps-7", "source": "c23a632a8d8f77daf2a8adab04014ca8daa0234d65d3f1eea69919b45bc8d641", "image": "16c917f505eb4098519c4b2267e695b60eb5fdf8048309f749160b6df5592c2b", "diagnosis": "clear", "outcome": "resource", "use": "77f4a34e-3a51-4aec-8f21-e211986e8633", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "steps-8", "source": "508fc2a65755b48bb0d6d899774543e59c7e8abcff39fe624a9c30dba570e5e4", "image": "6dbf50258adbdb07635c241a8b3fb02a7d9c9d0d26443e5cdb4ff31d6df85d33", "diagnosis": "conditional", "outcome": "resource", "use": "bb8aba6d-4916-4024-9335-705601a98a3f", "oldReader": 1, "closedReader": 2, "move": "6b0c353f-f954-43f3-aeec-0c7c0bb81423", "result": "expired", "previous": "clear"},
+    {"name": "steps-9", "source": "3bade255ef3306336493b31d6fa423fceda85aeae75644ba2cd8d5f4177317b8", "image": "7ef9cd64b1593fba690ef5ca9db291c5468ee97d4f30b8743a3c2a4909460012", "diagnosis": "conditional", "outcome": "resource", "use": "9f6a326e-99a4-4a21-bca2-7317844c02e7", "oldReader": 1, "closedReader": 2, "move": "61f2dd0c-0aba-438d-aac2-89fbef786fb2", "result": "expired", "previous": "clear"},
+    {"name": "steps-32", "source": "99a8c021872ba09a5ffb9f258746d53993bfdd087a248f59c5f0a8acc885f150", "image": "f0f62ff45f59a4ce1be3ef5fa22f7305571fbd8818c606019e724041f0740f37", "diagnosis": "conditional", "outcome": "resource", "use": "022d0d05-8876-4137-9e14-f912b5137590", "oldReader": 1, "closedReader": 2, "move": "17f099c7-d5b8-4626-80f5-b116763a32e6", "result": "expired", "previous": "clear"},
+    {"name": "error", "source": "77e4ba71f6dd639f9dca6af2ab44ab52df1066384108361026026e1496979dbf", "image": "3225b93937bf33e77e2909d7c2186ef8e13680ee1d3c200ee7815167cc3a6c6b", "diagnosis": "definite", "outcome": "failed", "use": "1c4cf65a-eda6-45b4-a947-e539b184e897", "oldReader": 1, "closedReader": 2, "move": "ea22d7b4-764c-427f-9d6e-45fc5d431085", "result": "expired", "previous": "clear"},
+    {"name": "error-direct", "source": "b670db408524069b37b89da591e8a6dc24bce1d282f7b3dc8ad10f812e4b0e6f", "image": "25c1a8062924397071a430fac9afae47152e6d49a8b248cb8dfdbeec85750277", "diagnosis": "definite", "outcome": "failed", "use": "cc274bd2-bd78-44a3-89be-8f1ad33460fd", "oldReader": 1, "closedReader": 2, "move": "474f94d1-39ae-4257-a655-b6f1f28657be", "result": "expired", "previous": "clear"},
+    {"name": "error-repeat", "source": "86f972cab1f0f195e74a7fa365702d9a10c05b21a8c9fbe90043883cfa6d95f3", "image": "5fc2cb6b06f5d0ff16cf3eb098da3bd5e6594569a6aeea30dcf4b0fd9611a504", "diagnosis": "definite", "outcome": "failed", "use": "bedf8ded-a201-4b32-af61-524795d31818", "oldReader": 1, "closedReader": 2, "move": "7b2e21ce-75d0-409f-bacc-d3e92b649409", "result": "expired", "previous": "clear"},
+    {"name": "error-any", "source": "0f0735a41f24e329cf112d9541f795c3580b4f3b5405e805c9706abed60b545c", "image": "789bd5fb395803cdc730c90e618a1659d4dff7cd184ac20a919b0638d15635e4", "diagnosis": "conditional", "outcome": "failed", "use": "ffdf250c-9b50-4267-9328-ef7a2b7436eb", "oldReader": 1, "closedReader": 2, "move": "2953274f-0019-455e-8f68-e12d88b029ca", "result": "expired", "previous": "clear"},
+    {"name": "error-sync", "source": "f1417e9e9e3e4a42a78995ac31d75a225593c0c736dd31f5a2dc3b11709cd88a", "image": "e46ba628d9b3a929ab2d4fb7e5d614101ea0b207b17cf1e16814922b59c48834", "diagnosis": "definite", "outcome": "sync", "use": "b5e1c4bf-ab97-4a60-9946-7507b509791d", "oldReader": 1, "closedReader": 2, "move": "1e190660-c892-4e72-994a-a0138e7c55d5", "result": "expired", "previous": "clear"},
+    {"name": "error-copy", "source": "db4dc8c11d7a5f864ebe84db50c841b010c3d5c3958fc78c42cb7efeef45c844", "image": "56d8b96ed1f13ee3e055eb445ada360129738d4ad328efec1a5237f41705d2b6", "diagnosis": "definite", "outcome": "failed", "use": "eb7feb90-ebac-4dc9-890a-62946b148ea2", "oldReader": 1, "closedReader": 2, "move": "bfb59452-c754-43fc-b934-4940b8433f82", "result": "expired", "previous": "clear"},
+    {"name": "return", "source": "af6997ec3999d257b3ccda48f7b1572368aea060876781f3a4f111db4c13c37b", "image": "13a8012c5c7dbee2bd4d91ce32318387d9f54cb13f3e375e9d486eebdc651edd", "diagnosis": "definite", "outcome": "failed", "use": "292ed721-33f0-43ea-93cc-200f0c5aad7d", "oldReader": 1, "closedReader": 2, "move": "2a728911-e2d4-4178-825e-3fd3a3c99f4e", "result": "expired", "previous": "clear"},
+    {"name": "propagate", "source": "5606f97797bdde469c5cf0297e98daf846858191546d96d83f9e7a3ef663a5dc", "image": "af1a4ba9b21f7fa17b97f07cad458ead555264b310abb4bab920e19f1949573a", "diagnosis": "definite", "outcome": "failed", "use": "0ecd1b9d-2fa3-48dc-8733-a3b90c08679d", "oldReader": 1, "closedReader": 2, "move": "0fd10801-4989-4a66-8b23-a90530047825", "result": "expired", "previous": "clear"},
+    {"name": "same-owner", "source": "6ca3d731b3862982cb0d31a9219724664fcb1e37a98b821cf6faed4e8b9adb48", "image": "f098149ef5c38e426d29be373e7b09df7bef700771996e9947cea8fb13bae4f9", "diagnosis": "clear", "outcome": "failed", "use": "9e5e347d-8c4f-4942-a02a-d4cc72264c64", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "borrowed", "source": "f8a6036cc3b8b29e71bafd02a56363bfda28b531c77347555a46f8dbcb780792", "image": "80be284b440fcef67db01ddfe380ad829ca857497482522955c37a5fc27efc49", "diagnosis": "clear", "outcome": "failed", "use": "6cfdf171-57c5-4c2c-80af-2a03f100a6d3", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "early-error", "source": "691deff4cc63d7ee8373b6ed3114c1605969dc7c0dabeff14a7cfc46d0009bd4", "image": "070dd4b7bdcde3fa8e82d61df64efe82b7fba96caa88cbc8c3493d3ff0c7f3e4", "diagnosis": "clear", "outcome": "failed", "use": "cbef3726-a250-46ba-86ac-b76ff06fc197", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "mixed-error", "source": "55701d5c45716c50255547e16fd06fd8a7d065719338d30631a0b07b341c3061", "image": "390aa56aa304180a9aa860f8c5a9b183a59e5bf10ec33face4fc58b26d7ca18a", "diagnosis": "conditional", "outcome": "failed", "use": "f1129c60-4836-4724-bbc0-9faaeba32010", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "before", "source": "d62d90a3cd1bee71786116e6676b8a85ee84cf1953b43297bae0b07bee6cfd3a", "image": "9d33830ec21148d7bcb54798d2376ecc4099c60b9df2be124ee3769d56ff64c1", "diagnosis": "clear", "outcome": "resource", "use": "1c333b11-976b-4586-9006-268e6553bc46", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "after", "source": "e1ac050dad79aa8ccf1ec701fa611114ede055a78a7fb3f8011be2ca13daab2d", "image": "5c1331dd665a4c335e59f5f6ea8a40e6d0bc9a40aee4bbb8bf3030a8a26de3ae", "diagnosis": "conditional", "outcome": "resource", "use": "4c4163d5-db8f-4746-b3ef-68f246e21ddf", "oldReader": 1, "closedReader": 2, "move": "b04cb090-894b-4beb-9662-f4350c62fd1a", "result": "expired", "previous": "clear"},
+    {"name": "const-6", "source": "cc4d0a5cf61eb324961431b28276239029277fcada9457b94fb770f15d67ce95", "image": "48d1a0c2cfc5e545c657e59833f9f31ae89a3ff939712aba19125a891830911c", "diagnosis": "clear", "outcome": "resource", "use": "5b16f669-74be-4bd9-98e6-c99ce365cd18", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "const-7", "source": "f8fdad3a3691750ae4d6e27c93fbd146f223131c2c4517f18abea582f16bfe85", "image": "5a1adf1e23618f32f2e8a04f3500bef5a79a69c80ab6e012004218fa5e49a81c", "diagnosis": "conditional", "outcome": "resource", "use": "54315537-bc23-48af-a0a6-cb67a9ac827e", "oldReader": 1, "closedReader": 2, "move": "a066a03e-bb39-4eb4-b660-c5dd6073c1f3", "result": "expired", "previous": "clear"},
+    {"name": "nested-stop", "source": "c026d6e56c570146a86f8169976a6162e5ed3e1cbf71ddc8c55730d21b698acb", "image": "70a7f6d8820494a62d2ac36a10be3e95dde406b701649961eaebbca135f1ab0e", "diagnosis": "conditional", "outcome": "resource", "use": "f057608e-0834-4483-bf50-f8aa8bc9fbbd", "oldReader": 1, "closedReader": 2, "move": "2d85cef6-a76c-4e5c-97c2-2bc9a548212b", "result": "expired", "previous": "clear"},
+    {"name": "cancel-early", "source": "0d75d4e46736c1fda9346fbb65ceec5f29bf1920a78561395892c14c2b167a0c", "image": "733ea59008285747da6cf7723a913fa51be0b868aacc9797b3314cbb9ff75544", "diagnosis": "conditional", "outcome": "cancelled", "use": "956610ae-2a1c-43cd-bcbf-296537e2ffd3", "oldReader": 1, "closedReader": 1, "move": null, "result": "read", "previous": "clear"},
+    {"name": "cancel-late", "source": "f3ec0018d1622b7c41201e57c4142318775e8d8d98300664a501963d17293c0d", "image": "55c8ce02b2b8c6372da5d14ac55c26def3d8936b8a15f2ae84a3a725fa0aa64c", "diagnosis": "conditional", "outcome": "cancelled", "use": "b8dd8108-c833-432c-b254-c7477d38cdb6", "oldReader": 1, "closedReader": 2, "move": "98b505a8-2109-4595-9981-01e43ecbfeb0", "result": "expired", "previous": "clear"}
+  ]
+}

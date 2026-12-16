@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import subprocess
+import sys
 import unittest
 
 from source_fixture import fixed_id, pin
@@ -19,6 +20,21 @@ MOVE="const fresh value:propagate(file.move_read(r,dst))"
 
 
 class Readers(NativeFixture):
+    def read_file(self,source,data):
+        if "--standalone" not in sys.argv:
+            return self.cli("run",source,"--read-file",data)
+        # The current tool accepts source or OBC. The seed's run-ir entry
+        # is private. Check the same outcome after saving the image instead.
+        from check_refactor import run
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(dir=self.base) as tmp:
+            image=Path(tmp)/"review.obc"
+            run(EXE,"build",source,image)
+            direct=run(EXE,"run",source,"--read-file",data)
+            self.assertEqual(direct,run(EXE,"run",image,"--read-file",data))
+            return direct
+
     def write(self,code):
         self.source.write_bytes(code.encode())
         return self.source
@@ -50,7 +66,12 @@ class Readers(NativeFixture):
         self.assertEqual(source[item["startByte"]:item["endByte"]].decode(),"사본")
         self.assertEqual([item["transfers"][0]["site"]["path"],item["binding"]["path"],item["use"]["path"]],["1-6","1-5","1-7"])
         self.assertEqual(self.review("review-readers",self.source,"2")["findings"],[])
-        self.cli("check",self.source)
+        if "--standalone" in sys.argv:
+            image=self.base/"reader.obc"
+            self.cli("build",self.source,image)
+            self.cli("check",image)
+        else:
+            self.cli("check",self.source)
         self.cli("review-readers",self.source,"1-2",error="E_VIEW")
         self.cli("review-readers",self.source,"99",error="E_ID")
         self.write(pin(source.decode(),"reader-location",1,True))
@@ -60,10 +81,10 @@ class Readers(NativeFixture):
         self.assertEqual(result["revision"],json.loads(self.pkg.read_bytes())["revision"])
         self.assertEqual(info["use"]["id"],fixed_id("reader-location/1/1-7"))
         data=ROOT/"examples/files/인사.txt"
-        self.assertEqual(self.cli("run",self.pkg,"--read-file",data),'성공(성공("expired"))')
+        self.assertEqual(self.read_file(self.pkg,data),'성공(성공("expired"))')
         self.write(source.decode().replace("바이트읽기(사본","바이트읽기(새표"))
         self.assertEqual(self.review("review-readers",self.source)["findings"],[])
-        self.assertEqual(self.cli("run",self.source,"--read-file",data),'성공(성공("읽음"))')
+        self.assertEqual(self.read_file(self.source,data),'성공(성공("읽음"))')
 
     def test_aliases_and_stored_transfer_result(self):
         cases=branches("saved",("실패(reason)",["return file.byte_at(r,0)"]),

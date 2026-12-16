@@ -1,7 +1,7 @@
 /* Definite and conditional evidence about a reader generation. Distinct IDs
    need not denote different handles. Only equality proves an alias. */
 typedef struct ReaderPath ReaderPath;
-struct ReaderPath { Node *field; ReaderPath *next; };
+struct ReaderPath { Node *field; ReaderPath *next; Type type; unsigned offset; };
 typedef struct {
     int parameter;                 /* 1-based reader parameter on success */
     Node *statement;               /* sole return proving the summary */
@@ -25,13 +25,16 @@ typedef struct {
 typedef struct ReaderState ReaderState;
 struct ReaderState { ReaderState *child[2]; ReaderProof *expired,*possible; };
 typedef struct ReaderField ReaderField;
-struct ReaderField { Node *field; ReaderFact value; ReaderField *next; };
+/* Record fields use the canonical declaration. Other typed containers
+   use a variant tag or a zero-based offset within that one value. */
+struct ReaderField { Node *field; unsigned key; ReaderFact value; ReaderField *next; };
 typedef struct ReaderMerge ReaderMerge;
 /* Preserve both arms of the latest join for transfers that take place after
    a record was selected. The base state survives subsequent joins. */
 typedef struct { ReaderState *base,*arms[2]; ReaderMerge *split; } ReaderContext;
 struct ReaderRecord {
     ReaderField *fields;
+    unsigned extent; /* sequence length + 1, zero when unknown */
     ReaderRecord *base,*other,*next_pair;
     ReaderMerge *merge;
 };
@@ -48,14 +51,29 @@ typedef struct {
     ReaderRecord **walk; int walk_capacity;
 } ReaderReview;
 
+/* Reachability through wrappers only. Record fields are inspected lazily,
+   including when a record has many paths to the same nested type. */
+static int reader_shape(Type t) {
+    TypeInfo v=types[t];
+    switch(v.family) {
+        case F_FILE_READER: case F_RECORD: return 1;
+        case F_RESULT: return reader_shape(v.first)||reader_shape(v.second);
+        case F_OPTION: case F_OBSERVATION: case F_ARRAY: case F_LIST: return reader_shape(v.first);
+        default: return 0;
+    }
+}
+static int reader_projection(Expr *e) {
+    /* ARR_GET carries a literal offset proven in bounds by the type checker. */
+    return e->kind==EX_FIELD||(e->kind==EX_ARRAY_OP&&e->slot==ARR_GET);
+}
 static Expr *reader_path_root(Expr *e) {
-    while(e->kind==EX_FIELD) e=e->left;
+    while(reader_projection(e)) e=e->left;
     return e;
 }
 static ReaderPath *reader_prepend_path(Expr *e,ReaderPath *suffix) {
-    for(;e->kind==EX_FIELD;e=e->left) {
+    for(;reader_projection(e);e=e->left) {
         ReaderPath *part=om_alloc(sizeof(*part));
-        *part=(ReaderPath){e->ref.declaration,suffix}; suffix=part;
+        *part=(ReaderPath){e->kind==EX_FIELD?e->ref.declaration:NULL,suffix,e->type,e->length}; suffix=part;
     }
     return suffix;
 }
@@ -79,9 +97,8 @@ static ReaderSummary *reader_summaries(void) {
         if(e->kind==EX_FILE_MOVE||e->kind==EX_FILE_BYTE||e->kind==EX_FILE_CHUNK) {
             ExprKind kind=reader_path_root(e->right)->kind;
             if(kind==EX_REF||kind==EX_VALUE) value=e->left;
-        } else if(e->kind==EX_REF||e->kind==EX_FIELD) {
-            Type payload=types[e->type].family==F_RESULT?types[e->type].first:e->type;
-            if(types[payload].family==F_RECORD||types[payload].family==F_FILE_READER) value=e;
+        } else if(e->kind==EX_REF||reader_projection(e)) {
+            if(reader_shape(e->type)) value=e;
         }
         if(value) {
             int param=reader_param(f,value);
@@ -193,13 +210,13 @@ static ReaderFact reader_current(ReaderContext c,ReaderFact value) {
     return reader_observe(c.base,value);
 }
 static ReaderRecord *reader_record(void) { return om_alloc(sizeof(ReaderRecord)); }
-static Type reader_payload_type(Type t) {
-    return types[t].family==F_RESULT?types[t].first:t;
-}
 static ReaderFact reader_identify(ReaderReview *r,Type t,ReaderFact v) {
-    Family family=types[reader_payload_type(t)].family;
-    if(family==F_RECORD&&!v.record) v.record=reader_record();
-    if(family==F_FILE_READER&&!v.id) v.id=++r->serial;
+    if(types[t].family==F_FILE_READER) {
+        if(!v.id) v.id=++r->serial;
+    } else if(!v.record&&(reader_shape(t)||types[t].family==F_ARRAY)) {
+        v.record=reader_record();
+        if(types[t].family==F_ARRAY) v.record->extent=array_lengths[t]+1;
+    }
     return v;
 }
 static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,ReaderFact b) {
@@ -226,6 +243,7 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
             pair=reader_record();
             pair->base=a.record?a.record:reader_record();
             pair->other=b.record?b.record:reader_record();
+            if(pair->base->extent==pair->other->extent) pair->extent=pair->base->extent;
             pair->merge=m; pair->next_pair=m->pairs; m->pairs=pair;
         }
         a.record=pair;
@@ -246,7 +264,7 @@ static void reader_join(ReaderReview *r,ReaderFrame *into,ReaderFrame *from) {
     into->context=(ReaderContext){.base=reader_merge_states(m->left.base,m->right.base),
                                   .arms={m->left.base,m->right.base},.split=m};
 }
-static ReaderFact reader_success(ReaderFrame *f,ReaderFact value) {
+static void reader_success(ReaderFrame *f,ReaderFact value) {
     if(value.consumed) {
         ReaderContext *c=&f->context;
         if(!c->split) c->base=reader_mark(c->base,value.consumed,value.pending);
@@ -261,40 +279,114 @@ static ReaderFact reader_success(ReaderFrame *f,ReaderFact value) {
             c->base=reader_merge_states(c->arms[0],c->arms[1]);
         }
     }
-    value.consumed=0; value.pending=NULL; value.known=0;
-    return value;
 }
-static ReaderField *reader_field(ReaderRecord *rec,Node *field) {
-    for(ReaderField *e=rec->fields;e;e=e->next) if(e->field==field) return e;
+static ReaderField *reader_field(ReaderRecord *rec,Node *field,unsigned key) {
+    for(ReaderField *e=rec->fields;e;e=e->next) if(e->field==field&&e->key==key) return e;
     return NULL;
 }
-static void reader_store_field(ReaderRecord *rec,Node *field,ReaderFact value) {
+static void reader_store_field(ReaderRecord *rec,Node *field,unsigned key,ReaderFact value) {
     ReaderField *entry=om_alloc(sizeof(*entry));
-    *entry=(ReaderField){field,value,rec->fields}; rec->fields=entry;
+    *entry=(ReaderField){field,key,value,rec->fields}; rec->fields=entry;
 }
 /* Resolve only the selected field. Cache immutable projections, including
    those from earlier branch snapshots. Long copy chains use a work stack. */
-static ReaderFact reader_project(ReaderReview *r,ReaderRecord *record,Node *field) {
-    if(!record) return reader_identify(r,field->declared,(ReaderFact){0});
+static ReaderFact reader_lookup(ReaderReview *r,ReaderRecord *record,Node *field,unsigned key,Type type) {
+    if(!record) return reader_identify(r,type,(ReaderFact){0});
     int depth=0;
     ReaderRecord *rec=record;
     for(;;) {
-        ReaderField *found=reader_field(rec,field);
+        ReaderField *found=reader_field(rec,field,key);
         if(!found) {
-            ReaderField *a=rec->base?reader_field(rec->base,field):NULL;
-            ReaderField *b=rec->other?reader_field(rec->other,field):NULL;
+            ReaderField *a=rec->base?reader_field(rec->base,field,key):NULL;
+            ReaderField *b=rec->other?reader_field(rec->other,field,key):NULL;
             ReaderRecord *missing=rec->base&&!a?rec->base:rec->other&&!b?rec->other:NULL;
             if(missing) {
                 if(depth==r->walk_capacity) r->walk=core_grow(r->walk,depth,&r->walk_capacity,sizeof(*r->walk));
                 r->walk[depth++]=rec; rec=missing; continue;
             }
             ReaderFact v=b?reader_merge_fact(r,rec->merge,a->value,b->value):a?a->value:(ReaderFact){0};
-            v=reader_identify(r,field->declared,v);
-            reader_store_field(rec,field,v); found=rec->fields;
+            v=reader_identify(r,type,v);
+            reader_store_field(rec,field,key,v); found=rec->fields;
         }
         if(!depth) return found->value;
         rec=r->walk[--depth];
     }
+}
+static ReaderFact reader_project(ReaderReview *r,ReaderRecord *record,Node *field) {
+    return reader_lookup(r,record,field,0,field->declared);
+}
+static ReaderFact reader_wrap(ReaderReview *r,Type type,Variant tag,ReaderFact item) {
+    ReaderFact result={.known=tag};
+    Type payload=payload_type(type,tag);
+    if(item.known||item.record||reader_shape(payload)) {
+        result.record=reader_record();
+        reader_store_field(result.record,NULL,tag,reader_identify(r,payload,item));
+    }
+    return result;
+}
+/* A successful outer wrapper does not consume a nested handoff. Only
+   selecting OK on the actual move result revokes the previous generation. */
+static ReaderFact reader_unwrap(ReaderReview *r,ReaderFrame *f,ReaderFact value,Variant tag,Type payload) {
+    if(tag==V_OK) reader_success(f,value);
+    if(!value.record&&!reader_shape(payload)) return (ReaderFact){0};
+    ReaderFact item=reader_lookup(r,value.record,NULL,tag,payload);
+    return reader_current(f->context,item);
+}
+/* Follow only immutable literal index aliases. A variable set by a loop or
+   input is not a proof that two accesses select the same element. */
+static int reader_offset(Expr *index,int one_based,unsigned *offset) {
+    while(index->kind==EX_REF&&index->ref.declaration->kind==K_CONST)
+        index=index->ref.declaration->expr;
+    if(index->kind!=EX_VALUE) return 0;
+    unsigned literal=0;
+    if(!num_bounded_unsigned(index->value.number,UINT_MAX,&literal)||
+       (one_based&&!literal)) return -1;
+    *offset=literal-one_based;
+    return 1;
+}
+static ReaderFact reader_write_index(ReaderReview *r,ReaderFact old,Type item,unsigned key,
+                                     ReaderFact value,unsigned extent) {
+    ReaderRecord *update=reader_record();
+    update->base=old.record; update->extent=extent;
+    reader_store_field(update,NULL,key,reader_identify(r,item,value));
+    return (ReaderFact){.record=update};
+}
+/* Effects in both operands and the replacement expression have already
+   been evaluated exactly once, even for a missing index. */
+static ReaderFact reader_sequence(ReaderReview *r,ReaderFrame *f,Expr *e,
+                                  ReaderFact left,ReaderFact right,ReaderFact replacement) {
+    ReaderFact none={0};
+    unsigned extent=left.record?left.record->extent:0;
+    Type item=types[e->left->type].first;
+    int array=e->kind==EX_ARRAY_OP;
+    if(array&&e->slot==ARR_TO) return left;
+    if(array&&e->slot==ARR_FROM) {
+        unsigned size=array_lengths[e->annotation];
+        if(extent&&extent!=size+1) return (ReaderFact){.known=V_NONE};
+        if(!extent) {
+            ReaderRecord *view=reader_record();
+            view->base=left.record; view->extent=size+1;
+            left.record=view;
+        }
+        ReaderFact result=reader_wrap(r,e->type,V_SOME,left);
+        if(!extent) result.known=V_INVALID;
+        return result;
+    }
+    if(e->kind==EX_APPEND) {
+        if(!extent||extent==UINT_MAX) return none;
+        return reader_write_index(r,left,item,extent-1,right,extent+1);
+    }
+    unsigned key=0;
+    int known=reader_offset(e->right,!array,&key);
+    if(extent==1||known<0||(known&&extent&&key>=extent-1)) return (ReaderFact){.known=V_NONE};
+    if(!known) return none;
+    ReaderFact value;
+    if(e->kind==EX_REPLACE) value=reader_write_index(r,left,item,key,replacement,extent);
+    else value=reader_current(f->context,reader_lookup(r,left.record,NULL,key,item));
+    if(array&&e->slot==ARR_GET) return value;
+    ReaderFact result=reader_wrap(r,e->type,V_SOME,value);
+    if(!extent) result.known=V_INVALID;
+    return result;
 }
 static void reader_route(ReaderReview *r,Buffer *out,Expr *call) {
     append(out,"[");
@@ -305,29 +397,42 @@ static void reader_route(ReaderReview *r,Buffer *out,Expr *call) {
     }
     append(out,"]");
 }
+static int reader_indexed(ReaderPath *path) {
+    for(;path;path=path->next) if(!path->field) return 1;
+    return 0;
+}
 static void reader_write_path(Buffer *out,ReaderPath *path) {
     append(out,"[");
     for(ReaderPath *p=path;p;p=p->next) {
         if(p!=path) append(out,",");
-        write_location(out,p->field,1);
+        if(p->field) write_location(out,p->field,1);
+        else {
+            char offset[48];
+            snprintf(offset,sizeof(offset),"{\"arrayOffset\":%u}",p->offset);
+            append(out,offset);
+        }
     }
     append(out,"]");
 }
 static void reader_write_operand(ReaderReview *r,Buffer *out,Expr *e,Expr *arg) {
     Expr *root=reader_path_root(arg);
+    ReaderPath *path=reader_prepend_path(arg,NULL);
     if(root->kind==EX_REF) {
         append(out,",\"binding\":"); write_location(out,root->ref.declaration,1);
-        char range[96]; snprintf(range,sizeof(range),",\"startByte\":%zu,\"endByte\":%zu",root->ref.start,arg->ref.end);
+        char range[96]; snprintf(range,sizeof(range),",\"startByte\":%zu,\"endByte\":%zu",root->ref.start,reader_indexed(path)?root->ref.end:arg->ref.end);
         append(out,range);
     }
-    if(arg->kind==EX_FIELD) {
-        append(out,",\"fields\":"); reader_write_path(out,reader_prepend_path(arg,NULL));
+    if(path) {
+        append(out,reader_indexed(path)?",\"operandPath\":":",\"fields\":");
+        reader_write_path(out,path);
     }
     if(root->kind==EX_CALL&&r->summaries[root->fn].parameter&&r->summaries[root->fn].primitive==EX_REF) {
         append(out,",\"accessorRoute\":"); reader_route(r,out,root);
     }
     if(e->kind==EX_CALL&&r->summaries[e->fn].path) {
-        append(out,",\"calleeFields\":"); reader_write_path(out,r->summaries[e->fn].path);
+        ReaderPath *callee=r->summaries[e->fn].path;
+        append(out,reader_indexed(callee)?",\"calleePath\":":",\"calleeFields\":");
+        reader_write_path(out,callee);
     }
 }
 static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite) {
@@ -347,7 +452,7 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
         Expr *move=proof->moves[k].expression,*source=move->left;
         if(move->kind==EX_CALL) for(int j=0;j<move->argc;++j)
             if(move->arguments[j].slot+1==r->summaries[move->fn].parameter) source=move->arguments[j].value;
-        if(source&&(source->kind==EX_FIELD||source->kind==EX_CALL||
+        if(source&&(reader_projection(source)||source->kind==EX_CALL||
                     (move->kind==EX_CALL&&r->summaries[move->fn].path))) reader_write_operand(r,out,move,source);
         append(out,",\"route\":"); reader_route(r,out,move);
         append(out,"}");
@@ -377,19 +482,15 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         for(int i=0;i<e->argc;++i) {
             Argument *arg=&e->arguments[i];
             ReaderFact v=reader_expr(r,f,n,arg->value);
-            reader_store_field(none.record,arg->site.declaration,reader_identify(r,arg->value->type,v));
+            reader_store_field(none.record,arg->site.declaration,0,reader_identify(r,arg->value->type,v));
         }
         return none;
     }
     if(e->kind==EX_PROPAGATE) {
-        if(left.known==V_ERR) f->live=0;
-        return reader_success(f,left);
+        if(left.known==V_ERR) { f->live=0; return none; }
+        return reader_unwrap(r,f,left,V_OK,e->type);
     }
-    if(e->kind==EX_VARIANT) {
-        if(e->tag==V_OK&&e->left&&
-            (types[e->left->type].family==F_FILE_READER||types[e->left->type].family==F_RECORD)) none=left;
-        none.known=e->tag; return none;
-    }
+    if(e->kind==EX_VARIANT) return reader_wrap(r,e->type,e->tag,left);
     if(e->kind==EX_BINARY&&(equal(e->name,"and")||equal(e->name,"or"))) {
         int stop=equal(e->name,"and")?LOGIC_FALSE:LOGIC_TRUE;
         if(e->left->kind==EX_VALUE) {
@@ -400,7 +501,27 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         }
         return none;
     }
-    reader_expr(r,f,n,e->right);
+    ReaderFact right=reader_expr(r,f,n,e->right);
+    if(e->kind==EX_LIST) {
+        /* A known length can rule out an entire arm or loop even when
+           its elements do not carry readers. Keep scalar literals sparse. */
+        int captures=reader_shape(e->type);
+        none.record=reader_record();
+        none.record->extent=e->length+1;
+        unsigned index=0;
+        for(Expr *v=e->elements;v;v=v->next_element) {
+            ReaderFact item=reader_expr(r,f,n,v);
+            if(captures||item.known||item.record)
+                reader_store_field(none.record,NULL,index,reader_identify(r,v->type,item));
+            ++index;
+        }
+        return none;
+    }
+    if(e->kind==EX_AT||e->kind==EX_ARRAY_OP||e->kind==EX_APPEND||e->kind==EX_REPLACE) {
+        ReaderFact replacement=reader_expr(r,f,n,e->elements);
+        if(!f->live||(e->kind==EX_ARRAY_OP&&e->slot==ARR_LENGTH)) return none;
+        return reader_sequence(r,f,e,left,right,replacement);
+    }
     Expr *arg=NULL; ReaderFact operand={0};
     if(e->kind==EX_FILE_BYTE||e->kind==EX_FILE_CHUNK||e->kind==EX_FILE_MOVE) { arg=e->left; operand=left; }
     for(int k=0;k<e->argc;++k) {
@@ -413,7 +534,7 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         ExprKind op=e->kind==EX_CALL?r->summaries[e->fn].primitive:e->kind;
         if(e->kind==EX_CALL) {
             for(ReaderPath *p=r->summaries[e->fn].path;p;p=p->next)
-                operand=reader_project(r,operand.record,p->field);
+                operand=reader_lookup(r,operand.record,p->field,p->field?0:p->offset,p->type);
             if(op==EX_REF) return reader_current(f->context,operand);
         }
         /* A later operand can confirm a transfer after the reader was loaded. */
@@ -443,11 +564,15 @@ static int reader_empty_loop(Node *n) {
 static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
     for(Node *n=list;n&&f->live;n=n->next) {
         if(n->kind==K_LOOP) {
-            if(n->mode!=LOOP_WHILE) reader_expr(r,f,n,n->expr);
-            if(reader_empty_loop(n)) continue;
+            ReaderFact items={0};
+            if(n->mode!=LOOP_WHILE) items=reader_expr(r,f,n,n->expr);
+            if(reader_empty_loop(n)||(n->mode==LOOP_EACH&&items.record&&items.record->extent==1)) continue;
             reader_forget_writes(f,n->child);
             if(n->mode==LOOP_WHILE) reader_expr(r,f,n,n->expr);
-            ReaderFrame *body=reader_frame(r,f); reader_body(r,body,n->child); reader_recycle(r,body);
+            ReaderFrame *body=reader_frame(r,f);
+            if(n->mode==LOOP_EACH&&items.record&&items.record->extent==2)
+                body->slots[n->slot]=reader_lookup(r,items.record,NULL,0,types[n->expr->type].first);
+            reader_body(r,body,n->child); reader_recycle(r,body);
             reader_forget_writes(f,n->child);
             continue;
         }
@@ -465,11 +590,15 @@ static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
                         if(b->kind!=(test==LOGIC_UNKNOWN?K_UNKNOWN:test?K_THEN:K_ELSE)) continue;
                     }
                     ReaderFrame *branch=reader_frame(r,f);
-                    if(n->kind==K_MATCH&&b->pattern->tag==V_OK) {
-                        ReaderFact payload=reader_success(branch,value);
-                        if(b->name&&!b->pattern->inner&&
-                           (types[b->binding_type].family==F_FILE_READER||types[b->binding_type].family==F_RECORD))
-                            branch->slots[b->slot]=payload;
+                    if(n->kind==K_MATCH) {
+                        Type type=n->expr->type;
+                        ReaderFact item=value;
+                        for(Pattern *p=b->pattern;p;p=p->inner) {
+                            if(item.known&&item.known!=p->tag) { branch->live=0; break; }
+                            type=payload_type(type,p->tag);
+                            item=reader_unwrap(r,branch,item,p->tag,type);
+                        }
+                        if(branch->live&&b->name) branch->slots[b->slot]=item;
                     }
                     reader_body(r,branch,b->child); reader_join(r,joined,branch); reader_recycle(r,branch);
                 }

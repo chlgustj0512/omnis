@@ -15,6 +15,7 @@ SAMPLE=ROOT/"examples/files/보관함인계.omni"
 
 class ReaderRecords(NativeFixture):
     review=Readers.review
+    read_file=Readers.read_file
     write=Readers.write
 
     def run_body(self,body,args=ARGS,extra="",schema=BOX+NEST):
@@ -36,7 +37,7 @@ class ReaderRecords(NativeFixture):
             s=original.decode().replace("바이트읽기(이전.주표","바이트읽기("+expr)
             report=self.review("review-readers",self.write(s))
             self.assertFalse(report["findings"] or report["conditional"])
-            self.assertEqual(self.cli("run",self.source,"--read-file",ROOT/"examples/files/인사.txt"),'성공(성공("읽음"))')
+            self.assertEqual(self.read_file(self.source,ROOT/"examples/files/인사.txt"),'성공(성공("읽음"))')
 
     def test_inherited_and_overridden_nested_fields(self):
         args=[("x","Chest"),("other","file.reader"),("dst","file.receiver")]

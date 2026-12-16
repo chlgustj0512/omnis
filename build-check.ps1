@@ -96,6 +96,12 @@ try {
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
     $virtArgs=@()
     if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
+    python -B -X utf8 -u tests/test_reader_review.py $runner --standalone
+    if ($LASTEXITCODE) { throw 'E_READER_REVIEW' }
+    python -B -X utf8 -u tests/test_reader_records.py $runner --standalone
+    if ($LASTEXITCODE) { throw 'E_READER_RECORDS' }
+    python -B -X utf8 -u tests/check_reader_lifetime.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_READER_LIFETIME' }
     python -B -X utf8 -u tests/check_linked_units.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_LINKED_UNIT_REUSE' }
     python -B -X utf8 -u tests/check_document_scale.py --exe $runner @virtArgs

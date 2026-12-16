@@ -383,6 +383,9 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build fold-rows 실행파일.obc 시작 누적 완료 --read-file 표 [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok]\n"
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
+             "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"
+             "omnis-build review-readers-linked 함수 잠금 소비자 라이브러리...\n"
+             "omnis-build trace-files 실행파일.obc [--effects] [함수] [--read-file 파일 | --arg 값]...\n"
              "omnis-build effects 원본 함수 [--summary | --route 연산 맥락 | --sites 연산 맥락]\n"
              "omnis-build effects-linked 함수 잠금 소비자 라이브러리... [효과 조회 옵션]\n"
                "omnis-build check 실행파일.obc\nomnis-build inspect-rv64 파일.elf\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\n"
@@ -425,11 +428,14 @@ int wmain(int argc,wchar_t **argv) {
     if(argc>1 && !wcscmp(argv[1],L"check-target")) return target_check_command(argc,argv);
     if(argc>1 && (!wcscmp(argv[1],L"build")||!wcscmp(argv[1],L"map-rv64")||
                   !wcscmp(argv[1],L"verify-rv64"))) return standalone_build(argc,argv);
-    if((argc>=4 && !wcscmp(argv[1],L"effects")) || (argc>=5 && !wcscmp(argv[1],L"effects-linked")) ||
-       (argc>=3 && (!wcscmp(argv[1],L"audit-tasks")||!wcscmp(argv[1],L"check-tasks")))) {
-        if(!wcscmp(argv[1],L"audit-tasks")||!wcscmp(argv[1],L"check-tasks")) {
+    int image_review=argc>=3 && (!wcscmp(argv[1],L"audit-tasks")||!wcscmp(argv[1],L"check-tasks")||
+                                  !wcscmp(argv[1],L"trace-files"));
+    if(image_review || (argc>=4 && !wcscmp(argv[1],L"effects")) || (argc>=5 && !wcscmp(argv[1],L"effects-linked")) ||
+       ((argc==3||argc==4) && !wcscmp(argv[1],L"review-readers")) ||
+       (argc>=6 && !wcscmp(argv[1],L"review-readers-linked"))) {
+        if(image_review) {
             const wchar_t *ext=wcsrchr(argv[2],L'.');
-            if(!ext || _wcsicmp(ext,L".obc")) om_fail("E_ARGUMENT","작업 검토는 빌드한 .obc 파일을 지정하세요.");
+            if(!ext || _wcsicmp(ext,L".obc")) om_fail("E_ARGUMENT","작업 검토와 파일 추적에는 빌드한 .obc 파일을 지정하세요.");
             /* OBC is already compiled. Keep the verified binding contracts;
                the source generator is unused on this route. */
             om_source_open(sibling_image(L"contracts.obc"),0);

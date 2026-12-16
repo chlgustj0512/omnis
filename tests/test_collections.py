@@ -26,7 +26,8 @@ def expression(type_, value):
 
 class NativeFixture(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(dir=ROOT / "tmp")
+        scratch = ROOT / "tmp"
+        folder = tempfile.TemporaryDirectory(dir=scratch if scratch.is_dir() else None)
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name)
         self.source = self.base / "점수 목록.omni"

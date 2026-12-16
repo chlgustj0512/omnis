@@ -1,0 +1,289 @@
+{
+  "format": "omnis-reader-lifetime/1",
+  "exe": "46e8799d470f2561c23bed6c41cd31373a126a27c23ec794411c9f5252264175",
+  "totals": {
+    "definite": 24,
+    "conditional": 6,
+    "clear": 28
+  },
+  "scopes": {
+    "example": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(있음(79)))"
+    },
+    "no-scope": {
+      "moves": [],
+      "closes": [],
+      "result": "실패(읽기구역없음)"
+    },
+    "revoked-alias": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"expired\"))"
+    },
+    "former-owner": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"not_owner\"))"
+    },
+    "same-owner": {
+      "moves": [],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"receiver_unavailable\"))"
+    },
+    "expired-receiver": {
+      "moves": [],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"receiver_unavailable\"))"
+    },
+    "borrower": {
+      "moves": [],
+      "closes": [
+        2
+      ],
+      "result": "성공(성공(\"not_owner\"))"
+    },
+    "after-destination": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(\"expired\")"
+    },
+    "ordinary-member": {
+      "moves": [
+        [
+          2,
+          1,
+          4
+        ]
+      ],
+      "closes": [
+        4
+      ],
+      "result": "성공(성공(\"member\"))"
+    },
+    "two-hops": {
+      "moves": [
+        [
+          3,
+          2,
+          4
+        ],
+        [
+          2,
+          1,
+          4
+        ]
+      ],
+      "closes": [
+        4
+      ],
+      "result": "성공(성공(\"transferred twice\"))"
+    },
+    "ancestor": {
+      "moves": [
+        [
+          3,
+          1,
+          4
+        ]
+      ],
+      "closes": [
+        4
+      ],
+      "result": "성공(성공(\"grandparent\"))"
+    },
+    "close-order": {
+      "moves": [
+        [
+          3,
+          1,
+          4
+        ]
+      ],
+      "closes": [
+        5,
+        6,
+        4,
+        2
+      ],
+      "result": "성공(성공(\"stack\"))"
+    },
+    "at-capacity": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"full\"))"
+    },
+    "closing-receiver": {
+      "moves": [],
+      "closes": [
+        3
+      ],
+      "result": "성공(\"receiver_unavailable\")"
+    },
+    "sender-budget": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(실패(실행실패(\"child failed\")))"
+    },
+    "sender-cancel": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(성공(\"receiver still running\"))"
+    },
+    "receiver-cancel": {
+      "moves": [
+        [
+          2,
+          1,
+          3
+        ]
+      ],
+      "closes": [
+        3
+      ],
+      "result": "성공(실패(작업중단(취소)))"
+    },
+    "reopen": {
+      "moves": [],
+      "closes": [
+        2,
+        4
+      ],
+      "result": "성공(실패(실행실패(읽기표만료)))",
+      "scopeReview": {
+        "findings": 0,
+        "conditional": 0
+      }
+    }
+  },
+  "observations": 72,
+  "columns": [
+    "oldReader",
+    "nextReader",
+    "readReader",
+    "result"
+  ],
+  "previous": "db353fa4f25563680ef2afd8e1a9d71a4fc687e6b0bfcec84faaac0c37f59979",
+  "routeOnly": "b23248c27cde58da52f60dbb3f31b579549ae395575f2aa94ea42f7dac517c60",
+  "cases": [
+    {"name": "option-original", "source": "70ccf2dd3f36caaab6b5e810534bf10a8091e517ae482affa7df9af3233f34c2", "obc": "bdb8f1b9afddf40c6d1386b298c0bdba9c19d19dcbd9e1c027538e41b10892db", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "f068b988-5f85-4b0e-b1e3-629f8756d637", "moves": ["261cd593-f9a2-403a-8e86-531c9b121d63"], "routeOnly": "clear"},
+    {"name": "observation-original", "source": "dd63e4d13558c1682e6880d633325010197e572bc9e3eebcff1ba216fd98d180", "obc": "5ce118b14527391cf1335e8097e1421346f45529a19e5d3c292d435f524cbe1e", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "82f93cdf-9628-4941-9a14-79c32d70739d", "moves": ["d1b396d4-fc43-451e-91f0-908cabd66b91"], "routeOnly": "clear"},
+    {"name": "error-original", "source": "9de45dd312fcfae6f16bc6a0f6588b2489522f2254c2deeebb43e27ef3d40aed", "obc": "e098adb75c3c1e1723b1ae1cc1f552216c7adc67dfe4fbeebdeb9428949e0747", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "48cf813a-634d-4cb2-b99b-a116e70ce903", "moves": ["debf1ff3-bded-487a-a3eb-a19552b055dd"], "routeOnly": "clear"},
+    {"name": "nested-original", "source": "3a0649a77e51656bad57417e82338d6ac40db7a49134f04d96234d40c59238b0", "obc": "dbc81aaccb3f9666724ba823e59e5b28269586f58b49c862dd03e45c328c6ce5", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "38a84d76-284b-4b9f-86cf-f929ef50d036", "moves": ["2fa05572-5681-4265-870f-dcbf7b791a61"], "routeOnly": "clear"},
+    {"name": "nested-bind-original", "source": "87b20acea01af966fc2cc4dfcc2dc857c7c1d9225cd4a41d85878fd5479dd88f", "obc": "040cad48ce705014ea51f52ba6b59f5c102a1296626f97f09ccedcd52c6b45cc", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "a6a893e9-ec6c-4827-a567-d1d2f43f636e", "moves": ["184df00e-ed4c-451a-b9b4-eb0463cd0438"], "routeOnly": "clear"},
+    {"name": "option-spare", "source": "53344e4415f2eec5ddcc30c91049002e3dfe16213d26bb4e1381ebd7cc3ae43a", "obc": "4179be6e5382e0202d8e079de771f781de6cc6673e00b30777b6ffebf93022db", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "observation-spare", "source": "b908f0c9810c9fc5a621d7cd1b3ea0a0fce5f8702998ab2c8049cd8e7828090d", "obc": "c7f583531d28e9dd016d5dd301b8fa9f5fb91497ba6fc63c9594f3eae8545587", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "error-spare", "source": "7fbf719ff5a5faa5de7ad7f6ce293e55b6d4069b5dacfedea4de4307c4a9cf1f", "obc": "1fb4560f2d5cf72910561094b4300c50e798cdda7f9be52c3438e7fa5618aaa8", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "nested-spare", "source": "21d5555feab5df87b996d0a66ce46af808a1cc5456534c7873e14ce2c0ec9447", "obc": "31c7b7ad85170bfa484db7ff13d683d637969dfc1460570b401fc55ff8dd9715", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "nested-bind-spare", "source": "b67381ffa9332b270f41bb2f0a81dbe1fb53b57bc9400a2283622ae13b7a5690", "obc": "12e5d1bed46994c49fb995a017dda9981802069c7211ba09bc82fb766faed56b", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "list-0", "source": "d48a61883c7abdb51c4156a5c16562fa57531efa57a8fbfb7400c5ff21d1d24e", "obc": "811db72cb5f694627b19f7e0f57ecf5cdb4e2b309c0675e08b2d31b8c54cd419", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "dc3a4e00-7465-4e07-9ea0-affd186bc663", "moves": ["ed9d9ff7-8c7d-4d3a-9b07-2727f10fddcf"], "routeOnly": "clear"},
+    {"name": "append-0", "source": "0681f3bfcde57f5e651ab3776dbe7d2857ac73125b05aa588bf221860bb0d1f1", "obc": "2684a01ea99b54cf6a7679ad788e88c6267813f2bf57bde4a0f8db162b072680", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "d27be316-80c3-40b9-b1da-681e317b43db", "moves": ["46b94406-0393-4cb0-92c8-192072262f78"], "routeOnly": "clear"},
+    {"name": "to-list-0", "source": "0ca61ce6d707ffa07c04a66ea1d3fea7c6343715a036d4e4689452115e674be7", "obc": "5b5fe4d6eeb9f89ba6e86f67d1e4efc98739f048a37138f4df960be5dcef4076", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "cf391c37-ccb3-4a80-98cc-39cce0f6bf9b", "moves": ["683b4261-01b2-4871-b692-5116b8f214da"], "routeOnly": "clear"},
+    {"name": "array-at-0", "source": "9eb0faa80cfbc606ab6163e0e3ebc685164b66622cf9ed1388310b3b9f4d6329", "obc": "baf86844d4fbff625af0086b5862ba9681c4c24e50c1be3e9bbdfa5ff6de11b1", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "1ec63eac-9a52-429d-a678-829c101bfd75", "moves": ["6002eb8b-06eb-4210-9a5a-e023eb654be6"], "routeOnly": "clear"},
+    {"name": "array-get-0", "source": "883b620c56d345aba2dc5478cf68d9990d96efaad29df32c3f392615c2efa07c", "obc": "a43e03b6ddb9e5e8b838ce1ef9e2e2caf2a4b99db25c6633e9136eceecf472c8", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "29160dfe-d02e-4f2b-a3df-c63c6e578c37", "moves": ["91031818-5e8b-42b4-b148-d002e8de795d"], "routeOnly": "clear"},
+    {"name": "replace-0", "source": "86c6cb857ba836ff03ef963b71cae95ffd39b28facb8267284cea41c7341e2f8", "obc": "377e5e414b67dcad56a3a93ea3ffe184e6c701064923ffbac8eec2e9a844fcdf", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "from-list-0", "source": "1d15d5573a7070848adbcb40833bc43b7557fad5bd77645ca14368122bc1ad03", "obc": "ba897c42f2672e7f357fdf6b2a14f1f0049d81e5b38410112d16581176f8a1d4", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "3ce51f72-fc48-4a1c-9fe9-0665c65caf77", "moves": ["ff605e8d-fe98-4fe1-ad1e-09cafb326a8e"], "routeOnly": "clear"},
+    {"name": "list-1", "source": "e8dcdc14d4de7b0200e250bdf4d802876e805d9c9037672339bdd6724941ed54", "obc": "994b88eaca1061288dcd3bdbb4307d288f51b103df1c53a82026a23d726d9eda", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "append-1", "source": "cd01c3f8b3571557acd0cbbdb8ffa470dcccfdb37691fa00c8833fae28fe54db", "obc": "e24259df140596070b5c5f91db5845819fb136a8e53b7112d9fe48a0dd9af820", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "to-list-1", "source": "2aacfedb37755e7b5545bfbb9920da7542b6a3c5f5282e508f2bb4b0cec05e4e", "obc": "2ff52910a358f5a9619f2bea6bc1de5a6cf6bd0e5888956a6460a9cac37d5a27", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "array-at-1", "source": "28d415088dd79d0f24fa3ca10620a5a2cf92281caf2a476199c7b4221a4acb04", "obc": "48d28e7afe0ec9e1ea59fb89a4c4c796e162b3bc419baa3b24cc661b2c2d92e4", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "array-get-1", "source": "f552f781171eb2049394b29b20c63cd2a47c66e27b62bef7877dc3b2278fe959", "obc": "8958a34a5c5181f2717cd671fb20a3f0e0731e2f127972d158fe2ec5ab7bda21", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "replace-1", "source": "6a1a5ed1c7d6e4c6b04e139f86b9c105e84062faeb42c375b9e70604bb6ebaf1", "obc": "d1505a3d70ba688f613a69cd8da361005193990cebc5d71ea158dd842dbab87e", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "f2055c1d-f4ac-4316-8060-4ac910e49e4e", "moves": ["b6e24152-510a-44d9-b95e-a0b792b2b9d2"], "routeOnly": "clear"},
+    {"name": "from-list-1", "source": "1a10d1ca8652063867eb0d51cbb04dd7cad6498d82f917016a8a2c173e307ed7", "obc": "af5b7e9f47fd2e0f4fe040bb1a3147cb5c8a1d873fbcdc109b3e8c7a69ab8d9b", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "list-zero", "source": "a392971ab590f0b7167f31c37f8f2a5603344a71c3779329e6f96995c822317d", "obc": "dd0ae7f230e8501fd306f4062defd1d6c1b44bc6ba075e2e2c89f2a9957e7bb2", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "past-end", "source": "ae3c05d82d7d8b9c1dd83a6fb13c30f93e321edcc08e51aa068b9190d7290318", "obc": "fceee490b6da8e1c9a26df6ee79aefe82ee09d7277122fb699fb6a2653ccf431", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "array-end", "source": "e07474d2852e4434b09c37e2dd3231ca0df978cad9b9129fb7938c6bdfd39ffd", "obc": "dee7db143d04032e510c967ec8a760eb3f011257dc78c83df0dcdc8e9d640e09", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "huge", "source": "228e16fdebe82cf3e4fc52b4214c428be644a1386dc39c1060d824fbdb73ad24", "obc": "ac53ab31dafd430b9bfffd8f93bdd5f1a365b2b53a624d65162db0c6c448e6a7", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "old-copy", "source": "ac4723a7b4d0dec80eb4eaf7bd02e65ec52766f89805c6156ceaa13e3ea89384", "obc": "83e8a9a920cefe424278ed64b68cddc99d883bd8b2073911a0c51515e2f6ab5e", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "2a25697f-56c2-46f0-a37b-5ea9cd34dcb7", "moves": ["4ab8a747-dafc-4a4a-95d4-d5183439f13d"], "routeOnly": "clear"},
+    {"name": "new-generation", "source": "3e14bd667e18aa49fa903033daa0563e8f454ecb55cf2cff20d0abb34f0896f3", "obc": "08326480e0c3c0bd131f8c65fa9ea0264e003f51bb7fe0456543eeff9f974e41", "observations": {"A": [1, 3, 3, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "alias-index", "source": "30ab1e308c9de114d158dec1120994673fa8ccef04089973c38f64a881057367", "obc": "3b4f29fda6a61ef877e7c5c46a65740dbfcc00ac0221a3e2eef67d52dd6ad8b5", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "046cf586-e9b2-45d1-af88-95879e9877c2", "moves": ["14bdfb16-7d85-4ffe-a6bd-327406087105"], "routeOnly": "clear"},
+    {"name": "saved-move", "source": "8d2afc3d4f9938c692468baa04eefb6c3da7ff3bcbb37157e98dfecaca517896", "obc": "c498ea145570f920b3e3875d80f752a6b3aa981f3e1338e47deba20ce87a1eb3", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "98e396c6-cc87-48e3-b2a6-138ba9376f96", "moves": ["a97c5b13-01a2-4354-9ac9-5a22ba8ed7f5"], "routeOnly": "clear"},
+    {"name": "byte-chunk", "source": "576ef47668b3209821398150b615f1969267730e23b335f6c09adb7c8814a497", "obc": "fb7ad089871c400a7cf18fbd487a2452b1ca81bee30379afdc654d18f3e2452e", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "87a3b934-2873-4b16-ab97-70ae77aa04cb", "moves": ["9474d37f-601f-4a59-9517-040c9f3d1ac6"], "routeOnly": "clear"},
+    {"name": "refused", "source": "2e8d9d92a0d48d45a4e6e98510f1d124c36334515485e5a01f14c207fd97a458", "obc": "4523252b283b5a5d10cd02f08fc2e5c8b2848f787fb191f1aafc952863b638d1", "observations": {"A": [1, null, 1, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "chunk-slot", "source": "2257fa6fac790ab56fa6fde8cb6cf69dc18156bee410d0fd005e52bf4625fa7c", "obc": "242b44e5880d4f3ce528a766edeccbe44c567b98dec8ec166e1da6fbf11fe59a", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "bf3f1397-571c-4a12-a45b-01cdec8ad6bd", "moves": ["170c7cd2-2a1f-4b6b-97d0-f5ad509afc8e"], "routeOnly": "clear"},
+    {"name": "list-branch-both", "source": "adb5dd667bf848439f353f7e0d478fcda9d145702cdb42e8751ac671f2be721f", "obc": "80f6d91c692ea241e6bd30d84e6d8656e9ff7be01fd790f01356ba58959d0ca4", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "429b70fe-42a2-4492-b3cd-9f7919cd4e6d", "moves": ["151c745d-697c-4ab8-9a78-77b594bb9fb9"], "routeOnly": "clear"},
+    {"name": "option-branch-both", "source": "f5ef67ea9caad16b1875cfdf65ba451a4f61b8d84e4bef5c8011e9ba4725c9cd", "obc": "45fb4c88416c415db8d1637ac1f1a7cc29e6b59e14f65c9040b338cd33dba7ba", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "1cf9d664-6fec-4073-bea8-c71843b3f22b", "moves": ["f275e72d-e9c2-4d2a-a335-2e7f9d19f8ca"], "routeOnly": "clear"},
+    {"name": "array-branch-both", "source": "40dbb906bd770257dab7c13e02b5263032e66efd2ad3a523cc5845c2143cc3bf", "obc": "06b74ea6c27d11aaca16f0169a916a96ba410733045b9a1911868e2078b2dc91", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "97c07790-d9ec-4990-822a-f9444b70016a", "moves": ["df3d2d76-3c8f-490f-952a-68ad2170860a"], "routeOnly": "clear"},
+    {"name": "list-branch-first", "source": "044b1f559a1656d20ec343e1d7778009dd1b3aa61f2237af7886739eef247e55", "obc": "1998236bb3bfe602ba2f56587131f43aa4e8f8d0b5750928e646a50f4815b35c", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "conditional", "use": "5341c164-bc8f-451a-bcc0-426cb41fed2a", "moves": ["fd820eb9-feaf-4647-b0b5-083d4865e15f"], "routeOnly": "clear"},
+    {"name": "option-branch-first", "source": "ac2600fdd844f20d9e21014cd647553d07e44e0aa86e72036ec9aaa9f6725c90", "obc": "afffb904b7f8aa1e0d6fa73261ed8af11666b3fd12832068640ae37179cb9698", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "conditional", "use": "2447f338-7665-4f82-b833-131ee94b316c", "moves": ["6d612ff0-761d-4fd4-8a0a-a8649fa184fb"], "routeOnly": "clear"},
+    {"name": "array-branch-first", "source": "9684fee743585d21ce31ee6323137609515505cef759045f2fa049f164872f07", "obc": "c4a48a2afdc88f9ce805eb7706164e1fe582eca3180fd12be66506ac1624499b", "observations": {"A": [1, 3, 1, "expired"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "conditional", "use": "066c8fac-1802-4474-ad5b-1de0fd36921d", "moves": ["2f3a48ad-ed41-493d-aeef-8366a683eea7"], "routeOnly": "clear"},
+    {"name": "list-branch-second", "source": "63adc117a62cfea5f75af83fe1f641e33b13436daf357df4d62548c9f9152943", "obc": "0480c49629e1d673d201b639c1dd740cacb56112e846c093158052a800eae5d4", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 1, "expired"]}, "diagnosis": "conditional", "use": "eec0d82e-2c95-4847-839a-2d100a35ed71", "moves": ["8f9f9f8e-3563-4f67-8dbb-54753366c79c"], "routeOnly": "clear"},
+    {"name": "option-branch-second", "source": "a1466590725d12a3ac57249268d10eeb2c248c43e168db5930e5298c397d0506", "obc": "f099c84b9a3d44394c9b2679f944ff1f95897511de262e16d2ec9227b95e681d", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 1, "expired"]}, "diagnosis": "conditional", "use": "10df9f09-a4f7-4b7b-b52f-f271cc9d26ba", "moves": ["bedca563-ff9e-4470-9f02-177aad3232be"], "routeOnly": "clear"},
+    {"name": "array-branch-second", "source": "9a983ca98a86ea1a2c2b6fbc4538def7246615d9f2c837b54108721d219b6be8", "obc": "4aaa5d320b626095f6f4794568bde87ad166d9f7774b2c4e5bed51eb1660446f", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 1, "expired"]}, "diagnosis": "conditional", "use": "7f94b175-7cdf-4ad9-9761-86a55d24a5bd", "moves": ["97114f3a-db02-4508-80ed-a787689addbf"], "routeOnly": "clear"},
+    {"name": "list-branch-neither", "source": "ee3cdf03f644ccf2813b6b73c6eeeb8c7731e486a761875800bff8d46d29bc57", "obc": "b4be1b1410136583d524d202825bd317e06cfa5a850c8a706e9c82f42145fa73", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "option-branch-neither", "source": "ec9a44c556e73530a3338bc4dc33774e6ac1643ec2c0e7a0fcb3fee8969c0a47", "obc": "772a9c1423be7b179d16090e3c9898c39a201e263e49ed950ad508c6bf9a4b40", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "array-branch-neither", "source": "0df3704109a39640eb26fcd46b5069aaf182edebd93395b82361ae9bc8f898e4", "obc": "a39a9f9d33fb35a90ecc5e0d7c4234d74b11b26cfd4d5753d3a25e61cbc454d7", "observations": {"A": [1, 3, 2, "읽음"], "B": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "correlated-0", "source": "48ecd7d0cc46d8cad5f61bc3cc098ce933396236af612dedcc7b4ee8f667de19", "obc": "cc63d9b6d0e3d655b5be988264a8b9ed8bec24b668cb49732e9b0647936e53f1", "observations": {"A": [1, 3, 1, "expired"], "B": [2, 3, 2, "expired"]}, "diagnosis": "definite", "use": "d801604a-94cd-46c7-90ac-4c377ff53799", "moves": ["262ac6ee-3fca-476e-9ff7-f8ee4639329c"], "routeOnly": "clear"},
+    {"name": "correlated-1", "source": "7e718c099ccf0c701612f35e4773636b6bc5b02679f6c27d580aac7b21dc27ba", "obc": "3041e39e54ea3b925bced45f73e2aa2b4d6b4dfa8a3625f3c8bd822cb9d46549", "observations": {"A": [1, 3, 2, "읽음"], "B": [2, 3, 1, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "wrapped-refusal", "source": "2c5d854054820423410530b35febc65a8ff7362346b4edc5b7231439d0736e28", "obc": "b6a77262e5f529edb8f34567924df466c280d27a02a4dbf69c7117eed7fe1310", "observations": {"A": [1, null, 1, "읽음"]}, "diagnosis": "clear", "routeOnly": "clear"},
+    {"name": "wrapped-success", "source": "0d7377878b00d164b5614aa1cc67cea4084ffd2c2923f647796804178daa6e41", "obc": "fab39897dee51731a415251a51b566bdd2e5c4ef8e49e00801631388c13fb31b", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "5e1326f2-d925-44b5-ae96-3ce6fb9c2725", "moves": ["3531c7a4-dade-4eb0-9bf6-ddf959e86f58"], "routeOnly": "clear"},
+    {"name": "single-loop", "source": "4239f5f6be7e3846e0be05fc2c0e1a938949ffe3103e7f24cf9623a10a29ed28", "obc": "68264362d27977ec285a4e1447476362ca8f68d7aa931ff1eabbc22e9fcfeef3", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "70308095-4783-4d09-9eea-5ae02b5b35eb", "moves": ["bea01b58-7c4a-4970-9193-3cbd336100bd"], "routeOnly": "clear"},
+    {"name": "empty-list", "source": "1d180c2ec0c20350f69f1d750c8edb03220c799418c495ba7a3104f0ee820523", "obc": "aa702c5cdc2378afa2067fa06386206b9ef2e5965f59e404f3153427dd21951f", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "definite"},
+    {"name": "empty-array", "source": "487c52bcea6ed7a9f29b858e2ab02c97f1f1385bc255be7a2a6e0a7d818ca212", "obc": "8dfca245938a6bb4ff3e0794afb47b8f1ed4544e3b8614438cec7544e5fcad52", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "definite"},
+    {"name": "empty-integers", "source": "be57a5bebb6a11b8c2b683427a097207b74b6abd4f1fb30245c8b1745f13ae71", "obc": "8cc36dd7c868b94808c0cc4f33f381bfac83909e87ea9584f1bbee53399e1f18", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "definite"},
+    {"name": "nested-empty", "source": "d866d471a12814ae246b98fd81a623af1b3f1e5086337a014f2d91000c2817e0", "obc": "b6e50044687d4c37e18788bb995ad94f785ce7a9fb22eaeef53a13db91cef5e4", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "definite"},
+    {"name": "nested-present", "source": "0898fcdbec7d37631b5c092e3dd0cf79ab7c78cf8533575a150c5e777765c2a4", "obc": "81db2f30f4568168930f897a34e44e26dbfbe30c2cbd534d0d07578c1d8082d0", "observations": {"A": [1, 3, 1, "expired"]}, "diagnosis": "definite", "use": "363120ca-44d8-4351-b7d0-0fcd5af3d70c", "moves": ["4ba1e6de-b249-4d02-9578-5863557ff4db"], "routeOnly": "definite"},
+    {"name": "dynamic-empty", "source": "bb2e9ded3f3f7dd2d4a5879f07ba652c211d442bc8ff748a4ee6929b31b53f25", "obc": "ec7ac080c3c4e09ff3101381b387cb437a6ecd2c87447e76817159729190141c", "observations": {"A": [1, 3, 2, "읽음"]}, "diagnosis": "clear", "routeOnly": "definite"}
+  ]
+}

@@ -46,7 +46,7 @@ def include_map(zig, stage, meta):
         names = {key for _, key in result[unit]}
         for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
             assert "compiler/" + shared in names, (unit, shared)
-        assert "seed/file_resources.inc" in names, unit
+        assert {"seed/file_resources.inc", "seed/reader_review.inc"} <= names, unit
     reached = set(result) | {key for rows in result.values() for _, key in rows}
     assert "stage:stage/bootstrap/lower/expr_link.c" in reached
     reached.add("compiler/expr_link.c")  # identical copy checked below
@@ -68,7 +68,7 @@ def check(dest, zig=None):
         "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
         "seed/tasks.inc", "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/file_resources.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/file_resources.inc", "seed/reader_review.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
     assert set(meta["current"]) == files
     for key in files:

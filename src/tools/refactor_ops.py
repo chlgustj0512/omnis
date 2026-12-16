@@ -106,6 +106,10 @@ def has_effect_primitive(doc):
 
 
 def ordinary(expr):
+    # These inspect bytes already in the argument. They take no file handle
+    # and never read from the host (IR_CHUNK_LENGTH, IR_CHUNK_AT).
+    if expr[0] in ("file.chunk_length", "file.chunk_at"):
+        return expr
     require(not expr[0].startswith(("file.", "channel.", "task.")),
             "E_EFFECT 이 작업은 파일·통신·작업을 다루는 식을 옮기지 않습니다.")
     return expr

@@ -112,14 +112,15 @@ class Workspace:
         return locks, packages
 
 
-def bind_cases(args, workspace, consumers):
+def bind_cases(args, workspace, consumers, folds=()):
     chosen = {}
     for spec in getattr(args, "app_case", []):
         require(len(spec) >= 2, "E_CASE 앱 경로와 실행할 함수 이름을 지정하세요.")
         name = workspace.option(spec[0], ".omni") if workspace else spec[0]
         require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
+        require(name not in folds, f"E_CASE {name}에 일반 예시와 파일 예시를 함께 지정할 수 없습니다.")
         chosen.setdefault(name, []).append(spec[1:])
-    return {app: chosen.get(app, [["주함수"]]) for app in consumers}
+    return {app: [] if app in folds else chosen.get(app, [["주함수"]]) for app in consumers}
 
 
 def manifest(folder):

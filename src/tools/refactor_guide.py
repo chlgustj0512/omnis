@@ -176,7 +176,7 @@ class Menu:
                    **view, **summary)
         a = self.project.a
         token = sha256(encode(["omnis-guide/1", self.project.seen, a.request, self.helper,
-                               a.cases, a.app_case, a.pair, bool(a.workspace), a.siblings,
+                               a.cases, a.app_case, getattr(a, "fold_key", None), a.pair, bool(a.workspace), a.siblings,
                                a.bundle_as, a.fields, a.move_to, self.page, row])).hexdigest()
         require(token not in self.rows, "E_SCOPE 같은 후보가 둘 이상입니다.")
         contract = dict(plan, target=target, spans={span: ids}, manual=manual)

@@ -299,6 +299,12 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 
 [차이 함수](examples/refactor/02-고정번호.omni)의 두 입력을 비교값으로 묶은 모습을 보여 준다. 주함수와 직접 호출한 차이 함수는 모두 전후에 5가 나와야 한다. 결과를 남기려면 같은 명령에 `--out build/비교사본`을 추가한다. 기존 파일을 보존하며 새 폴더에서 작업을 이어 갈 수 있다.
 
+[읽기 전용 파일을 처리하는 앱](docs/implementation/FOLD-REFACTOR.md)은 `--fold-case`로 시작·누적·마무리 함수와 파일을 지정한다. 아래 명령은 함수 분리 전후에 줄바꿈 개수가 같은지 비교한다. 저장소의 입력 예제에는 19개가 있다.
+
+```powershell
+.\refactor.ps1 examples/files/줄바꿈세기.omni extract 완료 반환 결과만들기 --fold-case 시작 조각세기 완료 examples/files/공유표식위치.omni --usage
+```
+
 이름이 같은 계산이 여러 곳에 있다면 [선택형 함수 분리](docs/implementation/REFACTOR.md)의 `guide`로 앞뒤 문장까지 보고 고른다. 번호를 입력하면 변경과 실행 결과를 보여 준다. 아래 명령은 마지막에 `저장`을 입력할 때만 새 폴더를 만든다. Enter로 취소할 수 있다.
 
 ```powershell

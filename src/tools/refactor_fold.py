@@ -1,0 +1,195 @@
+"""Read-only file examples for the checked editor. No file paths in reports."""
+from contextlib import contextmanager
+from dataclasses import dataclass
+from hashlib import file_digest, sha256
+import json
+import os
+from pathlib import Path
+from typing import BinaryIO
+from unicodedata import normalize
+
+from refactor_ops import Refusal, encode, require
+from refactor_scope import absolute, indirect
+
+
+@contextmanager
+def read_only(path):
+    """Keep ordinary writers and replacement out between independent runner invocations."""
+    require(os.name == "nt", "E_PLATFORM 파일 비교에는 Windows의 읽기 공유가 필요합니다.")
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+    try:
+        # Reject UNC, devices, alternate streams and redirected names before opening.
+        reserved = os.path.isreserved if hasattr(os.path, "isreserved") else lambda s: Path(s).is_reserved()
+        require(len(path.drive) == 2 and kernel.GetDriveTypeW(path.anchor) in (2, 3, 6)
+                and all(":" not in part and not part.endswith((" ", ".")) and not reserved(part)
+                        for part in path.parts[1:])
+                and not any(indirect(parent) for parent in reversed(path.parents))
+                and not indirect(path) and path.is_file(),
+                "E_FOLD_INPUT 연결 경로 없이 로컬 디스크의 일반 파일을 지정하세요.")
+        # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT
+        handle = create(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except BaseException:
+            kernel.CloseHandle(handle)
+            raise
+    except OSError as exc:
+        raise Refusal(f"E_FOLD_INPUT 읽기 전용으로 파일을 확보하지 못했습니다. 오류 {exc.winerror}") from None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(info.st_ino and os.path.samestat(info, path.stat()) and not indirect(path),
+                "E_FOLD_INPUT 열린 파일과 지정한 파일이 일치하지 않습니다.")
+        yield stream
+
+
+@dataclass
+class Pinned:
+    path: Path
+    stream: BinaryIO
+    size: int
+    fingerprint: str
+    identity: str
+
+    @classmethod
+    def open(cls, path, stack):
+        stream = stack.enter_context(read_only(path))
+        info = os.fstat(stream.fileno())
+        key = sha256(encode([str(path), info.st_dev, info.st_ino])).hexdigest()
+        return cls(path, stream, info.st_size, file_digest(stream, "sha256").hexdigest(), key)
+
+    def check(self, *, contents=False):
+        require(not any(indirect(p) for p in (self.path, *self.path.parents))
+                and os.path.samestat(os.fstat(self.stream.fileno()), self.path.stat()),
+                "E_STALE 비교할 입력 파일의 연결이 달라졌습니다.")
+        if contents:
+            self.stream.seek(0)
+            require(file_digest(self.stream, "sha256").hexdigest() == self.fingerprint,
+                    "E_STALE 비교할 입력 파일의 내용이 달라졌습니다.")
+
+
+def pin_cases(args, stack):
+    """One lifetime for all stages, including interactive review and final rename."""
+    pins, cases, review = {}, [], []
+    specs = [(None, *spec) for spec in args.fold_case] + args.app_fold_case
+    for number, (app, start, step, finish, filename) in enumerate(specs, 1):
+        entries = [normalize("NFC", s) for s in (start, step, finish)]
+        require(all(entries) and filename, "E_CASE 시작·누적·완료 함수와 파일을 지정하세요.")
+        path = absolute(filename)
+        key = str(path)
+        if key not in pins:
+            try:
+                pins[key] = Pinned.open(path, stack)
+            except Refusal as exc:
+                raise Refusal(f"{exc} (파일 예시 {number})") from None
+        pin = pins[key]
+        cases.append((app, entries, pin))
+        review.append([app, entries, pin.identity, pin.size, pin.fingerprint])
+    args.fold_cases = cases
+    args.fold_key = sha256(encode(review)).hexdigest() if review else None
+
+
+def bind(args, main, workspace, consumers):
+    cases = {}
+    for app, entries, pin in getattr(args, "fold_cases", []):
+        name = main
+        if app is not None:
+            name = workspace.option(app, ".omni") if workspace else app
+            require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
+        cases.setdefault(name, []).append((entries, pin))
+    return cases
+
+
+def check_inputs(cases):
+    unique = {pin.identity: pin for rows in cases.values() for _, pin in rows}
+    for pin in unique.values():
+        pin.check(contents=True)
+
+
+def visible_fields(pairs):
+    node = dict(pairs)
+    require(len(pairs) == len(node) and node.get("opaque") is not True,
+            "E_FOLD_RESULT 중복된 항목이나 내용을 확인할 수 없는 반환값이 있습니다.")
+    return node
+
+
+def check_result(data, size):
+    root, phase = data.get("root"), data.get("phase")
+    count, used = data.get("chunks"), data.get("bytesRead")
+    require(data.get("format") == "omnis-fold-file/1" and isinstance(root, dict)
+            and isinstance(root.get("type"), str) and root["type"].startswith("result<")
+            and root.get("tag") in ("ok", "err") and isinstance(root.get("payload"), dict)
+            and type(count) is int and type(used) is int and 0 <= used <= size
+            and count == (used + 511) // 512
+            and ((phase == "step" and root["tag"] == "err" and count and used == min(size, count * 512))
+                 or (phase == "finish" and used == size)),
+            "E_FOLD_RESULT 파일 실행의 단계·결과·읽은 길이를 확인할 수 없습니다.")
+
+
+def difference(old, new, path=""):
+    """First differing field, without printing data supplied by the program."""
+    if type(old) is not type(new):
+        return path or "형식"
+    if isinstance(old, dict):
+        if list(old) != list(new):
+            return (path + " 항목 또는 순서").strip()
+        for key in old:
+            found = difference(old[key], new[key], f"{path}.{key}" if path else key)
+            if found:
+                return found
+    elif isinstance(old, list):
+        if len(old) != len(new):
+            return path + " 길이"
+        for i, (left, right) in enumerate(zip(old, new)):
+            found = difference(left, right, f"{path}[{i}]")
+            if found:
+                return found
+    elif old != new:
+        return path or "값"
+    return None
+
+
+def execute(run, image, cases, measure):
+    results, samples, frequency = [], [], None
+    with read_only(absolute(image)) as stream:
+        image_hash = file_digest(stream, "sha256").hexdigest()
+        for entries, pin in cases:
+            pin.check()
+            raw = run("fold-file", image, *entries, "--read-file", pin.path, *(["--usage"] if measure else []))
+            pin.check()
+            data = json.loads(raw, object_pairs_hook=visible_fields)
+            require(isinstance(data, dict), "E_FOLD_RESULT 파일 실행 결과가 없습니다.")
+            check_result(data, pin.size)
+            if measure:
+                usage = data.pop("usage", None)
+                require(isinstance(usage, dict) and (frequency is None or frequency == usage.get("ticksPerSecond")),
+                        "E_USAGE 파일 실행 측정 기록을 확인할 수 없습니다.")
+                frequency = usage.pop("ticksPerSecond", None)
+                times = [usage.get(k) for k in ("startTicks", "readTicks", "stepTicks")]
+                if data["phase"] == "finish":
+                    times.append(usage.get("finishTicks"))
+                else:
+                    require("finishTicks" in usage and usage["finishTicks"] is None,
+                            "E_USAGE 마무리 단계까지 실행되지 않았습니다.")
+                require(type(frequency) is int and frequency > 0 and all(type(t) is int and t >= 0 for t in times),
+                        "E_USAGE 단계별 실행 시간이 없습니다.")
+                samples.append(dict(usage, ticks=sum(times)))
+            # Include the full result tree (also for application errors), never timings.
+            results.append(dict(entry=entries[1], callbacks=entries, inputBytes=pin.size,
+                                inputSha256=pin.fingerprint, result=data))
+        stream.seek(0)
+        require(file_digest(stream, "sha256").hexdigest() == image_hash,
+                "E_STALE 검사 도중 실행 파일이 바뀌었습니다.")
+    return results, dict(ticksPerSecond=frequency, samples=samples,
+                         imageSha256=image_hash, imageBytes=image.stat().st_size)

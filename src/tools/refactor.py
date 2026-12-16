@@ -1,5 +1,6 @@
 """One checked refactoring, one new directory. No writes to the project."""
 import argparse
+from contextlib import ExitStack
 from copy import copy
 from hashlib import sha256
 import json
@@ -15,6 +16,7 @@ from refactor_ops import (Edit, Refusal, descend, encode, function, has_effect_p
 from refactor_block import Block, NUMBER
 from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
+import refactor_fold
 import refactor_value
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
@@ -49,6 +51,11 @@ def cli():
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
+    fold = ("시작", "누적", "완료", "입력파일")
+    p.add_argument("--fold-case", action="append", nargs=4, default=[], metavar=fold,
+                   help="읽기 전용 파일로 누적 실행을 비교합니다. 파일마다 반복")
+    p.add_argument("--app-fold-case", action="append", nargs=5, default=[], metavar=("앱", *fold),
+                   help="추가 앱의 상대 경로와 누적 실행 예시. 입력 파일은 명령 실행 폴더 기준")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
@@ -130,6 +137,13 @@ def cli():
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
+    if a.fold_case or a.app_fold_case:
+        if a.action in ("explore", "assist") or a.unbox_inputs:
+            p.error("파일 예시는 구조 편집과 guide에서 사용합니다. --unbox-inputs와 함께 쓸 수 없습니다.")
+        if a.fold_case and a.cases:
+            p.error("E_CASE 같은 앱에는 --case와 --fold-case 중 하나를 사용하세요.")
+        if a.app_fold_case and not (a.workspace or a.siblings):
+            p.error("--app-fold-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
         p.error("--app-case에는 --workspace 또는 --siblings가 필요합니다.")
     if (a.siblings or a.workspace) and not a.lock:
@@ -165,7 +179,7 @@ def cli():
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
         p.error("--library에는 --lock이 필요합니다.")
-    a.cases = a.cases or [["주함수"]]
+    a.cases = [] if a.fold_case else a.cases or [["주함수"]]
     a.target, a.item = normalize("NFC", a.target), normalize("NFC", a.item)
     if a.name:
         a.name = normalize("NFC", a.name)
@@ -221,14 +235,15 @@ class Project:
             elif self.scope or getattr(a, "siblings", False):
                 self.find_consumers()
             self.load_libraries(prior)
-        self.probes = bind_cases(a, self.scope, self.consumers)
+        self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.scope, self.consumers)
+        self.probes = bind_cases(a, self.scope, self.consumers, self.folds)
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
-                 Path(__file__).with_name("refactor_value.py"))
+                 Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -250,7 +265,7 @@ class Project:
                                     getattr(a, "order", None), getattr(a, "drop", None),
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
                                     getattr(a, "usage", False), getattr(a, "no_growth", False),
-                                    getattr(a, "unbox_inputs", False)]))
+                                    getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -410,6 +425,12 @@ class Project:
     def run_cases(self, directory, image, app, lock, cases):
         self.build(directory, image, app, lock)
         measure = getattr(self.a, "usage", False)
+        if app in self.folds:
+            invariant(not cases)
+            results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure)
+            if measure:
+                self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
+            return results
         args = ["--usage"] if measure else []
         for name, *values in cases:
             args += ["--case", name]
@@ -616,11 +637,9 @@ class Project:
         consumers = self.check_consumers(self.after, "after")
         invariant(baseline.keys() == consumers.keys())
         for app, original in baseline.items():
-            for i, result in enumerate(original):
-                require(result == consumers[app][i],
-                        f"E_BEHAVIOR {app}의 {i+1}번째 실행 예시에서 결과나 상태가 바뀌었습니다.")
+            compare_cases(app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
-        require(before == after, "E_BEHAVIOR 실행 결과나 상태가 달라져 사본을 남기지 않습니다.")
+        compare_cases(self.app, before, after)
         files = manifest(self.after)
         # Equal sample values alone cannot authorize extra edits to a consumer.
         require(files == (self.checked | self.generated), "E_SCOPE 검사한 변경 범위 밖에서 사본이 달라졌습니다.")
@@ -642,6 +661,7 @@ class Project:
 
     def publish(self, report):
         dest = self.a.out
+        refactor_fold.check_inputs(self.folds)
         self.freshness()
         if dest:
             require(os.name == "nt", "E_PLATFORM 사본 폴더 확정은 Windows에서 지원합니다.")
@@ -651,6 +671,16 @@ class Project:
 
 
 COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모리 최고치(바이트)", "collections": "회수 횟수"}
+
+
+def compare_cases(app, before, after):
+    require(len(before) == len(after), f"E_BEHAVIOR {app}의 실행 예시 개수가 바뀌었습니다.")
+    for i, (old, new) in enumerate(zip(before, after), 1):
+        if "callbacks" in old:
+            field = refactor_fold.difference(old, new)
+            require(not field, f"E_BEHAVIOR {app}의 {i}번째 파일 예시에서 {field} 항목이 달라졌습니다.")
+        else:
+            require(old == new, f"E_BEHAVIOR {app}의 {i}번째 실행 예시에서 결과나 상태가 바뀌었습니다.")
 
 
 def checked_usage(data, count, unbox=False):
@@ -690,7 +720,8 @@ def compare_usage(report, strict=False, show=False):
                 stats = " · ".join(f'{label} {x[k]} → {y[k]}' for k, label in COUNTERS.items())
                 t0 = x["ticks"] * 1e6 / old["ticksPerSecond"]
                 t1 = y["ticks"] * 1e6 / new["ticksPerSecond"]
-                print(f'{case}  ·  {stats} · 한 번 실행 {t0:.2f} → {t1:.2f}μs')
+                timing = "단계 시간 합계" if "callbacks" in results[i-1] else "한 번 실행"
+                print(f'{case}  ·  {stats} · {timing} {t0:.2f} → {t1:.2f}μs')
                 if "standard" in new:
                     normal = new["standard"]["samples"][i-1]
                     print(f'  최종본 포장 생략 {y["unboxedInputs"]}회 · 같은 파일의 기본 실행 → 실험 '
@@ -828,6 +859,14 @@ def display_report(report):
         compare_usage(report, show=True)
     for app, results in report["consumers"].items():
         print(f"함께 검사한 앱  {app} · 실행 결과와 상태 {len(results)}건 일치")
+    for app, cases in [("기준 앱", report["results"]), *report["consumers"].items()]:
+        for i, case in enumerate(cases, 1):
+            if "callbacks" in case:
+                record = case["result"]
+                status = "성공" if record["root"]["tag"] == "ok" else "실패"
+                phase = "누적" if record["phase"] == "step" else "마무리"
+                print(f'{app} 파일 예시 {i}  ·  {phase}에서 {status} 일치  ·  '
+                      f'{record["bytesRead"]}/{case["inputBytes"]}바이트 읽음')
     for name, ids in report["retainedPins"].items():
         print(f"일부 판본 유지  {name} · {', '.join(ids)}")
     for name, reason in report["excludedLocks"].items():
@@ -837,6 +876,12 @@ def display_report(report):
 
 
 def main(a):
+    with ExitStack() as stack:
+        refactor_fold.pin_cases(a, stack)
+        return dispatch(a)
+
+
+def dispatch(a):
     if a.action == "guide":
         from refactor_guide import guide
         return guide(a, Project, prepare, publish, display_report)

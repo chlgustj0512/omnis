@@ -50,9 +50,8 @@ def check_package(exe, home):
     return package
 
 
-def moved_package(exe, home, package):
-    # Simulate two non-empty libraries. Use the normal structural operation,
-    # then run file cases explicitly. run-many excludes external resources.
+def library_pair(exe, home, package):
+    # The origin must still have a module after moving the shared one.
     def other(name):
         source = home / (name + ".omni")
         source.write_bytes((f"1 함수 기존 모듈:{name} 범위:공개\n1-1 출력 정수\n1-2 반환 1\n").encode())
@@ -63,6 +62,12 @@ def moved_package(exe, home, package):
     left, right = other("보관"), other("도착")
     left["nodes"].extend(package["nodes"])
     left["roots"].extend(package["roots"])
+    return left, right
+
+
+def moved_package(exe, home, package):
+    # Also test the lower-level operation independently of the command-line editor.
+    left, right = library_pair(exe, home, package)
     original = serialize(left)
     before = home / "before.ons"
     before.write_bytes(original)

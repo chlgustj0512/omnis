@@ -1,6 +1,6 @@
 # 10-3-4-6-6 · 기기 오류 주소에서 원문 찾기
 
-[대상 사전 검사](CHECK-TARGET.md) · [가상 기기 실행](VIRT.md) · [언어의 현재 수준](LANGUAGE-FOUNDATION.md)
+[대상 사전 검사](CHECK-TARGET.md) · [호출에 따라 달라지는 중단 예고](CALL-VALUES.md) · [가상 기기 실행](VIRT.md) · [언어의 현재 수준](LANGUAGE-FOUNDATION.md)
 
 **기기가 멈추면 어디를 봐야 할까?**　[나머지 예제](../../examples/rv64/나머지.omni)의 `잘못된계산`을 실행하면 기기는 `OMNIS ERR 0a 0000000080000280` 한 줄을 남긴다. 그 줄과 빌드할 때 받은 `faultKey`를 함께 주면 `check-target`이 25행 `5-2`의 `17 % 0`을 가리킨다. 여기서 `%`는 나눗셈의 나머지를 구하는 연산이다. 0으로 나누려 해서 멈췄다.
 

@@ -94,6 +94,8 @@ python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
 
 [회로와 연결](CIRCUIT-INPUTS.md)에서 최종 입력의 구성은 원문 257개, 초기 제작 13개, 새로 만든 헤더 2개가 됐다. 초기 제작 자체의 검증 목록은 49개다. 이전에 최종 입력을 만들던 세 규칙의 일곱 교체 구간을 제거했다.
 
+[호출별 값 검사](CALL-VALUES.md)는 [값 추적 원문](../../src/compiler/target_values.inc)을 직접 읽는다. 최종 입력은 원문 258개, 초기 제작 13개, 새로 만든 헤더 2개로 273개다. [직전판](https://github.com/chlgustj0512/omnis/commit/548e8b3c4a165cae82d94e83d8dc897b126a6c49)에서 가져온 초기 제작본으로 만든 실행기와 처음부터 두 세대를 거쳐 만든 실행기의 지문이 같았다. 줄 위치에 의존하는 초기 조립 규칙은 그대로 12개다.
+
 **이전 세 규칙의 교체 구간**　[변경 전 조립 원문](https://github.com/chlgustj0512/omnis/blob/051ec413a933aace469867a43962d790dd78efaa/src/assembly/호스트조립.omni)의 지시를 두 세대의 `view.obc`에서 각각 조회했다. 최종 컴파일러가 직접 읽는 파일에 영향을 주는 세 규칙에는 줄 번호로 지정한 구간이 일곱 곳 있었다.
 
 | 규칙 | 원문에서 교체하는 줄 | 교체 이유 |

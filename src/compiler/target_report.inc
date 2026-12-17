@@ -186,6 +186,7 @@ static int target_fault_result(size_t bytes,const char *sha) {
     }
     return 0;
 }
+#include "target_values.inc"
 static int target_ready(size_t bytes,const char *sha) {
     target_view.phase="image";
     review_failure=NULL;
@@ -208,12 +209,15 @@ static int target_ready(size_t bytes,const char *sha) {
     }
     for(TargetSite *s=target_view.first;s;s=s->next) {
         if(json&&s!=target_view.first) putchar(',');
+        if(!json&&target_view.layouts) printf("중간 명령 %d · ",s->pc);
         target_site_print(s);
     }
-    if(json) printf("],\"limitCheckSites\":%d}\n",target_view.limits);
+    if(json) printf("],\"limitCheckSites\":%d",target_view.limits);
     else if(!target_view.circuit) {
         printf("수치·범위 주의 지점 %d곳입니다. 실행 중 자원 고갈이나 장치 오류는 별도입니다.\n",
                target_view.count);
     }
+    target_value_checks();
+    if(json) puts("}");
     return 0;
 }

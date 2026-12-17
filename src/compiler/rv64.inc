@@ -473,6 +473,11 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
     rv_branch_check(!fixups.pending);
     rv_resolve(&e);
     e.fixups=NULL;
+    if(target_view.active&&!exact&&!target_view.fault.expected) {
+        target_view.layouts=e.functions;
+        target_view.entry=entry;
+        target_view.tasks=boot?boot->tasks:NULL;
+    }
     return e;
 }
 static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) { return rv_emit_target(entry,prefix,exact,NULL); }

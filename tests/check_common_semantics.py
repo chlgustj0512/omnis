@@ -74,6 +74,9 @@ def runtime_boundary(exe, work, qemu):
         image = work / ("dynamic" + target + ".elf")
         report = preview(exe, paths[1], *flags)
         hazard, = report["runtimeChecks"]
+        # Which file byte will arrive is not known during compilation.
+        extra = report["valueChecks"]
+        assert not extra["failures"] and extra["partial"] and extra["incompleteTasks"] == [1]
         assert (hazard["operation"], hazard["reason"], hazard["condition"]) == (
             "+", "integer-range", "value-dependent")
         assert hazard["id"] == site["id"] and hazard["functionId"] == named(doc, "body")["id"]

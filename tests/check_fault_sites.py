@@ -135,6 +135,13 @@ def suite(exe, work, qemu, previous):
         app.write_text("1 함수 주함수\n1-1 출력 정수\n1-2 반환 " + " + ".join(calls) + "\n", "utf8")
         flags = [TARGET, "--lock", lock, "--library", libs[0], "--library", libs[1]]
         image, info, checks = build(app, flags)
+        report = inspect(exe, app, *flags)
+        prediction, = report["valueChecks"]["failures"]
+        assert "task" not in prediction
+        call, = prediction["calls"]
+        assert call["calleeId"] == named(read(failing), "차감")["id"]
+        assert call["calleeModule"] == checks[prediction["runtimeIndex"]]["module"]
+        assert [n["value"] for n in call["integers"]] == [str(MAX), "-1"]
         if qemu:
             line = boot(qemu, image, b"", 3, options=ICOUNT).decode().strip()
             boots += 1
@@ -144,7 +151,7 @@ def suite(exe, work, qemu, previous):
             doc = read(failing)
             fn_node = named(doc, "차감")
             node, = [n for n in sub(doc, fn_node) if n["kind"] == ("const" if k == 0 else "return")]
-            assert site in checks and site["operation"] == "-"
+            assert site == checks[prediction["runtimeIndex"]] and site["operation"] == "-"
             assert site["id"] == node["id"] and site["functionId"] == fn_node["id"]
             human = run(exe, "check-target", app, *flags, "--fault", info["faultKey"], line)
             assert site["module"] in human and node["id"] in human and fn_node["id"] in human

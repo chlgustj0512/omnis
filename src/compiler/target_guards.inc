@@ -3,7 +3,7 @@
 typedef struct TargetSite TargetSite;
 struct TargetSite {
     CoreFunction *function;
-    int pc,reason,certain;
+    int pc,reason,certain,index;
     TargetSite *next;
 };
 /* The guest reports the address of the jump to its fault handler.
@@ -17,6 +17,9 @@ typedef struct {
 } TargetFault;
 typedef struct {
     TargetFault fault;
+    RvLayout *layouts;
+    VirtTasks *tasks;
+    int entry;
     const char *phase,*target,*operation;
     Type subject;
     int active,json,circuit,rv64;
@@ -52,6 +55,23 @@ static int target_operand(CoreFunction *f,int *cursor,int64_t *out) {
     }
     return 0;
 }
+/* Shared by literal checks and the bounded call analysis. Produce a
+   signed value only after proving the arithmetic fits on this target. */
+static int target_arithmetic(const char *op,int64_t a,int64_t b,int64_t *out) {
+    if(equal(op,"+")) {
+        if(b>0?a>INT64_MAX-b:a<INT64_MIN-b) return 1;
+        *out=a+b;
+    } else if(equal(op,"-")) {
+        if(b>0?a<INT64_MIN+b:a>INT64_MAX+b) return 1;
+        *out=a-b;
+    } else if(equal(op,"*")) {
+        uint64_t x=a<0?0-(uint64_t)a:(uint64_t)a,y=b<0?0-(uint64_t)b:(uint64_t)b;
+        uint64_t max=(uint64_t)INT64_MAX+((a<0)!=(b<0));
+        if(y&&x>max/y) return 1;
+        *out=a*b;
+    } else return 0;
+    return -1;
+}
 /* Return 1 for a known trap if reached, -1 for a proven safe value at this
    particular guard, 0 for an input-dependent or unproven case. */
 static int target_literal_test(CoreFunction *f,int pc,int reason) {
@@ -66,23 +86,14 @@ static int target_literal_test(CoreFunction *f,int pc,int reason) {
     if(!target_operand(f,&pc,&a)) return 0;
     if(reason==RV_POWER_DOMAIN) return !a&&b<=0?1:-1;
     if(reason!=RV_RANGE||i->a!=TY_INTEGER||i->b!=TY_INTEGER) return 0;
-    const char *op=i->primitive;
-    int overflow;
-    if(equal(op,"+")) overflow=b>0?a>INT64_MAX-b:a<INT64_MIN-b;
-    else if(equal(op,"-")) overflow=b>0?a<INT64_MIN+b:a>INT64_MAX+b;
-    else if(equal(op,"*")) {
-        /* Unsigned magnitudes also cover INT64_MIN. */
-        uint64_t x=a<0?0-(uint64_t)a:(uint64_t)a,y=b<0?0-(uint64_t)b:(uint64_t)b;
-        uint64_t max=(uint64_t)INT64_MAX+((a<0)!=(b<0));
-        overflow=y&&x>max/y;
-    } else return 0;
-    return overflow?1:-1;
+    int64_t result;
+    return target_arithmetic(i->primitive,a,b,&result);
 }
 static void target_record(CoreFunction *f,int pc,int reason) {
     int test=target_literal_test(f,pc,reason);
     if(test<0) return;
     TargetSite *site=om_alloc(sizeof(*site));
-    *site=(TargetSite){.function=f,.pc=pc,.reason=reason,.certain=test};
+    *site=(TargetSite){.function=f,.pc=pc,.reason=reason,.certain=test,.index=target_view.count};
     if(target_view.last) target_view.last->next=site;
     else target_view.first=site;
     if(target_view.fault.at_guard==reason) target_view.fault.site=site;

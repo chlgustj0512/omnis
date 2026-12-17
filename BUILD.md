@@ -23,6 +23,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [읽기표 수명 검사](docs/implementation/READER-LIFETIME.md)에서 `review-readers`와 `review-readers-linked`는 실행 전에 인계한 표의 옛 복사본과 [작업 구역 종료 뒤 사용한 표](docs/implementation/READER-SCOPES.md)를 찾는다. [인계 뒤 중단된 작업](docs/implementation/READER-STOPS.md)은 본문이 돌려준 실패와 구별한다. `conditional`은 원인을 확인할 후보이고, `transfers[].taskStart`는 인계를 시도한 일반 작업을 시작한 문장이다. `unexpandedCalls`는 펼치지 못한 호출 수, `unexpandedLoops`는 [반복 상태를 요약한 횟수](docs/implementation/READER-CARRY.md)다. `iterations`는 사용을 확인한 반복과 회차를 바깥쪽부터 보여 준다. `trace-files`는 실제로 `.obc` 파일을 실행한다. `--effects`를 추가하면 열기·인계·닫기와 읽기에 사용한 표 번호를 대조할 수 있다.
 
+새 패키지를 연결하기 전에는 [앱별 판본 검토](docs/implementation/UPGRADE-CONTRACTS.md)를 사용한다. `review-upgrade 후보.ons --consumer 이름 잠금파일 앱.omni 기존패키지.ons`는 기존 앱이 실제로 참조하는 선언, 자료형, 파일·작업 효과와 구현의 변경을 보여 준다. 종료 코드 1은 검토할 항목이 있는 경우다. 원본이나 잠금을 수정하지 않으며 실행 결과를 보장하지 않는다.
+
 실행 환경을 정하기 전에 아래 명령으로 변환을 시험할 수 있다. 파일을 저장하거나 프로그램을 실행하지 않는다. 첫 예제는 값에 따라 정수 범위를 넘을 수 있는 위치 세 곳을 보여 준다. 두 번째 예제는 정확 계산을 지원하는 시험 보드를 선택한다. [대상별 차이와 결과 해석](docs/implementation/CHECK-TARGET.md)
 
 자료형이나 수의 범위가 맞지 않으면 [값과 관련 선언](docs/implementation/CONTRACT-SITES.md)을 함께 확인할 수 있다. `check-target --json`은 값을 쓴 문장의 `error.id`와 해당 입력·출력·칸의 `error.contract.id`를 구분한다. 기기에서 시작할 함수의 입력 개수가 틀리면 그 함수를, 개수가 맞고 자료형이 틀리면 해당 입력을 가리킨다.

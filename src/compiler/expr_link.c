@@ -386,6 +386,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
              "omnis-build audit-tasks 실행파일.obc (--review | --usage) 함수 [--arg 값 ...] [--task-quantum 수] [--channel-bytes 수]\n"
+             "omnis-build review-upgrade 후보.ons [선언ID] --consumer 이름 잠금 원본 라이브러리... [--consumer ...]\n"
              "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"
              "omnis-build review-readers-linked 함수 잠금 소비자 라이브러리...\n"
              "omnis-build trace-files 실행파일.obc [--effects] [함수] [--read-file 파일 | --arg 값]...\n"
@@ -434,6 +435,7 @@ int wmain(int argc,wchar_t **argv) {
     int image_review=argc>=3 && (!wcscmp(argv[1],L"audit-tasks")||!wcscmp(argv[1],L"check-tasks")||
                                   !wcscmp(argv[1],L"trace-files"));
     if(image_review || (argc>=4 && !wcscmp(argv[1],L"effects")) || (argc>=5 && !wcscmp(argv[1],L"effects-linked")) ||
+       (argc>=4 && !wcscmp(argv[1],L"review-upgrade")) ||
        ((argc==3||argc==4) && !wcscmp(argv[1],L"review-readers")) ||
        (argc>=6 && !wcscmp(argv[1],L"review-readers-linked"))) {
         if(image_review) {

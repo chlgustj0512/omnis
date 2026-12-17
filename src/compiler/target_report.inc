@@ -29,16 +29,6 @@ static const char *target_guidance(const ReviewFailure *failure) {
     if(equal(code,"E_RESOURCE")) return "검사 중 자원 한도에 도달했습니다. 한도와 입력 규모를 확인하세요.";
     return NULL;
 }
-static void target_contract(const Node *n) {
-    const Node *owner=n->parent;
-    printf(",\"contract\":{\"line\":%d",n->line);
-    target_field("kind",kind_names[n->kind]);
-    target_field("file",n->filename); target_field("path",n->path_text); target_field("id",n->id);
-    target_field("name",n->name); target_field("declaredType",type_name(n->declared));
-    target_field("owner",owner->name); target_field("ownerId",owner->id);
-    target_field("module",owner->module); target_field("alias",owner->alias);
-    putchar('}');
-}
 static int target_refusal(const ReviewFailure *failure) {
     const char *tip=target_guidance(failure);
     const char *subject=target_view.subject?type_name(target_view.subject):NULL;
@@ -49,7 +39,10 @@ static int target_refusal(const ReviewFailure *failure) {
         target_field("file",failure->file); target_field("path",failure->path);
         target_field("id",failure->id); target_field("hint",tip);
         target_field("declaredType",subject); target_field("operation",target_view.operation);
-        if(failure->contract) target_contract(failure->contract);
+        if(failure->contract) {
+            Buffer contract={0}; write_contract_site(&contract,failure->contract);
+            printf(",\"contract\":%s",contract.data);
+        }
         puts("}}");
     } else {
         printf("%s · 변환 중단 · %s\n%s:%d [%s] %s\n",

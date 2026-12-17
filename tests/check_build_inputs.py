@@ -139,6 +139,8 @@ def include_map(zig, stage, meta):
     checker = "bootstrap/portable/checker.c"
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, checker):
         names = {key for _, key in result[unit]}
+        assert "seed/upgrade_review.inc" in names, unit
+        assert ("compiler/front/upgrade_contracts.inc" in names) == (unit == "compiler/compiler.c"), unit
         for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
             assert "seed/" + name + ".inc" in names, (unit, name)
         assert ("seed/core_execute.inc" in names) == (unit == checker)
@@ -185,7 +187,7 @@ def check(dest, zig=None, prepared=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
     files.update(GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
     assert set(meta["current"]) == files

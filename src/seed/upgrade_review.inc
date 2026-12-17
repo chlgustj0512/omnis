@@ -5,12 +5,23 @@ typedef struct {
     const char *status,*source_hash,*base_lock,*next_lock,*base_revision;
     char *before,*after;
     Buffer changes,effects;
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    UpgradeSurface baseline;
+    Buffer contracts,implementations;
+#endif
 } UpgradeRow;
+
+static Node *review_focus(const char *id) {
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    if(!id) return NULL;
+#endif
+    return node_with_id(id);
+}
 
 static Library read_candidate(const char *path,const char *id,int *present) {
     Allocation *base=allocations; size_t bytes=allocated;
     char *body=library_body(open_library(path));
-    *present=node_with_id(id)!=NULL;
+    *present=review_focus(id)!=NULL;
     Allocation *end=allocations; size_t used=allocated;
     Library candidate={.id=om_copy(package_id,36),.revision=om_copy(loaded_revision,64),
                        .source=om_copy(body,strlen(body))};
@@ -34,7 +45,7 @@ static ImportLock *candidate_lock(ImportLock *old,int unit,const Library *candid
 }
 
 static char *review_impact_snapshot(const char *id,int unit) {
-    Node *focus=node_with_id(id);
+    Node *focus=review_focus(id);
     if(!focus||focus->unit!=unit) return NULL;
     Allocation *base=allocations; size_t bytes=allocated;
     Buffer out={0}; append(&out,"{");
@@ -91,6 +102,9 @@ static void check_upgrade_row(UpgradeRow *row,const Library *candidate,const cha
     row->before=review_impact_snapshot(id,unit);
     Editor sites=external_sites();
     EffectGraph old_effects=effect_graph();
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    row->baseline=used_contracts(unit);
+#endif
     reset_document(); active_lock=NULL; tool_document_location(args[2]);
     discard_between(base,bytes,end,used);
 
@@ -103,6 +117,13 @@ static void check_upgrade_row(UpgradeRow *row,const Library *candidate,const cha
     EffectGraph new_effects=effect_graph();
     write_effect_changes(&row->effects,&old_effects,&new_effects);
     row->status=row->changes.length?"reference-changed":row->effects.length?"effects-changed":"checked";
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    write_contract_changes(&row->contracts,&row->implementations,row->baseline,used_contracts(unit));
+    if(!row->changes.length && !row->effects.length) {
+        if(row->contracts.length) row->status="contract-changed";
+        else if(row->implementations.length) row->status="implementation-changed";
+    }
+#endif
 }
 
 static void optional_property(Buffer *out,const char *key,const char *value) {
@@ -112,9 +133,21 @@ static void optional_property(Buffer *out,const char *key,const char *value) {
 typedef struct { int observed,baseline_error,needs_review; } ReviewSummary;
 static char *review_one(const Library *candidate,const char *id,int count,char **args,ReviewSummary *summary) {
     UpgradeRow *row=om_alloc(sizeof(*row));
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    row->error.keep_contract=1;
+#endif
     review_failure=&row->error;
     if(!setjmp(row->error.jump)) check_upgrade_row(row,candidate,id,count,args);
     review_failure=NULL;
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    /* Reader refusals are sticky across the files of a single check.
+       Their pointers must not outlive the consumer owning those files. */
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+    rejected_source=NULL;
+    rejected_word=NULL;
+#endif
+    if(row->contracts.length||row->implementations.length) summary->needs_review=1;
+#endif
     if(row->before||row->after) summary->observed=1;
     if(equal(row->status,"baseline-error")) summary->baseline_error=1;
     if(row->error.code||row->changes.length||row->effects.length) summary->needs_review=1;
@@ -130,12 +163,23 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
     if(row->after) { append(&out,",\"after\":"); append(&out,row->after); }
     if(row->changes.length&&!row->error.code) { append(&out,",\"changedReferences\":["); append(&out,row->changes.data); append(&out,"]"); }
     if(row->effects.length&&!row->error.code) { append(&out,",\"changedEffects\":["); append(&out,row->effects.data); append(&out,"]"); }
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    if(row->implementations.length&&!row->error.code) {
+        append(&out,",\"changedImplementations\":["); append(&out,row->implementations.data); append(&out,"]");
+    }
+    if(row->contracts.length&&!row->error.code) {
+        append(&out,",\"changedContracts\":["); append(&out,row->contracts.data); append(&out,"]");
+    }
+#endif
     if(row->error.code) {
         append(&out,",\"diagnostic\":{\"code\":"); json_string(&out,row->error.code);
         optional_property(&out,"message",row->error.message);
         optional_property(&out,"file",row->error.file); optional_property(&out,"path",row->error.path);
         char line[32]; snprintf(line,sizeof(line),",\"line\":%d",row->error.line); append(&out,line);
         optional_property(&out,"id",row->error.id);
+#ifdef OMNIS_UPGRADE_CONTRACTS
+        if(row->error.contract) write_review_contract(&out,row->baseline,row->error.contract);
+#endif
         append(&out,"}");
     }
     append(&out,"}");
@@ -145,7 +189,11 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
 
 static int review_upgrade(int argc,char **argv) {
     tool_document_location(argv[2]);
-    const char *focus=validate_id(argv[3]); int present=0;
+    int all_uses=0;
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    all_uses=equal(argv[3],"--consumer");
+#endif
+    const char *focus=all_uses?NULL:validate_id(argv[3]); int present=0;
     Library candidate=read_candidate(argv[2],focus,&present);
     ReviewSummary summary={.observed=present};
     if(argc==4) om_fail("E_IMPORT","검사할 소비자를 하나 이상 지정하세요.");
@@ -153,9 +201,12 @@ static int review_upgrade(int argc,char **argv) {
     Buffer out={0}; append(&out,"{\"packageId\":"); json_string(&out,candidate.id);
     optional_property(&out,"candidateRevision",candidate.revision);
     optional_property(&out,"declarationId",focus);
-    append(&out,present?",\"declarationInCandidate\":true":",\"declarationInCandidate\":false");
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    append(&out,",\"executed\":false,\"published\":false");
+#endif
+    if(!all_uses) append(&out,present?",\"declarationInCandidate\":true":",\"declarationInCandidate\":false");
     append(&out,",\"consumers\":[");
-    for(int i=4;i<argc;) {
+    for(int i=all_uses?3:4;i<argc;) {
         if(!equal(argv[i],"--consumer")) om_fail("E_IMPORT","소비자 구분자 --consumer가 필요합니다.");
         int start=++i;
         while(i<argc&&!equal(argv[i],"--consumer")) ++i;
@@ -169,11 +220,11 @@ static int review_upgrade(int argc,char **argv) {
         append(&out,row);
         discard_between(base,bytes,end,used);
     }
-    if(!summary.observed&&!summary.baseline_error) {
+    if(!all_uses&&!summary.observed&&!summary.baseline_error) {
         tool_document_location(argv[2]); om_fail("E_ID","후보와 검사한 기준 패키지에 선택한 고정 번호가 없습니다.");
     }
     append(&out,"]");
-    optional_property(&out,"selectionStatus",summary.observed?"observed":"unresolved");
+    optional_property(&out,"selectionStatus",all_uses?"all-uses":summary.observed?"observed":"unresolved");
     append(&out,summary.needs_review?",\"needsReview\":true}":",\"needsReview\":false}");
     if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","판본 검사 결과를 쓸 수 없습니다.");
     return summary.needs_review?1:0;

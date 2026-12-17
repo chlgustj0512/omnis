@@ -10,7 +10,13 @@ static unsigned direct_rows;
 unsigned om_direct_rows(void) { return direct_rows; }
 #endif
 #define wmain generator_image_driver
+#if defined(OMNIS_SOURCE_COMPILER)
+#include "gates_front.inc"
+#elif defined(OMNIS_DENSE_HOST) || defined(OMNIS_PAGES_HOST)
+#include "dense_main.c"
+#else
 #include "../../seed/main.c"
+#endif
 #undef wmain
 
 static int start_fn,update_fn,plan_fn,finish_fn,chunk_type;
@@ -19,6 +25,9 @@ static Type word_type,word_list,point_list;
 int om_run_image(int argc,wchar_t **argv) {
 #ifdef OMNIS_PORTABLE
     profile_input=1;
+#endif
+#ifdef OMNIS_SOURCE_COMPILER
+    if(om_memory.enabled) om_policy=&om_memory;
 #endif
     return generator_image_driver(argc,argv);
 }
@@ -79,15 +88,22 @@ static int generator_index(Value v,unsigned limit) {
     require_generator(v.type==TY_INTEGER && num_bounded_unsigned(v.number,limit,&value));
     return (int)value;
 }
+/* The generator verifies lists of records and text before reading them.
+   These never have packed integer leaves. Only a page tree needs traversal. */
+#ifdef OMNIS_PAGED_LISTS
+#define generator_object list_item
+#else
+#define generator_object(list,index) ((list).storage->items[index])
+#endif
 static void send_commands(Value list,int expression,OmCommandSink emit,void *context);
 #include "word_vm.inc"
 static void send_commands(Value list,int expression,OmCommandSink emit,void *context) {
     for(unsigned i=0;i<list.length;i++) {
-        Value *fields=list.storage->items[i].storage->items;
+        Value *fields=generator_object(list,i).storage->items;
         Value args=fields[1];
         require_generator(args.length<=(expression?128u:3u));
         int indices[128];
-        for(unsigned j=0;j<args.length;++j) indices[j]=generator_index(args.storage->items[j],INT_MAX);
+        for(unsigned j=0;j<args.length;++j) indices[j]=generator_index(list_item(args,j),INT_MAX);
         emit(context,fields[0].text,indices,(int)args.length,expression?fields[2].text:NULL);
     }
 }

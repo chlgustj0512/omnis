@@ -66,7 +66,7 @@ static unsigned span_search(const char *src,unsigned at,unsigned end,const char 
         Value args[]={span_str(om_copy(src+at,stop-at),stop-at),span_str(q,size),span_int(0),span_int(limit+1-count)};
         Value list=span_run("구간::찾기",args,4,2)[0];
         for(unsigned i=0;i<list.length;i++) {
-            unsigned a=at+span_number(list.storage->items[i]);
+            unsigned a=at+span_number(list_item(list,i));
             if(a>=cut) break;
             hits[count++]=(SpanHit){a,a+size,q};
             if(count>limit) break;

@@ -31,59 +31,6 @@
     교체(첫줄:2633,끝줄:2634,처음:"#include \"rv64.inc\"",마지막:"#include \"rv_board.inc\"",새글:"#include \"seed/rv64.inc\"\n#include \"seed/rv_board.inc\"\n")
 ])
 
-42 함수 도구목록
-42-1 출력 조립상태
-42-2 반환 준비([
-    교체(첫줄:306,끝줄:306,처음:"#include \"project_items.inc\"",마지막:"#include \"project_items.inc\"",새글:"#include \"dense_project.inc\"\n")
-])
-
-43 함수 항목목록
-43-1 출력 조립상태
-43-2 반환 준비([
-    교체(첫줄:4,끝줄:4,처음:"#include \"probes.inc\"",마지막:"#include \"probes.inc\"",새글:"#include \"dense_probes.inc\"\n")
-])
-
-44 함수 검산목록
-44-1 출력 조립상태
-44-2 반환 준비([
-    교체(첫줄:60,끝줄:60,처음:"            probe_state(key,v.storage->items[i],depth+1);",마지막:"            probe_state(key,v.storage->items[i],depth+1);",새글:"            probe_state(key,list_item(v,i),depth+1);\n")
-])
-
-45 함수 구간목록
-45-1 출력 조립상태
-45-2 반환 준비([
-    교체(첫줄:69,끝줄:69,처음:"            unsigned a=at+span_number(list.storage->items[i]);",마지막:"            unsigned a=at+span_number(list.storage->items[i]);",새글:"            unsigned a=at+span_number(list_item(list,i));\n")
-])
-
-46 함수 구별목록
-46-1 출력 조립상태
-46-2 반환 준비([
-    교체(첫줄:40,끝줄:40,처음:"        int n=(int)span_number(selected.storage->items[i]);",마지막:"        int n=(int)span_number(selected.storage->items[i]);",새글:"        int n=(int)span_number(list_item(selected,i));\n")
-])
-
-47 함수 생성목록
-47-1 출력 조립상태
-47-2 반환 준비([
-    교체(첫줄:4,끝줄:4,처음:"#include \"generator.c\"",마지막:"#include \"generator.c\"",새글:"#define OM_INSTANCE generator_\n#include \"private.h\"\n#include \"embedded.h\"\n#include \"dense_vm.c\"\n"),
-    교체(첫줄:98,끝줄:98,처음:"    for(int j=0;j<used;j++) selected[j]=generator_index(result.storage->items[j],(unsigned)(base+size-1));",마지막:"    for(int j=0;j<used;j++) selected[j]=generator_index(result.storage->items[j],(unsigned)(base+size-1));",새글:"    for(int j=0;j<used;j++) selected[j]=generator_index(list_item(result,j),(unsigned)(base+size-1));\n")
-])
-
-48 함수 전달목록
-48-1 출력 조립상태
-48-2 반환 준비([
-    교체(첫줄:6,끝줄:6,처음:"#include \"../bind/local_vm.h\"",마지막:"#include \"../bind/local_vm.h\"",새글:"#include \"bootstrap/bind/local_vm.h\"\n"),
-    교체(첫줄:13,끝줄:13,처음:"#include \"../../seed/main.c\"",마지막:"#include \"../../seed/main.c\"",새글:"#include \"dense_main.c\"\n"),
-    교체(첫줄:90,끝줄:90,처음:"        for(unsigned j=0;j<args.length;++j) indices[j]=generator_index(args.storage->items[j],INT_MAX);",마지막:"        for(unsigned j=0;j<args.length;++j) indices[j]=generator_index(args.storage->items[j],INT_MAX);",새글:"        for(unsigned j=0;j<args.length;++j) indices[j]=generator_index(list_item(args,j),INT_MAX);\n")
-])
-
-49 함수 낱말목록
-49-1 출력 조립상태
-49-2 반환 준비([
-    교체(첫줄:101,끝줄:101,처음:"        unsigned cp=(unsigned)generator_index(list.storage->items[i],0x10ffff);",마지막:"        unsigned cp=(unsigned)generator_index(list.storage->items[i],0x10ffff);",새글:"        unsigned cp=(unsigned)generator_index(list_item(list,i),0x10ffff);\n"),
-    교체(첫줄:154,끝줄:154,처음:"            int index=generator_index(f[6].storage->items[k],(unsigned)i);",마지막:"            int index=generator_index(f[6].storage->items[k],(unsigned)i);",새글:"            int index=generator_index(list_item(f[6],k),(unsigned)i);\n"),
-    교체(첫줄:328,끝줄:329,처음:"        t[4]=word_array(point_list,w->count);",마지막:"        for(int j=0;j<w->count;++j) t[4].storage->items[j]=word_integer(w->points[j]);",새글:"        if(w->count>=DENSE_MIN) {\n            unsigned n=(unsigned)w->count;\n            ListStorage *letters=dense_storage(n,n);\n            letters->used=n;\n            for(unsigned j=0;j<n;j++) {\n                require_generator(w->points[j]<=0x10ffff);\n                dense_put(letters,j,(int32_t)w->points[j]);\n            }\n            t[4]=(Value){.type=point_list,.length=n,.storage=letters};\n        } else {\n            t[4]=word_array(point_list,w->count);\n            for(int j=0;j<w->count;++j) t[4].storage->items[j]=word_integer(w->points[j]);\n        }\n")
-])
-
 50 함수 주소목록
 50-1 출력 조립상태
 50-2 반환 준비([
@@ -95,13 +42,5 @@
 61-2 반환 [
     ["실행입력","prev/gates_front.inc","gates_front.inc","8bf2f92bf0874562520c29e18220988d41a7bdb4116b27f0e1b4ab7235833fea","9ed5cd840a84fdbabcfad11569b25f3876ee3f4318c511ffddb3b687c9eed998"],
     ["번역입력","seed/main.c","dense_main.c","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452"],
-    ["도구목록","bootstrap/portable/renew.inc","renew.inc","58744aa61b55fc5a07326d06162ae03f062549813640ab234f4118e8afe8664d","4c3582852fab0023075cf596cda59826f15b8d3d21d77fef8a24e0c01b0693dc"],
-    ["항목목록","bootstrap/portable/project_items.inc","dense_project.inc","87470f09987c708f3fffd80a8e7e3c6276278c6ce9b11ea2f99482cf9641349d","c25617356d85cf0beadbdbf5c949cef4f141d2900cb22a5cfcfa9434e134fe3a"],
-    ["검산목록","bootstrap/portable/probes.inc","dense_probes.inc","e9edbb2b49642b6fd66fc73e9215a662512664b9b96c74a7c8e9fd28acffd3b7","0568eb6e2472c6eb2769b4aaeada01507e8fed7a4e1bf5602eafec2141acd169"],
-    ["구간목록","bootstrap/portable/spans.inc","spans.inc","016e4ff545d7844778eb2a7c1010d80e33411cdd4c984901813c3816c1773f4c","d3443d0fc6982ec9bc870c11f9ab48ddcff4912f7ec5874cc12fff83201b70cd"],
-    ["구별목록","bootstrap/portable/contrast.inc","contrast.inc","d066f5ecfeb2357b6528146bd596ef4f9d88dd666a35fe46c19b0bf874905b6f","dace22669f9c10ef31a75be2f7fcd984e7f023da9e310e1ff9d32bb34a89d98e"],
-    ["생성목록","bootstrap/portable/wiring_generator.c","wiring_generator.c","1fd7448246b882f9824a7530a2c5517c6b36ee105b25a5efc7a56bd87db0de36","4813341c10414f4a58105eaea3db98a36347febc57a3f741bc737e2117723de9"],
-    ["전달목록","bootstrap/lower/generator_vm.c","dense_vm.c","125c1140796761bda320191d0419936300b374811435c76f9b3758953b1a2ddd","93b1e8e68457476d05593178b61f61dc068557d7ee603a0cbfd0b2b1be551c95"],
-    ["낱말목록","bootstrap/lower/word_vm.inc","word_vm.inc","7b1728fdc027915a5fb765236d1d25cc93a19de92839f5e958641c844fd164c7","7dfccd1a3ab7ce4585fd4e6414fd8133100a0c109ed7f321a8c8887b16256472"],
     ["주소목록","prev/address_vm.c","address_vm.c","76ab2a34de3feadf8c07855f6e956951a47fb06819f2d42b032d19676e977ba7","de0ea0e3128c39fff23594ecf17baff8135de07f11c927163c42c910a597520d"]
 ]

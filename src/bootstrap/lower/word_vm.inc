@@ -98,7 +98,7 @@ static void copy_spelling(OmWord *out,Value list,void *(*allocate)(size_t)) {
     out->count=(int)list.length;
     out->points=list.length?allocate(list.length*sizeof(unsigned)):NULL;
     for(unsigned i=0;i<list.length;++i) {
-        unsigned cp=(unsigned)generator_index(list.storage->items[i],0x10ffff);
+        unsigned cp=(unsigned)generator_index(list_item(list,i),0x10ffff);
         require_generator(cp && (cp<0xd800 || cp>0xdfff));
         out->points[i]=cp;
     }
@@ -111,7 +111,7 @@ static void copy_words(OmScan *out,Value header,void *(*allocate)(size_t)) {
     out->count=(int)list.length;
     out->words=allocate(list.length*sizeof(*out->words));
     for(int i=0;i<out->count;++i) {
-        Value *f=list.storage->items[i].storage->items;
+        Value *f=generator_object(list,i).storage->items;
         OmWord *w=&out->words[i];
         int k=OM_WORD_NAME;
         while(k<=OM_WORD_BITS && !equal(word_labels[k],f[0].text)) ++k;
@@ -136,7 +136,7 @@ static void copy_type_parts(OmField *slot,Value nodes,void *(*allocate)(size_t))
     slot->part_count=(int)nodes.length;
     slot->parts=allocate(nodes.length*sizeof(*slot->parts));
     for(int i=0;i<slot->part_count;++i) {
-        Value *f=nodes.storage->items[i].storage->items;
+        Value *f=generator_object(nodes,i).storage->items;
         OmTypePart *p=slot->parts+i;
         const char *op=f[1].text;
         require_generator(*op && strlen(op)<sizeof(p->op));
@@ -151,7 +151,7 @@ static void copy_type_parts(OmField *slot,Value nodes,void *(*allocate)(size_t))
         require_generator(f[6].length<=2);
         p->arity=(int)f[6].length;
         for(int k=0;k<p->arity;++k) {
-            int index=generator_index(f[6].storage->items[k],(unsigned)i);
+            int index=generator_index(list_item(f[6],k),(unsigned)i);
             require_generator(index>0);
             p->child[k]=index-1;
         }
@@ -163,7 +163,7 @@ static void copy_fields(OmScan *out,Value list,void *(*allocate)(size_t)) {
     out->field_count=(int)list.length;
     out->fields=list.length?allocate(list.length*sizeof(*out->fields)):NULL;
     for(int i=0;i<out->field_count;++i) {
-        Value *f=list.storage->items[i].storage->items;
+        Value *f=generator_object(list,i).storage->items;
         OmField *slot=out->fields+i;
         require_generator(*f[0].text && strlen(f[0].text)<sizeof(slot->key));
         strcpy(slot->key,f[0].text);
@@ -198,7 +198,11 @@ static Value inline_groups(OmScan *out,Value *args,void *(*allocate)(size_t),OmC
         Value tokens=args[1].storage->items[2];
         int length=f->after-f->first;
         args[2]=word_array(word_list,(unsigned)length);
+#ifdef OMNIS_PAGED_LISTS
+        for(int k=0;k<length;++k) args[2].storage->items[k]=generator_object(tokens,(unsigned)(f->first+k));
+#else
         memcpy(args[2].storage->items,tokens.storage->items+f->first,(size_t)length*sizeof(Value));
+#endif
         Value response=fold_call(annotations_fn,args+2);
         if(response.tag==V_ERR) return response;
         require_generator(response.tag==V_OK);
@@ -211,7 +215,7 @@ static Value inline_groups(OmScan *out,Value *args,void *(*allocate)(size_t),OmC
         for(int j=0;j<out->annotation_count;++j) {
             OmField *group=out->annotations+j;
             *group=(OmField){.after=length};
-            copy_type_parts(group,groups.storage->items[j],allocate);
+            copy_type_parts(group,generator_object(groups,j),allocate);
             for(int k=0;k<group->part_count;++k) {
                 OmTypePart *part=group->parts+k;
                 part->first+=f->first; part->after+=f->first; part->mark+=f->first;
@@ -325,8 +329,22 @@ static Value restore_words(const OmScan *scan) {
         Value *t=token.storage->items;
         t[0]=(Value){.type=TY_TEXT,.text=word_labels[w->kind]};
         t[1]=word_integer(w->begin); t[2]=word_integer(w->end); t[3]=word_integer(w->line);
-        t[4]=word_array(point_list,w->count);
-        for(int j=0;j<w->count;++j) t[4].storage->items[j]=word_integer(w->points[j]);
+#ifdef OMNIS_PACKED_LISTS
+        if(w->count>=DENSE_MIN) {
+            unsigned n=(unsigned)w->count;
+            ListStorage *letters=dense_storage(n,n);
+            letters->used=n;
+            for(unsigned j=0;j<n;j++) {
+                require_generator(w->points[j]<=0x10ffff);
+                dense_put(letters,j,(int32_t)w->points[j]);
+            }
+            t[4]=(Value){.type=point_list,.length=n,.storage=letters};
+        } else
+#endif
+        {
+            t[4]=word_array(point_list,w->count);
+            for(int j=0;j<w->count;++j) t[4].storage->items[j]=word_integer(w->points[j]);
+        }
         f[0].storage->items[i]=token;
     }
     if(state.length==9) {

@@ -22,35 +22,10 @@
     교체(첫줄:2243,끝줄:2243,처음:"        if(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits))) {",마지막:"        if(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits))) {",새글:"        if(uses_pages(a)?page_reserve(a)>available_bytes():(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits)))) {\n")
 ])
 
-66 함수 묶음조립기
-66-1 출력 조립상태
-66-2 반환 준비([
-    교체(첫줄:86,끝줄:86,처음:"        Value *fields=list.storage->items[i].storage->items;",마지막:"        Value *fields=list.storage->items[i].storage->items;",새글:"        Value *fields=list_item(list,i).storage->items;\n")
-])
-
-67 함수 묶음배선
-67-1 출력 조립상태
-67-2 반환 준비([
-    교체(첫줄:129,끝줄:129,처음:"        const char *s=lines.storage->items[j].text;",마지막:"        const char *s=lines.storage->items[j].text;",새글:"        const char *s=list_item(lines,j).text;\n")
-])
-
-68 함수 묶음낱말
-68-1 출력 조립상태
-68-2 반환 준비([
-    교체(첫줄:114,끝줄:114,처음:"        Value *f=list.storage->items[i].storage->items;",마지막:"        Value *f=list.storage->items[i].storage->items;",새글:"        Value *f=list_item(list,i).storage->items;\n"),
-    교체(첫줄:139,끝줄:139,처음:"        Value *f=nodes.storage->items[i].storage->items;",마지막:"        Value *f=nodes.storage->items[i].storage->items;",새글:"        Value *f=list_item(nodes,i).storage->items;\n"),
-    교체(첫줄:166,끝줄:166,처음:"        Value *f=list.storage->items[i].storage->items;",마지막:"        Value *f=list.storage->items[i].storage->items;",새글:"        Value *f=list_item(list,i).storage->items;\n"),
-    교체(첫줄:201,끝줄:201,처음:"        memcpy(args[2].storage->items,tokens.storage->items+f->first,(size_t)length*sizeof(Value));",마지막:"        memcpy(args[2].storage->items,tokens.storage->items+f->first,(size_t)length*sizeof(Value));",새글:"        for(int k=0;k<length;++k) args[2].storage->items[k]=list_item(tokens,(unsigned)(f->first+k));\n"),
-    교체(첫줄:214,끝줄:214,처음:"            copy_type_parts(group,groups.storage->items[j],allocate);",마지막:"            copy_type_parts(group,groups.storage->items[j],allocate);",새글:"            copy_type_parts(group,list_item(groups,j),allocate);\n")
-])
-
 69 함수 묶음대상
 69-1 출력 목록<목록<글자>>
 69-2 반환 [
     ["묶음앞판","prior20/gates_front.inc","gates_front.inc","9ed5cd840a84fdbabcfad11569b25f3876ee3f4318c511ffddb3b687c9eed998","b1379b1d557c71504340551ef2655bfed7c1f5324df83c6e43ae1fa650a38f10"],
-    ["묶음본체","prior20/dense_main.c","dense_main.c","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452","c8a442eb1472fa159fa959b72a6740a0e89fde2291dfb9aa2380bdaf8790494f"],
-    ["묶음조립기","prior20/dense_vm.c","dense_vm.c","93b1e8e68457476d05593178b61f61dc068557d7ee603a0cbfd0b2b1be551c95","3df38bfdf2089225436b4311170f7bf4ae3114e295f3facd4feb89866b154d8a"],
-    ["묶음배선","prior20/wiring_generator.c","wiring_generator.c","4813341c10414f4a58105eaea3db98a36347febc57a3f741bc737e2117723de9","126471818dca4ddfde9027c2887fd2e2ff66fbfbc00dbc28159667eb8f6e5e0e"],
-    ["묶음낱말","prior20/word_vm.inc","word_vm.inc","7dfccd1a3ab7ce4585fd4e6414fd8133100a0c109ed7f321a8c8887b16256472","53f26cc2ab4f80daf128ee05c919f8b275da3c4d8dcb7d1a667e01f107090f93"]
+    ["묶음본체","prior20/dense_main.c","dense_main.c","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452","c8a442eb1472fa159fa959b72a6740a0e89fde2291dfb9aa2380bdaf8790494f"]
 ]
 

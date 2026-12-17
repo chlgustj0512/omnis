@@ -1,0 +1,42 @@
+{
+  "format": "omnis-view-probe/1",
+  "host": "c804ae33e8086ca77a440e68182139d231df369006862f043083f93aa4b419f3",
+  "generations": 2,
+  "totals": {
+    "E_VIEW_START": 25,
+    "leading-newline": 1
+  },
+  "usage": {
+    "bootstrap": 12,
+    "direct": 11,
+    "upstream": 3
+  },
+  "rows": [
+    {"stage": "view", "rule": "본체", "source": "seed/main.c", "output": "prev/gates_front.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "view", "rule": "회로", "source": "seed/circuit.inc", "output": "gates_net.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "view", "rule": "낱말", "source": "bootstrap/lower/statement_words.inc", "output": "readback_words.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "view", "rule": "가져오기", "source": "seed/imports.inc", "output": "readback_imports.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "view", "rule": "실행", "source": "bootstrap/lower/standalone.inc", "output": "stage/bootstrap/lower/standalone.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "view", "rule": "연결", "source": "bootstrap/portable/wiring_seed.h", "output": "stage/seed/main.c", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "view", "rule": "보드", "source": "bootstrap/portable/board.inc", "output": "stage/bootstrap/portable/board.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "view", "rule": "도움말", "source": "bootstrap/lower/expr_link.c", "output": "base/stage/bootstrap/lower/expr_link.c", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "view", "rule": "명령", "source": "bootstrap/portable/board.c", "output": "stage/bootstrap/portable/board.c", "outcome": "leading-newline", "usage": "direct"},
+    {"stage": "view", "rule": "시동", "source": "targets/current/compiler.c", "output": "compiler.c", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "stateview", "rule": "상태연결", "source": "targets/current/address_vm.c", "output": "base/address_vm.c", "outcome": "E_VIEW_START", "usage": "upstream"},
+    {"stage": "stateview", "rule": "상태표시", "source": "targets/current/rv_fixed.inc", "output": "rv_fixed.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "stateview", "rule": "상태출력", "source": "targets/current/rv_board.inc", "output": "base/rv_board.inc", "outcome": "E_VIEW_START", "usage": "upstream"},
+    {"stage": "stateview", "rule": "상태번역", "source": "targets/current/rv64.inc", "output": "base/rv64.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "romview", "rule": "주소읽기", "source": "base/address_vm.c", "output": "prev/address_vm.c", "outcome": "E_VIEW_START", "usage": "upstream"},
+    {"stage": "romview", "rule": "명령읽기", "source": "base/rv64.inc", "output": "rv64.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "romview", "rule": "파일읽기", "source": "base/stage/bootstrap/lower/expr_link.c", "output": "stage/bootstrap/lower/expr_link.c", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "romview", "rule": "보드읽기", "source": "base/rv_board.inc", "output": "rv_board.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "romview", "rule": "상수읽기", "source": "states/states.inc", "output": "states.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "romview", "rule": "결과읽기", "source": "states/state_read.inc", "output": "state_read.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "romview", "rule": "기록읽기", "source": "targets/profile/origins.inc", "output": "rom_origins.inc", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "denseview", "rule": "실행입력", "source": "prev/gates_front.inc", "output": "prior20/gates_front.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "denseview", "rule": "번역입력", "source": "seed/main.c", "output": "prior20/dense_main.c", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "denseview", "rule": "주소목록", "source": "prev/address_vm.c", "output": "address_vm.c", "outcome": "E_VIEW_START", "usage": "direct"},
+    {"stage": "pageview", "rule": "묶음앞판", "source": "prior20/gates_front.inc", "output": "gates_front.inc", "outcome": "E_VIEW_START", "usage": "bootstrap"},
+    {"stage": "pageview", "rule": "묶음본체", "source": "prior20/dense_main.c", "output": "dense_main.c", "outcome": "E_VIEW_START", "usage": "bootstrap"}
+  ]
+}

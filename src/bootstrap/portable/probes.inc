@@ -57,7 +57,7 @@ static void probe_state(Buffer *key,Value v,int depth) {
         append(key,f==F_RECORD?"r[":f==F_ARRAY?"a[":"l[");
         for(unsigned i=0;i<v.length;++i) {
             if(i) append(key,",");
-            probe_state(key,v.storage->items[i],depth+1);
+            probe_state(key,list_item(v,i),depth+1);
         }
         append(key,"]");
     } else if(f==F_OPTION||f==F_RESULT||f==F_OBSERVATION) {
@@ -81,11 +81,22 @@ static void probes_run(Probes *set,int after) {
         int slots[MAX_PARAMS];Value args[MAX_PARAMS]={0};
         for(int i=0;i<r->argc;++i) {
             slots[i]=i;
+#ifdef OMNIS_SOURCE_COMPILER
+            literals[i]=om_region_cases && om_region_cases[k].input ? om_region_literal(k,i) :
+                        entry_data(r->args[i],f->inputs[i]->declared);
+#else
             literals[i]=entry_data(r->args[i],f->inputs[i]->declared);
+#endif
         }
         Expr *want=after&&r->want?entry_data(r->want,f->result):NULL;
         (void)prepare_entry(fn,1,args,literals);
+#ifdef OMNIS_SOURCE_COMPILER
+        om_visit_begin(k);
+#endif
         Value answer=run_prepared_entry(fn,1,r->argc?args:NULL,r->argc?slots:NULL);
+#ifdef OMNIS_SOURCE_COMPILER
+        om_visit_end();
+#endif
         Buffer display={0},key={0};
         if(want) {
             GcRoot root;gc_push(&root,&answer,1);
@@ -109,6 +120,9 @@ static void probes_run(Probes *set,int after) {
             r->state=om_copy(key.data,key.length);
         }
         discard_between(gc_base,gc_base_bytes,end,end_bytes);
+#ifdef OMNIS_SOURCE_COMPILER
+        om_memory_finish_case();
+#endif
     }
     steps=start;
 }

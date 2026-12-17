@@ -40,7 +40,8 @@ $approvedBases=@(
     '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07',
     '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee',
     'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846',
-    '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946'
+    '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946',
+    '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -50,10 +51,10 @@ if ($bootstrap -cnotin $approvedBases) {
 # its compiler.c, gates_front.inc, core_execute.inc and embedded.o are unused.
 $imports=@(
     'address_id.h','component_ids.h','gate_words.h','generated_fields.h',
-    'address_vm.c','wiring_generator.c','word_vm.inc',
+    'address_vm.c',
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
     'logic.obc','relocation.obc','doctor.obc',
-    'renew.inc','dense_project.inc','contrast.inc','spans.inc','gates_net.inc',
+    'gates_net.inc',
     'readback_imports.inc','readback_words.inc','rom_origins.inc','rv_board.inc','states.inc','state_read.inc',
     'stage/seed/main.c','stage/bootstrap/portable/board.c','stage/bootstrap/portable/board.inc'
 )
@@ -77,7 +78,7 @@ function Write-OmnisRule($Tool,$Stage,$InputPath,$ImageName,$HeaderName,$Symbol,
 }
 
 function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
-    & $zig @flags '-s' '-std=c11' @ExtraIncludes "-I$stage" @headers '-DOMNIS_PORTABLE=1' @sources $object -municode -lnormaliz -lbcrypt -o $Output
+    & $zig @flags '-s' '-std=c11' @ExtraIncludes "-I$stage" @headers '-DOMNIS_PORTABLE=1' '-DOMNIS_SOURCE_COMPILER=1' @sources $object -municode -lnormaliz -lbcrypt -o $Output
     if ($LASTEXITCODE) { throw "E_COMPILE $Output" }
 }
 
@@ -134,6 +135,9 @@ try {
     }
     $current=[ordered]@{}
     $shared=@(
+        'bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc',
+        'bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c',
+        'bootstrap/portable/generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc',
         'bootstrap/bind/layout_vm.inc','bootstrap/bind/local_vm.h','bootstrap/bind/source_vm.inc',
         'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
         'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',

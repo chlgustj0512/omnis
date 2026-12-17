@@ -1,11 +1,11 @@
-"""Optional clean rebuild with one leading newline in ten generator inputs."""
+"""Optional clean rebuild with one leading newline in direct compiler inputs."""
 import argparse
 import json
 from pathlib import Path
 import shutil
 import subprocess
 
-from check_build_inputs import GENERATOR_INPUTS, ROOT, digest
+from check_build_inputs import GENERATOR_INPUTS, GENERATOR_READERS, PROJECT_READERS, ROOT, digest
 
 
 def compare(build, other, keys):
@@ -13,13 +13,14 @@ def compare(build, other, keys):
         assert digest(build / key) == digest(other / key), key
 
 
-def probe(build, work, zig, previous):
-    original = {key: digest(ROOT / "src" / key) for key in GENERATOR_INPUTS}
+def probe(build, work, zig, previous, readers=False):
+    keys = GENERATOR_INPUTS | GENERATOR_READERS | PROJECT_READERS if readers else GENERATOR_INPUTS
+    original = {key: digest(ROOT / "src" / key) for key in keys}
     if previous:
         # The old generation rewrote these files before compiling them.
         old = json.loads((previous / "base/first/denseviews.json").read_bytes())
-        copies = {row["source"]: row["output"] for row in old if row["source"] in original}
-        assert copies.keys() == original.keys()
+        copies = {row["source"]: row["output"] for row in old if row["source"] in GENERATOR_INPUTS}
+        assert copies.keys() == GENERATOR_INPUTS
         for name in ("first", "second"):
             for source, target in copies.items():
                 assert digest(previous / "base" / name / target) == original[source], source
@@ -54,5 +55,6 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path, help="new directory for the copy, build and log")
     parser.add_argument("--previous", type=Path, help="optional clean build before removing the ten rewrites")
     parser.add_argument("--zig", type=Path, default=ROOT / ".tools/zig-x86_64-windows-0.17.0/zig.exe")
+    parser.add_argument("--readers", action="store_true", help="also shift the nine shared command and generator inputs")
     args = parser.parse_args()
-    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous)
+    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous, args.readers)

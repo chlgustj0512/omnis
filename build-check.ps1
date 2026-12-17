@@ -30,7 +30,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_BUILD_INPUTS' }
     python -B -X utf8 -u tests/test_bootstrap_views.py
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_POLICY' }
-    python -B -X utf8 -u tests/probe_bootstrap_views.py $dest --baseline docs/implementation/TARGET-INPUTS-CHECK.json
+    python -B -X utf8 -u tests/probe_bootstrap_views.py $dest --baseline docs/implementation/PORTABLE-INPUTS-CHECK.json
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_VIEWS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
@@ -120,6 +120,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_SCOPES' }
     python -B -X utf8 -u tests/check_list_access.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_LIST_ACCESS' }
+    python -B -X utf8 -u tests/check_portable_inputs.py --exe $runner --base (Join-Path $dest 'base')
+    if ($LASTEXITCODE) { throw 'E_PORTABLE_INPUTS' }
     python -B -X utf8 -u tests/check_reader_stops.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_READER_STOPS' }
     python -B -X utf8 -u tests/check_reader_overlap.py --exe $runner --base (Join-Path $dest 'base')

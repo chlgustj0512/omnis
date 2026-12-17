@@ -1,6 +1,7 @@
 """Audit the handoff between the source bootstrap and the current compiler."""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,18 @@ GENERATOR_INPUTS = {
     "targets/arithmetic/arithmetic_vm.inc", "targets/constants/constant_vm.inc", "targets/current/conversion_vm.inc",
     "targets/elf/header_vm.inc", "targets/frames/frames_vm.inc", "targets/profile/origin_vm.inc",
     "targets/widths/width_vm.inc", "targets/blocks/graph_vm.inc", "states/state_vm.inc", "rom/rom_vm.inc",
+}
+
+
+# Generated list readers must never intercept source-relative includes.
+# Track both sides independently: the private generator has its own heap.
+PROJECT_READERS = {
+    "bootstrap/portable/renew.inc", "bootstrap/portable/project_items.inc", "bootstrap/portable/probes.inc",
+    "bootstrap/portable/spans.inc", "bootstrap/portable/contrast.inc",
+}
+GENERATOR_READERS = {
+    "bootstrap/portable/wiring_generator.c", "bootstrap/portable/generator.c",
+    "bootstrap/lower/generator_vm.c", "bootstrap/lower/word_vm.inc",
 }
 
 
@@ -85,7 +98,7 @@ def include_map(zig, stage, meta):
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
                ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
     command = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-E", "-H"]
-    flags = ["-std=c11", "-DOMNIS_PORTABLE=1", f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
+    flags = ["-std=c11", "-DOMNIS_PORTABLE=1", "-DOMNIS_SOURCE_COMPILER=1", f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
     embedded = ["-std=c23", f"--embed-dir={stage}", "-Isrc", "-Isrc/bootstrap/portable"]
     result, inputs = {}, {}
     for unit in meta["units"]:
@@ -113,6 +126,11 @@ def include_map(zig, stage, meta):
         assert {"seed/file_resources.inc", "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
         assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/task_review.inc" in names) == (unit == "compiler/compiler.c"), unit
+    for unit, rows in result.items():
+        paths = [key for _, key in rows]
+        for files, consumer in ((PROJECT_READERS, "compiler/compiler.c"), (GENERATOR_READERS, "stage:address_vm.c")):
+            for key in files:
+                assert paths.count(key) == int(unit == consumer), (unit, key)
     # The seed, public compiler and generator share the task audit,
     # logical value inspection and garbage collector. Only the latter
     # two use packed, paged storage. Check the actual resolved paths.
@@ -145,10 +163,14 @@ def include_map(zig, stage, meta):
     return result, inventory(stage, meta, result, inputs)
 
 
-def check(dest, zig=None):
+def check(dest, zig=None, prepared=None):
     meta = read(dest / "rebuild.json")
-    base = dest / "base"
+    base = prepared if prepared else dest / "base"
     inputs = read(base / "rebuild.json")["verified"]
+    # Two valid archives may share both the compiler and the imported files.
+    # Bind this audit to the complete generation used by build-sources.ps1.
+    pairs = "\n".join(f"{key}={inputs[key]}" for key in sorted(inputs, key=lambda k: k.encode("utf-16-be")))
+    assert hashlib.sha256(pairs.encode("utf8")).hexdigest() == meta["bootstrap"], "wrong bootstrap manifest"
     src = ROOT / "src"
     compiler = src / "compiler"
     files = {f.relative_to(src).as_posix() for f in compiler.rglob("*") if f.is_file()}
@@ -163,7 +185,7 @@ def check(dest, zig=None):
         "trace/visits.inc", "values/compare.inc",
         "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
-    files.update(GENERATOR_INPUTS)
+    files.update(GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS)
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key
@@ -172,7 +194,9 @@ def check(dest, zig=None):
     assert not imports.intersection({"compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
                                      "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c",
                                      "dense_tasks.inc", "dense_audit.inc", "dense_responsibility.inc",
-                                     "gc.inc", "result_at.inc", "flat_list.inc"})
+                                     "gc.inc", "result_at.inc", "flat_list.inc",
+                                     "renew.inc", "dense_project.inc", "dense_probes.inc", "contrast.inc",
+                                     "spans.inc", "wiring_generator.c", "word_vm.inc"})
     assert not any(key.startswith("targets/") or key in ("conversion_vm.inc", "state_vm.inc", "rom_vm.inc")
                    for key in imports)
     images = {key for key in imports if key.endswith(".obc")}
@@ -210,5 +234,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("dest", type=Path)
     cli.add_argument("--zig", type=Path)
+    cli.add_argument("--prepared", type=Path, help="bootstrap supplied to build-sources.ps1 -Prepared")
     args = cli.parse_args()
-    check(args.dest.resolve(strict=True), args.zig.resolve(strict=True) if args.zig else None)
+    check(args.dest.resolve(strict=True), args.zig.resolve(strict=True) if args.zig else None,
+          args.prepared.resolve(strict=True) if args.prepared else None)

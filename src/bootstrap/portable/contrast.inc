@@ -37,7 +37,7 @@ static void contrast_select(Buffer *out,int width,int height,const int *labels) 
     int chosen[CONTRAST_MAX]={0},last=0;
     append(out,",\"selected\":[");
     for(unsigned i=0;i<selected.length;i++) {
-        int n=(int)span_number(selected.storage->items[i]);
+        int n=(int)span_number(list_item(selected,i));
         if(n<=last||n>height) om_fail("E_INTERNAL","입력 선택 결과가 범위를 벗어났습니다.");
         chosen[n-1]=1;last=n;
         if(i) append(out,",");

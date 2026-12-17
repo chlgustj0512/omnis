@@ -116,4 +116,4 @@ python -B -X utf8 tests/check_list_access.py --exe ./build/first/omnis.exe --bas
 python -B -X utf8 tests/probe_target_inputs.py build/first build/shifted --previous build/previous
 ```
 
-⚠️[추정] 다음 조립 개선에서는 구간 계산과 검산 목록을 검토한다. 이전 출력과 오류 위치를 보존할 수 있는 부품부터 공용 읽기를 적용한다.
+[후속 검사](PORTABLE-INPUTS.md)에서 검색 구간, 검산 목록과 내부 생성기의 조립 규칙 11개를 더 제거했다. 위 표와 재현 명령은 기기 명령 생성 단계의 기록이다. 현행 빌드의 비교 기준은 [후속 측정값](PORTABLE-INPUTS-CHECK.json)이다.

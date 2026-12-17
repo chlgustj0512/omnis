@@ -95,7 +95,7 @@ int om_wiring_block(int base,const LogicCell *rows,int size,const int *roots,int
     if(reply.tag==V_ERR) om_fail("E_NET_ROUTE","회로 연결 검사에서 거절했습니다. %s",result.text);
     require_generator(reply.tag==V_OK && result.length<=(unsigned)size*4);
     int used=(int)result.length;
-    for(int j=0;j<used;j++) selected[j]=generator_index(result.storage->items[j],(unsigned)(base+size-1));
+    for(int j=0;j<used;j++) selected[j]=generator_index(list_item(result,j),(unsigned)(base+size-1));
     gc_pop(&keep);
     release_since(gc_base,gc_base_bytes);
     return used;
@@ -123,7 +123,7 @@ void om_logic_lines(const LogicCell *cells,int count,LogicSink sink,void *contex
     if(reply.tag==V_ERR) om_fail("E_HDL_WRITER","회로 출력기가 연결을 거절했습니다. %s",lines.text);
     require_generator(reply.tag==V_OK && lines.length==(unsigned)count);
     for(int j=0;j<count;++j) {
-        const char *s=lines.storage->items[j].text;
+        const char *s=generator_object(lines,j).text;
         require_generator(s && *s && strlen(s)<=1024);
         for(const char *p=s;*p;++p) require_generator(*p>=32 && *p<=126);
         sink(context,j,s);

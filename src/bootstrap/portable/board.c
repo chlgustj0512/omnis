@@ -3,7 +3,13 @@
 #define OMNIS_BOOTSTRAP_BIND 1
 #define OMNIS_BOOTSTRAP_NATIVE 1
 #include "embedded.h"
+#if defined(OMNIS_SOURCE_COMPILER)
+#include "compiler/expr_link.c"
+#elif defined(OMNIS_ASSEMBLY_HOST)
+#include "stage/bootstrap/lower/expr_link.c"
+#else
 #include "../lower/expr_link.c"
+#endif
 #undef wmain
 #include "go.inc"
 #define wmain legacy_omnis_main
@@ -19,6 +25,9 @@
 #include "spans.inc"
 #include "contrast.inc"
 #include "board.inc"
+#ifdef OMNIS_WIRING_BOARD
+#define wmain previous_board_main
+#endif
 
 int wmain(int argc,wchar_t **argv) {
     if(argc>=2) {

@@ -1,7 +1,8 @@
 """A smaller total must not hide a new dependency on an input line number."""
+from pathlib import Path
 import unittest
 
-from bootstrap_host import LINK_IMAGES, host_outputs, host_view_count
+from bootstrap_host import CIRCUIT_IMAGES, LINK_IMAGES, host_outputs, host_view_count
 from probe_bootstrap_views import check_regressions
 
 
@@ -13,6 +14,17 @@ class BootstrapViews(unittest.TestCase):
         self.baseline = dict(format="omnis-view-probe/1", generations=2,
                              rows=[self.existing, self.current])
 
+    def test_static_drivers(self):
+        root = Path(__file__).resolve().parents[1]
+        for script in [*root.glob("build-*.ps1"), root / "src/assembly/build-variant.ps1"]:
+            code = script.read_text("utf8").lower()
+            self.assertNotRegex(code, r"\[scriptblock\]\s*::\s*create|invoke-expression", script.name)
+        for variant in "values revision compare examples roles diagnostics stream side trace".split():
+            wrapper = (root / f"build-{variant}.ps1").read_text("utf8")
+            self.assertIn("src/assembly/build-variant.ps1", wrapper)
+            self.assertIn(f"-Variant '{variant}'", wrapper)
+            self.assertNotRegex(wrapper, r"(?i)readall|[.]replace\(|get-content")
+
     def test_host_generations(self):
         # Unknown images use the old file layout. A partial upgrade must
         # never silently select either layout, even if the host binary matches.
@@ -22,7 +34,16 @@ class BootstrapViews(unittest.TestCase):
         self.assertEqual(host_view_count(after), 8)
         self.assertEqual(host_outputs(before) - host_outputs(after),
                          {"readback_words.inc", "readback_imports.inc"})
+        current = {"verified": CIRCUIT_IMAGES}
+        self.assertEqual(host_view_count(current), 4)
+        self.assertEqual(host_outputs(after) - host_outputs(current),
+                         {"gates_net.inc", "stage/seed/main.c", "stage/bootstrap/portable/board.c",
+                          "stage/bootstrap/portable/board.inc"})
         for key in LINK_IMAGES:
+            for previous in (old, LINK_IMAGES):
+                for base, other in ((previous, CIRCUIT_IMAGES), (CIRCUIT_IMAGES, previous)):
+                    with self.subTest(image=key), self.assertRaisesRegex(AssertionError, "mixed circuit"):
+                        host_outputs({"verified": {**base, key: other[key]}})
             for base, other in ((old, LINK_IMAGES), (LINK_IMAGES, old)):
                 with self.subTest(image=key), self.assertRaisesRegex(AssertionError, "mixed link"):
                     host_outputs({"verified": {**base, key: other[key]}})

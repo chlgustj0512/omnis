@@ -90,11 +90,11 @@ static void probes_run(Probes *set,int after) {
         }
         Expr *want=after&&r->want?entry_data(r->want,f->result):NULL;
         (void)prepare_entry(fn,1,args,literals);
-#ifdef OMNIS_SOURCE_COMPILER
+#if defined(OMNIS_SOURCE_COMPILER) || defined(OMNIS_VISIT_HOST)
         om_visit_begin(k);
 #endif
         Value answer=run_prepared_entry(fn,1,r->argc?args:NULL,r->argc?slots:NULL);
-#ifdef OMNIS_SOURCE_COMPILER
+#if defined(OMNIS_SOURCE_COMPILER) || defined(OMNIS_VISIT_HOST)
         om_visit_end();
 #endif
         Buffer display={0},key={0};

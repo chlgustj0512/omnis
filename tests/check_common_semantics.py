@@ -10,12 +10,12 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from check_refactor import digest, run
+from check_refactor import digest, named, read, run
 from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
 from check_virt_disk import DISK, counts, device, pack as pack_disk
-from check_virt_file import FILE, at, byte, error_result, options, pack, some, with_reader
+from check_virt_file import ERROR, FILE, at, byte, error_result, options, pack, some, with_reader
 from check_virt_tasks import ICOUNT, TRACE
 from test_channels import fn, match
 from test_file_sites import forms
@@ -58,6 +58,50 @@ def faults(exe, work):
             probe.write_bytes(source.encode())
             assert run(exe, "run", probe, "--read-file", raw) == f"성공(성공({code}))"
     print("파일 경계 · 실제 읽기 실패, 길이 조회 실패 두 경로, 마지막 한 바이트 대조")
+
+
+def runtime_boundary(exe, work, qemu):
+    """Change only the input, keeping each executable and its site IDs fixed."""
+    body = some("v", f"return ok({MAX} + item)")
+    source = with_reader([match("file.byte_at(r,0)", ERROR, [body])])
+    paths = forms(exe, work, "dynamic", source)
+    doc = read(paths[1])
+    site, = [n for n in doc["nodes"] if n["kind"] == "return" and
+             n["attributes"]["value"][3][:2] == ["binary", "+"]]
+    images = {}
+    for target in (FILE, DISK):
+        flags = TARGET, target, "main", TRACE
+        image = work / ("dynamic" + target + ".elf")
+        report = preview(exe, paths[1], *flags)
+        hazard, = report["runtimeChecks"]
+        assert (hazard["operation"], hazard["reason"], hazard["condition"]) == (
+            "+", "integer-range", "value-dependent")
+        assert hazard["id"] == site["id"] and hazard["functionId"] == named(doc, "body")["id"]
+        run(exe, "build", paths[1], image, *flags)
+        assert report["sha256"] == digest(image)
+        images[target] = image, report["sha256"]
+
+    boots = 0
+    for name, data, value in (("empty", b"", -10), ("zero", b"\x00", MAX), ("one", b"\x01", MAX + 1)):
+        raw = work / (name + ".dat")
+        raw.write_bytes(data)
+        for path in paths:
+            assert run(exe, "run", path, "--read-file", raw) == f"성공(성공({value}))"
+        if qemu:
+            for target, (image, expected) in images.items():
+                blob = work / (name + target + ".bin")
+                packer = pack if target == FILE else pack_disk
+                assert packer(raw, blob) == len(data)
+                opts = options(blob) if target == FILE else (*ICOUNT, *device(blob.name))
+                result, _ = guest(qemu, image, opts, 6 if value > MAX else 0)
+                if value > MAX:
+                    assert re.fullmatch(r"ERR 03 [0-9a-f]{16}", result), result
+                else:
+                    assert result == ok(8, value), result
+                assert digest(image) == expected
+                boots += 1
+        assert raw.read_bytes() == data
+    return boots
 
 
 def suite(exe, work, qemu):
@@ -129,9 +173,10 @@ def suite(exe, work, qemu):
             else:
                 assert result == ok(tag, 2 if tag == 2 else value), (name, result)
             boots += 1
+    boots += runtime_boundary(exe, work, qemu)
     print(f"공통 계약 · 파일 {len(cases)}종, 정수 양끝과 모름, Windows 원문·저장본·바이트코드 대조, "
           f"대상 빌드 거부 {len(rejected)}종, "
-          + (f"산술 범위 중단 1종 포함 QEMU 부팅 {boots}건" if qemu else "기기 실행 미검증"))
+          + (f"상수·파일 입력의 산술 범위 대조 포함 QEMU 부팅 {boots}건" if qemu else "기기 실행 미검증"))
 
 
 if __name__ == "__main__":

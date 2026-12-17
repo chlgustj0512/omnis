@@ -1,5 +1,13 @@
 """Check archived host inputs without loading the historical benchmark suites."""
 
+CIRCUIT_IMAGES = {
+    "view.obc": "95bfbe1792027a22dc9ca1a5579550f0244d1d155c8210ba989af2660639593e",
+    "stateview.obc": "d01776f78e2a82797daee8a944b6efa19f6436a52595ae7ffa4c7587847edf7e",
+    "romview.obc": "f2b6e26ebfe2addf93e3d381f744dd00d09cc2997c368b294e12c89a3b1dc2c2",
+    "denseview.obc": "72f3bf0785e8db42985f2fd463231eac334e1c0abcdecb67a3244da9555ef899",
+    "pageview.obc": "2315c8ec6f1844fbc288f520788fdece153fe23e1b6770d66113df894d969517",
+}
+
 LINK_IMAGES = {
     "view.obc": "26fbb5cc7c7dd72841e4fa9357a1c8db1f2964f407ca8d9f6d394e7a7f09e4e7",
     "stateview.obc": "5845b793ff863228d1f8a53fca22592239a1799915a2528c4d92588186fe4538",
@@ -16,11 +24,17 @@ def matches_generation(doc, images, stage):
     return any(present)
 
 
+def direct_circuit(doc):
+    return matches_generation(doc, CIRCUIT_IMAGES, "circuit")
+
+
 def direct_links(doc):
-    return matches_generation(doc, LINK_IMAGES, "link")
+    return direct_circuit(doc) or matches_generation(doc, LINK_IMAGES, "link")
 
 
 def host_view_count(doc):
+    if direct_circuit(doc):
+        return 4
     return 8 if direct_links(doc) else 10
 
 
@@ -30,6 +44,9 @@ def host_outputs(doc):
         "stage/bootstrap/portable/board.inc", "stage/bootstrap/lower/expr_link.c",
         "stage/bootstrap/portable/board.c", "compiler.c",
     }
+    if direct_circuit(doc):
+        paths -= {"gates_net.inc", "stage/seed/main.c",
+                  "stage/bootstrap/portable/board.c", "stage/bootstrap/portable/board.inc"}
     if not direct_links(doc):
         paths.update({"readback_words.inc", "readback_imports.inc"})
     assert len(paths) == host_view_count(doc)

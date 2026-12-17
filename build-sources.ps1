@@ -44,7 +44,8 @@ $approvedBases=@(
     '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d',
     '4a2513c6c149b19f9174b416b55c616696e78526f73862a953fdc4ffeb702484',
     '1fc129c567dc089b68570ed7c8ab30c0f130b1f11214d58b1ce9180cd062e943',
-    '60a089d3d57e84f4255ca859515e7c1047c81d9fff2315e1f6bea75497f6abd5'
+    '60a089d3d57e84f4255ca859515e7c1047c81d9fff2315e1f6bea75497f6abd5',
+    '4ebdb4a3765337112e6f07b8c578b3728a0eb564a747c658461f067cec2c973d'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -55,9 +56,7 @@ if ($bootstrap -cnotin $approvedBases) {
 $imports=@(
     'address_id.h','component_ids.h','gate_words.h','generated_fields.h',
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
-    'logic.obc','relocation.obc','doctor.obc',
-    'gates_net.inc',
-    'stage/seed/main.c','stage/bootstrap/portable/board.c','stage/bootstrap/portable/board.inc'
+    'logic.obc','relocation.obc','doctor.obc'
 )
 $units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
          'bootstrap/portable/generator_number.c')
@@ -92,7 +91,7 @@ try {
     $results=foreach ($name in 'first','second') {
         $work=Join-Path $base $name
         $stage=Join-Path $dest $name
-        $null=New-Item -ItemType Directory -Path (Join-Path $stage 'stage/bootstrap/lower')
+        $null=New-Item -ItemType Directory -Path $stage
         foreach ($item in $keys) {
             if ((Get-FileHash -LiteralPath (Join-Path $work $item)).Hash -ne $meta.verified[$item]) {
                 throw "E_INPUT $name $item"
@@ -103,8 +102,6 @@ try {
             $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
             [IO.File]::Copy((Join-Path $work $item),$target)
         }
-        # board.c uses a relative include. Preserve the exact current source.
-        [IO.File]::Copy((Join-Path $live 'expr_link.c'),(Join-Path $stage 'stage/bootstrap/lower/expr_link.c'))
         $tool=Join-Path $work 'omnis.exe'
         $groups=Write-OmnisRule $tool $stage 'stdlib/groups/모으기.omni' '모으기.obc' 'groups_data.h' 'groups' 'a3b76693558ceef5e6ca6bed53eb123cd3149face3050e0e80a939ec7fadde36'
         $scope=Write-OmnisRule $tool $stage 'values/관찰범위.omni' 'scope.obc' 'scope_rules.h' 'scope' 'cf9af99de711907e511c53d21d3c57d33d343c2c8948bfef2c634e1b396763d4'
@@ -136,6 +133,8 @@ try {
     }
     $current=[ordered]@{}
     $shared=@(
+        'bootstrap/portable/board.c','bootstrap/portable/board.inc','bootstrap/portable/gates_seed.h',
+        'bootstrap/portable/wiring_host.inc','bootstrap/portable/gates.inc','seed/circuit.inc',
         'bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc',
         'bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c',
         'bootstrap/portable/generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc',

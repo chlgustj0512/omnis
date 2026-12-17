@@ -26,7 +26,7 @@ Zig가 있는 실제 경로를 지정하고 아래처럼 빌드합니다.
 """
 def source_files():
     members=base.sources()
-    for name in ("build-diagnostics.ps1","src/values/diagnostic_state.h","src/values/diagnostic.inc","src/values/scalar.inc","src/values/revision.inc",
+    for name in ("build-diagnostics.ps1","src/compiler/argument_edits.inc","src/compiler/scalar.inc","src/values/diagnostic_state.h","src/values/diagnostic.inc","src/values/scalar.inc","src/values/revision.inc",
                  "src/values/compare.inc","src/values/examples.inc","src/values/roles.inc","src/values/관찰범위.omni","examples/edit/전시요금.omni"):
         members[name]=ROOT/name
     return members

@@ -1,5 +1,5 @@
 #include "diagnostic_state.h"
-#include "stage/bootstrap/portable/board.c"
+#include "bootstrap/portable/board.c"
 #undef wmain
 
 static void gate_report(Net *n,Buffer h) {

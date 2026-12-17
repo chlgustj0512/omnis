@@ -26,6 +26,9 @@ static int net_new(Net *n,char op,int a,int b) {
     n->gates[k]=(NetGate){.op=op,.a=a,.b=b,.at=n->at};
     return k;
 }
+#ifdef OMNIS_GATE_RECIPES
+#include "gates.inc"
+#else
 static int gate(Net *n,char op,int a,int b) {
     if(a>b) {int tmp=a; a=b; b=tmp;}
     if(!n->four_state||b<=1) {
@@ -68,11 +71,13 @@ static int net_mux(Net *n,int s,int yes,int no) {
     int x=gate(n,'&',s,yes),y=gate(n,'&',net_not(n,s),no);
     return gate(n,'|',x,y);
 }
+#endif
 static NetWord net_const(uint64_t bits) {
     NetWord r={0};
     for(int k=0;k<64;k++) r.pin[k]=(int)((bits>>k)&1);
     return r;
 }
+#ifndef OMNIS_GATE_RECIPES
 /* Build the less-than predicate from low to high bits. The highest
    differing bit decides. Signed ordering reverses the sign bit. */
 static int net_less(Net *n,const NetWord *a,const NetWord *b,int width,int sign) {
@@ -83,6 +88,7 @@ static int net_less(Net *n,const NetWord *a,const NetWord *b,int width,int sign)
     }
     return lt;
 }
+#endif
 static NetWord net_shift(Net *n,CoreInst *i,NetWord a,NetWord b) {
     int width=bit_width(i->a),dst=bit_width(net_payload(i->type));
     int end=equal(i->primitive,"slice")?width-dst+1:width;
@@ -114,12 +120,16 @@ static NetWord net_sum(Net *n,CoreInst *i,NetWord a,NetWord b) {
     int w=net_width(t),neg=fixed_bits[t]<0,sub=calc=='-',carry=sub,prev=0;
     NetWord r={0};
     for(int k=0;k<w;k++) {
+        prev=carry;
+#ifdef OMNIS_GATE_RECIPES
+        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);
+#else
         int x=a.pin[k],y=sub?net_not(n,b.pin[k]):b.pin[k];
         int p=gate(n,'^',x,y);
         r.pin[k]=gate(n,'^',p,carry);
-        prev=carry;
         int g=gate(n,'&',x,y),c=gate(n,'&',p,carry);
         carry=gate(n,'|',g,c);
+#endif
     }
     int over=neg?gate(n,'^',prev,carry):sub?net_not(n,carry):carry;
     if(i->type!=t) r.fail=over;

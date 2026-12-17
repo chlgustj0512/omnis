@@ -1,3 +1,6 @@
+#ifdef OMNIS_VISIT_HOST
+#include "visits.inc"
+#endif
 /* All task, iteration and result consumers use the same logical read.
    Only the uncompressed seed addresses a value slot directly. */
 #ifndef OMNIS_PACKED_LISTS
@@ -356,6 +359,9 @@ resume: ;
         if(gc_due()) { frame->live=f->slots+sp; gc_collect(); }
         int origin_pc=pc,old_sp=sp;
         CoreInst *i=&f->code[pc++]; Type t=i->type;
+#ifdef OMNIS_VISIT_HOST
+        if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
+#endif
         location(i->source); current_line=i->line;
         if(loaded_obc && ++obc_dispatches>16000000ul) om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
         switch(i->op) {

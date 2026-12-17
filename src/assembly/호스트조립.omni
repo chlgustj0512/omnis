@@ -109,17 +109,7 @@
     교체(첫줄:40,끝줄:40,처음:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes; }",마지막:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes; }",새글:"static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes-readback_reserved; }\n"),
     교체(첫줄:42,끝줄:42,처음:"    if(retained_code_bytes && required>available_bytes()) discard_idle_code();",마지막:"    if(retained_code_bytes && required>available_bytes()) discard_idle_code();",새글:"    if(readback_reserved && required>available_bytes()) readback_drop();\n    if(retained_code_bytes && required>available_bytes()) discard_idle_code();\n"),
     교체(첫줄:895,끝줄:895,처음:"#include \"../bootstrap/lower/statement_words.inc\"",마지막:"#include \"../bootstrap/lower/statement_words.inc\"",새글:"#include \"readback_words.inc\"\n"),
-    교체(첫줄:2466,끝줄:2466,처음:"#include \"imports.inc\"",마지막:"#include \"imports.inc\"",새글:"#include \"readback_imports.inc\"\n"),
-    교체(첫줄:2635,끝줄:2635,처음:"#include \"circuit.inc\"",마지막:"#include \"circuit.inc\"",새글:"#include \"gates_net.inc\"\n")
-])
-
-11 함수 회로
-11-1 출력 조립상태
-11-2 반환 준비([
-    교체(첫줄:29,끝줄:70,처음:"static int gate(Net *n,char op,int a,int b) {",마지막:"}",새글:"#include \"gates.inc\"\n"),
-    교체(첫줄:75,끝줄:84,처음:"}",마지막:"    return lt;",새글:""),
-    교체(첫줄:117,끝줄:119,처음:"        int x=a.pin[k],y=sub?net_not(n,b.pin[k]):b.pin[k];",마지막:"        r.pin[k]=gate(n,'^',p,carry);",새글:""),
-    교체(첫줄:121,끝줄:122,처음:"        int g=gate(n,'&',x,y),c=gate(n,'&',p,carry);",마지막:"        carry=gate(n,'|',g,c);",새글:"        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);\n")
+    교체(첫줄:2466,끝줄:2466,처음:"#include \"imports.inc\"",마지막:"#include \"imports.inc\"",새글:"#include \"readback_imports.inc\"\n")
 ])
 
 14 함수 실행
@@ -133,47 +123,24 @@
     교체(첫줄:355,끝줄:355,처음:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",마지막:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",새글:"    if(stats && lock_path)\n        printf(\",\\\"linkedScanReuses\\\":%u,\\\"linkedScanDiscards\\\":%u,\\\"linkedScanPeakBytes\\\":%zu\",\n               readback_hits,readback_freed,readback_peak);\n    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",\n")
 ])
 
-15 함수 연결
-15-1 출력 조립상태
-15-2 반환 준비([
-    교체(첫줄:1,끝줄:1,처음:"#include \"seed/main.c\"",마지막:"#include \"seed/main.c\"",새글:"#include \"gates_front.inc\"\n")
-])
-
-16 함수 보드
-16-1 출력 조립상태
-16-2 반환 준비([
-    교체(첫줄:83,끝줄:94,처음:"    for(Node *field=fields;field;field=field->next)",마지막:"    }",새글:"    wiring_select(n,f,&d);\n"),
-    교체(첫줄:142,끝줄:142,처음:"}\r",마지막:"}\r",새글:"}\r\n\n#define wmain previous_board_main\n")
-])
-
 17 함수 도움말
 17-1 출력 조립상태
 17-2 반환 준비([
-    교체(첫줄:373,끝줄:373,처음:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",마지막:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",새글:"               \"omnis-build check 실행파일.obc\\nomnis-build inspect-rv64 파일.elf\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"\n"),
-    교체(첫줄:375,끝줄:375,처음:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",마지막:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",새글:"               \"omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\\nomnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"\n")
-])
-
-18 함수 명령
-18-1 출력 조립상태
-18-2 반환 준비([
-    
+    교체(첫줄:377,끝줄:377,처음:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",마지막:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",새글:"               \"omnis-build check 실행파일.obc\\nomnis-build inspect-rv64 파일.elf\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"\n"),
+    교체(첫줄:379,끝줄:379,처음:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",마지막:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",새글:"               \"omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\\nomnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"\n")
 ])
 
 19 함수 시동
 19-1 출력 조립상태
 19-2 반환 준비([
-    교체(첫줄:38,끝줄:38,처음:"int wmain(int argc,wchar_t **argv) {",마지막:"int wmain(int argc,wchar_t **argv) {",새글:"#include \"doctor.inc\"\nint wmain(int argc,wchar_t **argv) {\n    int checked=om_startup(argc,argv);\n    if(checked>=0) return checked;\n")
+    교체(첫줄:39,끝줄:39,처음:"int wmain(int argc,wchar_t **argv) {",마지막:"int wmain(int argc,wchar_t **argv) {",새글:"#include \"doctor.inc\"\nint wmain(int argc,wchar_t **argv) {\n    int checked=om_startup(argc,argv);\n    if(checked>=0) return checked;\n")
 ])
 
 20 함수 조립대상
 20-1 출력 목록<목록<글자>>
 20-2 반환 [
-    ["본체","seed/main.c","gates_front.inc","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","8bf2f92bf0874562520c29e18220988d41a7bdb4116b27f0e1b4ab7235833fea"],
-    ["회로","seed/circuit.inc","gates_net.inc","ff87f495efb137b8c27857b2d767833cc20ea02fe27f5079aa975f1a2f3436bb","488c48cb84da0f04f3eb28cba986212d34fe5edd832f8142bfe03ce7a5b53a28"],
+    ["본체","seed/main.c","gates_front.inc","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","c36c4c813e46255da31e70d9fa0a280940871e621801612ccd733208990400ac"],
     ["실행","bootstrap/lower/standalone.inc","stage/bootstrap/lower/standalone.inc","c5b347157212ccbe7fc8d8207ea61a349edbab3c981e86782fce7f654e285f06","0cf6b9886cd65d801a68c08baaa9600b9762b856967e8ababcee25b57f6e46c0"],
-    ["연결","bootstrap/portable/wiring_seed.h","stage/seed/main.c","ff88015c4ff0501dc71984ea6009b20f2ca6ee15ccd6ca7fad89a101cb553f7c","ee592f1a9ebc0d70f5a5d1741b7237d746f17ee5d98a055743d82fc430edbed3"],
-    ["보드","bootstrap/portable/board.inc","stage/bootstrap/portable/board.inc","c40c78b6d11948844b992c511da31230d8b0ab12bbbf46d8f48604fe4417b753","b5782d72a5bf55333e3814cae5be639a7ba4a38b6bd9d90b4ef250a18280e4b3"],
-    ["도움말","bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","5034af579dcaff32b03897f392af69f0ad17f48da82763d60dd01f04927d9374","72331852e48fe49d0623b6e6694ade35165b746c7ec4ce77ac6333e404ec14a8"],
-    ["명령","bootstrap/portable/board.c","stage/bootstrap/portable/board.c","ebf0aac2cd19eee868cdd3693fb0725cd658a162b04fe97be9b3e96796966798","ebf0aac2cd19eee868cdd3693fb0725cd658a162b04fe97be9b3e96796966798"],
-    ["시동","targets/current/compiler.c","compiler.c","44ff5a4589651ca307e39520ec93ffc0244913a9e7f2e0172fca0355a228c064","f9eb69961a49974f0f5840bf08b7c622122a3a0ebfdcafa78be1467cb20a00ad"]
+    ["도움말","bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","67efb81c091313c138faf6f6e6bce23ac5fbfc28fbc8201b0833ec398286ed11","c269846b8ab8bc8910d56771f371d9092710ec52e52073830d3b407ef6f4f433"],
+    ["시동","targets/current/compiler.c","compiler.c","05abaff31dda92b48d84990a192f8bef9f73da19ee9d0e2d6165ccf1e4f102ab","3212fc482c61e709bab0dd929346a01b6cd612d81c953777252f46e233890f2c"]
 ]

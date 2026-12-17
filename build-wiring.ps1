@@ -1,10 +1,15 @@
-param([switch]$UsePrepared, [switch]$CheckBuild)
+param([switch]$UsePrepared, [switch]$CheckBuild, [string]$Destination)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $zig = Join-Path $root '.tools/zig-x86_64-windows-0.17.0/zig.exe'
 $src = Join-Path $root 'src/bootstrap/portable'
 $dir = Join-Path $root 'build/wiring'
 if ($CheckBuild) { $dir = Join-Path $dir 'independent' }
+if ($Destination) {
+    if ($UsePrepared -or $CheckBuild) { throw 'E_DESTINATION_MODE' }
+    $dir = [IO.Path]::GetFullPath($Destination,$PWD.Path)
+    if (Test-Path -LiteralPath $dir) { throw 'E_BUILD_EXISTS' }
+}
 $null = [IO.Directory]::CreateDirectory($dir)
 $bin = $dir
 $tool = Join-Path $bin 'omnis.exe'
@@ -47,16 +52,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root "src/$part") -Destination (Join-Path $stage $part)
     }
     Copy-Item -LiteralPath (Join-Path $src 'wiring_seed.h') -Destination (Join-Path $stage 'seed/main.c')
-    # Bind the new selector after graph construction. Refuse a changed splice point.
-    $source = Join-Path $src 'board.inc'
-    if ((Get-FileHash -LiteralPath $source).Hash -ne 'C40C78B6D11948844B992C511DA31230D8B0AB12BBBF46D8F48604FE4417B753') { throw '이전 상태 회로 생성기 확인 필요' }
-    $board = [IO.File]::ReadAllText($source)
-    $marker = '    n->output=net_call(n,step,n->inputs,NULL,0);'
-    $start = $board.IndexOf($marker,[StringComparison]::Ordinal) + $marker.Length
-    $end = $board.IndexOf('    return d;', $start,[StringComparison]::Ordinal)
-    if ($start -lt $marker.Length -or $end -le $start) { throw '상태 회로 연결 위치 확인 필요' }
-    $code = $board.Substring(0,$start) + "`n    wiring_select(n,f,&d);`n" + $board.Substring($end) + "`n#define wmain previous_board_main`n"
-    [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/portable/board.inc'),$code,[Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath (Join-Path $src 'board.inc') -Destination (Join-Path $stage 'bootstrap/portable/board.inc')
     $obj = Join-Path $bin 'embedded.o'
     & $zig cc @flags -std=c23 "--embed-dir=$dir" -c (Join-Path $src 'logic_data.c') -o $obj
     if ($LASTEXITCODE) { throw '옴니스 내장 프로그램을 담지 못했습니다.' }

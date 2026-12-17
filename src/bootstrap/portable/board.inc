@@ -80,6 +80,9 @@ static ClockDesign board_clock(const char *config) {
         n->inputs[0].fields[field->slot]=clock_pins(n,field->declared,'q',field->slot);
     for(int j=1;j<f->params;j++) n->inputs[j]=clock_pins(n,f->locals[j],'i',j-1);
     n->output=net_call(n,step,n->inputs,NULL,0);
+#ifdef OMNIS_WIRING_BOARD
+    wiring_select(n,f,&d);
+#else
     for(Node *field=fields;field;field=field->next)
         for(int k=0;k<net_width(field->declared);k++)
             n->gates[n->output.fields[field->slot].pin[k]].live=1;
@@ -92,6 +95,7 @@ static ClockDesign board_clock(const char *config) {
         if(g->op=='?') n->gates[g->select].live=1;
         ++n->live;
     }
+#endif
     return d;
 }
 

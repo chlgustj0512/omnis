@@ -3,7 +3,7 @@
    type/name contracts, OBC checks and atomic publication are shared. */
 #define OMNIS_BOOTSTRAP_EXPR 1
 #define wmain seed_main
-#include "../../seed/main.c"
+#include "bootstrap/portable/gates_seed.h"
 #undef wmain
 
 /* The page directory is cleared at the existing document boundaries.

@@ -17,13 +17,13 @@
 28 함수 파일읽기
 28-1 출력 조립상태
 28-2 반환 준비([
-    교체(첫줄:351,끝줄:351,처음:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",마지막:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",새글:"        return (Buffer){.data=(char *)machine.file,.length=machine.file_size};\n")
+    교체(첫줄:355,끝줄:355,처음:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",마지막:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",새글:"        return (Buffer){.data=(char *)machine.file,.length=machine.file_size};\n")
 ])
 
 33 함수 읽기대상
 33-1 출력 목록<목록<글자>>
 33-2 반환 [
     ["명령읽기","base/rv64.inc","rv64.inc","938af0080f56d73089e9c33d52798d48b41f0745a10a99dcccbf2e99c01f3a79","75baf7371736cbf5a42d6c6008bb300d8daf26176e98ff94e55e31db5b727c52"],
-    ["파일읽기","base/stage/bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","72331852e48fe49d0623b6e6694ade35165b746c7ec4ce77ac6333e404ec14a8","af2e01fb425ce6fbb9445d28a377286b9e03538cdf9393c8dae6b9b21edc063a"]
+    ["파일읽기","base/stage/bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","c269846b8ab8bc8910d56771f371d9092710ec52e52073830d3b407ef6f4f433","6482fc95be7f515e1c16d77a41e739d2f0ab22cb458f984f414223c372f2031d"]
 ]
 

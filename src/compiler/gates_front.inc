@@ -48,12 +48,11 @@
 #ifdef OMNIS_GENERATOR_EXPORT
 #include "seed/rv64.inc"
 #include "seed/rv_board.inc"
-#include "circuit.inc"
 #else
 #include "rv64.inc"
 #include "rv_board.inc"
-#include "gates_net.inc"
 #endif
+#include "seed/circuit.inc"
 #include "clock.inc"
 static int run_revisions(int argc,char **argv,int reuse) {
     if(reuse && argc>4) {

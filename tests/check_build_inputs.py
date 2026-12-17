@@ -26,6 +26,10 @@ HOST_LINK_INPUTS = {
     "bootstrap/portable/readback_words.inc", "bootstrap/portable/readback_imports.inc",
 }
 LINK_INPUTS = HOST_LINK_INPUTS | {"seed/imports.inc"}
+CIRCUIT_INPUTS = {
+    "bootstrap/portable/board.c", "bootstrap/portable/board.inc", "bootstrap/portable/gates_seed.h",
+    "bootstrap/portable/wiring_host.inc", "bootstrap/portable/gates.inc", "seed/circuit.inc",
+}
 BOARD_INPUTS = {
     "targets/current/rv_board.inc", "targets/profile/origins.inc", "states/states.inc",
     "states/state_read.inc", "rom/rom_image.inc", "rom/rom_emit.inc",
@@ -178,8 +182,12 @@ def include_map(zig, stage, meta):
     generator = {key for _, key in result[ADDRESS_UNIT]}
     assert GENERATOR_INPUTS <= generator, GENERATOR_INPUTS - generator
     reached = set(result) | {key for rows in result.values() for _, key in rows}
-    assert "stage:stage/bootstrap/lower/expr_link.c" in reached
-    reached.add("compiler/expr_link.c")  # identical copy checked below
+    for unit, rows in result.items():
+        names = [key for _, key in rows]
+        for key in CIRCUIT_INPUTS | {"compiler/expr_link.c"}:
+            expected = unit == "compiler/compiler.c" or (
+                key == "seed/circuit.inc" and unit in (ADDRESS_UNIT, checker))
+            assert names.count(key) == int(expected), (unit, key, names.count(key))
     assert set(meta["current"]) <= reached, set(meta["current"]) - reached
     return result, inventory(stage, meta, result, inputs)
 
@@ -206,7 +214,7 @@ def check(dest, zig=None, prepared=None):
         "trace/visits.inc", "values/compare.inc",
         "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "trace/memory_budget.inc",
     })
-    files.update(LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
+    files.update(CIRCUIT_INPUTS | LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key
@@ -225,10 +233,11 @@ def check(dest, zig=None, prepared=None):
     images = {key for key in imports if key.endswith(".obc")}
     assert images == {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
                                                  "spans", "contrast", "logic", "relocation", "doctor")}
+    assert imports == images | {"address_id.h", "component_ids.h", "gate_words.h", "generated_fields.h"}
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
-                 "embedded.o", "omnis.exe", "stage/bootstrap/lower/expr_link.c"}
+                 "embedded.o", "omnis.exe"}
     maps = []
     for name in ("first", "second"):
         stage = dest / name
@@ -236,7 +245,6 @@ def check(dest, zig=None, prepared=None):
         assert staged == imports | generated, (name, staged ^ (imports | generated))
         for key in imports:
             assert digest(stage / key) == inputs[key] == digest(base / name / key), (name, key)
-        assert digest(stage / "stage/bootstrap/lower/expr_link.c") == digest(compiler / "expr_link.c")
         assert digest(stage / "scope.obc") == meta["scope"]
         assert digest(stage / "모으기.obc") == meta["groups"]
         for unit in meta["units"]:

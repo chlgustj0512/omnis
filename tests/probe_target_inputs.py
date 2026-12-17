@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from check_build_inputs import ADDRESS_UNIT, BOARD_INPUTS, GENERATOR_INPUTS, GENERATOR_READERS, LINK_INPUTS, PROJECT_READERS, ROOT, digest
+from check_build_inputs import ADDRESS_UNIT, BOARD_INPUTS, CIRCUIT_INPUTS, GENERATOR_INPUTS, GENERATOR_READERS, LINK_INPUTS, PROJECT_READERS, ROOT, digest
 
 
 def compare(build, other, keys):
@@ -13,8 +13,10 @@ def compare(build, other, keys):
         assert digest(build / key) == digest(other / key), key
 
 
-def probe(build, work, zig, previous, readers=False, address=False, board=False, links=False):
+def probe(build, work, zig, previous, readers=False, address=False, board=False, links=False, circuit=False):
     keys = GENERATOR_INPUTS | GENERATOR_READERS | PROJECT_READERS if readers else GENERATOR_INPUTS
+    if circuit:
+        keys = keys | CIRCUIT_INPUTS | {"compiler/expr_link.c"}
     if links:
         keys = keys | LINK_INPUTS
     if board:
@@ -65,5 +67,6 @@ if __name__ == "__main__":
     parser.add_argument("--address", action="store_true", help="also shift the address generator compilation unit")
     parser.add_argument("--board", action="store_true", help="also shift board, ROM and state inputs")
     parser.add_argument("--links", action="store_true", help="also shift the shared parser and host adapters")
+    parser.add_argument("--circuit", action="store_true", help="also shift the circuit and wiring sources")
     args = parser.parse_args()
-    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous, args.readers, args.address, args.board, args.links)
+    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous, args.readers, args.address, args.board, args.links, args.circuit)

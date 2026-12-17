@@ -2,29 +2,13 @@
 # Adapt the host view only. The current board backend is compiled directly.
 function New-OmnisHostView([string]$root, [string]$dir) {
     $src = Join-Path $root 'src/bootstrap/portable'
-    # Bind the frozen frontend to the new writer without editing any archived source.
     $stage = Join-Path $dir 'stage'
-    foreach ($part in 'bootstrap/portable','bootstrap/lower','seed') {
-        $null = [IO.Directory]::CreateDirectory((Join-Path $stage $part))
-    }
-    foreach ($part in 'bootstrap/portable/board.c','bootstrap/lower/expr_link.c') {
-        Copy-Item -LiteralPath (Join-Path $root "src/$part") -Destination (Join-Path $stage $part)
-    }
-    # Replace the old gate, selector, comparison and adder implementations in
-    # a private compilation unit. Frozen seed files are also used by older stages.
+    $null = [IO.Directory]::CreateDirectory((Join-Path $stage 'bootstrap/lower'))
+    Copy-Item -LiteralPath (Join-Path $root 'src/bootstrap/lower/expr_link.c') -Destination (Join-Path $stage 'bootstrap/lower/expr_link.c')
     $seed = Join-Path $root 'src/seed'
     $main = Join-Path $seed 'main.c'
-    $circuit = Join-Path $seed 'circuit.inc'
-    if ((Get-FileHash -LiteralPath $main).Hash -ne '9F30F6474D5700050AE2D4ACB20913A91D60BF7173AD11B890D00CFBAC002B1A' -or
-        (Get-FileHash -LiteralPath $circuit).Hash -ne 'FF87F495EFB137B8C27857B2D767833CC20EA02FE27F5079AA975F1A2F3436BB') { throw '초기 조립기 확인 필요' }
-    $net = [IO.File]::ReadAllText($circuit)
-    $net = $net.Substring(0,$net.IndexOf('static int gate(')) + '#include "gates.inc"' + "`n" +
-        $net.Substring($net.IndexOf('static NetWord net_const('))
-    $net = $net.Substring(0,$net.IndexOf('/* Build the less-than')) + $net.Substring($net.IndexOf('static NetWord net_shift('))
-    $net = $net.Substring(0,$net.IndexOf('        int x=a.pin[k],y=sub?')) +
-        "        prev=carry;`n        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);`n" +
-        $net.Substring($net.IndexOf('    }', $net.IndexOf('        carry=gate(')))
-    $front = [IO.File]::ReadAllText($main).Replace('#include "circuit.inc"','#include "gates_net.inc"')
+    if ((Get-FileHash -LiteralPath $main).Hash -ne '9F30F6474D5700050AE2D4ACB20913A91D60BF7173AD11B890D00CFBAC002B1A') { throw '초기 조립기 확인 필요' }
+    $front = [IO.File]::ReadAllText($main)
     # Stage only the host instance. Neither of the private VMs shares
     # allocator state with the host or calls the replay hooks.
     $lower = Join-Path $root 'src/bootstrap/lower'
@@ -68,20 +52,7 @@ if(map) {
         Copy-Item -LiteralPath (Join-Path $src $adapter) -Destination (Join-Path $dir $adapter)
     }
     [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/lower/standalone.inc'),$driver,[Text.UTF8Encoding]::new($false))
-    $wrapper = [IO.File]::ReadAllText((Join-Path $src 'wiring_seed.h')).Replace('#include "seed/main.c"','#include "gates_front.inc"')
-    [IO.File]::WriteAllText((Join-Path $dir 'gates_net.inc'),$net,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $dir 'gates_front.inc'),$front,[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $stage 'seed/main.c'),$wrapper,[Text.UTF8Encoding]::new($false))
-    # Bind the new selector after graph construction. Refuse a changed splice point.
-    $source = Join-Path $src 'board.inc'
-    if ((Get-FileHash -LiteralPath $source).Hash -ne 'C40C78B6D11948844B992C511DA31230D8B0AB12BBBF46D8F48604FE4417B753') { throw '이전 상태 회로 생성기 확인 필요' }
-    $board = [IO.File]::ReadAllText($source)
-    $marker = '    n->output=net_call(n,step,n->inputs,NULL,0);'
-    $start = $board.IndexOf($marker,[StringComparison]::Ordinal) + $marker.Length
-    $end = $board.IndexOf('    return d;', $start,[StringComparison]::Ordinal)
-    if ($start -lt $marker.Length -or $end -le $start) { throw '상태 회로 연결 위치 확인 필요' }
-    $code = $board.Substring(0,$start) + "`n    wiring_select(n,f,&d);`n" + $board.Substring($end) + "`n#define wmain previous_board_main`n"
-    [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/portable/board.inc'),$code,[Text.UTF8Encoding]::new($false))
 
     $entry = Join-Path $stage 'bootstrap/lower/expr_link.c'
     $usage = [IO.File]::ReadAllText($entry).Replace('omnis-build run-rv64 파일.elf|파일.bin', 'omnis-build inspect-rv64 파일.elf\nomnis-build run-rv64 파일.elf|파일.bin').Replace('omnis-build verify-rv64 파일.elf|파일.bin 원본', 'omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\nomnis-build verify-rv64 파일.elf|파일.bin 원본')

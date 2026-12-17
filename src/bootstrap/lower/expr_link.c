@@ -3,7 +3,11 @@
    type/name contracts, OBC checks and atomic publication are shared. */
 #define OMNIS_BOOTSTRAP_EXPR 1
 #define wmain seed_main
+#ifdef OMNIS_ASSEMBLY_HOST
+#include "bootstrap/portable/gates_seed.h"
+#else
 #include "../../seed/main.c"
+#endif
 #undef wmain
 
 static Json *programs[MAX_NODES];

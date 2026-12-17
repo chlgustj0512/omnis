@@ -64,7 +64,8 @@ static void sample_revision(RevisionSample *s,const char *file,const char *expec
     if(base&&!equal(s->contracts,base->contracts))
         om_fail("E_CONTRACT","비교할 함수의 고정 식별자 또는 입출력 계약이 바뀌었습니다.");
     steps=initial;
-#ifdef OM_GROW_DOCUMENT
+/* Fixed-capacity hosts can trace too. Allocate by the loaded document. */
+#ifdef OM_PROBE_OBSERVERS
     if(om_visits) {
         om_visits->origins=node_count;
         om_visits->statements=om_alloc((size_t)node_count*sizeof(*om_visits->statements));

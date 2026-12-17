@@ -25,7 +25,7 @@
 69 함수 묶음대상
 69-1 출력 목록<목록<글자>>
 69-2 반환 [
-    ["묶음앞판","prior20/gates_front.inc","gates_front.inc","9ed5cd840a84fdbabcfad11569b25f3876ee3f4318c511ffddb3b687c9eed998","b1379b1d557c71504340551ef2655bfed7c1f5324df83c6e43ae1fa650a38f10"],
+    ["묶음앞판","prior20/gates_front.inc","gates_front.inc","6bf4966cba568047ff676396e94006572184a1df7d1681fce06417d244911f12","b64b52bc5f69791358884174d75de1cd0a4a8103d763b8002c89f94968ee92fb"],
     ["묶음본체","prior20/dense_main.c","dense_main.c","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452","c8a442eb1472fa159fa959b72a6740a0e89fde2291dfb9aa2380bdaf8790494f"]
 ]
 

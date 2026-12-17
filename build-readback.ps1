@@ -1,4 +1,4 @@
-param([switch]$UsePrepared, [switch]$CheckBuild, [switch]$Probe, [ValidateSet('none','full','partial')][string]$Pressure='none')
+param([switch]$UsePrepared, [switch]$CheckBuild, [switch]$Probe, [ValidateSet('none','full','partial')][string]$Pressure='none', [string]$Destination)
 if ($Probe -and $CheckBuild) { throw '별도 조립과 대조판 중 하나를 지정하세요.' }
 if ($Pressure -ne 'none' -and ($CheckBuild -or $Probe)) { throw '메모리 시험과 별도 조립은 따로 실행하세요.' }
 $ErrorActionPreference = 'Stop'
@@ -10,6 +10,11 @@ $base = $dir
 if ($Probe) { $dir = Join-Path $dir 'probe'; $UsePrepared = $true }
 if ($Pressure -ne 'none') { $dir = Join-Path $base $Pressure; $UsePrepared = $true }
 if ($CheckBuild) { $dir = Join-Path $dir 'independent' }
+if ($Destination) {
+    if ($UsePrepared -or $CheckBuild) { throw 'E_DESTINATION_MODE' }
+    $dir = [IO.Path]::GetFullPath($Destination,$PWD.Path)
+    if (Test-Path -LiteralPath $dir) { throw 'E_BUILD_EXISTS' }
+}
 $null = [IO.Directory]::CreateDirectory($dir)
 $bin = $dir
 $tool = Join-Path $bin 'omnis.exe'
@@ -103,21 +108,10 @@ try {
     $text += 'static const unsigned char gate_words[][28]={'+($table -join ",`n")+'};'+"`n"
     [IO.File]::WriteAllText((Join-Path $dir 'gate_words.h'),$text,[Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath $compiled -Destination (Join-Path $dir 'rules.obc')
-    # Replace the old gate, selector, comparison and adder implementations in
-    # a private compilation unit. Frozen seed files are also used by older stages.
     $seed = Join-Path $root 'src/seed'
     $main = Join-Path $seed 'main.c'
-    $circuit = Join-Path $seed 'circuit.inc'
-    if ((Get-FileHash -LiteralPath $main).Hash -ne '9F30F6474D5700050AE2D4ACB20913A91D60BF7173AD11B890D00CFBAC002B1A' -or
-        (Get-FileHash -LiteralPath $circuit).Hash -ne 'FF87F495EFB137B8C27857B2D767833CC20EA02FE27F5079AA975F1A2F3436BB') { throw '초기 조립기 확인 필요' }
-    $net = [IO.File]::ReadAllText($circuit)
-    $net = $net.Substring(0,$net.IndexOf('static int gate(')) + '#include "gates.inc"' + "`n" +
-        $net.Substring($net.IndexOf('static NetWord net_const('))
-    $net = $net.Substring(0,$net.IndexOf('/* Build the less-than')) + $net.Substring($net.IndexOf('static NetWord net_shift('))
-    $net = $net.Substring(0,$net.IndexOf('        int x=a.pin[k],y=sub?')) +
-        "        prev=carry;`n        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);`n" +
-        $net.Substring($net.IndexOf('    }', $net.IndexOf('        carry=gate(')))
-    $front = [IO.File]::ReadAllText($main).Replace('#include "circuit.inc"','#include "gates_net.inc"')
+    if ((Get-FileHash -LiteralPath $main).Hash -ne '9F30F6474D5700050AE2D4ACB20913A91D60BF7173AD11B890D00CFBAC002B1A') { throw '초기 조립기 확인 필요' }
+    $front = [IO.File]::ReadAllText($main)
     # Stage only the host instance. Neither of the private VMs shares
     # allocator state with the host or calls the replay hooks.
     $lower = Join-Path $root 'src/bootstrap/lower'
@@ -154,20 +148,9 @@ static size_t room_for(size_t required) {
         Copy-Item -LiteralPath (Join-Path $src $adapter) -Destination (Join-Path $dir $adapter)
     }
     [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/lower/standalone.inc'),$driver,[Text.UTF8Encoding]::new($false))
-    $wrapper = [IO.File]::ReadAllText((Join-Path $src 'wiring_seed.h')).Replace('#include "seed/main.c"','#include "gates_front.inc"')
-    [IO.File]::WriteAllText((Join-Path $dir 'gates_net.inc'),$net,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $dir 'gates_front.inc'),$front,[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $stage 'seed/main.c'),$wrapper,[Text.UTF8Encoding]::new($false))
-    # Bind the new selector after graph construction. Refuse a changed splice point.
-    $source = Join-Path $src 'board.inc'
-    if ((Get-FileHash -LiteralPath $source).Hash -ne 'C40C78B6D11948844B992C511DA31230D8B0AB12BBBF46D8F48604FE4417B753') { throw '이전 상태 회로 생성기 확인 필요' }
-    $board = [IO.File]::ReadAllText($source)
-    $marker = '    n->output=net_call(n,step,n->inputs,NULL,0);'
-    $start = $board.IndexOf($marker,[StringComparison]::Ordinal) + $marker.Length
-    $end = $board.IndexOf('    return d;', $start,[StringComparison]::Ordinal)
-    if ($start -lt $marker.Length -or $end -le $start) { throw '상태 회로 연결 위치 확인 필요' }
-    $code = $board.Substring(0,$start) + "`n    wiring_select(n,f,&d);`n" + $board.Substring($end) + "`n#define wmain previous_board_main`n"
-    [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/portable/board.inc'),$code,[Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath (Join-Path $src 'gates_seed.h') -Destination (Join-Path $stage 'seed/main.c')
+    Copy-Item -LiteralPath (Join-Path $src 'board.inc') -Destination (Join-Path $stage 'bootstrap/portable/board.inc')
     $obj = Join-Path $bin 'embedded.o'
     & $zig cc @flags -std=c23 "--embed-dir=$dir" -c (Join-Path $src 'logic_data.c') -o $obj
     if ($LASTEXITCODE) { throw '옴니스 내장 프로그램을 담지 못했습니다.' }

@@ -98,14 +98,24 @@ static int example_scope(const char **ids,const int *changes,int n,int expected,
         om_fail("E_INTERNAL","관찰범위 프로그램과 독립 집계의 결과가 다릅니다.");
     return ok;
 }
+#ifdef OMNIS_SIDE
+#include "side.inc"
+#endif
 static int examples_command(int argc,wchar_t **argv) {
     int pin=argc>1&&!wcscmp(argv[1],L"pin-examples");
     int run=argc>1&&!wcscmp(argv[1],L"run-examples");
+#ifdef OMNIS_SIDE
+    int grouped=argc>1&&!wcscmp(argv[1],L"group-examples"); int compare=grouped||(argc>1&&!wcscmp(argv[1],L"compare-examples"));
+#else
     int compare=argc>1&&!wcscmp(argv[1],L"compare-examples");
+#endif
     if(!pin&&!run&&!compare) {
         if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help"))) {
             puts("omnis pin-examples 원본.ons 판본 새예시파일 --case 함수 [--arg 값 ...] ...");
             puts("omnis run-examples 원본.ons 판본 예시파일 예시지문");
+#ifdef OMNIS_SIDE
+            puts("omnis group-examples 원본.ons 원판본 사본.ons 새판본 예시파일 예시지문 [--changed-entries 수]");
+#endif
             puts("omnis compare-examples 원본.ons 원판본 사본.ons 새판본 예시파일 예시지문 [--changed-entries 수]");
         }
         return -1;
@@ -189,6 +199,9 @@ static int examples_command(int argc,wchar_t **argv) {
             append(&out,",\"scopePassed\":");append(&out,passed?"true":"false");
         }
     }
+#ifdef OMNIS_SIDE
+    if(grouped) example_groups(&out,a,flags,entries,changed);
+#endif
     append(&out,"}");
     if(pin) publish_bytes(file,canonical.data,(DWORD)canonical.length,0,0);
     arg_print(&out);

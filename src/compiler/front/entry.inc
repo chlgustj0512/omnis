@@ -154,6 +154,9 @@ static int find_callable(const char *name) {
 }
 static int find_entry(const char *name) {
     int index=find_callable(name);
-    if(functions[index].params) om_fail("E_ENTRY","시작 함수에는 입력이 없어야 합니다.");
+    if(functions[index].params) {
+        location(functions[index].node);
+        om_fail("E_ENTRY","시작 함수에는 입력이 없어야 합니다.");
+    }
     return index;
 }

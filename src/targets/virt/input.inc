@@ -14,14 +14,22 @@ static int vu_tx_word(const VirtTasks *v,int field) { return vu_tx_slot(v)*(VC_S
 
 static void vu_contract(CoreFunction *f,int input,int output) {
     location(f->source);
-    if(f->params!=input+output ||
-       (input && (types[f->locals[0]].family!=F_CHANNEL_RX || !virt_byte(types[f->locals[0]].first))) ||
-       (output && (types[f->locals[input]].family!=F_CHANNEL_TX || !virt_byte(types[f->locals[input]].first)))) {
-        if(input && output)
-            om_fail("E_VIRT_UART","--uart-io 함수에는 무부호정수<8>의 수신끝과 송신끝을 순서대로 지정하세요.");
-        if(output) om_fail("E_VIRT_UART","--uart-out 함수에는 연결.송신끝<무부호정수<8>> 입력 하나가 필요합니다.");
-        om_fail("E_VIRT_UART","--uart-in 함수에는 연결.수신끝<무부호정수<8>> 입력 하나가 필요합니다.");
+    /* A count mismatch concerns the whole entry. For a matching count
+       choose the first incompatible endpoint in the declared order. */
+    if(f->params==input+output) {
+        int slot=0;
+        for(;slot<f->params;slot++) {
+            Type type=f->locals[slot];
+            if(types[type].family!=(slot<input?F_CHANNEL_RX:F_CHANNEL_TX) ||
+               !virt_byte(types[type].first)) break;
+        }
+        if(slot==f->params) return;
+        rv_input_location(f,slot);
     }
+    if(input && output)
+        om_fail("E_VIRT_UART","--uart-io 함수에는 무부호정수<8>의 수신끝과 송신끝을 순서대로 지정하세요.");
+    if(output) om_fail("E_VIRT_UART","--uart-out 함수에는 연결.송신끝<무부호정수<8>> 입력 하나가 필요합니다.");
+    om_fail("E_VIRT_UART","--uart-in 함수에는 연결.수신끝<무부호정수<8>> 입력 하나가 필요합니다.");
 }
 static void vu_write(RvEmit *e,int addr,int value) {
     rv_li(e,T0,(unsigned)addr);

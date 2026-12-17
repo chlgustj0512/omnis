@@ -70,6 +70,17 @@ static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
 #ifdef OMNIS_BOOTSTRAP_BIND
 #include "bootstrap/bind/operator_types.inc"
 #endif
+/* Bind the additional location to the resolved slot, never the spelling
+   or argument order. The primary location stays on the user's expression. */
+static void check_contract(Node *declaration,Expr *value,Environment *env,int depth) {
+    const Node *outer=checking_contract;
+    /* Entry data checked against a bytecode record has field types and
+       names, but no field declaration site. Never invent or follow one. */
+    checking_contract=declaration->parent?declaration:NULL;
+    Type expected=declaration->declared;
+    require_type(expected,check_expr_as(value,env,depth,expected));
+    checking_contract=outer;
+}
 static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     if(depth>128) om_fail("E_RESOURCE","식의 검사 깊이 한도를 넘었습니다.");
     if(e->kind==EX_ARRAY_OP) {
@@ -261,7 +272,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
             Node *f=record_field(record,e->arguments[i].name,&e->arguments[i].site);
             require_assignment(0,f,1,seen[f->slot]);
             seen[f->slot]=1; e->arguments[i].slot=f->slot;
-            require_type(f->declared,check_expr_as(e->arguments[i].value,env,depth+1,f->declared));
+            check_contract(f,e->arguments[i].value,env,depth+1);
         }
         require_completion(record,e->kind==EX_COPY,seen);
         return e->type=record->record_type;
@@ -354,8 +365,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
             int dest=argument_slot(f,&e->arguments[i]);
             require_assignment(1,f->inputs[dest],e->arguments[i].name!=NULL,!!(seen&(1u<<dest)));
             seen|=1u<<dest; e->arguments[i].slot=dest; e->arguments[i].site.declaration=f->inputs[dest];
-            Type input=f->inputs[dest]->declared;
-            require_type(input,check_expr_as(e->arguments[i].value,env,depth+1,input));
+            check_contract(f->inputs[dest],e->arguments[i].value,env,depth+1);
         }
         return e->type=f->result;
     }

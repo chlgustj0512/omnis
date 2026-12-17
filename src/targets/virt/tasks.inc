@@ -374,18 +374,22 @@ static void vt_kernel(RvEmit *e) {
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
-            if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE))
+            if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE)) {
+                if(f->params==1) rv_input_location(f,0);
+                else location(f->source);
                 om_fail("E_VIRT_FILE","%s 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.",v->disk?"--disk-in":"--file-in");
+            }
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
-            location(rv_output_node(f));
-            if(target_view.active) target_view.subject=f->result;
+            rv_declaration(rv_output_node(f),f->result);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             target_view.subject=0;
             if(vs_leaf(f->result)) v->io->causes=1;
             if(vi_report(f->result)) v->io->reports=1;
         } else virt_contract(e,f);
-        if(types[f->result].family==F_ARRAY)
+        if(types[f->result].family==F_ARRAY) {
+            rv_declaration(rv_output_node(f),f->result);
             om_fail("E_RV_TYPE","독립 작업의 반환값으로 배열의 한 칸을 선택하세요.");
+        }
     }
     vt_write(e,VT_IE,0);
     vt_vector(e,v->fatal);

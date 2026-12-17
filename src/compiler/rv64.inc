@@ -309,12 +309,18 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
 }
 /* A type refusal belongs to its declaration, including in linked packages. */
 static Node *rv_output_node(CoreFunction *f) {
-    for(Node *n=f->source->child;n;n=n->next) if(n->kind==K_OUTPUT) return n;
-    return f->source;
+    return output_declaration(functions+(f-core_functions));
 }
-static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
+static void rv_declaration(Node *declaration,Type type) {
     location(declaration);
     if(target_view.active) target_view.subject=type;
+}
+static void rv_input_location(CoreFunction *f,int slot) {
+    core_require(slot>=0 && slot<f->params);
+    rv_declaration(functions[f-core_functions].inputs[slot],f->locals[slot]);
+}
+static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
+    rv_declaration(declaration,type);
     if(e->rx) (void)rx_type(type);
     else if(vc_active(e)) vc_type(e->boot->tasks->io,type);
     else (void)rv_type(type);
@@ -411,8 +417,7 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
     if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count);
     else compile_core(entry);
     if(types[core_functions[entry].result].family==F_ARRAY) {
-        location(rv_output_node(core_functions+entry));
-        if(target_view.active) target_view.subject=core_functions[entry].result;
+        rv_declaration(rv_output_node(core_functions+entry),core_functions[entry].result);
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
     }
     RvEmit e={.functions=om_alloc((size_t)function_count*sizeof(RvLayout))};

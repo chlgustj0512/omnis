@@ -13,15 +13,23 @@ static int virt_byte(Type t) { return rv_unsigned(t) && fixed_bits[t]==8; }
 
 static void virt_contract(RvEmit *e,CoreFunction *f) {
     location(f->source);
-    if(e->boot->block && ((f->params!=1 && f->params!=2) || !virt_byte(f->locals[0]) ||
-       (f->params==2 && !virt_byte(f->locals[1])) || !virt_byte(f->result)))
-        om_fail("E_VIRT_UART","--uart-block은 무부호정수<8> 한 개 또는 두 개를 받아 무부호정수<8> 한 개를 반환해야 합니다.");
+    if(e->boot->block) {
+        const char *rule="--uart-block은 무부호정수<8> 한 개 또는 두 개를 받아 무부호정수<8> 한 개를 반환해야 합니다.";
+        if(f->params!=1 && f->params!=2) om_fail("E_VIRT_UART","%s",rule);
+        for(int slot=0;slot<f->params;slot++) if(!virt_byte(f->locals[slot])) {
+            rv_input_location(f,slot);
+            om_fail("E_VIRT_UART","%s",rule);
+        }
+        if(!virt_byte(f->result)) {
+            rv_declaration(rv_output_node(f),f->result);
+            om_fail("E_VIRT_UART","%s",rule);
+        }
+    }
     /* Local tag bits use the normal frame. The single-entry output
        protocol only has an E_RANGE failure marker, not an arbitrary
        reason symbol or a nested tag. Never relabel a user error. */
     if(e->rx || f->result==TY_TEXT || (rv_checked(f->result) && (e->states || !state_legacy(f->result)))) {
-        location(rv_output_node(f));
-        if(target_view.active) target_view.subject=f->result;
+        rv_declaration(rv_output_node(f),f->result);
         om_fail("E_VIRT_TYPE","이 기기에서 시작 함수의 반환 형식을 내보낼 수 없습니다. 함수 안에서 상태를 대조해 지원하는 값으로 반환하세요.");
     }
 }

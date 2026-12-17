@@ -142,6 +142,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
+    python -B -X utf8 -u tests/check_contract_sites.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_CONTRACT_SITES' }
     python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs

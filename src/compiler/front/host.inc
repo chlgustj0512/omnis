@@ -73,11 +73,25 @@ static void release_since(Allocation *base,size_t base_bytes) {
 }
 static void cleanup(void) { release_since(NULL,0); }
 static jmp_buf *task_resource_trap;
-/* Only an offline, read-only upgrade review installs this handler. Global
-   allocation and internal failures abort the command rather than certify a row. */
-typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
+/* Read-only checks may trap a refusal. Only a handler reporting before
+   document teardown can borrow a declaration. Allocation and internal
+   failures still abort the command. */
+struct Node;
+static const struct Node *checking_contract;
+static void print_contract(FILE *stream,const struct Node *n);
+typedef struct {
+    jmp_buf jump;
+    const char *code,*message,*file,*path,*id;
+    int line,keep_contract;
+    const struct Node *contract;
+} ReviewFailure;
 static ReviewFailure *review_failure;
 _Noreturn void om_fail(const char *code, const char *format, ...) {
+    /* A diagnostic may unwind the checker and start another document.
+       Never leave the previous declaration active on a recovery path. */
+    const struct Node *contract=checking_contract;
+    checking_contract=NULL;
+    if(contract && strcmp(code,"E_TYPE") && strcmp(code,"E_RANGE")) contract=NULL;
     if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
     if(review_failure&&strcmp(code,"E_INTERNAL")) {
         va_list args; va_start(args,format);
@@ -90,6 +104,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         review_failure->file=om_copy(source_name,strlen(source_name));
         review_failure->path=om_copy(current_path,strlen(current_path));
         review_failure->line=current_line;
+        if(review_failure->keep_contract) review_failure->contract=contract;
         if(located_id&&located_file==source_name&&located_path==current_path)
             review_failure->id=om_copy(located_id,strlen(located_id));
         longjmp(review_failure->jump,1);
@@ -99,6 +114,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     if(located_id&&located_file==source_name&&located_path==current_path)
         fprintf(stderr," [id=%s]",located_id);
     fputc('\n',stderr);
+    if(contract) print_contract(stderr,contract);
     exit(!strcmp(code,"E_RESOURCE")?3:2);
 }
 static _Noreturn void allocation_failure(const char *message) {

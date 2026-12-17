@@ -400,6 +400,23 @@ static int equality_may_be_unknown(Type type) {
 static const char *type_name(Type t) {
     static const char *names[]={"없음","정수","분수","판정","글자","논리"}; return t<FIRST_COMPOUND?names[t]:types[t].spelling;
 }
+static Node *output_declaration(const Function *fn) {
+    /* Header validation requires exactly one output, directly after all inputs. */
+    Node *n=fn->params?fn->inputs[fn->params-1]->next:fn->node->child;
+    if(!n || n->kind!=K_OUTPUT || n->declared!=fn->result)
+        om_fail("E_INTERNAL","검사한 함수와 출력 선언이 일치하지 않습니다.");
+    return n;
+}
+static void print_contract(FILE *stream,const Node *n) {
+    const Node *owner=n->parent;
+    const char *scope=owner->alias?owner->alias:owner->module;
+    fprintf(stream,"검사 중인 %s 선언 · %s%s%s",n->kind==K_INPUT?"입력":n->kind==K_OUTPUT?"출력":"칸",
+            scope?scope:"",scope?"::":"",owner->name);
+    if(n->name) fprintf(stream," · %s",n->name);
+    fprintf(stream," · %s · %s:%d [%s]",type_name(n->declared),n->filename,n->line,n->path_text);
+    if(n->id) fprintf(stream," [contract-id=%s]",n->id);
+    fputc('\n',stream);
+}
 static void require_type(Type want,Type got) {
     if(!source_compatible(want,got)) om_fail("E_TYPE","%s 값이 필요한데 %s 값입니다.",type_name(want),type_name(got));
 }

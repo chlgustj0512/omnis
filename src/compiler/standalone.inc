@@ -466,7 +466,7 @@ static int standalone_build(int argc,wchar_t **argv) {
 /* The CLI runs exactly one review per process. Preserve the same diagnostic,
    source location, and status as the build. Never invent an output pathname. */
 static int target_check_command(int argc,wchar_t **argv) {
-    static ReviewFailure failure;
+    static ReviewFailure failure={.keep_contract=1};
     target_view.active=1;
     target_view.phase="arguments";
     for(int j=3;j<argc;j++) if(!wcscmp(argv[j],L"--json")) target_view.json=1;

@@ -62,7 +62,7 @@ static int check_body(Node *n,Environment *env) {
                 n->slot=b->slot; n->declared=b->type;
                 require_type(b->type,check_expr_as(n->expr,env,0,b->type)); break;
             }
-            case K_RETURN: require_type(env->fn->result,check_expr_as(n->expr,env,0,env->fn->result)); break;
+            case K_RETURN: check_contract(output_declaration(env->fn),n->expr,env,0); break;
             case K_MATCH: open=!check_match(n,env); break;
             case K_BREAK: case K_CONTINUE: resolve_jump(n); break;
             case K_LOOP: {

@@ -1,0 +1,163 @@
+{
+  "format": "omnis-byte-cases/1",
+  "runner": "56486f559275facd95719826bf6b65feafc4374f51e7479a5118f88948655585",
+  "previous": "3afe5fd098a763116b81a1ef06b06749c3c6071f3b456b951bf0b88477b056ad",
+  "qemu": "353bb4d7dc2fc1debd55791186c3bc810c130519d1e4405bab1287626db35351",
+  "exhaustive": true,
+  "cases": [
+    {
+      "name": "together",
+      "target": "--file-in",
+      "sha256": "fb147f261409a5764169b0450da9944659fb9ce7804488b9f3d4c86da5f34d41",
+      "failed": 0,
+      "returned": 256,
+      "ranges": 1,
+      "steps": 17920,
+      "boots": 257,
+      "stops": 0
+    },
+    {
+      "name": "together",
+      "target": "--disk-in",
+      "sha256": "f7116182a9391be0ed8ad4507d2f78c48c931a956fa50209e4adc0fb143b1fe3",
+      "failed": 0,
+      "returned": 256,
+      "ranges": 1,
+      "steps": 17920,
+      "boots": 257,
+      "stops": 0
+    },
+    {
+      "name": "repeated",
+      "target": "--file-in",
+      "sha256": "b4732a797dd1dc47a84ec9dbe3e0ce310d698dffb430498c4d8098ec35632f11",
+      "failed": 0,
+      "returned": 256,
+      "ranges": 1,
+      "steps": 20224,
+      "boots": 257,
+      "stops": 0
+    },
+    {
+      "name": "repeated",
+      "target": "--disk-in",
+      "sha256": "936938aed04ad65e16ba488b318dafb5e0fabb03aee74f07379e57b7a811a5f8",
+      "failed": 0,
+      "returned": 256,
+      "ranges": 1,
+      "steps": 20224,
+      "boots": 257,
+      "stops": 0
+    },
+    {
+      "name": "reversed",
+      "target": "--file-in",
+      "sha256": "b04e2fc0898ff0657b35f21d09daa91a0221da3bc41a7385e2eab1f33e9243d9",
+      "failed": 128,
+      "returned": 128,
+      "ranges": 2,
+      "steps": 19712,
+      "boots": 257,
+      "stops": 128
+    },
+    {
+      "name": "reversed",
+      "target": "--disk-in",
+      "sha256": "b3ad539265e7b340f69561fcebe30131abffa71e615e889280ffa01575553986",
+      "failed": 128,
+      "returned": 128,
+      "ranges": 2,
+      "steps": 19712,
+      "boots": 257,
+      "stops": 128
+    },
+    {
+      "name": "parity",
+      "target": "--file-in",
+      "sha256": "03982902ebcedd621b064b14927e57ce0a03b2dcb269cdecffc1c355c0b51f07",
+      "failed": 64,
+      "returned": 192,
+      "ranges": 3,
+      "steps": 20992,
+      "boots": 257,
+      "stops": 64
+    },
+    {
+      "name": "parity",
+      "target": "--disk-in",
+      "sha256": "f944161b6327fbc270a8507c96c25659c5bc9c0e125deff3d70bb765925b9d48",
+      "failed": 64,
+      "returned": 192,
+      "ranges": 3,
+      "steps": 20992,
+      "boots": 257,
+      "stops": 64
+    },
+    {
+      "name": "two-sites",
+      "target": "--file-in",
+      "sha256": "1778e40879174228a659cfd31ede13f8c0342588df1b83265f371900a4aa5e8c",
+      "failed": 255,
+      "returned": 1,
+      "ranges": 3,
+      "steps": 9993,
+      "boots": 257,
+      "stops": 255
+    },
+    {
+      "name": "two-sites",
+      "target": "--disk-in",
+      "sha256": "ab439fcd10e40a35010fe9f686b4dcd9449bfa781c0a5c1cbc6e21a903753800",
+      "failed": 255,
+      "returned": 1,
+      "ranges": 3,
+      "steps": 9993,
+      "boots": 257,
+      "stops": 255
+    },
+    {
+      "name": "product",
+      "target": "--file-in",
+      "sha256": "3b9d55ddb7ddb6533cdf480c6b74d7fd5c98bb0124b31f31f4cb35b4c3d321a9",
+      "failed": 245,
+      "returned": 11,
+      "ranges": 2,
+      "steps": 8737,
+      "boots": 257,
+      "stops": 245
+    },
+    {
+      "name": "product",
+      "target": "--disk-in",
+      "sha256": "7420166ebfcd080044126221802da97db23e6350c076a0166c280e9f560d1a60",
+      "failed": 245,
+      "returned": 11,
+      "ranges": 2,
+      "steps": 8737,
+      "boots": 257,
+      "stops": 245
+    },
+    {
+      "name": "negative",
+      "target": "--file-in",
+      "sha256": "3d615a577973b1054ef46a98687b97d523df4c8e7709b0b988b5d3a51024868a",
+      "failed": 255,
+      "returned": 1,
+      "ranges": 2,
+      "steps": 10243,
+      "boots": 257,
+      "stops": 255
+    },
+    {
+      "name": "negative",
+      "target": "--disk-in",
+      "sha256": "4b3939cc9a48e9a8b581c0688f83f98722a5487da73310e5fea033064a5f0303",
+      "failed": 255,
+      "returned": 1,
+      "ranges": 2,
+      "steps": 10243,
+      "boots": 257,
+      "stops": 255
+    }
+  ]
+}

@@ -154,6 +154,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_FAULT_SITES' }
     python -B -X utf8 -u tests/check_call_values.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_CALL_VALUES' }
+    python -B -X utf8 -u tests/check_byte_cases.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_BYTE_CASES' }
     python -B -X utf8 -u tests/check_contract_sites.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_CONTRACT_SITES' }
     python -B -X utf8 -u tests/check_upgrade_contracts.py --exe $runner --seed (Join-Path $dest 'base/seed.exe')

@@ -29,7 +29,7 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 실행 환경을 정하기 전에 아래 명령으로 변환을 시험할 수 있다. 파일을 저장하거나 프로그램을 실행하지 않는다. 첫 예제는 값에 따라 정수 범위를 넘을 수 있는 위치 세 곳을 보여 준다. 두 번째 예제는 정확 계산을 지원하는 시험 보드를 선택한다. [대상별 차이와 결과 해석](docs/implementation/CHECK-TARGET.md)
 
-[한 함수에 다른 값을 넘기는 예제](docs/implementation/CALL-VALUES.md)에서 첫 번째 작업은 첫 덧셈, 두 번째 작업은 다음 덧셈에서 멈춘다. 세 번째 작업은 같은 함수를 끝까지 실행한다. 기기를 켜기 전에 `check-target`으로 작업마다 입력값과 예상 중단 지점을 확인할 수 있다.
+[한 함수에 다른 값을 넘기는 예제](docs/implementation/CALL-VALUES.md)에서 첫 번째 작업은 첫 덧셈, 두 번째 작업은 다음 덧셈에서 멈춘다. 세 번째 작업은 같은 함수를 끝까지 실행한다. 기기를 켜기 전에 `check-target`으로 작업마다 입력값과 예상 중단 지점을 확인할 수 있다. [파일 한 바이트에 따른 분기](docs/implementation/BYTE-CASES.md)에서는 읽기에 성공했을 때 어떤 입력값에서 멈추는지 확인한다.
 
 자료형이나 수의 범위가 맞지 않으면 [값과 관련 선언](docs/implementation/CONTRACT-SITES.md)을 함께 확인할 수 있다. `check-target --json`은 값을 쓴 문장의 `error.id`와 해당 입력·출력·칸의 `error.contract.id`를 구분한다. 기기에서 시작할 함수의 입력 개수가 틀리면 그 함수를, 개수가 맞고 자료형이 틀리면 해당 입력을 가리킨다.
 

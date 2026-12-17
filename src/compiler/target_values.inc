@@ -1,17 +1,27 @@
 /* Refine the value-dependent checks on the final, verified signed64 IR.
    This read-only walk cannot prune a guard or change the image. Follow one
-   proven path per root. Do not enumerate alternative paths or unroll loops. */
+   proven path per root. A separate, bounded conditional check can supply
+   one concrete byte at a time. Neither walk executes I/O or unrolls loops. */
 enum { TARGET_CALL_DEPTH=12, TARGET_CALL_STEPS=32768 };
-typedef struct { Type type; int64_t number; } TargetValue;
+typedef struct { Type type; unsigned tags; int64_t number; } TargetValue;
 typedef struct {
     int function,pc;
     TargetValue inputs[8];  /* In formal slot order, just like rv_call_rule. */
 } TargetCall;
 typedef struct {
+    int input,opened,read,pc;
+    int64_t offset;
+    CoreFunction *owner;
+    TargetSite *fault;
+} TargetByte;
+typedef struct {
     TargetSite *first[MAX_NODES];
     TargetCall path[TARGET_CALL_DEPTH];
     int task,steps,until,calls,failed,passed,unresolved,limited;
     unsigned partial;
+    TargetCall worker;
+    TargetByte *trial;
+    int scoped;
 } TargetValues;
 
 static void target_call_print(TargetCall *call) {
@@ -88,13 +98,13 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
     if(i->op==IR_UNARY) {
         if(i->type!=TY_INTEGER||i->a!=TY_INTEGER||i->b==EX_FIXED) return 0;
         if(rv_min_pair(f,pc-1)) {
-            *out=(TargetValue){TY_INTEGER,INT64_MIN};
+            *out=(TargetValue){.type=TY_INTEGER,.number=INT64_MIN};
             return -1;
         }
         if(b.type!=TY_INTEGER) return 0;
         if(equal(i->primitive,"-")) {
             if(b.number==INT64_MIN) return 1;
-            *out=(TargetValue){TY_INTEGER,-b.number};
+            *out=(TargetValue){.type=TY_INTEGER,.number=-b.number};
         } else if(equal(i->primitive,"+")) *out=b;
         return -1;
     }
@@ -105,7 +115,7 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
         if(b.type!=TY_INTEGER) return 0;
         if(!b.number) return 1;
         /* Even INT64_MIN % -1 must not execute a signed division in C. */
-        if(a.type==TY_INTEGER) *out=(TargetValue){TY_INTEGER,b.number==-1?0:a.number%b.number};
+        if(a.type==TY_INTEGER) *out=(TargetValue){.type=TY_INTEGER,.number=b.number==-1?0:a.number%b.number};
         return -1;
     }
     if(a.type!=TY_INTEGER||b.type!=TY_INTEGER) return 0;
@@ -118,9 +128,52 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
     if(i->type==TY_BOOLEAN||i->type==TY_LOGIC) {
         int truth=equal(op,"=")?x==y:equal(op,"!=")?x!=y:equal(op,"<")?x<y:
                   equal(op,">")?x>y:equal(op,"<=")?x<=y:equal(op,">=")?x>=y:-1;
-        if(truth>=0) *out=(TargetValue){i->type,truth};
+        if(truth>=0) {
+            *out=(TargetValue){.type=i->type,.number=truth};
+            return -1;
+        }
     }
     return 0;
+}
+
+static void target_arguments(TargetCall *call,int index,int pc,TargetValue *stack,int base) {
+    CoreInst *i=core_functions[index].code+pc;
+    call->function=index; call->pc=pc;
+    for(int k=0;k<i->b;k++) call->inputs[i->arg_slots[k]]=stack[base+k];
+}
+
+/* Explicit success assumptions for a single read, never for a second
+   effect. Track result and option tags separately from the numeric payload.
+   An unsupported wrapper, unknown index or missing tag ends this trial. */
+static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue *stack,int h,int *next) {
+    CoreInst *i=f->code+pc;
+    if(i->op==IR_FILE_OPEN) {
+        if(trial->opened) return 0;
+        trial->opened=1;
+        stack[h-1]=(TargetValue){.type=i->type,.tags=V_OK};
+    } else if(i->op==IR_FILE_BYTE) {
+        if(!trial->opened||trial->read||types[stack[h-2].type].family!=F_FILE_READER||
+           stack[h-1].type!=TY_INTEGER||stack[h-1].number<0) return 0;
+        /* An offset outside this transport's largest file can never
+           produce SOME, even though the offset itself fits signed64. */
+        if((uint64_t)stack[h-1].number>=(target_view.tasks->disk?VD_LIMIT:VF_LIMIT)) return 0;
+        trial->read=1; trial->owner=f; trial->pc=pc; trial->offset=stack[h-1].number;
+        stack[h-2]=(TargetValue){.type=i->type,.tags=V_OK|(V_SOME<<4),.number=trial->input};
+    } else if(i->op==IR_TAG_BRANCH||i->op==IR_PROPAGATE) {
+        TargetValue *v=stack+h-1;
+        Variant tag=(Variant)(v->tags&15);
+        if(v->type!=i->type||(tag!=V_OK&&tag!=V_SOME)) return 0;
+        if(i->op==IR_TAG_BRANCH) *next=variants[tag].side?i->b:i->a;
+        else if(tag!=V_OK) return 0;
+        v->type=payload_type(v->type,tag); v->tags>>=4;
+    } else if(i->op==IR_MAKE_VARIANT) {
+        /* The file target uses packed constructors. Keep all inner tags. */
+        if((i->a!=V_OK&&i->a!=V_SOME)||h<1) return 0;
+        TargetValue *v=stack+h-1;
+        if(v->type!=payload_type(i->type,(Variant)i->a)||v->tags>UINT_MAX>>4) return 0;
+        v->type=i->type; v->tags=(v->tags<<4)|(unsigned)i->a;
+    } else return 0;
+    return 1;
 }
 
 /* The RV calling convention already checked 8 parameters and 253 live
@@ -151,7 +204,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                         val.number=n.n>INT64_MAX?INT64_MIN:n.sign<0?-(int64_t)n.n:(int64_t)n.n;
                     }
                 } else if(i->type==TY_BOOLEAN||i->type==TY_LOGIC)
-                    val=(TargetValue){i->type,i->literal->boolean};
+                    val=(TargetValue){.type=i->type,.number=i->literal->boolean};
                 stack[h]=val; break;
             }
             case IR_LOAD: stack[h]=frame[i->a]; break;
@@ -162,7 +215,10 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                 int reason,status=target_value_op(f,pc,a,b,&out,&reason);
                 TargetSite *s=site;
                 while(s&&s->function==f&&s->pc==pc&&s->reason!=reason) s=s->next;
-                if(s&&s->function==f&&s->pc==pc&&!s->certain) {
+                if(v->trial) {
+                    if(status>0&&s&&s->function==f&&s->pc==pc) v->trial->fault=s;
+                    if(!status||(i->op!=IR_ITER_INIT&&status<0&&!out.type)) return 0;
+                } else if(s&&s->function==f&&s->pc==pc&&!s->certain) {
                     if(status>0) target_value_failure(v,depth,s,a,b);
                     else if(status<0) ++v->passed;
                     else ++v->unresolved;
@@ -173,10 +229,9 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
             }
             case IR_CALL: {
                 if(depth==TARGET_CALL_DEPTH) { v->limited=1; return 0; }
+                if(i->b>8) return 0;
                 int base=h-i->b;
-                TargetCall *call=v->path+depth;
-                call->function=index; call->pc=pc;
-                for(int k=0;k<i->b;k++) call->inputs[i->arg_slots[k]]=stack[base+k];
+                target_arguments(v->path+depth,index,pc,stack,base);
                 ++v->calls;
                 int end=target_walk(v,i->a,depth+1,&stack[base]);
                 if(end!=1) return end;
@@ -191,13 +246,24 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                 break;
             }
             case IR_JUMP: next=i->a; break;
-            default: return 0;  /* unsupported control, resource or effect */
+            case IR_SCOPE:
+                /* Save the actual invocation for the file root. Never
+                   assume that the parent will wait, or that launch succeeds. */
+                if(!v->trial&&i->b<=8&&target_view.tasks&&v->task==target_view.tasks->file_in) {
+                    target_arguments(&v->worker,index,pc,stack,h-i->b-i->c);
+                    v->scoped=1;
+                }
+                return 0;
+            default:
+                if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                break;
         }
         if(next<=pc) return 0;
         pc=next;
     }
     return 0;
 }
+#include "target_bytes.inc"
 static void target_value_checks(void) {
     if(!target_view.layouts||!target_view.first) return;
     TargetValues v={0};
@@ -225,9 +291,11 @@ static void target_value_checks(void) {
             putchar(']');
         }
         printf(",\"instructions\":%d,\"callsVisited\":%d,\"passed\":%d,\"unresolved\":%d,"
-               "\"partial\":%s,\"limited\":%s}",v.steps,v.calls,v.passed,v.unresolved,
+               "\"partial\":%s,\"limited\":%s",v.steps,v.calls,v.passed,v.unresolved,
                v.partial?"true":"false",v.limited?"true":"false");
     } else if(v.partial||v.unresolved)
         puts(v.limited?"값 추적 한도에 도달했습니다. 위의 일반 경고를 함께 확인하세요.":
                        "값 추적은 일부 경로에서 멈춥니다. 위의 일반 경고를 함께 확인하세요.");
+    if(v.scoped) target_byte_cases(&v);
+    if(target_view.json) putchar('}');
 }

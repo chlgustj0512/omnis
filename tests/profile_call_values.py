@@ -26,7 +26,7 @@ def cases():
     yield "repeat", (code + "2-195 반환 합\n").encode(), []
 
 
-def paired(home, tools, program, flags, count):
+def paired(home, tools, program, flags, count, *, byte_cases=False):
     path = home / "sample.omni"
     path.write_bytes(program)
     args = ["check-target", path.name, TARGET, *flags, "--json"]
@@ -43,12 +43,18 @@ def paired(home, tools, program, flags, count):
                     samples[label][k].append(stats[k])
                 samples[label]["responseBytes"].append(len(out))
     before, after = reports["before"], reports["after"]
+    medians = {k: {key: median(v) for key, v in group.items()} for k, group in samples.items()}
+    if byte_cases:
+        cases = after["valueChecks"].pop("byteCases")
+        assert after == before and not cases["unknown"] and cases["failed"] == 64
+        return dict(source=digest(path), image=before["sha256"], imageBytes=before["bytes"],
+                    instructions=cases["instructions"], failed=cases["failed"], returned=cases["returned"],
+                    medians=medians, measurements=samples)
     assert {k: v for k, v in after.items() if k != "valueChecks"} == before
     values = after["valueChecks"]
     assert not values["partial"] and not values["unresolved"]
     assert values["callsVisited"] == (3 if flags else 192)
     assert len(values["failures"]) == (2 if flags else 0)
-    medians = {k: {key: median(v) for key, v in group.items()} for k, group in samples.items()}
     return dict(source=digest(path), image=before["sha256"], imageBytes=before["bytes"],
                 calls=values["callsVisited"], instructions=values["instructions"],
                 general=len(before["runtimeChecks"]), found=len(values["failures"]),
@@ -61,14 +67,22 @@ if __name__ == "__main__":
     cli.add_argument("--exe", required=True, type=Path)
     cli.add_argument("--record", type=Path)
     cli.add_argument("--pairs", type=int, default=20)
+    cli.add_argument("--byte-cases", action="store_true")
     args = cli.parse_args()
     assert args.pairs > 0 and not args.pairs % 2
     tools = dict(before=args.previous.resolve(strict=True), after=args.exe.resolve(strict=True))
     output = dict(format="omnis-call-values/1", pairs=args.pairs,
                   binaries={k: dict(sha256=digest(v), bytes=v.stat().st_size) for k, v in tools.items()})
+    subjects = cases()
+    if args.byte_cases:
+        from check_virt_file import FILE
+        from check_virt_disk import DISK
+        output["format"] = "omnis-byte-cost/1"
+        sample = (ROOT / "examples/rv64/바이트분기.omni").read_bytes()
+        subjects = [(target, sample, [target, "주함수"]) for target in (FILE, DISK)]
     with TemporaryDirectory() as tmp:
-        for label, program, flags in cases():
-            output[label] = result = paired(Path(tmp), tools, program, flags, args.pairs)
+        for label, program, flags in subjects:
+            output[label] = result = paired(Path(tmp), tools, program, flags, args.pairs, byte_cases=args.byte_cases)
             print(label, result["medians"])
     if args.record:
         with args.record.open("x", encoding="utf8", newline="\n") as handle:

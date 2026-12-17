@@ -1,6 +1,6 @@
 # 10-3-4-6 · 이 프로그램을 원하는 환경에서 쓸 수 있을까
 
-[언어의 현재 수준](LANGUAGE-FOUNDATION.md) · [공통 실행 규칙과 결함 재현](FOUNDATION-CHECK.md) · [호출별 중단 예고](CALL-VALUES.md) · [기기 오류에서 원문 찾기](FAULT-SITES.md) · [실행기 만들기](../../BUILD.md)
+[언어의 현재 수준](LANGUAGE-FOUNDATION.md) · [공통 실행 규칙과 결함 재현](FOUNDATION-CHECK.md) · [호출별 중단 예고](CALL-VALUES.md) · [한 바이트 입력](BYTE-CASES.md) · [기기 오류에서 원문 찾기](FAULT-SITES.md) · [실행기 만들기](../../BUILD.md)
 
 **`check-target`은 원문과 연결한 부품을 실제 빌드와 같은 절차로 메모리에서 변환한다.** 결과 파일을 쓰지 않고 프로그램도 실행하지 않는다. 변환이 막히면 첫 원인을, 성공하면 실행 중 수치 오류를 확인할 위치를 보여 준다. 예를 들어 분수를 담을 수 없는 기기와, 정수는 담을 수 있지만 두 정수를 더한 값이 넘치는 기기를 구별할 수 있다.
 
@@ -56,6 +56,7 @@ Windows PowerShell에서 프로젝트 폴더를 열고 [빌드 안내](../../BUI
 | `target`, `integer`, `rational`, `stateTypes` | 대상과 수치 지원 범위, 선택된 함수의 도달 가능한 명령에서 확인한 최상위 결과 형식이다. `logic`은 모름, `option`은 없음, `observation`은 미확인, `result`는 실패를 각각 표현한다. 내부에 겹친 모든 형식이나 실제 발생한 상태의 목록으로 해석하지 않는다. |
 | `runtimeChecks`, `limitCheckSites` | 주의 위치별 연산·이유·조건과 이용 가능한 원문 정보를 제공한다. 같은 함수명은 모듈과 고정 ID로 구별한다. 뒤의 숫자는 기계어에 자원 한도 검사가 붙은 중간 명령 수다. 실행 횟수나 필요한 메모리양을 뜻하지 않는다. |
 | `valueChecks` | 일반 시험 보드와 가상 기기에서 수치 주의 지점이 있으면 [확인한 입력과 호출 순서](CALL-VALUES.md)를 추가로 보고한다. `failures[].runtimeIndex`는 이 보고서의 `runtimeChecks`를 0부터 센 위치다. `partial`과 `limited`로 추적이 중단됐는지 확인한다. |
+| `valueChecks.byteCases` | [구역 작업의 한 바이트 조건](BYTE-CASES.md)을 계산한 경우만 있다. `ranges`의 양 끝을 포함해 `step` 간격으로 읽는다. 파일 끝·열기 실패·읽기 실패는 0~255 밖의 상태다. |
 | `faultKey` | 가상 기기의 원문·잠금·실행 파일을 묶은 지문이다. [실행 중 중단된 위치](FAULT-SITES.md)를 확인하려면 빌드 때 받은 키와 기기의 오류 한 줄을 `--fault`에 넘긴다. |
 | `faultMatched`, `fault.site` | `--fault`로 조회하면 일치한 연산 한 곳을 돌려준다. 변환을 마쳤어도 기록이 맞지 않으면 `buildable=true`, `faultMatched=false`로 종료하며 위치를 제공하지 않는다. |
 | `bytes`, `sha256` | 변환한 결과의 길이와 SHA-256(내용 지문)이다. 같은 컴파일러·입력·경로·판본·의존 파일·옵션으로 만든 같은 출력 형식과 비교한다. 시험 보드의 머리말 없는 원시 출력과는 지문이 다르다. |

@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from check_refactor import digest, named, read, run
+from check_refactor import digest, named, read, run, sub
 from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
@@ -58,6 +58,29 @@ def faults(exe, work):
             probe.write_bytes(source.encode())
             assert run(exe, "run", probe, "--read-file", raw) == f"성공(성공({code}))"
     print("파일 경계 · 실제 읽기 실패, 길이 조회 실패 두 경로, 마지막 한 바이트 대조")
+
+
+def optional_task_output(exe, work):
+    # Exercise the current target boundary explicitly. When the ABI carries
+    # a child option, replace the rejection with checks of all three results.
+    program = with_reader([match("file.byte_at(r,0)", ERROR, ["return ok(v)"])], "option<integer>")
+    paths = forms(exe, work, "optional-task", program)
+    data = work / "optional.dat"
+    for payload, value in [(b"", "없음"), (b"\x00", "있음(0)"), (b"\x01", "있음(1)")]:
+        data.write_bytes(payload)
+        for path in paths:
+            assert run(exe, "run", path, "--read-file", data) == f"성공(성공({value}))"
+    declared = "result<result<option<integer>,task_reason<text>>,task.start_error>"
+    doc = read(paths[1])
+    result, = [row for row in sub(doc, named(doc, "main")) if row["kind"] == "output"]
+    for target in (FILE, DISK):
+        flags = TARGET, target, "main", TRACE
+        issue = preview(exe, paths[1], *flags, error="E_VIRT_CHANNEL")["error"]
+        assert issue["declaredType"] == declared and issue["id"] == result["id"]
+        image = work / f"optional{target}.elf"
+        run(exe, "build", paths[1], image, *flags, error="E_VIRT_CHANNEL")
+        assert not image.exists()
+    print("작업 선택값 · 빈 파일과 0·1 구별, 기기 반환형 거절 위치 확인")
 
 
 def runtime_boundary(exe, work, qemu):
@@ -182,6 +205,7 @@ def suite(exe, work, qemu):
             else:
                 assert result == ok(tag, 2 if tag == 2 else value), (name, result)
             boots += 1
+    optional_task_output(exe, work)
     boots += runtime_boundary(exe, work, qemu)
     print(f"공통 계약 · 파일 {len(cases)}종, 정수 양끝과 모름, Windows 원문·저장본·바이트코드 대조, "
           f"대상 빌드 거부 {len(rejected)}종, "

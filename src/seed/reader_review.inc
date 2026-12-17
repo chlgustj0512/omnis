@@ -64,8 +64,10 @@ static ReaderBound reader_merge_bound(ReaderBound a,ReaderBound b) {
     if(b.state==RB_VALID) return b.value==a.value||b.value==a.other?a:(ReaderBound){0};
     return a.value==b.value&&a.other==b.other?a:(ReaderBound){0};
 }
+typedef struct ReaderChoice ReaderChoice;
 typedef struct {
     ReaderBound bound;
+    ReaderChoice *choice;
     unsigned id,consumed;
     ReaderProof *pending,*expired,*possible;
     ReaderProof *owners;           /* creation sites with known lifetime */
@@ -99,6 +101,10 @@ struct ReaderRecord {
 typedef struct ReaderPair ReaderPair;
 struct ReaderPair { unsigned left,right,id; ReaderPair *next; };
 struct ReaderMerge { ReaderContext left,right; ReaderRecord *pairs; ReaderPair *ids; };
+/* Retain the two already evaluated values in branch order, independently
+   of the sorted set of possible counts. This is a join identity, not the
+   spelling of the condition or a guess about the next invocation. */
+struct ReaderChoice { ReaderMerge *at; ReaderFact arms[2]; };
 typedef struct ReaderWindow ReaderWindow;
 typedef struct ReaderOpen ReaderOpen;
 typedef struct ReaderAccess ReaderAccess;
@@ -319,6 +325,13 @@ static ReaderFact reader_identify(ReaderReview *r,Type t,ReaderFact v) {
 }
 static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,ReaderFact b) {
     a=reader_current(m->left,a); b=reader_current(m->right,b);
+    ReaderChoice *choice=NULL;
+    if((a.bound.state==RB_VALID&&b.bound.state==RB_VALID&&a.bound.value!=b.bound.value)||
+       (a.id&&b.id&&(a.id!=b.id||a.expired!=b.expired||a.possible!=b.possible))) {
+        choice=om_alloc(sizeof(*choice));
+        *choice=(ReaderChoice){.at=m,.arms={a,b}};
+    }
+    a.choice=choice;
     if(a.receiver!=b.receiver) a.receiver=NULL;
     a.on_success=reader_merge_states(a.on_success,b.on_success);
     if(a.reason!=b.reason) a.reason=NULL;
@@ -362,6 +375,31 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
         a.record=pair;
     }
     return a;
+}
+/* Only pair facts originating at the same live join. A pending task
+   failure can still select a different ownership context. */
+static ReaderMerge *reader_choice_join(ReaderContext c,ReaderFact number) {
+    ReaderMerge *m=c.split;
+    if(!m||c.pending||!number.choice||number.choice->at!=m||number.bound.state!=RB_PAIR) return NULL;
+    return m;
+}
+static ReaderFact reader_choice_value(ReaderFact value,ReaderContext c,int arm) {
+    /* An unchanged element may have been stored before the branch.
+       Refresh it here too: a missing opposite element erases the merged
+       identity, so checking only after the merge would lose revocations. */
+    if(!value.choice||value.choice->at!=c.split) return reader_observe(c.arms[arm],value);
+    ReaderFact original=value.choice->arms[arm];
+    original.indexed|=value.indexed;
+    /* The choice fixes the identity, not the lifetime. Observe transfers
+       since the join against both the merged ID and the underlying ID. */
+    if(original.id) {
+        unsigned id=original.id;
+        original.id=value.id;
+        original=reader_observe(c.arms[arm],original);
+        original.id=id;
+        original=reader_observe(c.arms[arm],original);
+    }
+    return original;
 }
 static void reader_join(ReaderReview *r,ReaderFrame *into,ReaderFrame *from) {
     if(!from->live) return;
@@ -546,6 +584,35 @@ static ReaderFact reader_sequence(ReaderReview *r,ReaderFrame *f,Expr *e,
     unsigned key=0;
     int known=reader_offset(right.bound,!array,&key);
     if(extent==1||known<0||(known&&extent&&key>=extent-1)) return (ReaderFact){.known=V_NONE};
+    if(right.bound.state==RB_PAIR&&extent&&types[item].family==F_FILE_READER&&
+       (e->kind==EX_AT||(array&&e->slot==ARR_AT))) {
+        /* A later independent choice may have replaced the active split.
+           Inspect both offsets in today's joined state in that case. Never
+           pair reader alternatives by numeric order or by a reused name. */
+        ReaderMerge *join=reader_choice_join(f->context,right);
+        ReaderFact choices[2]={0};
+        int valid=0;
+        for(int arm=0;arm<2;arm++) {
+            unsigned pos=join?right.choice->arms[arm].bound.value:
+                         arm?right.bound.other:right.bound.value;
+            if(!array&&!pos) continue;
+            unsigned offset=array?pos:pos-1;
+            if(offset>=extent-1) continue;
+            ReaderFact v=reader_lookup(r,left.record,NULL,offset,item);
+            choices[arm]=join?reader_choice_value(v,f->context,arm):v;
+            ++valid;
+        }
+        if(!valid) return (ReaderFact){.known=V_NONE};
+        if(!join) {
+            join=om_alloc(sizeof(*join));
+            join->left=join->right=f->context;
+        }
+        ReaderFact value=reader_merge_fact(r,join,choices[0],choices[1]);
+        value.indexed|=left.indexed||(r->parent&&right.bound.from_root);
+        ReaderFact result=reader_wrap(r,e->type,V_SOME,value);
+        if(valid<2) result.known=V_INVALID;
+        return result;
+    }
     if(!known) return none;
     ReaderFact value;
     if(e->kind==EX_REPLACE) value=reader_write_index(r,left,item,key,replacement,extent);
@@ -792,11 +859,13 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         unsigned index=0;
         for(Expr *v=e->elements;v;v=v->next_element) {
             ReaderFact item=reader_expr(r,f,n,v);
-            if(item.bound.state) {
+            /* Single numbers fit the compact table. A correlated pair
+               also needs its join and orientation, like a reader field. */
+            if(item.bound.state&&!item.choice) {
                 if(!none.record->numbers)
                     none.record->numbers=om_alloc((size_t)e->length*sizeof(ReaderBound));
                 none.record->numbers[index]=item.bound;
-            } else if(captures||item.known||item.record)
+            } else if(captures||item.choice||item.known||item.record)
                 reader_store_field(none.record,NULL,index,reader_identify(r,v->type,item));
             ++index;
         }

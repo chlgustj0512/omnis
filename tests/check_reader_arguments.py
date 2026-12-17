@@ -113,10 +113,16 @@ def locked(exe, work, key, helper, app):
     return client, lock, lib
 
 
-def check(exe, base, previous, work, name, parts, stale):
+def check(exe, base, previous, work, name, parts, stale, *, expected=None, fallback=False):
     work.mkdir()
     key = "reader-args/" + name
     helper, app = parts
+    fallback_id = None
+    if fallback:
+        def read_path(reader):
+            path, = [x.split()[0] for x in helper.splitlines() if f"file.byte_at({reader},0)" in x]
+            return path
+        fallback_id = fixed_id(key + "/1/" + read_path("current"))
     raw, package, image = [work / ("whole." + ext) for ext in ("omni", "ons", "obc")]
     raw.write_bytes(pin(helper + app, key, 1, True).encode())
     run(exe, "pack", package, raw)
@@ -134,8 +140,9 @@ def check(exe, base, previous, work, name, parts, stale):
         checks.append(("seed", review(base / "seed.exe", *args)))
     # In these two cases the checker cannot resolve the boolean returned by
     # the helper. Neither path alone proves the final reader's identity.
-    uncertain = name.startswith("branch-")
-    expected = "conditional" if uncertain else "definite" if stale else "clear"
+    if expected is None:
+        expected = "conditional" if name.startswith("branch-") else "definite" if stale else "clear"
+    assert expected == "conditional" or expected == ("definite" if stale else "clear")
     hits = {}
     for label, report in checks:
         assert report["selected"]["id"] == focus, name
@@ -144,6 +151,8 @@ def check(exe, base, previous, work, name, parts, stale):
         if expected == "clear":
             continue
         hit, = report["findings"] + report["conditional"]
+        if fallback:
+            assert expected == "conditional" and hit["use"]["id"] == fixed_id(key + "/1/" + read_path("item"))
         hits[label] = hit
         move, = hit["transfers"]
         for site in (hit["use"], move["site"], *hit.get("via", [])):
@@ -164,7 +173,7 @@ def check(exe, base, previous, work, name, parts, stale):
     answer = '성공(성공("expired"))' if stale else '성공(성공("read"))'
     for f in (raw, package, image):
         assert run(exe, "run", f, "--read-file", DATA) == answer, (name, f)
-    observe(exe, image, name, stale, hits.get("source"), answer)
+    observe(exe, image, name, stale, hits.get("source"), answer, fallback_id=fallback_id)
     linked = work / "linked.obc"
     flags = ["--lock", lock, "--library", lib]
     for mode, opts in (("linked", ()), ("rechecked", ("--recheck-libraries",))):
@@ -172,7 +181,7 @@ def check(exe, base, previous, work, name, parts, stale):
         run(exe, "build", client, output, *flags, *opts)
         assert output.read_bytes() == linked.read_bytes()
         assert run(exe, "run", output, "--read-file", DATA) == answer, name
-    observe(exe, linked, name, stale, hits.get("linked"), answer)
+    observe(exe, linked, name, stale, hits.get("linked"), answer, fallback_id=fallback_id)
     row = dict(case=name, expired=stale, diagnosis=verdict(linked_report),
                unexpandedLoops=linked_report.get("unexpandedLoops", 0), linkedSha256=digest(linked))
     if previous:

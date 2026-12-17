@@ -155,7 +155,7 @@ def cases():
     yield "wait", delayed_result(), True, (), False
 
 
-def observe(exe, image, name, stale, hit, answer):
+def observe(exe, image, name, stale, hit, answer, *, fallback_id=None):
     args = ("--read-file", DATA)
     trace = run(exe, "trace-files", image, "--effects", *args)
     events = list(map(json.loads, trace.splitlines()))
@@ -200,8 +200,14 @@ def observe(exe, image, name, stale, hit, answer):
     assert all(e["state"] == "data" for e in uses[:-1])
     use = uses[-1]
     assert (use["state"] == "error") == stale, name
+    if fallback_id:
+        # An out-of-range access runs the none arm. A possible expiration
+        # in the some arm must point at a different statement.
+        assert not stale and ids[use["site"]] == fallback_id
+        assert not hit or hit["use"]["id"] != fallback_id
     if hit:
-        assert ids[use["site"]] == hit["use"]["id"]
+        if not fallback_id:
+            assert ids[use["site"]] == hit["use"]["id"]
         assert hit["operation"] == ("file.move_read" if name == "second-move" else "file.byte_at")
         transfer, = hit["transfers"]
         primitive = (transfer["route"] or [transfer["site"]])[-1]

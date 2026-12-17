@@ -110,6 +110,10 @@ static int reader_replay(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items
 /* Two counts may select the same final reader even when neither count
    is known alone. Only compose plain copies. No branch may perform a
    handoff, emit diagnostics or evaluate an argument a second time. */
+static void reader_choice_frame(ReaderReview *r,ReaderFrame *f,int arm) {
+    for(int i=0;i<r->fn->slots;i++) f->slots[i]=reader_choice_value(f->slots[i],f->context,arm);
+    f->context=(ReaderContext){.base=f->context.arms[arm]};
+}
 static int reader_pair_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items) {
     unsigned cost=1+(unsigned)r->fn->slots+(unsigned)reader_statements(n->child);
     if(cost>r->loops->remaining) return 0;
@@ -120,6 +124,14 @@ static int reader_pair_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact it
     if(copies) {
         r->loops->remaining-=cost;
         if(items.bound.value) reader_copy_loop(r,f,n,items,items.bound.value);
+        /* Copies commute with selecting a branch. Project only after the
+           pure-copy check has succeeded, so a declined plan leaves f intact.
+           The smaller count may have come from either branch, including 0. */
+        if(reader_choice_join(f->context,items)) {
+            int shorter=items.choice->arms[0].bound.value!=items.bound.value;
+            reader_choice_frame(r,f,shorter);
+            reader_choice_frame(r,longer,!shorter);
+        }
         reader_join(r,f,longer);
         if(r->parent&&(items.bound.from_root||items.indexed)) reader_loop_writes(f,n->child,1);
     }

@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from check_build_inputs import ADDRESS_UNIT, BOARD_INPUTS, CIRCUIT_INPUTS, GENERATOR_INPUTS, GENERATOR_READERS, LINK_INPUTS, PROJECT_READERS, ROOT, digest
+from check_build_inputs import ADDRESS_UNIT, BOARD_INPUTS, BOOTSTRAP_RV, CIRCUIT_INPUTS, GENERATOR_INPUTS, GENERATOR_READERS, LINK_INPUTS, PROJECT_READERS, ROOT, digest
 
 
 def compare(build, other, keys):
@@ -13,7 +13,7 @@ def compare(build, other, keys):
         assert digest(build / key) == digest(other / key), key
 
 
-def probe(build, work, zig, previous, readers=False, address=False, board=False, links=False, circuit=False):
+def probe(build, work, zig, previous, readers=False, address=False, board=False, links=False, circuit=False, rv=False):
     keys = GENERATOR_INPUTS | GENERATOR_READERS | PROJECT_READERS if readers else GENERATOR_INPUTS
     if circuit:
         keys = keys | CIRCUIT_INPUTS | {"compiler/expr_link.c"}
@@ -43,6 +43,10 @@ def probe(build, work, zig, previous, readers=False, address=False, board=False,
     for key in original:
         path = work / "src" / key
         path.write_bytes(b"\n" + path.read_bytes())
+    if rv:
+        for key in BOOTSTRAP_RV:
+            path = work / "src" / key
+            path.write_bytes(b"\n" + path.read_bytes())
     trial = work / "trial"
     command = ["pwsh", "-NoProfile", "-File", work / "build-sources.ps1",
                "-ZigPath", zig, "-Destination", trial]
@@ -54,6 +58,11 @@ def probe(build, work, zig, previous, readers=False, address=False, board=False,
         assert digest(ROOT / "src" / key) == before
         assert before != meta["current"][key].lower() == digest(work / "src" / key)
     compare(build, trial, ("base/seed.exe", "base/omnis.exe", "first/omnis.exe", "second/omnis.exe", "omnis.exe"))
+    if rv:
+        for key in BOOTSTRAP_RV:
+            assert (work / "src" / key).read_bytes() == b"\n" + (ROOT / "src" / key).read_bytes()
+        assert json.loads((trial / "base/rebuild.json").read_bytes()) == json.loads((build / "base/rebuild.json").read_bytes())
+        print("초기 기기 변환·고정 폭·파일 출력 원문 첫 줄 이동 후 두 세대 검증 목록 일치")
     print(f"원문 {len(original)}개 첫 줄 이동 후 재빌드 · 초기 제작기와 두 세대 실행기 일치")
 
 
@@ -68,5 +77,6 @@ if __name__ == "__main__":
     parser.add_argument("--board", action="store_true", help="also shift board, ROM and state inputs")
     parser.add_argument("--links", action="store_true", help="also shift the shared parser and host adapters")
     parser.add_argument("--circuit", action="store_true", help="also shift the circuit and wiring sources")
+    parser.add_argument("--rv", action="store_true", help="also shift the three bootstrap-only RV inputs")
     args = parser.parse_args()
-    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous, args.readers, args.address, args.board, args.links, args.circuit)
+    probe(args.build.resolve(strict=True), args.work.resolve(), args.zig.resolve(strict=True), args.previous, args.readers, args.address, args.board, args.links, args.circuit, args.rv)

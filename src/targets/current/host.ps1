@@ -4,7 +4,6 @@ function New-OmnisHostView([string]$root, [string]$dir) {
     $src = Join-Path $root 'src/bootstrap/portable'
     $stage = Join-Path $dir 'stage'
     $null = [IO.Directory]::CreateDirectory((Join-Path $stage 'bootstrap/lower'))
-    Copy-Item -LiteralPath (Join-Path $root 'src/bootstrap/lower/expr_link.c') -Destination (Join-Path $stage 'bootstrap/lower/expr_link.c')
     $seed = Join-Path $root 'src/seed'
     $main = Join-Path $seed 'main.c'
     if ((Get-FileHash -LiteralPath $main).Hash -ne '9F30F6474D5700050AE2D4ACB20913A91D60BF7173AD11B890D00CFBAC002B1A') { throw '초기 조립기 확인 필요' }
@@ -53,8 +52,4 @@ if(map) {
     }
     [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/lower/standalone.inc'),$driver,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $dir 'gates_front.inc'),$front,[Text.UTF8Encoding]::new($false))
-
-    $entry = Join-Path $stage 'bootstrap/lower/expr_link.c'
-    $usage = [IO.File]::ReadAllText($entry).Replace('omnis-build run-rv64 파일.elf|파일.bin', 'omnis-build inspect-rv64 파일.elf\nomnis-build run-rv64 파일.elf|파일.bin').Replace('omnis-build verify-rv64 파일.elf|파일.bin 원본', 'omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\nomnis-build verify-rv64 파일.elf|파일.bin 원본')
-    [IO.File]::WriteAllText($entry,$usage,[Text.UTF8Encoding]::new($false))
 }

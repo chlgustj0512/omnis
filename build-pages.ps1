@@ -24,87 +24,7 @@ $dense=Join-Path $source 'dense'
 $rom=Join-Path $source 'rom'
 $states=Join-Path $source 'states'
 $assembly=Join-Path $source 'assembly'
-$hostRules=Import-PowerShellDataFile -LiteralPath (Join-Path $assembly 'host.psd1')
-$inputs=$hostRules.Paths.Input
-$outputs=$hostRules.Paths.Output
-$denseInputs=@('prev/gates_front.inc','seed/main.c')
-$denseOutputs=@('gates_front.inc','dense_main.c')
-$pagesInputs=@('prior20/gates_front.inc','prior20/dense_main.c')
-$pagesOutputs=@('gates_front.inc','dense_main.c')
-function New-OmnisView([string]$Tool,[string]$Work) {
-    $view=Join-Path $Work 'view.obc'
-    New-OmnisObject $Tool (Join-Path $assembly '호스트조립.omni') $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['view.obc']) { throw 'E_VIEW_RULE' }
-    Write-OmnisViews $Tool $Work $view '조립대상' $inputs $outputs 'views.json'
-    $view=Join-Path $Work 'stateview.obc'
-    $combined=Join-Path $Work '상태원문.omni'
-    $request=@('fold-files',(Join-Path $Work 'join.obc'),'첫시작','첫누적','첫완료',
-        '--read-file',(Join-Path $assembly '호스트조립.omni'),'--read-file',(Join-Path $states '상태조립.omni'),'--write-text',$combined)
-    $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
-    if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_STATE_JOIN' }
-    New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['stateview.obc']) { throw 'E_STATE_RULE' }
-    $files=@('rv_fixed.inc','rv64.inc')
-    $origins=@($files | ForEach-Object { "targets/current/$_" })
-    Write-OmnisViews $Tool $Work $view '상태대상' $origins $files 'stateviews.json'
-    $view=Join-Path $Work 'romview.obc'
-    $combined=Join-Path $Work '읽기원문.omni'
-    $request=@('fold-files',(Join-Path $Work 'join.obc'),'첫시작','첫누적','첫완료',
-        '--read-file',(Join-Path $Work '상태원문.omni'),'--read-file',(Join-Path $rom '읽기조립.omni'),'--write-text',$combined)
-    $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
-    if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_ROM_JOIN' }
-    New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['romview.obc']) { throw 'E_ROM_RULE' }
-    $origins=@('base/rv64.inc','base/stage/bootstrap/lower/expr_link.c')
-    $files=@('rv64.inc','stage/bootstrap/lower/expr_link.c')
-    Write-OmnisViews $Tool $Work $view '읽기대상' $origins $files 'romviews.json'
-    $view=Join-Path $Work 'denseview.obc'
-    $combined=Join-Path $Work '목록원문.omni'
-    $request=@('fold-files',(Join-Path $Work 'join.obc'),'첫시작','첫누적','첫완료',
-        '--read-file',(Join-Path $Work '읽기원문.omni'),'--read-file',(Join-Path $dense '목록조립.omni'),'--write-text',$combined)
-    $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
-    if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_DENSE_JOIN' }
-    New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['denseview.obc']) { throw 'E_DENSE_RULE' }
-    Write-OmnisViews $Tool $Work $view '목록대상' $denseInputs $denseOutputs 'denseviews.json'
-    $view=Join-Path $Work 'pageview.obc'
-    $combined=Join-Path $Work '묶음원문.omni'
-    $request=@('fold-files',(Join-Path $Work 'join.obc'),'첫시작','첫누적','첫완료',
-        '--read-file',(Join-Path $Work '목록원문.omni'),'--read-file',(Join-Path $pages '묶음조립.omni'),'--write-text',$combined)
-    $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
-    if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_PAGE_JOIN' }
-    New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['pageview.obc']) { throw 'E_PAGE_RULE' }
-    Write-OmnisViews $Tool $Work $view '묶음대상' $pagesInputs $pagesOutputs 'pageviews.json'
-}
-function Write-OmnisViews($Tool,$Work,$view,$entry,$inputs,$outputs,$report) {
-    $rows=(Invoke-OmnisStep $Tool @('run',$view,$entry)) | ConvertFrom-Json -NoEnumerate
-    if ($rows.Count -ne $outputs.Count) { throw 'E_VIEW_ORDER' }
-    $records=for ($i=0; $i -lt $rows.Count; $i++) {
-        $row=$rows[$i]
-        if ($row.Count -ne 5 -or $row[1] -cne $inputs[$i] -or $row[2] -cne $outputs[$i]) { throw 'E_VIEW_PATH' }
-        $src=Join-Path $source $inputs[$i]
-        if ($inputs[$i].StartsWith('base/') -or $inputs[$i].StartsWith('prev/') -or $inputs[$i].StartsWith('prior20/')) { $src=Join-Path $Work $inputs[$i] }
-        $relative=$outputs[$i]
-        if ($entry -in @('조립대상','상태대상') -and $relative -in @('rv64.inc','stage/bootstrap/lower/expr_link.c')) {
-            $relative='base/'+$relative
-        }
-        if ($entry -notin @('목록대상','묶음대상') -and $relative -ceq 'gates_front.inc') {
-            $relative='prev/'+$relative
-        }
-        if ($entry -ceq '목록대상' -and $relative -in $pagesOutputs) {
-            $relative='prior20/'+$relative
-        }
-        $dst=Join-Path $Work $relative
-        if ((Get-OmnisDigest $src) -cne $row[3]) { throw "E_VIEW_INPUT $src" }
-        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
-        $receipt=(Invoke-OmnisStep $Tool @('fold-files',$view,$row[0],'누적','완성','--read-file',$src,'--write-text',$dst)) | ConvertFrom-Json
-        if ($receipt.files -ne 1 -or $receipt.bytesRead -ne (Get-Item -LiteralPath $src).Length -or
-            $receipt.sha256 -cne $row[4] -or $receipt.sha256 -cne (Get-OmnisDigest $dst)) { throw "E_VIEW_RESULT $dst" }
-        [ordered]@{source=$inputs[$i];output=$relative;inputHash=$row[3];receipt=$receipt}
-    }
-    [IO.File]::WriteAllText((Join-Path $Work $report),(ConvertTo-Json -InputObject $records -Depth 4),$utf8)
-}
+. (Join-Path $assembly 'views.ps1')
 function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
     New-OmnisObject $Tool (Join-Path $rom '구성검사.omni') $check
@@ -219,7 +139,7 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
     }
     Join-OmnisTarget $Tool $Work
     New-OmnisHeaders $Tool $Work
-    New-OmnisView $Tool $Work
+    New-OmnisView $Tool $Work 'pages'
     New-OmnisManifest $Tool $Work
     $object = Join-Path $Work 'embedded.o'
     $exe = Join-Path $Work 'omnis.exe'
@@ -270,10 +190,7 @@ try {
             'dense_main.c',
             '묶음원문.omni','pageview.obc','pageviews.json',
             'prior20/gates_front.inc','prior20/dense_main.c',
-            'base/rv64.inc','base/stage/bootstrap/lower/expr_link.c',
-            '읽기원문.omni','romview.obc','romviews.json',
-            '상태원문.omni','stateview.obc','stateviews.json','rv_fixed.inc','rv64.inc',
-            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $outputs) {
+            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $hostRules.Paths.Output) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
         $verified[$file]=$hash

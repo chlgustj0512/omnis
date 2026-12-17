@@ -30,6 +30,8 @@ CIRCUIT_INPUTS = {
     "bootstrap/portable/board.c", "bootstrap/portable/board.inc", "bootstrap/portable/gates_seed.h",
     "bootstrap/portable/wiring_host.inc", "bootstrap/portable/gates.inc", "seed/circuit.inc",
 }
+# Bootstrap-only sources must not replace the live target or expression linker.
+BOOTSTRAP_RV = {"targets/current/rv64.inc", "targets/current/rv_fixed.inc", "bootstrap/lower/expr_link.c"}
 BOARD_INPUTS = {
     "targets/current/rv_board.inc", "targets/profile/origins.inc", "states/states.inc",
     "states/state_read.inc", "rom/rom_image.inc", "rom/rom_emit.inc",
@@ -188,6 +190,8 @@ def include_map(zig, stage, meta):
             expected = unit == "compiler/compiler.c" or (
                 key == "seed/circuit.inc" and unit in (ADDRESS_UNIT, checker))
             assert names.count(key) == int(expected), (unit, key, names.count(key))
+    assert BOOTSTRAP_RV.isdisjoint(reached), BOOTSTRAP_RV & reached
+    assert "compiler/rv64.inc" in reached
     assert set(meta["current"]) <= reached, set(meta["current"]) - reached
     return result, inventory(stage, meta, result, inputs)
 

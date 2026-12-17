@@ -5,7 +5,7 @@
 #include "embedded.h"
 #if defined(OMNIS_SOURCE_COMPILER)
 #include "compiler/expr_link.c"
-#elif defined(OMNIS_ASSEMBLY_HOST)
+#elif defined(OMNIS_ARCHIVED_LINK)
 #include "stage/bootstrap/lower/expr_link.c"
 #else
 #include "../lower/expr_link.c"

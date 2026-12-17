@@ -352,13 +352,21 @@ static Buffer build_output(const char *input,const char *output,int circuit,int 
     if(rv64) {
         unsigned prefix=rv_elf_name(output)?RV_ELF:0;
         RvEmit machine=rv_emit_entry(find_entry(*entry?entry:NULL),prefix,rv64-1);
+#ifdef OMNIS_RV_ROM
+        return (Buffer){.data=(char *)machine.file,.length=machine.file_size};
+#else
         return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};
+#endif
     }
     return encode_obc(input);
 }
 #endif
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+#ifdef OMNIS_ASSEMBLY_HOST
+#include "stage/bootstrap/lower/standalone.inc"
+#else
 #include "standalone.inc"
+#endif
 #endif
 
 int wmain(int argc,wchar_t **argv) {
@@ -374,8 +382,15 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
              "omnis-build effects 원본 함수 [--summary | --route 연산 맥락 | --sites 연산 맥락]\n"
              "omnis-build effects-linked 함수 잠금 소비자 라이브러리... [효과 조회 옵션]\n"
-               "omnis-build check 실행파일.obc\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\n"
+               "omnis-build check 실행파일.obc\n"
+#ifdef OMNIS_ASSEMBLY_HOST
+               "omnis-build inspect-rv64 파일.elf\n"
+#endif
+               "omnis-build run-rv64 파일.elf|파일.bin [--stats]\n"
                "omnis-build map-rv64 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지]\n"
+#ifdef OMNIS_ASSEMBLY_HOST
+               "omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\n"
+#endif
                "omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\n"
                "omnis-build pack 새패키지 원본 [원본 ...]\nomnis-build show 패키지 [문장] [--lang ko|en|both]\n"
                "omnis-build locate 원본 [--declaration | --tokens | --type | --expr-types | --fields | --field 속성] [문장번호|고정ID ...] [--expect-sha256 파일지문]\n"

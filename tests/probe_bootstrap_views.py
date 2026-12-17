@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from bootstrap_host import host_outputs, host_view_count
+from bootstrap_host import RV_IMAGES, direct_rv, host_outputs, host_view_count
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = (("view", "조립대상"), ("stateview", "상태대상"), ("romview", "읽기대상"),
@@ -30,10 +30,17 @@ def inside(parent, relative):
     return path
 
 
-def probe(stage, work):
+def page_stages(meta):
+    if not direct_rv(meta):
+        return STAGES
+    assert RV_IMAGES.items() <= meta["verified"].items(), "incomplete page build"
+    return tuple(row for row in STAGES if row[0] + ".obc" in RV_IMAGES)
+
+
+def probe(stage, work, stages):
     exe = stage / "omnis.exe"
     output = []
-    for name, entry in STAGES:
+    for name, entry in stages:
         image = stage / (name + ".obc")
         plan = json.loads(subprocess.check_output([exe, "run", image, entry], timeout=60))
         log = json.loads((stage / (name + "s.json")).read_bytes())
@@ -151,17 +158,20 @@ def main():
     meta = json.loads((base / "rebuild.json").read_bytes())
     assert meta["generations"] == 2
     assert host_outputs(meta) <= meta["verified"].keys()
+    stages = page_stages(meta)
     manifests = []
     for name in ("first", "second"):
         stage = base / name
         for key, value in meta["verified"].items():
             assert digest(inside(stage, key)) == value.lower(), key
         with TemporaryDirectory() as temp:
-            manifests.append(probe(stage, Path(temp)))
+            for key, _ in stages:
+                assert {key + ".obc", key + "s.json"} <= meta["verified"].keys()
+            manifests.append(probe(stage, Path(temp), stages))
     assert manifests[0] == manifests[1]
     rows = manifests[0]
     assert sum(row["stage"] == "view" for row in rows) == host_view_count(meta)
-    for stage, _ in STAGES:
+    for stage, _ in stages:
         group = [r for r in rows if r["stage"] == stage]
         print(stage, len(group), dict(Counter(r["outcome"] for r in group)))
     totals = dict(Counter(r["outcome"] for r in rows))

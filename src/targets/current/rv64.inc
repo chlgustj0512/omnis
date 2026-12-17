@@ -1,6 +1,16 @@
 /* OM-RV1, a closed program on a small RV64IM verification board.
    First lay out all reachable functions. Then resolve every jump relative
    to the instruction's address. No host assembler or linker is involved. */
+
+/* The same address library that address_vm.c loads selects the matching
+   emitter. The core has no state paths. The next revision stores strings
+   in RAM. Later bootstrap hosts can also load a read-only data segment. */
+#ifndef OMNIS_ADDRESS_CORE_ONLY
+#define OMNIS_RV_STATES 1
+#ifndef OMNIS_ADDRESS_STATES_ONLY
+#define OMNIS_RV_ROM 1
+#endif
+#endif
 #define RV_ROM 0x10000u
 #define RV_MAX_CODE 0x100000u
 #define RV_RAM 0x200000u
@@ -15,6 +25,14 @@ typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 typedef struct {
     RvLayout *functions,*layout;
+#ifdef OMNIS_RV_STATES
+    struct StatePlan *states;
+#endif
+#ifdef OMNIS_RV_ROM
+    CoreInst *range_site;
+    unsigned char *file,*data;
+    unsigned file_size,data_size;
+#endif
     int pc,operands,measured;
     struct RvFixups *fixups;
     struct RvHelpers *helpers;
@@ -28,7 +46,14 @@ typedef struct {
 static void rv_put(unsigned char *p,uint64_t value,int size) {
     for(int j=0;j<size;++j) { p[j]=(unsigned char)value; value>>=8; }
 }
+#ifdef OMNIS_RV_ROM
+#define rv_inspect_image rv_inspect_legacy
 #include "targets/elf/header.inc"
+#undef rv_inspect_image
+#include "rom_image.inc"
+#else
+#include "targets/elf/header.inc"
+#endif
 
 static void rv_word(RvEmit *e,uint32_t w) {
     if(e->omit) return;
@@ -69,7 +94,18 @@ static void rv_set(RvEmit *e,int k,int r) {
 #include "rv_fixed.inc"
 #include "rv_bits.inc"
 #include "rv_exact.inc"
+#ifdef OMNIS_RV_STATES
+#include "states.inc"
+#endif
 static int rv_type(Type t) {
+#ifdef OMNIS_RV_STATES
+    if(t==TY_TEXT) return ST_TEXT;
+    if(rv_checked(t)&&!state_legacy(t)) {
+        int count=0;
+        state_type(t,0,&count);
+        return RV_BAD; /* emitted by state_stop */
+    }
+#endif
     if(types[t].family==F_ARRAY&&packed_width(t)) return RV_UINT;
     if(bit_width(t)) return 63+bit_width(t);
     if(rv_checked(t)&&bit_width(types[t].first)) return 127+bit_width(types[t].first);
@@ -117,8 +153,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     if(h<0) return;
     CoreInst *i=f->code+pc; Type t=i->type;
     location(i->source); current_line=i->line;
-    /* The only representable text is the E_RANGE error in a result.
-       Reading or constructing arbitrary strings remains unsupported. */
+    /* Only immutable, interned string constants enter the state extension. */
     if(e->rx&&t) (void)rx_type(t);
     else if(t&&!(t==TY_TEXT&&i->op==IR_STORE)) (void)rv_type(t);
     int flag=l->shadow+e->operands;
@@ -133,6 +168,10 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 break;
             }
             uint64_t bits;
+#ifdef OMNIS_RV_STATES
+            if(t==TY_TEXT) bits=(unsigned)state_string(e->states,i->literal->text,0);
+            else
+#endif
             if(t==TY_INTEGER) {
                 Number n=i->literal->number;
                 if(!n.word||n.d!=1||(n.n>(uint64_t)INT64_MAX+(n.sign<0)&&!rv_min_pair(f,pc)&&!rv_u64_literal(f,pc)))
@@ -167,6 +206,12 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             rv_set(e,base,T2); break;
         }
         case IR_ARRAY_OP: {
+#ifdef OMNIS_RV_STATES
+            if(i->b==ARR_AT) {
+                state_array(e,i,top-1);
+                break;
+            }
+#endif
             if(i->b==ARR_LENGTH) {
                 rv_li(e,T0,array_lengths[i->a]);
             } else if(i->b==ARR_GET) {
@@ -178,6 +223,9 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             rv_set(e,top,T0); break;
         }
         case IR_UNARY:
+#ifdef OMNIS_RV_ROM
+            if(i->b==EX_TEXT_LENGTH){rom_text_length(e,top); break;}
+#endif
             if(e->rx&&numeric(i->a)) {
                 if(equal(i->primitive,"-")) {
                     int whole=rx_integer_site(e,i->a==TY_INTEGER);
@@ -203,6 +251,14 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             } else if(!equal(i->primitive,"+")) om_fail("E_RV_OP","지원되지 않는 단항 계산입니다.");
             break;
         case IR_BINARY:
+#ifdef OMNIS_RV_ROM
+            if(i->c==EX_TEXT_AT){rom_text_at(e,top-1); break;}
+#endif
+#ifdef OMNIS_RV_STATES
+            if((i->a==TY_TEXT||i->b==TY_TEXT) &&
+               !(i->a==TY_TEXT&&i->b==TY_TEXT&&(equal(i->primitive,"=")||equal(i->primitive,"!="))))
+                om_fail("E_RV_OP","보드 글자는 같음과 다름만 비교할 수 있습니다.");
+#endif
             if(e->rx&&numeric(i->a)&&numeric(i->b)) { rx_binary(e,i,top-1); break; }
             if(i->c==EX_FIXED&&bit_arity(i->primitive)) { rv_bitop(e,i,top-1,1); break; }
             if(rv_checked(i->a)) om_fail("E_RV_OP","결과를 먼저 대조해 숫자를 꺼내세요.");
@@ -220,6 +276,20 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             rv_get(e,l->entry[3],top);
             if(l->entry[4]) rv_ld(e,l->entry[4],flag+top);
             rv_epilogue(e); break;
+#ifdef OMNIS_RV_STATES
+        case IR_VARIANT:
+            core_require(rv_checked(t));
+            state_flag(e,flag+h,variants[i->a].side);
+            rv_set(e,h,0); break;
+        case IR_PAYLOAD:
+            state_wrap(e,flag,top-1,t); break;
+        case IR_TAG_BRANCH:
+            state_open(e,flag,top,t);
+            RV_OVER(RV_DIFFERENT,12,0,rv_goto(e,i->a));
+            rv_goto(e,i->b); break;
+        case IR_PROPAGATE:
+            state_propagate(e,flag,top,t); break;
+#else
         case IR_VARIANT:
             if(!rv_checked(t)||i->a!=V_OK) om_fail("E_RV_TYPE","직접 쓴 실패 값은 아직 기계어에서 지원하지 않습니다.");
             rv_sd(e,0,flag+h); rv_set(e,h,0); break;
@@ -230,6 +300,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             rv_goto(e,i->b); break;
         case IR_PROPAGATE:
             rv_ld(e,12,flag+top); RV_OVER(RV_SAME,12,0,rv_epilogue(e)); break;
+#endif
         case IR_JUMP: rv_goto(e,i->a); break;
         case IR_BRANCH:
             rv_get(e,T0,top); RV_OVER(RV_DIFFERENT,T0,0,rv_goto(e,i->a));
@@ -248,14 +319,28 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
         case IR_END: rv_stop(e,RV_BAD); break;
         default: om_fail("E_RV_OP","아직 기계어로 옮길 수 없는 명령입니다: %s",core_names[i->op]);
     }
+#ifdef OMNIS_RV_STATES
+    state_range(e,i,h);
+#endif
 }
 static void rv_pass(RvEmit *e,int entry) {
     e->pc=0;
+    /* ROM seals the entry before the prologue. RAM needs the stack first. */
+#ifdef OMNIS_RV_ROM
+    state_init(e);
+#endif
     rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,1000000-steps); rv_li(e,DEPTH,MAX_DEPTH);
     if(e->rx) rx_start(e);
+#if defined(OMNIS_RV_STATES) && !defined(OMNIS_RV_ROM)
+    state_init(e);
+#endif
     rv_j(e,RA,e->functions[entry].start);
     Type result=core_functions[entry].result;
+#ifdef OMNIS_RV_STATES
+    state_stop(e,result);
+#else
     rv_stop(e,e->rx?rx_type(result):rv_type(result));
+#endif
     for(int k=0;k<function_count;++k) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
@@ -286,6 +371,9 @@ static void rv_map(RvEmit *e) {
     int at=0;
     printf("{\"profile\":\"OM-RV1\",\"base\":%u,\"bytes\":%d,\"sha256\":",RV_ROM,e->pc);
     print_core_string(revision_hash((const char *)e->code,(size_t)e->pc));
+#ifdef OMNIS_RV_ROM
+    rom_map(e);
+#endif
     if(e->rx) printf(",\"numeric\":\"exact\",\"arithmeticStart\":%u",RV_ROM+e->rx[RX_copy]);
     if(e->link&&e->link->optimize) printf(",\"arithmeticBytes\":%d,\"integerSites\":%d",
                                          e->pc-e->rx[RX_copy],e->link->integer_sites);
@@ -341,16 +429,28 @@ static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) {
         l->offset=om_alloc(((size_t)f->count+1)*sizeof(int));
         verify_depths(f,l->depth);
         rv_ticks(f,l);
+#ifdef OMNIS_RV_STATES
+        state_collect(&e,f,l);
+#endif
     }
     if(exact) rx_pool(&e);
+#ifdef OMNIS_RV_ROM
+    else rom_plan(&e);
+#endif
     rv_pass(&e,entry);
     unsigned size=(unsigned)e.pc;
+#ifdef OMNIS_RV_ROM
+    rom_file(&e,prefix,size);
+#else
     unsigned char *file=om_alloc(prefix+size);
     if(prefix) rv_header(file,size);
+#endif
     rv_positions(&e);
     RvFixups fixups={.total=(int)size};
     e.fixups=&fixups;
+#ifndef OMNIS_RV_ROM
     e.code=file+prefix;
+#endif
     rv_pass(&e,entry); core_require((unsigned)e.pc==size);
     rv_branch_check(!fixups.pending);
     rv_resolve(&e);
@@ -366,7 +466,11 @@ static int rv_compile(const char *path,const char *out,const char *name,int exac
     RvEmit e=rv_make(path,name,prefix,exact);
     if(!out) rv_map(&e);
     else {
+#ifdef OMNIS_RV_ROM
+        publish_bytes(out,(const char *)e.file,e.file_size,0,0);
+#else
         publish_bytes(out,(const char *)(e.code-prefix),prefix+(unsigned)e.pc,0,0);
+#endif
         puts("RV64 기계어를 저장했습니다.");
     }
     return 0;

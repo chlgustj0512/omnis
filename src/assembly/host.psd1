@@ -4,14 +4,11 @@
     Paths = @(
         @{ Input = 'seed/main.c'; Output = 'gates_front.inc' }
         @{ Input = 'bootstrap/lower/standalone.inc'; Output = 'stage/bootstrap/lower/standalone.inc' }
-        @{ Input = 'bootstrap/lower/expr_link.c'; Output = 'stage/bootstrap/lower/expr_link.c' }
         @{ Input = 'targets/current/compiler.c'; Output = 'compiler.c' }
     )
     Images = @{
-        'view.obc' = '95bfbe1792027a22dc9ca1a5579550f0244d1d155c8210ba989af2660639593e'
-        'stateview.obc' = 'd01776f78e2a82797daee8a944b6efa19f6436a52595ae7ffa4c7587847edf7e'
-        'romview.obc' = 'f2b6e26ebfe2addf93e3d381f744dd00d09cc2997c368b294e12c89a3b1dc2c2'
-        'denseview.obc' = '72f3bf0785e8db42985f2fd463231eac334e1c0abcdecb67a3244da9555ef899'
-        'pageview.obc' = '2315c8ec6f1844fbc288f520788fdece153fe23e1b6770d66113df894d969517'
+        'view.obc' = '9cca4ac47524ea55fbab4ec10100a57ae4ca41a68861a21ea3bf7a5b24f5062c'
+        'denseview.obc' = '74842332d0f4f7d1c164234adb0516b0cbd7bbb5743f1a155f2deb3d24a64345'
+        'pageview.obc' = 'b946e8ff98f0da03d5ca0f676fe4669d4b7fb8aff9d2b74d1263965a63154375'
     }
 }

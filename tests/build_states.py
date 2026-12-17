@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from bootstrap_host import host_outputs, host_view_count, direct_links, matches_generation
+from bootstrap_host import direct_rv, host_outputs, host_view_count, direct_links, matches_generation
 import build_verified as previous
 from build_verified import ROOT,execute,digest
 
@@ -38,7 +38,15 @@ def direct_address(doc):
     return direct_board(doc) or matches_generation(doc, images, "address")
 
 
+def state_receipts(dest, doc, name):
+    if direct_rv(doc):
+        return []
+    return json.loads((dest/name).read_text("utf8"))
+
+
 def state_outputs(doc, rom=False):
+    if direct_rv(doc):
+        return set()
     files = set("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc".split())
     if rom:
         files.update("base/rv64.inc base/stage/bootstrap/lower/expr_link.c 읽기원문.omni romview.obc romviews.json".split())
@@ -50,6 +58,8 @@ def state_outputs(doc, rom=False):
 
 
 def state_view_count(doc, rom=False):
+    if direct_rv(doc):
+        return host_view_count(doc)
     if direct_board(doc):
         return host_view_count(doc) + (4 if rom else 2)
     if direct_address(doc):
@@ -65,7 +75,8 @@ def verify_generation(folder=BUILD):
     keys.update(host_outputs(doc))
     keys.update(state_outputs(doc))
     if direct_address(doc):
-        assert len(keys)==(30+host_view_count(doc) if direct_board(doc) else 41)
+        expected=25 if direct_rv(doc) else 30
+        assert len(keys)==(expected+host_view_count(doc) if direct_board(doc) else 41)
     else:
         keys.add("address_vm.c")
         assert len(keys)==42
@@ -88,7 +99,7 @@ def verify_predecessor():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
-    views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "stateviews.json"))
     assert len(views)==state_view_count(doc)
     for i,row in enumerate(views):
         src=ROOT/"src"/row["source"]

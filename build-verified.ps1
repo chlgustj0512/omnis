@@ -20,29 +20,7 @@ $bootstrap = Join-Path $source 'bootstrap'
 $compilerFlags = @('-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
 $utf8 = [Text.UTF8Encoding]::new($false)
 $assembly=Join-Path $source 'assembly'
-$hostRules=Import-PowerShellDataFile -LiteralPath (Join-Path $assembly 'host.psd1')
-$inputs=$hostRules.Paths.Input
-$outputs=$hostRules.Paths.Output
-function New-OmnisView([string]$Tool,[string]$Work) {
-    $view=Join-Path $Work 'view.obc'
-    New-OmnisObject $Tool (Join-Path $assembly '호스트조립.omni') $view
-    if ((Get-OmnisDigest $view) -cne $hostRules.Images['view.obc']) { throw 'E_VIEW_RULE' }
-    $rows=(Invoke-OmnisStep $Tool @('run',$view,'조립대상')) | ConvertFrom-Json -NoEnumerate
-    if ($rows.Count -ne $outputs.Count) { throw 'E_VIEW_ORDER' }
-    $records=for ($i=0; $i -lt $rows.Count; $i++) {
-        $row=$rows[$i]
-        if ($row.Count -ne 5 -or $row[1] -cne $inputs[$i] -or $row[2] -cne $outputs[$i]) { throw 'E_VIEW_PATH' }
-        $src=Join-Path $source $inputs[$i]
-        $dst=Join-Path $Work $outputs[$i]
-        if ((Get-OmnisDigest $src) -cne $row[3]) { throw "E_VIEW_INPUT $src" }
-        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
-        $receipt=(Invoke-OmnisStep $Tool @('fold-files',$view,$row[0],'누적','완성','--read-file',$src,'--write-text',$dst)) | ConvertFrom-Json
-        if ($receipt.files -ne 1 -or $receipt.bytesRead -ne (Get-Item -LiteralPath $src).Length -or
-            $receipt.sha256 -cne $row[4] -or $receipt.sha256 -cne (Get-OmnisDigest $dst)) { throw "E_VIEW_RESULT $dst" }
-        [ordered]@{source=$inputs[$i];output=$outputs[$i];inputHash=$row[3];receipt=$receipt}
-    }
-    [IO.File]::WriteAllText((Join-Path $Work 'views.json'),(ConvertTo-Json -InputObject $records -Depth 4),$utf8)
-}
+. (Join-Path $assembly 'views.ps1')
 function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
     New-OmnisObject $Tool (Join-Path $assembly '구성검사.omni') $check
@@ -157,7 +135,7 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
     }
     Join-OmnisTarget $Tool $Work
     New-OmnisHeaders $Tool $Work
-    New-OmnisView $Tool $Work
+    New-OmnisView $Tool $Work 'host'
     New-OmnisManifest $Tool $Work
     $object = Join-Path $Work 'embedded.o'
     $exe = Join-Path $Work 'omnis.exe'
@@ -202,7 +180,7 @@ try {
     foreach ($file in @('generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
-            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $outputs) {
+            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $hostRules.Paths.Output) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
         $verified[$file]=$hash

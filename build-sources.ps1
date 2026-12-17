@@ -45,7 +45,8 @@ $approvedBases=@(
     '4a2513c6c149b19f9174b416b55c616696e78526f73862a953fdc4ffeb702484',
     '1fc129c567dc089b68570ed7c8ab30c0f130b1f11214d58b1ce9180cd062e943',
     '60a089d3d57e84f4255ca859515e7c1047c81d9fff2315e1f6bea75497f6abd5',
-    '4ebdb4a3765337112e6f07b8c578b3728a0eb564a747c658461f067cec2c973d'
+    '4ebdb4a3765337112e6f07b8c578b3728a0eb564a747c658461f067cec2c973d',
+    'a6c45115906f0b477750151dbaed393e0b173fbf880f0f8eea506067d6bf4ff1'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'

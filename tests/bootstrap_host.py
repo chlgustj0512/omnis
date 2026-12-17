@@ -1,5 +1,11 @@
 """Check archived host inputs without loading the historical benchmark suites."""
 
+RV_IMAGES = {
+    "view.obc": "9cca4ac47524ea55fbab4ec10100a57ae4ca41a68861a21ea3bf7a5b24f5062c",
+    "denseview.obc": "74842332d0f4f7d1c164234adb0516b0cbd7bbb5743f1a155f2deb3d24a64345",
+    "pageview.obc": "b946e8ff98f0da03d5ca0f676fe4669d4b7fb8aff9d2b74d1263965a63154375",
+}
+
 CIRCUIT_IMAGES = {
     "view.obc": "95bfbe1792027a22dc9ca1a5579550f0244d1d155c8210ba989af2660639593e",
     "stateview.obc": "d01776f78e2a82797daee8a944b6efa19f6436a52595ae7ffa4c7587847edf7e",
@@ -24,8 +30,23 @@ def matches_generation(doc, images, stage):
     return any(present)
 
 
+def direct_rv(doc):
+    if not matches_generation(doc, RV_IMAGES, "RV"):
+        return False
+    # The three supported prefixes end after host, dense or pages. Old
+    # stages must never be hidden by a new image, even in a partial build.
+    files = doc["verified"]
+    present = [k for k in RV_IMAGES if k in files]
+    assert present == list(RV_IMAGES)[:len(present)], "mixed RV assembly generations"
+    retired = {"stateview.obc", "romview.obc", "stateviews.json", "romviews.json",
+               "상태원문.omni", "읽기원문.omni", "rv64.inc", "rv_fixed.inc", "base/rv64.inc",
+               "stage/bootstrap/lower/expr_link.c", "base/stage/bootstrap/lower/expr_link.c"}
+    assert retired.isdisjoint(files), "mixed RV assembly generations"
+    return True
+
+
 def direct_circuit(doc):
-    return matches_generation(doc, CIRCUIT_IMAGES, "circuit")
+    return direct_rv(doc) or matches_generation(doc, CIRCUIT_IMAGES, "circuit")
 
 
 def direct_links(doc):
@@ -33,6 +54,8 @@ def direct_links(doc):
 
 
 def host_view_count(doc):
+    if direct_rv(doc):
+        return 3
     if direct_circuit(doc):
         return 4
     return 8 if direct_links(doc) else 10
@@ -47,6 +70,8 @@ def host_outputs(doc):
     if direct_circuit(doc):
         paths -= {"gates_net.inc", "stage/seed/main.c",
                   "stage/bootstrap/portable/board.c", "stage/bootstrap/portable/board.inc"}
+    if direct_rv(doc):
+        paths.remove("stage/bootstrap/lower/expr_link.c")
     if not direct_links(doc):
         paths.update({"readback_words.inc", "readback_imports.inc"})
     assert len(paths) == host_view_count(doc)

@@ -2,8 +2,8 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from bootstrap_host import host_outputs, host_view_count
-from build_states import direct_address, direct_board, state_outputs, state_view_count
+from bootstrap_host import direct_rv, host_outputs, host_view_count
+from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_rom as previous
 from build_rom import ROOT,execute,digest
 
@@ -63,7 +63,8 @@ def verify_generation(folder=BUILD):
     if historical:
         keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc".split())
     if direct_address(doc):
-        assert len(keys)==(40+host_view_count(doc) if direct_board(doc) else 55)
+        expected=30 if direct_rv(doc) else 40
+        assert len(keys)==(expected+host_view_count(doc) if direct_board(doc) else 55)
     else:
         keys.update("address_vm.c base/address_vm.c prev/address_vm.c".split())
         assert len(keys)==(72 if historical else 66)+len(targets)-(8 if direct_readers(doc) else 0)
@@ -87,14 +88,15 @@ def verify_predecessor():
         redirected.append("address_vm.c")
     for name in redirected:
         assert doc["verified"]["prev/"+name]==old["verified"][name]
-    assert (DEST/"목록원문.omni").read_bytes()==(DEST/"읽기원문.omni").read_bytes()+b"\n"+(ROOT/"src/dense/목록조립.omni").read_bytes()
+    front=ROOT/"src/assembly/호스트조립.omni" if direct_rv(doc) else DEST/"읽기원문.omni"
+    assert (DEST/"목록원문.omni").read_bytes()==front.read_bytes()+b"\n"+(ROOT/"src/dense/목록조립.omni").read_bytes()
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
-    views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "stateviews.json"))
     assert len(views)==state_view_count(doc)
-    views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "romviews.json"))
     assert len(views)==state_view_count(doc, rom=True)
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
     assert len(views)==view_count(doc)

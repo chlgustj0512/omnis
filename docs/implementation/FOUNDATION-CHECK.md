@@ -24,17 +24,17 @@
 
 ## 10-3-4-5-1-1 · 원문 공유 전의 줄 번호 의존성
 
-[후속 실험](DIRECT-INPUTS.md)에서 8개 규칙을 제거한 뒤 기기 명령 생성에서 10개를 더 제거했다. 그때의 [줄 이동 대조](TARGET-INPUTS-CHECK.json)에서는 37개 중 36개가 멈췄다. [검색·검산과 내부 생성기 통합](PORTABLE-INPUTS.md) 뒤에는 [26개 중 25개](PORTABLE-INPUTS-CHECK.json), 주소 계산 통합 뒤에는 [23개 중 22개](ADDRESS-INPUTS-CHECK.json), 보드와 상태 출력 통합 뒤에는 [18개 중 17개](BOARD-INPUTS-CHECK.json), 낱말과 가져오기 통합 뒤에는 [16개 중 15개](LINK-INPUTS-CHECK.json), 회로와 연결 통합 뒤에는 [12개 중 12개](CIRCUIT-INPUTS-CHECK.json)가 멈췄다. 아래 표와 분석은 변경 전의 기록이다.
+[후속 실험](DIRECT-INPUTS.md)에서 8개 규칙을 제거한 뒤 기기 명령 생성에서 10개를 더 제거했다. 그때의 [줄 이동 대조](TARGET-INPUTS-CHECK.json)에서는 37개 중 36개가 멈췄다. [검색·검산과 내부 생성기 통합](PORTABLE-INPUTS.md) 뒤에는 [26개 중 25개](PORTABLE-INPUTS-CHECK.json), 주소 계산 통합 뒤에는 [23개 중 22개](ADDRESS-INPUTS-CHECK.json), 보드와 상태 출력 통합 뒤에는 [18개 중 17개](BOARD-INPUTS-CHECK.json), 낱말과 가져오기 통합 뒤에는 [16개 중 15개](LINK-INPUTS-CHECK.json), 회로와 연결 통합 뒤에는 [12개 중 12개](CIRCUIT-INPUTS-CHECK.json), 초기 기기 변환 통합 뒤에는 [7개 중 7개](RV-INPUTS-CHECK.json)가 멈췄다. 아래 표와 분석은 변경 전의 기록이다.
 
 **실험**　2026-12-16에 [초기 제작](../../build-pages.ps1)의 다섯 조립 단계에서 실행 중에 사용하는 입력 목록을 직접 조회했다. [별도 검사](../../tests/probe_bootstrap_views.py)는 각 조립 규칙을 원래 입력으로 실행해 출력 파일의 내용 지문을 확인했다. 그 다음 입력 사본 맨 앞에 빈 줄 하나를 추가해 같은 규칙을 실행했다. 오류 때 출력이 남지 않았는지, 성공 때는 빈 줄 이외의 내용까지 바뀌었는지 확인했다. 앞 단계에서 바꾼 입력을 다음 단계로 이어 보내지 않고 각 조립을 독립적으로 시험했다.
 
 | 단계 | 원래 입력과 결과가 일치한 조립 수 | 빈 줄 추가 후 시작 줄 불일치 |
 |---|---:|---:|
-| [호스트](../../src/assembly/호스트조립.omni) | 10 | 9 |
-| [상태](../../src/states/상태조립.omni) | 4 | 4 |
-| [읽기](../../src/rom/읽기조립.omni) | 7 | 7 |
-| [목록](../../src/dense/목록조립.omni) | 27 | 27 |
-| [묶음](../../src/pages/묶음조립.omni) | 7 | 7 |
+| [호스트](https://github.com/chlgustj0512/omnis/blob/77d8c876bd0b879e47ce8b4dce25ca35580a875c/src/assembly/%ED%98%B8%EC%8A%A4%ED%8A%B8%EC%A1%B0%EB%A6%BD.omni) | 10 | 9 |
+| [상태](https://github.com/chlgustj0512/omnis/blob/77d8c876bd0b879e47ce8b4dce25ca35580a875c/src/states/%EC%83%81%ED%83%9C%EC%A1%B0%EB%A6%BD.omni) | 4 | 4 |
+| [읽기](https://github.com/chlgustj0512/omnis/blob/77d8c876bd0b879e47ce8b4dce25ca35580a875c/src/rom/%EC%9D%BD%EA%B8%B0%EC%A1%B0%EB%A6%BD.omni) | 7 | 7 |
+| [목록](https://github.com/chlgustj0512/omnis/blob/77d8c876bd0b879e47ce8b4dce25ca35580a875c/src/dense/%EB%AA%A9%EB%A1%9D%EC%A1%B0%EB%A6%BD.omni) | 27 | 27 |
+| [묶음](https://github.com/chlgustj0512/omnis/blob/77d8c876bd0b879e47ce8b4dce25ca35580a875c/src/pages/%EB%AC%B6%EC%9D%8C%EC%A1%B0%EB%A6%BD.omni) | 7 | 7 |
 | 합계 | 55 | 54 |
 
 [규칙별 결과](BOOTSTRAP-VIEWS-CHECK.json)는 한 세대 기준이다. 두 세대가 일치했다. [이전 공개판](https://github.com/chlgustj0512/omnis/commit/c8ee9294b1e8c23174910c6598c6fc3d527dc23c)에서도 같은 결과였다. 입력 경로는 54개이고 `seed/main.c`를 두 규칙이 서로 다르게 사용한다. 유일하게 통과한 `명령`은 `bootstrap/portable/board.c`의 앞에 추가된 빈 줄을 그대로 출력에 남겼다.
@@ -96,7 +96,9 @@ python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
 
 [호출별 값 검사](CALL-VALUES.md)는 [값 추적 원문](../../src/compiler/target_values.inc)을 직접 읽는다. 최종 입력은 원문 258개, 초기 제작 13개, 새로 만든 헤더 2개로 273개다. [직전판](https://github.com/chlgustj0512/omnis/commit/548e8b3c4a165cae82d94e83d8dc897b126a6c49)에서 가져온 초기 제작본으로 만든 실행기와 처음부터 두 세대를 거쳐 만든 실행기의 지문이 같았다. 줄 위치에 의존하는 초기 조립 규칙은 그대로 12개다.
 
-[한 바이트 입력 검사](BYTE-CASES.md)는 [입력별 결과를 모으는 원문](../../src/compiler/target_bytes.inc)을 직접 포함한다. 최종 입력은 원문 259개, 초기 제작 13개, 새 헤더 2개로 274개다. [직전판](https://github.com/chlgustj0512/omnis/commit/e9bc437017c166bc1f23e4eee8ac6edded26c3e0)과 비교한 기존 입력의 내용 변경은 [값 추적](../../src/compiler/target_values.inc) 한 곳이다. 초기 조립의 줄 위치 의존 규칙은 12개다.
+[한 바이트 입력 검사](BYTE-CASES.md)는 [입력별 결과를 모으는 원문](../../src/compiler/target_bytes.inc)을 직접 포함한다. 최종 입력은 원문 259개, 초기 제작 13개, 새 헤더 2개로 274개다. [직전판](https://github.com/chlgustj0512/omnis/commit/e9bc437017c166bc1f23e4eee8ac6edded26c3e0)과 비교한 기존 입력의 내용 변경은 [값 추적](../../src/compiler/target_values.inc) 한 곳이다. 이때 초기 조립의 줄 위치 의존 규칙은 12개였다.
+
+[초기 기기 변환과 파일 출력](RV-INPUTS.md)에서 다섯 규칙을 없앴다. 이전 제작본을 재사용하거나 새로 만들 때 최종 입력 274개의 경로·내용·사용처가 일치했다. 변경 전과 후의 입력 중 [실험판의 식 연결을 고르는 파일](../../src/bootstrap/portable/board.c)만 내용이 달라졌다. 최종 실행 파일은 같았다. [현재 검사 기준](RV-INPUTS-CHECK.json)에서 줄에 의존하는 일곱 규칙은 초기 제작에만 쓰인다.
 
 **이전 세 규칙의 교체 구간**　[변경 전 조립 원문](https://github.com/chlgustj0512/omnis/blob/051ec413a933aace469867a43962d790dd78efaa/src/assembly/호스트조립.omni)의 지시를 두 세대의 `view.obc`에서 각각 조회했다. 최종 컴파일러가 직접 읽는 파일에 영향을 주는 세 규칙에는 줄 번호로 지정한 구간이 일곱 곳 있었다.
 

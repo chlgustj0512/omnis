@@ -2,8 +2,13 @@
    pair. The checked flag is separate: every 64-bit pattern remains data. */
 static int rv_unsigned(Type t) { return fixed(t)&&fixed_bits[t]>0; }
 static int rv_checked(Type t) {
+#ifdef OMNIS_RV_STATES
+    Family kind=types[t].family;
+    return kind==F_OPTION||kind==F_OBSERVATION||kind==F_RESULT;
+#else
     return types[t].family==F_RESULT&&types[t].second==TY_TEXT&&
            (machine_scalar(types[t].first)||types[t].first==TY_INTEGER);
+#endif
 }
 #include "conversion.inc"
 /* T0 and T1 are the inputs, T2 the low word and A0 the high word. */

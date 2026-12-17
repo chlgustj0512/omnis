@@ -2,8 +2,8 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from bootstrap_host import host_outputs, host_view_count
-from build_states import direct_address, direct_board, state_outputs, state_view_count
+from bootstrap_host import direct_rv, host_outputs, host_view_count
+from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_states as previous
 from build_states import ROOT,execute,digest
 
@@ -25,7 +25,8 @@ def verify_generation(folder=BUILD):
     keys.update(host_outputs(doc))
     keys.update(state_outputs(doc, rom=True))
     if direct_address(doc):
-        assert len(keys)==(35+host_view_count(doc) if direct_board(doc) else 50)
+        expected=25 if direct_rv(doc) else 35
+        assert len(keys)==(expected+host_view_count(doc) if direct_board(doc) else 50)
     else:
         keys.update("address_vm.c base/address_vm.c".split())
         assert len(keys)==52
@@ -43,7 +44,7 @@ def verify_predecessor():
     old=previous.verify_generation()
     assert old["seed"]==doc["seed"]
     changed={"전체주소.omni","relocation.obc","address_id.h","component_ids.h","doctor.obc","doctor.json","omnis.exe"}
-    redirected=["rv64.inc","stage/bootstrap/lower/expr_link.c"]
+    redirected=[] if direct_rv(doc) else ["rv64.inc","stage/bootstrap/lower/expr_link.c"]
     if not direct_board(doc):
         redirected.append("rv_board.inc")
     if not direct_address(doc):
@@ -51,15 +52,16 @@ def verify_predecessor():
     for name in redirected:
         assert doc["verified"]["base/"+name]==old["verified"][name]
         changed.add(name)
-    changed.update(("views.json","stateviews.json"))
+    if not direct_rv(doc):
+        changed.update(("views.json","stateviews.json"))
     assert (DEST/"전체주소.omni").read_bytes()==(previous.DEST/"전체주소.omni").read_bytes()+b"\n"+(ROOT/"src/rom/글자배치.omni").read_bytes()
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
-    views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "stateviews.json"))
     assert len(views)==state_view_count(doc)
-    views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "romviews.json"))
     assert len(views)==state_view_count(doc, rom=True)
     for i,row in enumerate(views):
         src=(DEST if row["source"].startswith("base/") else ROOT/"src")/row["source"]

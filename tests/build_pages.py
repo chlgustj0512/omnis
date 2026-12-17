@@ -2,8 +2,8 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from bootstrap_host import host_outputs, host_view_count
-from build_states import direct_address, direct_board, state_outputs, state_view_count
+from bootstrap_host import direct_rv, host_outputs, host_view_count
+from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_dense as previous
 from build_dense import ROOT,execute,digest
 
@@ -39,7 +39,8 @@ def verify_generation(folder=BUILD):
     if historical:
         keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc flat_list.inc prior20/gc.inc".split())
     if direct_address(doc):
-        assert len(keys)==(45+host_view_count(doc) if direct_board(doc) else 60)
+        expected=35 if direct_rv(doc) else 45
+        assert len(keys)==(expected+host_view_count(doc) if direct_board(doc) else 60)
     else:
         keys.update("address_vm.c base/address_vm.c prev/address_vm.c".split())
         assert len(keys)==(82 if historical else 74)+len(targets)-(11 if previous.direct_readers(doc) else 0)
@@ -65,9 +66,9 @@ def verify_predecessor():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
-    views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "stateviews.json"))
     assert len(views)==state_view_count(doc)
-    views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
+    views.extend(state_receipts(DEST, doc, "romviews.json"))
     assert len(views)==state_view_count(doc, rom=True)
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
     assert len(views)==previous.view_count(doc)

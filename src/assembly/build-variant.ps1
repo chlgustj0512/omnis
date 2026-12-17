@@ -26,7 +26,22 @@ $base=(Get-Item -LiteralPath $Prepared).FullName
 $meta=Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $base 'rebuild.json') | ConvertFrom-Json -AsHashtable
 
 $rules=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'host.psd1')
-$current=$meta.verified['view.obc'] -eq $rules.Images['view.obc']
+# The preceding generation already uses the current driver but still
+# provides the generated expression linker beside that driver.
+$direct=$meta.verified['view.obc'] -eq $rules.Images['view.obc']
+# An archived -I directory can shadow the direct backend even when
+# the obsolete file is absent from the manifest. Check both generations
+# before compiling either of them.
+foreach ($image in $rules.Images.Keys) {
+    if ($direct -ne ($meta.verified[$image] -eq $rules.Images[$image])) { throw 'E_VARIANT_GENERATION' }
+}
+if ($direct) {
+    foreach ($item in 'rv64.inc','rv_fixed.inc','stage/bootstrap/lower/expr_link.c') {
+        if ($meta.verified.Contains($item) -or (Test-Path -LiteralPath (Join-Path $base "first/$item")) -or
+            (Test-Path -LiteralPath (Join-Path $base "second/$item"))) { throw "E_VARIANT_SHADOW $item" }
+    }
+}
+$current=$direct -or $meta.verified['view.obc'] -eq '95bfbe1792027a22dc9ca1a5579550f0244d1d155c8210ba989af2660639593e'
 $hostHash=if ($current) {
     '3212fc482c61e709bab0dd929346a01b6cd612d81c953777252f46e233890f2c'
 } else {
@@ -92,6 +107,7 @@ try {
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
     $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0','-s','-std=c11')
+    if (!$direct) { $flags+='-DOMNIS_ARCHIVED_LINK=1' }
     $flags+=foreach ($feature in $features) { '-DOMNIS_'+$feature.ToUpperInvariant()+'=1' }
     $parts=@(
         if ('trace' -in $features) { 'trace' }

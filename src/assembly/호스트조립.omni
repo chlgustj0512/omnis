@@ -123,13 +123,6 @@
     교체(첫줄:355,끝줄:355,처음:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",마지막:"    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",",새글:"    if(stats && lock_path)\n        printf(\",\\\"linkedScanReuses\\\":%u,\\\"linkedScanDiscards\\\":%u,\\\"linkedScanPeakBytes\\\":%zu\",\n               readback_hits,readback_freed,readback_peak);\n    if(stats&&!circuit&&!rv64) printf(\",\\\"typeReader\\\":\\\"%s\\\",\\\"typeWords\\\":%d,\\\"typeChunks\\\":%d,\\\"typeBytes\\\":%d\",\n")
 ])
 
-17 함수 도움말
-17-1 출력 조립상태
-17-2 반환 준비([
-    교체(첫줄:377,끝줄:377,처음:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",마지막:"               \"omnis-build check 실행파일.obc\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"",새글:"               \"omnis-build check 실행파일.obc\\nomnis-build inspect-rv64 파일.elf\\nomnis-build run-rv64 파일.elf|파일.bin [--stats]\\n\"\n"),
-    교체(첫줄:379,끝줄:379,처음:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",마지막:"               \"omnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"",새글:"               \"omnis-build profile-rv64 파일.elf|파일.bin 원본 [시작함수] [연산 옵션] [--lock 잠금 --library 패키지]\\nomnis-build verify-rv64 파일.elf|파일.bin 원본 [시작함수] [--exact | --exact-small | --exact-opt] [--lock 잠금 --library 패키지] [--stats]\\n\"\n")
-])
-
 19 함수 시동
 19-1 출력 조립상태
 19-2 반환 준비([
@@ -141,6 +134,5 @@
 20-2 반환 [
     ["본체","seed/main.c","gates_front.inc","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","c36c4c813e46255da31e70d9fa0a280940871e621801612ccd733208990400ac"],
     ["실행","bootstrap/lower/standalone.inc","stage/bootstrap/lower/standalone.inc","c5b347157212ccbe7fc8d8207ea61a349edbab3c981e86782fce7f654e285f06","0cf6b9886cd65d801a68c08baaa9600b9762b856967e8ababcee25b57f6e46c0"],
-    ["도움말","bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","67efb81c091313c138faf6f6e6bce23ac5fbfc28fbc8201b0833ec398286ed11","c269846b8ab8bc8910d56771f371d9092710ec52e52073830d3b407ef6f4f433"],
     ["시동","targets/current/compiler.c","compiler.c","05abaff31dda92b48d84990a192f8bef9f73da19ee9d0e2d6165ccf1e4f102ab","3212fc482c61e709bab0dd929346a01b6cd612d81c953777252f46e233890f2c"]
 ]

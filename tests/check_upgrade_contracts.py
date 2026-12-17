@@ -60,6 +60,11 @@ def review(exe, candidate, *groups, expected, focus=None, seed=False):
     assert report["needsReview"] is needs and result.returncode == int(needs)
     if not seed:
         assert report["executed"] is report["published"] is False
+        for row in rows:
+            if "diagnostic" in row or row["status"] == "not-imported":
+                assert "candidateInputKey" not in row
+            else:
+                assert row["candidateInputKey"] == "v1." + row["sourceTextSha256"] + "." + row["candidateLockSha256"]
     if focus:
         assert report["declarationId"] == focus and report["selectionStatus"] == "observed"
     else:
@@ -237,6 +242,22 @@ def isolation(exe, root):
     new_lock = home / "future.lock"
     run(exe, "lock", new_lock, other, "M", "B", candidate, "M", "A")
     assert digest(new_lock) == rows[1]["candidateLockSha256"]
+    guard = ["--expect-inputs", rows[1]["candidateInputKey"]]
+    linked = ["--lock", new_lock, "--library", candidate, "--library", other]
+    assert inspect(exe, both[3], *guard, *linked) == inspect(exe, both[3], *linked)
+    inspect(exe, only_b[3], *guard, *linked, error="E_INPUT_SOURCE")
+    # A sibling package can change while the candidate, IDs, app and result
+    # all stay the same. Checking only the selected package would miss it.
+    sibling = package(exe, home, "sibling", CURRENT.replace("return 7", "return 6+1"), key="u-1")
+    altered = home / "sibling.lock"
+    run(exe, "lock", altered, sibling, "M", "B", candidate, "M", "A")
+    pair = ["--lock", altered, "--library", candidate, "--library", sibling]
+    assert run(exe, "run", both[3], *pair) == "14"
+    inspect(exe, both[3], *pair, *guard, error="E_INPUT_LOCK")
+    dest = home / "sibling.obc"
+    run(exe, "build", both[3], dest, *pair, *guard, error="E_INPUT_LOCK")
+    assert not dest.exists()
+    print("동일 결과 · 다른 의존 패키지만 교체해도 14를 반환하는 조합에서 검토한 잠금과 차이 확인")
     for lib, path in [(old, manifest), (candidate, new_lock)]:
         assert run(exe, "run", both[3], "--lock", path, "--library", other, "--library", lib) == "14"
     print("패키지 분리 · 앱 7개 정순·역순 동일, 같은 이름의 두 패키지에서 선택한 입력만 표시")

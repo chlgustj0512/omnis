@@ -159,6 +159,11 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
     optional_property(&out,"baseLockSha256",row->base_lock);
     optional_property(&out,"baseRevision",row->base_revision);
     optional_property(&out,"candidateLockSha256",row->next_lock);
+#ifdef OMNIS_UPGRADE_CONTRACTS
+    /* next_lock is assigned before checking the new program. A failed
+       candidate has a lock hash for diagnosis but cannot supply a key. */
+    if(row->next_lock&&!row->error.code) write_input_key(&out,row->source_hash,row->next_lock);
+#endif
     if(row->before) { append(&out,",\"before\":"); append(&out,row->before); }
     if(row->after) { append(&out,",\"after\":"); append(&out,row->after); }
     if(row->changes.length&&!row->error.code) { append(&out,",\"changedReferences\":["); append(&out,row->changes.data); append(&out,"]"); }

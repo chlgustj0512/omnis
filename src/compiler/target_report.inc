@@ -22,6 +22,8 @@ static void target_heading(int success) {
 }
 static const char *target_guidance(const ReviewFailure *failure) {
     const char *code=failure->code;
+    if(equal(code,"E_INPUT_LOCK")||equal(code,"E_INPUT_SOURCE"))
+        return "review-upgrade로 해당 앱을 다시 검토하고 선택한 후보와 잠금 파일을 함께 확인하세요.";
     if(equal(code,"E_RV_RANGE")) return "이 대상의 정수 범위를 확인하세요. 큰 수가 필요하면 일반 실행기로 검사하세요.";
     if(equal(code,"E_RV_TYPE")||equal(code,"E_VIRT_TYPE")||equal(code,"E_VIRT_CHANNEL"))
         return "현재 대상의 자료형이나 사용 위치를 확인하세요. 일반 실행기와 시험 보드의 정확 계산 모드는 별도 대상입니다.";

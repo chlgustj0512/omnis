@@ -3,6 +3,24 @@
    Snapshots must survive reset_document and discard of the old syntax tree. */
 #define OMNIS_UPGRADE_CONTRACTS 1
 static void optional_property(Buffer *out,const char *key,const char *value);
+/* A key identifies the candidate build inputs of one consumer. It carries
+   no paths, approval decision, toolchain identity or target options. */
+typedef struct { const char *source,*lock; } ExpectedInputs;
+#define OM_INPUT_PREFIX "v1."
+static void write_input_key(Buffer *out,const char *source,const char *lock) {
+    append(out,",\"candidateInputKey\":\"" OM_INPUT_PREFIX);
+    append(out,source); append(out,"."); append(out,lock); append(out,"\"");
+}
+static ExpectedInputs expected_inputs(const char *s) {
+    const char *hex="0123456789abcdef";
+    enum { width=64, prefix=sizeof(OM_INPUT_PREFIX)-1 };
+    if(strncmp(s,OM_INPUT_PREFIX,prefix)||strlen(s+prefix)!=2*width+1||
+       strspn(s+prefix,hex)!=width||s[prefix+width]!='.'||strspn(s+prefix+width+1,hex)!=width)
+        om_fail("E_ARGUMENT","--expect-inputs에는 검토한 앱의 candidateInputKey 값을 지정하세요.");
+    return (ExpectedInputs){om_copy(s+prefix,width),s+prefix+width+1};
+}
+#undef OM_INPUT_PREFIX
+
 static void write_contract_site(Buffer *out,const Node *n) {
     const Node *owner=n->parent;
     char line[40]; snprintf(line,sizeof(line),"{\"line\":%d",n->line); append(out,line);

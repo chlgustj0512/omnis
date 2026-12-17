@@ -444,6 +444,10 @@ static char *read_file_bytes(const char *path,long limit,size_t *size) {
     if(fseek(file,0,SEEK_SET)) { fclose(file); om_fail("E_IO","파일 시작으로 이동할 수 없습니다."); }
     char *s=om_alloc((size_t)length+1);
     size_t got=fread(s,1,(size_t)length,file); int failed=ferror(file); fclose(file);
+#ifdef OMNIS_TEST_FILE_READS
+    /* Only the fault runner reports opens of the named fixture files. */
+    if(strstr(path,".input-probe.")) fprintf(stderr,"input-read %s\n",path);
+#endif
     if(got!=(size_t)length||failed) om_fail("E_IO","소스 파일을 끝까지 읽지 못했습니다.");
     *size=got; return s;
 }

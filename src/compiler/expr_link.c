@@ -376,7 +376,7 @@ int wmain(int argc,wchar_t **argv) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     SetConsoleOutputCP(CP_UTF8);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
-        puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지 [--recheck-libraries]]\n"
+        puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지 [--recheck-libraries] [--expect-inputs candidateInputKey]]\n"
              "                  [--generator 생성기.obc] [--checker 검사기.obc] [--stats] [--explain-results] [--review-tasks | --reject-dropped] [--task-entry 함수]\n"
              "omnis-build run 원본.omni|꾸러미.ons|실행파일.obc [함수] [--task-quantum 차례당명령수] [--arg 값 ...]\n"
              "omnis-build trace-tasks 원본.omni|꾸러미.ons|실행파일.obc [--turns] [함수] [--task-quantum 차례당명령수] [실행 옵션]\n"
@@ -387,6 +387,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
              "omnis-build audit-tasks 실행파일.obc (--review | --usage) 함수 [--arg 값 ...] [--task-quantum 수] [--channel-bytes 수]\n"
              "omnis-build review-upgrade 후보.ons [선언ID] --consumer 이름 잠금 원본 라이브러리... [--consumer ...]\n"
+             "  build와 check-target에서 --expect-inputs에 해당 앱의 candidateInputKey를 지정하면 원문과 후보 잠금 정보를 확인합니다.\n"
              "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"
              "omnis-build review-readers-linked 함수 잠금 소비자 라이브러리...\n"
              "omnis-build trace-files 실행파일.obc [--effects] [함수] [--read-file 파일 | --arg 값]...\n"

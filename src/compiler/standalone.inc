@@ -221,13 +221,18 @@ static int generate_program(const char *source,int *sites) {
 /* Use exactly the same source, library and revision checks for a preview,
    a persistent image and a one-shot execution. */
 static int recheck_libraries;
-static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
+static char *build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
+                          ExpectedInputs expected) {
     tool_document_location(path);
     if(!lock_path) {
         if(count) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
         return load_checked(path,packed);
     }
+    /* Compare the validated lock used by the linker, never a second read
+       of its path. The library loader still verifies every ID and revision. */
     ImportLock *lock=read_lock(lock_path);
+    if(expected.lock&&!equal(expected.lock,revision_hash(lock->text,strlen(lock->text))))
+        om_fail("E_INPUT_LOCK","검토한 후보와 잠금 정보가 다릅니다. 패키지 판본과 별명을 확인하세요.");
     if(!recheck_libraries && !readback_custom && !custom_generator && !edit_words &&
        prepare_commands && !explain_results && !atexit(drop_idle_units)) collecting_units=1;
     else readback_begin();
@@ -242,10 +247,15 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
     readback_link();
     tool_document_location(path);
     char *source=read_source(path);
+    if(expected.source&&!equal(expected.source,revision_hash(source,strlen(source))))
+        om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 변경한 원문을 다시 검토하세요.");
     check_link(lock,source,path);
     unit_require(!idle_units);
     readback_drop();
     return source;
+}
+static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
+    return build_source(path,packed,lock_path,count,libs,(ExpectedInputs){0});
 }
 #include "region.inc"
 #include "target_report.inc"
@@ -266,6 +276,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     atexit(cleanup);
     const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview||inspect)?NULL:utf8(argv[verify?2:3]);
     const char *entry="",*lock_path=NULL,*generator=NULL,*checker=NULL;
+    ExpectedInputs expected={0};
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
     const char *task_entry=NULL;
@@ -323,6 +334,8 @@ static int standalone_build(int argc,wchar_t **argv) {
         if(!wcscmp(arg,L"--circuit") && !circuit && !rv64) {circuit=1; entry=v;}
         else if(!wcscmp(arg,L"--lock") && !lock_path) lock_path=v;
         else if(!wcscmp(arg,L"--library")) libs[lib_count++]=v;
+        else if(!wcscmp(arg,L"--expect-inputs")&&!expected.lock&&(inspect||!wcscmp(argv[1],L"build")))
+            expected=expected_inputs(v);
         else if(!wcscmp(arg,L"--uart-block") && !uart_block && rv64==5) uart_block=virt_block_size(v);
         else if(rv64==5 && !wcscmp(arg,L"--task")) vt_option(&virt_tasks,v);
         else if(rv64==5 && !wcscmp(arg,L"--file-in")) vt_file(&virt_tasks,v,0);
@@ -354,6 +367,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
     if((flow&&(circuit||rv64))||(task_entry&&!flow))
         om_fail("E_ARGUMENT","작업표 경로 검사는 .obc 빌드에서 --review-tasks 또는 --reject-dropped와 함께 사용하세요.");
+    if(expected.lock&&(!lock_path||!lib_count))
+        om_fail("E_ARGUMENT","--expect-inputs에는 --lock과 의존 패키지가 필요합니다.");
     if(recheck_libraries&&!lock_path) om_fail("E_ARGUMENT","패키지를 다시 검사하려면 잠금 파일이 필요합니다.");
     if(lib_count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
     if(inspect) target_view.phase="source";
@@ -362,7 +377,7 @@ static int standalone_build(int argc,wchar_t **argv) {
        entry. Always invoke that entry for every expression in that mode. */
     prepare_commands=custom_generator?NULL:keep_expression;
     int packed=0;
-    char *source=standalone_source(source_path,&packed,lock_path,lib_count,libs);
+    char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected);
     int sites=0,generated=generate_program(source,&sites);
     /* Use the same checker, generator, linked modules and entry as build.
        These read-only commands never publish an intermediate executable. */

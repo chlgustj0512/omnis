@@ -25,6 +25,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 새 패키지를 연결하기 전에는 [앱별 판본 검토](docs/implementation/UPGRADE-CONTRACTS.md)를 사용한다. `review-upgrade 후보.ons --consumer 이름 잠금파일 앱.omni 기존패키지.ons`는 기존 앱이 실제로 참조하는 선언, 자료형, 파일·작업 효과와 구현의 변경을 보여 준다. 종료 코드 1은 검토할 항목이 있는 경우다. 원본이나 잠금을 수정하지 않으며 실행 결과를 보장하지 않는다.
 
+[검토한 조합으로 빌드](docs/implementation/INPUT-KEY.md)하려면 앱별 `candidateInputKey`를 `check-target`과 `build`의 `--expect-inputs`에 지정한다. 앱 원문이나 후보 잠금이 검토 당시와 다르면 출력 전에 멈춘다. 옵션을 생략하면 기존대로 빌드한다.
+
 실행 환경을 정하기 전에 아래 명령으로 변환을 시험할 수 있다. 파일을 저장하거나 프로그램을 실행하지 않는다. 첫 예제는 값에 따라 정수 범위를 넘을 수 있는 위치 세 곳을 보여 준다. 두 번째 예제는 정확 계산을 지원하는 시험 보드를 선택한다. [대상별 차이와 결과 해석](docs/implementation/CHECK-TARGET.md)
 
 자료형이나 수의 범위가 맞지 않으면 [값과 관련 선언](docs/implementation/CONTRACT-SITES.md)을 함께 확인할 수 있다. `check-target --json`은 값을 쓴 문장의 `error.id`와 해당 입력·출력·칸의 `error.contract.id`를 구분한다. 기기에서 시작할 함수의 입력 개수가 틀리면 그 함수를, 개수가 맞고 자료형이 틀리면 해당 입력을 가리킨다.

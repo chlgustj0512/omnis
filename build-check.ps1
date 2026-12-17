@@ -148,6 +148,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_CONTRACT_SITES' }
     python -B -X utf8 -u tests/check_upgrade_contracts.py --exe $runner --seed (Join-Path $dest 'base/seed.exe')
     if ($LASTEXITCODE) { throw 'E_UPGRADE_CONTRACTS' }
+    python -B -X utf8 -u tests/check_input_key.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_INPUT_KEY' }
     python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs

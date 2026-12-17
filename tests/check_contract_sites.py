@@ -1,5 +1,6 @@
 """Compare source and target refusals with the intended declarations, then with actual builds."""
 import argparse
+from itertools import product
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,7 @@ from check_linked_units import FULL, PUBLIC, libraries, main
 from check_refactor import digest, run
 from check_state_identity import source
 from check_target import inspect
-from check_virt import TARGET
+from check_common_semantics import ICOUNT, TARGET, boot, ok
 from check_virt_file import NO_SCOPE
 from source_fixture import fixed_id, pin
 from test_channels import fn
@@ -99,6 +100,57 @@ def devices(exe, folder, previous):
 
 def second(text):
     return re.sub(r"^1(?=[- ])", "2", text, flags=re.M)
+
+
+def split_package(exe, folder, qemu=None):
+    """Keep the caller and input IDs while moving M into package B next to a decoy."""
+    words = (("function", "함수"), ("input", "입력"), ("output", "출력"),
+             ("integer", "정수"), ("return", "반환"))
+    checks = boots = 0
+    for index, (fn_word, arg, out, kind, ret) in enumerate(product(*words)):
+        work = folder / f"split-{index}"
+        work.mkdir()
+        helper = (f"1 {fn_word} 계산{PUBLIC}\n"
+                  f"1-1 {arg} 수치 type:signed<13>\n"
+                  f"1-2 {out} {kind}\n"
+                  f"1-3 {ret} integer.widen(수치)+2\n")
+        flags = libraries(exe, work, [helper.replace("+2", "+5"), helper])
+        local = pin(helper, "u-1", 0, False)
+        for layout, opts in (("inline", []), ("reuse", flags), ("full", flags + FULL)):
+            def caller(value):
+                text = pin(main(f"B::계산(수치:{value})"), "split-app", 0, False)
+                if opts:
+                    return source(work, text)
+                return source(work, local + second(text.replace("B::", "M::")))
+
+            src = caller(4095)
+            for name, mode, ext in (("host", [], "obc"), ("board", ["--rv64"], "elf"), ("virt", [TARGET], "elf")):
+                image = work / f"{layout}-{name}.{ext}"
+                run(exe, "build", src, image, *opts, *mode)
+                if name == "virt":
+                    if qemu:
+                        raw = boot(qemu, image, b"", 0, options=ICOUNT, max_output=32768)
+                        assert raw.decode().strip() == "OMNIS " + ok(0, 4097), (image, raw)
+                        boots += 1
+                else:
+                    command = "run" if name == "host" else "run-rv64"
+                    assert run(exe, command, image) == "4097", image
+
+            bad = caller(4096)
+            contract = dict(kind="input", file=str(bad), module="M", owner="계산", name="수치",
+                            ownerId=fixed_id("u-1/0/1"), id=fixed_id("u-1/0/1-1"),
+                            declaredType="signed<13>", line=2, path="1-1")
+            if opts:
+                contract.update(file=fixed_id("u-1") + ".ons", line=3, alias="B")
+            for target in TARGETS:
+                err = refusal(exe, bad, opts + target, "E_RANGE", "source")
+                assert err["id"] == fixed_id("split-app/0/1-2")
+                assert (err["line"], err["path"]) == ((3, "1-2") if opts else (7, "2-2"))
+                assert err["contract"] == contract, (index, layout, err)
+                checks += 1
+    assert checks == 32 * 3 * 3 and boots == (96 if qemu else 0)
+    print(f"패키지 분리 · 한영 혼용 32가지, 한 파일·분리 후 재사용·전체 재검사, "
+          f"일반·보드 실행 192건, 가상 기기 부팅 {boots}건, 호출과 입력 위치 {checks}건")
 
 
 def inputs(exe, folder, flags, previous):
@@ -227,10 +279,11 @@ def accepted(exe, folder, flags, previous):
     return count
 
 
-def suite(exe, folder, previous):
+def suite(exe, folder, previous, qemu=None):
     flags = libraries(exe, folder, [LIB, LIB])
     locked = {p: digest(p) for p in flags if isinstance(p, Path)}
     targets = devices(exe, folder, previous)
+    split_package(exe, folder, qemu)
     calls = inputs(exe, folder, flags, previous)
     contexts(exe, folder, flags)
     entry_values(exe, folder)
@@ -243,6 +296,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--qemu", type=Path)
     args = parser.parse_args()
     with TemporaryDirectory() as home:
-        suite(args.exe.resolve(strict=True), Path(home), args.previous.resolve(strict=True) if args.previous else None)
+        suite(args.exe.resolve(strict=True), Path(home), args.previous.resolve(strict=True) if args.previous else None,
+              args.qemu.resolve(strict=True) if args.qemu else None)

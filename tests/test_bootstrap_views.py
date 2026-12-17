@@ -1,6 +1,7 @@
 """A smaller total must not hide a new dependency on an input line number."""
 import unittest
 
+from bootstrap_host import LINK_IMAGES, host_outputs, host_view_count
 from probe_bootstrap_views import check_regressions
 
 
@@ -11,6 +12,20 @@ class BootstrapViews(unittest.TestCase):
         self.current = dict(self.existing, output="used", usage="direct")
         self.baseline = dict(format="omnis-view-probe/1", generations=2,
                              rows=[self.existing, self.current])
+
+    def test_host_generations(self):
+        # Unknown images use the old file layout. A partial upgrade must
+        # never silently select either layout, even if the host binary matches.
+        old = {key: "0" * 64 for key in LINK_IMAGES}
+        before, after = ({"verified": images} for images in (old, LINK_IMAGES))
+        self.assertEqual(host_view_count(before), 10)
+        self.assertEqual(host_view_count(after), 8)
+        self.assertEqual(host_outputs(before) - host_outputs(after),
+                         {"readback_words.inc", "readback_imports.inc"})
+        for key in LINK_IMAGES:
+            for base, other in ((old, LINK_IMAGES), (LINK_IMAGES, old)):
+                with self.subTest(image=key), self.assertRaisesRegex(AssertionError, "mixed link"):
+                    host_outputs({"verified": {**base, key: other[key]}})
 
     def test_removal_and_repairs(self):
         self.assertFalse(check_regressions([], self.baseline))

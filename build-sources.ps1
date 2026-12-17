@@ -43,7 +43,8 @@ $approvedBases=@(
     '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946',
     '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d',
     '4a2513c6c149b19f9174b416b55c616696e78526f73862a953fdc4ffeb702484',
-    '1fc129c567dc089b68570ed7c8ab30c0f130b1f11214d58b1ce9180cd062e943'
+    '1fc129c567dc089b68570ed7c8ab30c0f130b1f11214d58b1ce9180cd062e943',
+    '60a089d3d57e84f4255ca859515e7c1047c81d9fff2315e1f6bea75497f6abd5'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -56,7 +57,6 @@ $imports=@(
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
     'logic.obc','relocation.obc','doctor.obc',
     'gates_net.inc',
-    'readback_imports.inc','readback_words.inc',
     'stage/seed/main.c','stage/bootstrap/portable/board.c','stage/bootstrap/portable/board.inc'
 )
 $units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
@@ -151,6 +151,7 @@ try {
         'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
+        'bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/portable/readback_words.inc','bootstrap/portable/readback_imports.inc',
         'seed/fold_file.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/upgrade_review.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {

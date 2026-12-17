@@ -12,6 +12,8 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from bootstrap_host import host_outputs, host_view_count
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = (("view", "조립대상"), ("stateview", "상태대상"), ("romview", "읽기대상"),
           ("denseview", "목록대상"), ("pageview", "묶음대상"))
@@ -148,6 +150,7 @@ def main():
     base = dest / "base"
     meta = json.loads((base / "rebuild.json").read_bytes())
     assert meta["generations"] == 2
+    assert host_outputs(meta) <= meta["verified"].keys()
     manifests = []
     for name in ("first", "second"):
         stage = base / name
@@ -157,6 +160,7 @@ def main():
             manifests.append(probe(stage, Path(temp)))
     assert manifests[0] == manifests[1]
     rows = manifests[0]
+    assert sum(row["stage"] == "view" for row in rows) == host_view_count(meta)
     for stage, _ in STAGES:
         group = [r for r in rows if r["stage"] == stage]
         print(stage, len(group), dict(Counter(r["outcome"] for r in group)))

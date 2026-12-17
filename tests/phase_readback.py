@@ -73,6 +73,8 @@ def stage_copy(name):
     write(dest/"stage/seed/main.c",seed)
     main=replace(main,'#include "number.h"','#include "number.h"\n'+HEADER)
     words=source(LOWER/"statement_words.inc" if name!="readback" else stage/"readback_words.inc")
+    if name=="readback" and '#include "bootstrap/lower/statement_words.inc"' in words:
+        words=replace(words,'#include "bootstrap/lower/statement_words.inc"',source(LOWER/"statement_words.inc"))
     words=replace(words,"    if(om_scan_planned(s,bytes,&entry->scan,om_alloc,prepare_commands)) {",
         """    long long t0=perf_now();
     int ok=om_scan_planned(s,bytes,&entry->scan,om_alloc,prepare_commands);
@@ -80,7 +82,7 @@ def stage_copy(name):
     read_stats[1]++;
     if(ok) {""")
     rows=source(LOWER/"source_rows.inc")
-    marker="    int count=om_source_rows(s,bytes,header,source_rows,MAX_NODES,failure);"
+    marker, = (line for line in rows.splitlines() if line.startswith("    int count=om_source_rows("))
     rows=replace(rows,marker,"    long long t0=perf_now();\n"+marker+"\n    perf_ticks[5]+=perf_now()-t0;\n    read_stats[0]++;")
     main=replace(main,'#include "../bootstrap/lower/statement_words.inc"' if name!="readback" else '#include "readback_words.inc"',words)
     main=replace(main,'#include "../bootstrap/lower/source_rows.inc"',rows)

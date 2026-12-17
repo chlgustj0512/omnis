@@ -17,6 +17,9 @@ static unsigned plan_hash(unsigned h,const void *data,size_t n) {
    until the derived candidate is checked in the same process. No plan,
    resolved name, absolute position, type or mutable Token crosses parses. */
 static WordEntry **edit_words;
+#ifdef OMNIS_READBACK
+#include "readback.inc"
+#endif
 static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {
     WordEntry **slot=&cache[plan_hash(2166136261u,s,(size_t)bytes)%MAX_NODES];
     for(WordEntry *p=*slot;p;p=p->next)
@@ -24,10 +27,24 @@ static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {
             ++word_reuses;
             return &p->scan;
         }
+#ifdef OMNIS_READBACK
+    WordEntry *entry=readback_take(s,bytes);
+    if(entry) {
+        ++word_reuses;
+        entry->next=*slot; *slot=entry;
+        return &entry->scan;
+    }
+    size_t before_scan=allocated;
+    entry=om_alloc(sizeof(*entry));
+#else
     WordEntry *entry=om_alloc(sizeof(*entry));
+#endif
     ++word_reads;
     if(om_scan_planned(s,bytes,&entry->scan,om_alloc,prepare_commands)) {
         entry->source=s; entry->next=*slot; *slot=entry;
+#ifdef OMNIS_READBACK
+        readback_note(entry,before_scan);
+#endif
     }
     return &entry->scan;
 }

@@ -30,7 +30,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_BUILD_INPUTS' }
     python -B -X utf8 -u tests/test_bootstrap_views.py
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_POLICY' }
-    python -B -X utf8 -u tests/probe_bootstrap_views.py $dest --baseline docs/implementation/BOARD-INPUTS-CHECK.json
+    python -B -X utf8 -u tests/probe_bootstrap_views.py $dest --baseline docs/implementation/LINK-INPUTS-CHECK.json
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_VIEWS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
@@ -144,7 +144,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
-    python -B -X utf8 -u tests/check_contract_sites.py --exe $runner
+    python -B -X utf8 -u tests/check_contract_sites.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_CONTRACT_SITES' }
     python -B -X utf8 -u tests/check_upgrade_contracts.py --exe $runner --seed (Join-Path $dest 'base/seed.exe')
     if ($LASTEXITCODE) { throw 'E_UPGRADE_CONTRACTS' }

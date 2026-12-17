@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import host_outputs, host_view_count
 import build_current as previous
 from build_current import ROOT,execute,digest
 
@@ -20,8 +21,8 @@ def verify_generation(folder=BUILD):
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
-    keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
-    assert set(doc["verified"])==keys and len(keys)==35
+    keys.update(host_outputs(doc))
+    assert set(doc["verified"])==keys and len(keys)==25+host_view_count(doc)
     for p,h in doc["verified"].items():
         assert digest(folder/"first"/p)==digest(folder/"second"/p)==h,p
     assert digest(folder/"omnis.exe")==doc["verified"]["omnis.exe"]
@@ -37,7 +38,7 @@ def verify_predecessor():
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name!="omnis.exe"),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
-    assert len(views)==10
+    assert len(views)==host_view_count(doc)
     for i,row in enumerate(views):
         src=ROOT/"src"/row["source"]
         filename=row["output"]
@@ -46,7 +47,7 @@ def verify_predecessor():
         assert receipt["sha256"]==doc["verified"][filename]
         assert receipt["bytesRead"]==src.stat().st_size and receipt["files"]==1
         assert receipt["bytesWritten"]==(DEST/filename).stat().st_size
-        if i<9:
+        if i < host_view_count(doc) - 1:
             assert receipt["sha256"]==digest(previous.DEST/filename)
     assert views[0]["receipt"]["chunks"]==328
     return doc

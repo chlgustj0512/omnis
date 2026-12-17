@@ -188,7 +188,11 @@ static void read_library_inputs(ImportLock *l,int count,char **paths,char **snap
            cannot contribute metadata or identifiers to the consumer. */
         char *body=library_body(source);
         reset_document(); tool_document_location(paths[k]);
+#ifdef OMNIS_READBACK
+        if(!snapshots) lib->source=readback_body(base,bytes,body);
+#else
         if(!snapshots) lib->source=retain_text(base,bytes,body);
+#endif
         else {
             /* Keep exactly the bytes which passed validation, even if another
                process edits a path after this read. Never reopen the file. */

@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import host_outputs, host_view_count, direct_links, matches_generation
 import build_verified as previous
 from build_verified import ROOT,execute,digest
 
@@ -23,14 +24,7 @@ def direct_board(doc):
         "denseview.obc": "6f78752b6e3e1dfadf4dee072826c2bac312e723ca3832adee69900bb73ed6f6",
         "pageview.obc": "f899c679895875c90435706f5a6af39616b9793927f9f48ca6fe610732183898",
     }
-    return matches_generation(doc, images, "board")
-
-
-def matches_generation(doc, images, stage):
-    files = doc["verified"]
-    present = [files[k] == value for k, value in images.items() if k in files]
-    assert not any(present) or all(present), f"mixed {stage} assembly generations"
-    return any(present)
+    return direct_links(doc) or matches_generation(doc, images, "board")
 
 
 def direct_address(doc):
@@ -57,7 +51,7 @@ def state_outputs(doc, rom=False):
 
 def state_view_count(doc, rom=False):
     if direct_board(doc):
-        return 14 if rom else 12
+        return host_view_count(doc) + (4 if rom else 2)
     if direct_address(doc):
         return 19 if rom else 13
     return 21 if rom else 14
@@ -68,10 +62,10 @@ def verify_generation(folder=BUILD):
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
-    keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
+    keys.update(host_outputs(doc))
     keys.update(state_outputs(doc))
     if direct_address(doc):
-        assert len(keys)==(40 if direct_board(doc) else 41)
+        assert len(keys)==(30+host_view_count(doc) if direct_board(doc) else 41)
     else:
         keys.add("address_vm.c")
         assert len(keys)==42
@@ -93,7 +87,7 @@ def verify_predecessor():
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
-    assert len(views)==10
+    assert len(views)==host_view_count(doc)
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
     assert len(views)==state_view_count(doc)
     for i,row in enumerate(views):
@@ -104,7 +98,7 @@ def verify_predecessor():
         assert receipt["sha256"]==doc["verified"][filename]
         assert receipt["bytesRead"]==src.stat().st_size and receipt["files"]==1
         assert receipt["bytesWritten"]==(DEST/filename).stat().st_size
-        if i<9:
+        if i < host_view_count(doc) - 1:
             assert receipt["sha256"]==digest(previous.DEST/filename)
     assert views[0]["receipt"]["chunks"]==328
     return doc

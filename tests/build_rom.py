@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import host_outputs, host_view_count
 from build_states import direct_address, direct_board, state_outputs, state_view_count
 import build_states as previous
 from build_states import ROOT,execute,digest
@@ -21,10 +22,10 @@ def verify_generation(folder=BUILD):
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
-    keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
+    keys.update(host_outputs(doc))
     keys.update(state_outputs(doc, rom=True))
     if direct_address(doc):
-        assert len(keys)==(45 if direct_board(doc) else 50)
+        assert len(keys)==(35+host_view_count(doc) if direct_board(doc) else 50)
     else:
         keys.update("address_vm.c base/address_vm.c".split())
         assert len(keys)==52
@@ -55,7 +56,7 @@ def verify_predecessor():
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))
-    assert len(views)==10
+    assert len(views)==host_view_count(doc)
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
     assert len(views)==state_view_count(doc)
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
@@ -68,7 +69,7 @@ def verify_predecessor():
         assert receipt["sha256"]==doc["verified"][filename]
         assert receipt["bytesRead"]==src.stat().st_size and receipt["files"]==1
         assert receipt["bytesWritten"]==(DEST/filename).stat().st_size
-        if i<9:
+        if i < host_view_count(doc) - 1:
             assert receipt["sha256"]==digest(previous.DEST/filename.removeprefix("base/"))
     assert views[0]["receipt"]["chunks"]==328
     return doc

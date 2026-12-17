@@ -121,12 +121,8 @@ try {
     # Stage only the host instance. Neither of the private VMs shares
     # allocator state with the host or calls the replay hooks.
     $lower = Join-Path $root 'src/bootstrap/lower'
-    $wordsFile = Join-Path $lower 'statement_words.inc'
-    $importsFile = Join-Path $seed 'imports.inc'
     $driverFile = Join-Path $lower 'standalone.inc'
-    if ((Get-FileHash -LiteralPath $wordsFile).Hash -ne '7716D6F2C9D99532650BB675FB2A9E296407613AF978248AB921E8F67477A3D1' -or
-        (Get-FileHash -LiteralPath $importsFile).Hash -ne 'E3F4591D7B0292F284AAFA8EB342FCCC56902A3793E21AADD2D8238FCCBBF537' -or
-        (Get-FileHash -LiteralPath $driverFile).Hash -ne 'C5B347157212CCBE7FC8D8207EA61A349EDBAB3C981E86782FCE7F654E285F06') { throw '판독기 원천 확인 필요' }
+    if ((Get-FileHash -LiteralPath $driverFile).Hash -ne 'C5B347157212CCBE7FC8D8207EA61A349EDBAB3C981E86782FCE7F654E285F06') { throw '판독기 원천 확인 필요' }
     $front = $front.Replace('#include "../bootstrap/lower/statement_words.inc"','#include "readback_words.inc"')
     $front = $front.Replace('#include "imports.inc"','#include "readback_imports.inc"')
     $front = $front.Replace('static size_t retained_code_bytes;',@'
@@ -137,21 +133,6 @@ static void readback_drop(void);
 static size_t room_for(size_t required) {
     if(readback_reserved && required>available_bytes()) readback_drop();
 '@)
-    $words = [IO.File]::ReadAllText($wordsFile)
-    $words = $words.Replace('static WordEntry **edit_words;',@'
-static WordEntry **edit_words;
-#include "readback.inc"
-'@).Replace('    WordEntry *entry=om_alloc(sizeof(*entry));',@'
-    WordEntry *entry=readback_take(s,bytes);
-    if(entry) {
-        ++word_reuses;
-        entry->next=*slot; *slot=entry;
-        return &entry->scan;
-    }
-    size_t before_scan=allocated;
-    entry=om_alloc(sizeof(*entry));
-'@).Replace('entry->source=s; entry->next=*slot; *slot=entry;', 'entry->source=s; entry->next=*slot; *slot=entry; readback_note(entry,before_scan);')
-    $imports = [IO.File]::ReadAllText($importsFile).Replace('if(!snapshots) lib->source=retain_text(base,bytes,body);', 'if(!snapshots) lib->source=readback_body(base,bytes,body);')
     $driver = [IO.File]::ReadAllText($driverFile).Replace('    custom_generator=generator!=NULL;',@'
     readback_custom=checker!=NULL;
     custom_generator=generator!=NULL;
@@ -168,8 +149,10 @@ static WordEntry **edit_words;
         printf(",\"linkedScanReuses\":%u,\"linkedScanDiscards\":%u,\"linkedScanPeakBytes\":%zu",
                readback_hits,readback_freed,readback_peak);
 '@)
-    [IO.File]::WriteAllText((Join-Path $dir 'readback_words.inc'),$words,[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $dir 'readback_imports.inc'),$imports,[Text.UTF8Encoding]::new($false))
+    # Historical profiling tools open the host adapters beside the executable.
+    foreach ($adapter in 'readback_words.inc','readback_imports.inc') {
+        Copy-Item -LiteralPath (Join-Path $src $adapter) -Destination (Join-Path $dir $adapter)
+    }
     [IO.File]::WriteAllText((Join-Path $stage 'bootstrap/lower/standalone.inc'),$driver,[Text.UTF8Encoding]::new($false))
     $wrapper = [IO.File]::ReadAllText((Join-Path $src 'wiring_seed.h')).Replace('#include "seed/main.c"','#include "gates_front.inc"')
     [IO.File]::WriteAllText((Join-Path $dir 'gates_net.inc'),$net,[Text.UTF8Encoding]::new($false))

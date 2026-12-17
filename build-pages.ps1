@@ -24,8 +24,9 @@ $dense=Join-Path $source 'dense'
 $rom=Join-Path $source 'rom'
 $states=Join-Path $source 'states'
 $assembly=Join-Path $source 'assembly'
-$inputs=@('seed/main.c','seed/circuit.inc','bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/lower/standalone.inc','bootstrap/portable/wiring_seed.h','bootstrap/portable/board.inc','bootstrap/lower/expr_link.c','bootstrap/portable/board.c','targets/current/compiler.c')
-$outputs=@('gates_front.inc','gates_net.inc','readback_words.inc','readback_imports.inc','stage/bootstrap/lower/standalone.inc','stage/seed/main.c','stage/bootstrap/portable/board.inc','stage/bootstrap/lower/expr_link.c','stage/bootstrap/portable/board.c','compiler.c')
+$hostRules=Import-PowerShellDataFile -LiteralPath (Join-Path $assembly 'host.psd1')
+$inputs=$hostRules.Paths.Input
+$outputs=$hostRules.Paths.Output
 $denseInputs=@('prev/gates_front.inc','seed/main.c')
 $denseOutputs=@('gates_front.inc','dense_main.c')
 $pagesInputs=@('prior20/gates_front.inc','prior20/dense_main.c')
@@ -33,7 +34,7 @@ $pagesOutputs=@('gates_front.inc','dense_main.c')
 function New-OmnisView([string]$Tool,[string]$Work) {
     $view=Join-Path $Work 'view.obc'
     New-OmnisObject $Tool (Join-Path $assembly '호스트조립.omni') $view
-    if ((Get-OmnisDigest $view) -cne '9b4e72bb9be6a10b09d41142f6a5b153d29f915c2bcbf631aab8bde738b19d0c') { throw 'E_VIEW_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['view.obc']) { throw 'E_VIEW_RULE' }
     Write-OmnisViews $Tool $Work $view '조립대상' $inputs $outputs 'views.json'
     $view=Join-Path $Work 'stateview.obc'
     $combined=Join-Path $Work '상태원문.omni'
@@ -42,7 +43,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_STATE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'e0a58bbfc47f122cb66a799f467d5b5df6b4a774bf86136cb6b605a88ab91fd4') { throw 'E_STATE_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['stateview.obc']) { throw 'E_STATE_RULE' }
     $files=@('rv_fixed.inc','rv64.inc')
     $origins=@($files | ForEach-Object { "targets/current/$_" })
     Write-OmnisViews $Tool $Work $view '상태대상' $origins $files 'stateviews.json'
@@ -53,7 +54,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_ROM_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne '9dff0cf306f547dde8d7a46bff68a7d66a243bcef66ff6b88a1f303d26c3190a') { throw 'E_ROM_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['romview.obc']) { throw 'E_ROM_RULE' }
     $origins=@('base/rv64.inc','base/stage/bootstrap/lower/expr_link.c')
     $files=@('rv64.inc','stage/bootstrap/lower/expr_link.c')
     Write-OmnisViews $Tool $Work $view '읽기대상' $origins $files 'romviews.json'
@@ -64,7 +65,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_DENSE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne '6f78752b6e3e1dfadf4dee072826c2bac312e723ca3832adee69900bb73ed6f6') { throw 'E_DENSE_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['denseview.obc']) { throw 'E_DENSE_RULE' }
     Write-OmnisViews $Tool $Work $view '목록대상' $denseInputs $denseOutputs 'denseviews.json'
     $view=Join-Path $Work 'pageview.obc'
     $combined=Join-Path $Work '묶음원문.omni'
@@ -73,7 +74,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_PAGE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'f899c679895875c90435706f5a6af39616b9793927f9f48ca6fe610732183898') { throw 'E_PAGE_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['pageview.obc']) { throw 'E_PAGE_RULE' }
     Write-OmnisViews $Tool $Work $view '묶음대상' $pagesInputs $pagesOutputs 'pageviews.json'
 }
 function Write-OmnisViews($Tool,$Work,$view,$entry,$inputs,$outputs,$report) {
@@ -262,7 +263,7 @@ try {
     $pass1 = New-OmnisGeneration $seedExe $first $true
     $pass2 = New-OmnisGeneration $pass1 $second $false
     $verified = [ordered]@{}
-    foreach ($file in 'generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
+    foreach ($file in @('generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
             'prev/gates_front.inc','목록원문.omni','denseview.obc','denseviews.json',
@@ -272,7 +273,7 @@ try {
             'base/rv64.inc','base/stage/bootstrap/lower/expr_link.c',
             '읽기원문.omni','romview.obc','romviews.json',
             '상태원문.omni','stateview.obc','stateviews.json','rv_fixed.inc','rv64.inc',
-            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h',$outputs[0],$outputs[1],$outputs[2],$outputs[3],$outputs[4],$outputs[5],$outputs[6],$outputs[7],$outputs[8],$outputs[9]) {
+            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $outputs) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
         $verified[$file]=$hash

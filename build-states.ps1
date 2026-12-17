@@ -21,12 +21,13 @@ $compilerFlags = @('-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextr
 $utf8 = [Text.UTF8Encoding]::new($false)
 $states=Join-Path $source 'states'
 $assembly=Join-Path $source 'assembly'
-$inputs=@('seed/main.c','seed/circuit.inc','bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/lower/standalone.inc','bootstrap/portable/wiring_seed.h','bootstrap/portable/board.inc','bootstrap/lower/expr_link.c','bootstrap/portable/board.c','targets/current/compiler.c')
-$outputs=@('gates_front.inc','gates_net.inc','readback_words.inc','readback_imports.inc','stage/bootstrap/lower/standalone.inc','stage/seed/main.c','stage/bootstrap/portable/board.inc','stage/bootstrap/lower/expr_link.c','stage/bootstrap/portable/board.c','compiler.c')
+$hostRules=Import-PowerShellDataFile -LiteralPath (Join-Path $assembly 'host.psd1')
+$inputs=$hostRules.Paths.Input
+$outputs=$hostRules.Paths.Output
 function New-OmnisView([string]$Tool,[string]$Work) {
     $view=Join-Path $Work 'view.obc'
     New-OmnisObject $Tool (Join-Path $assembly '호스트조립.omni') $view
-    if ((Get-OmnisDigest $view) -cne '9b4e72bb9be6a10b09d41142f6a5b153d29f915c2bcbf631aab8bde738b19d0c') { throw 'E_VIEW_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['view.obc']) { throw 'E_VIEW_RULE' }
     Write-OmnisViews $Tool $Work $view '조립대상' $inputs $outputs 'views.json'
     $view=Join-Path $Work 'stateview.obc'
     $combined=Join-Path $Work '상태원문.omni'
@@ -35,7 +36,7 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_STATE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'e0a58bbfc47f122cb66a799f467d5b5df6b4a774bf86136cb6b605a88ab91fd4') { throw 'E_STATE_RULE' }
+    if ((Get-OmnisDigest $view) -cne $hostRules.Images['stateview.obc']) { throw 'E_STATE_RULE' }
     $files=@('rv_fixed.inc','rv64.inc')
     $origins=@($files | ForEach-Object { "targets/current/$_" })
     Write-OmnisViews $Tool $Work $view '상태대상' $origins $files 'stateviews.json'
@@ -213,11 +214,11 @@ try {
     $pass1 = New-OmnisGeneration $seedExe $first $true
     $pass2 = New-OmnisGeneration $pass1 $second $false
     $verified = [ordered]@{}
-    foreach ($file in 'generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
+    foreach ($file in @('generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
             '상태원문.omni','stateview.obc','stateviews.json','rv_fixed.inc','rv64.inc',
-            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h',$outputs[0],$outputs[1],$outputs[2],$outputs[3],$outputs[4],$outputs[5],$outputs[6],$outputs[7],$outputs[8],$outputs[9]) {
+            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $outputs) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
         $verified[$file]=$hash

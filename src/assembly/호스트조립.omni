@@ -122,20 +122,6 @@
     교체(첫줄:121,끝줄:122,처음:"        int g=gate(n,'&',x,y),c=gate(n,'&',p,carry);",마지막:"        carry=gate(n,'|',g,c);",새글:"        r.pin[k]=gate_recipe(n,sub?G_SUB:G_ADD,a.pin[k],b.pin[k],prev,&carry);\n")
 ])
 
-12 함수 낱말
-12-1 출력 조립상태
-12-2 반환 준비([
-    교체(첫줄:20,끝줄:20,처음:"static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {",마지막:"static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {",새글:"#include \"readback.inc\"\nstatic OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {\n"),
-    교체(첫줄:27,끝줄:27,처음:"    WordEntry *entry=om_alloc(sizeof(*entry));",마지막:"    WordEntry *entry=om_alloc(sizeof(*entry));",새글:"    WordEntry *entry=readback_take(s,bytes);\n    if(entry) {\n        ++word_reuses;\n        entry->next=*slot; *slot=entry;\n        return &entry->scan;\n    }\n    size_t before_scan=allocated;\n    entry=om_alloc(sizeof(*entry));\n"),
-    교체(첫줄:30,끝줄:30,처음:"        entry->source=s; entry->next=*slot; *slot=entry;",마지막:"        entry->source=s; entry->next=*slot; *slot=entry;",새글:"        entry->source=s; entry->next=*slot; *slot=entry; readback_note(entry,before_scan);\n")
-])
-
-13 함수 가져오기
-13-1 출력 조립상태
-13-2 반환 준비([
-    교체(첫줄:191,끝줄:191,처음:"        if(!snapshots) lib->source=retain_text(base,bytes,body);",마지막:"        if(!snapshots) lib->source=retain_text(base,bytes,body);",새글:"        if(!snapshots) lib->source=readback_body(base,bytes,body);\n")
-])
-
 14 함수 실행
 14-1 출력 조립상태
 14-2 반환 준비([
@@ -184,8 +170,6 @@
 20-2 반환 [
     ["본체","seed/main.c","gates_front.inc","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","8bf2f92bf0874562520c29e18220988d41a7bdb4116b27f0e1b4ab7235833fea"],
     ["회로","seed/circuit.inc","gates_net.inc","ff87f495efb137b8c27857b2d767833cc20ea02fe27f5079aa975f1a2f3436bb","488c48cb84da0f04f3eb28cba986212d34fe5edd832f8142bfe03ce7a5b53a28"],
-    ["낱말","bootstrap/lower/statement_words.inc","readback_words.inc","7716d6f2c9d99532650bb675fb2a9e296407613af978248ab921e8f67477a3d1","d1c5c9b985bc4723fef7c0e53385913657b6412ef9d195d9d4006346f6443f53"],
-    ["가져오기","seed/imports.inc","readback_imports.inc","e3f4591d7b0292f284aafa8eb342fccc56902a3793e21aadd2d8238fccbbf537","ca6cba28e5520a88bc6cd7f900c618df9ad6248deb235c9a33e7244683b93098"],
     ["실행","bootstrap/lower/standalone.inc","stage/bootstrap/lower/standalone.inc","c5b347157212ccbe7fc8d8207ea61a349edbab3c981e86782fce7f654e285f06","0cf6b9886cd65d801a68c08baaa9600b9762b856967e8ababcee25b57f6e46c0"],
     ["연결","bootstrap/portable/wiring_seed.h","stage/seed/main.c","ff88015c4ff0501dc71984ea6009b20f2ca6ee15ccd6ca7fad89a101cb553f7c","ee592f1a9ebc0d70f5a5d1741b7237d746f17ee5d98a055743d82fc430edbed3"],
     ["보드","bootstrap/portable/board.inc","stage/bootstrap/portable/board.inc","c40c78b6d11948844b992c511da31230d8b0ab12bbbf46d8f48604fe4417b753","b5782d72a5bf55333e3814cae5be639a7ba4a38b6bd9d90b4ef250a18280e4b3"],

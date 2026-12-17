@@ -32,6 +32,9 @@ static Expr *entry_data(const char *text,Type expected) {
 }
 static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     if(!use_core&&task_types_present()) { compile_core(fn); use_core=1; }
+    /* A reused caller may have a newly compiled (and deeper) callee. */
+    if(use_core&&revision_cache)
+        for(int j=0;j<function_count;++j) core_functions[j].task_frames=0;
     if(use_core&&!loaded_obc&&channel_needs_liveness()) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)

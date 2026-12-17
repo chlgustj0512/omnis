@@ -323,6 +323,12 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 .\refactor.ps1 src/tools/마지막행.omni extract 완료 반환 결과만들기 --rows-case 시작 갱신 완료 csv src/tools/주문현황.csv --usage
 ```
 
+[동시 작업 예시](docs/implementation/TASK-REFACTOR.md)는 다른 작업을 기다리거나 값을 주고받는 함수에서 계산만 떼어 낼 때 사용한다. 아래 명령은 게임 입력에 담을 위치 계산을 분리한다. 한 차례에 32개와 1개씩 명령을 실행하고, 원본과 변경본의 전달값·작업 결과·사용량을 같은 조건끼리 비교한다. 추가 인자는 함수 이름 뒤에 붙인다.
+
+```powershell
+.\refactor.ps1 examples/tasks/게임입력전달.omni extract 입력보내기 시작점 초기위치 --task-case 주함수 --usage
+```
+
 이름이 같은 계산이 여러 곳에 있다면 [선택형 함수 분리](docs/implementation/REFACTOR.md)의 `guide`로 앞뒤 문장까지 보고 고른다. 번호를 입력하면 변경과 실행 결과를 보여 준다. 아래 명령은 마지막에 `저장`을 입력할 때만 새 폴더를 만든다. Enter로 취소할 수 있다.
 
 ```powershell

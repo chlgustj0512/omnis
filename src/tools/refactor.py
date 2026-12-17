@@ -17,6 +17,7 @@ from refactor_block import Block, NUMBER
 from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
+import refactor_tasks
 import refactor_value
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
@@ -61,6 +62,12 @@ def cli():
     p.add_argument("--app-rows-case", action="append", nargs="+", default=[], metavar="앱과표예시",
                    help="추가 앱의 상대 경로와 표 예시. 파일은 명령 실행 폴더 기준")
     p.add_argument("--row-bytes", type=int, help="모든 표 예시에 적용할 한 행의 바이트 한도 (1~1048576)")
+    p.add_argument("--task-case", action="append", nargs="+", default=[], metavar="함수와인자",
+                   help="동시 작업의 전달값과 완료·취소를 대조할 함수와 인자. 예시마다 반복")
+    p.add_argument("--app-task-case", action="append", nargs="+", default=[], metavar="앱과작업예시",
+                   help="연결 앱 경로, 작업을 실행할 함수 이름과 인자")
+    p.add_argument("--task-quantum", type=int, action="append", help="기본 32 외에 비교할 차례당 명령 수. 생략 시 1도 검사")
+    p.add_argument("--channel-bytes", type=int, help="작업 예시에서 연결의 보관 공간에 쓸 바이트 한도")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
@@ -142,6 +149,21 @@ def cli():
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
+    if a.task_case or a.app_task_case:
+        if a.action in ("explore", "assist") or a.unbox_inputs:
+            p.error("E_CASE 작업 예시는 구조 편집과 guide에서 사용하며 --unbox-inputs를 받지 않습니다.")
+        if a.task_case and (a.cases or a.fold_case or a.rows_case):
+            p.error("E_CASE 같은 앱에는 작업 예시만 지정하세요.")
+        if a.app_task_case and not (a.workspace or a.siblings):
+            p.error("--app-task-case에는 --workspace 또는 --siblings가 필요합니다.")
+        a.task_quantum = list(dict.fromkeys([32, *(a.task_quantum or [1])]))
+        if a.channel_bytes is None:
+            a.channel_bytes = 134217728
+        if not all(1 <= n <= 16000000 for n in a.task_quantum) or not 0 <= a.channel_bytes <= 134217728:
+            p.error("E_CASE 한 차례의 명령 수는 1~16000000, 연결 예산은 0~134217728바이트입니다.")
+    elif a.task_quantum or a.channel_bytes is not None:
+        p.error("E_CASE 차례 간격과 연결 예산에는 작업 예시가 필요합니다.")
+    a.task_key = refactor_tasks.key(a)
     if a.row_bytes is not None and (not (a.rows_case or a.app_rows_case) or not 1 <= a.row_bytes <= 1048576):
         p.error("E_CASE --row-bytes는 표 예시와 함께 1~1048576바이트로 지정하세요.")
     if a.app_rows_case and not (a.workspace or a.siblings):
@@ -188,7 +210,7 @@ def cli():
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
         p.error("--library에는 --lock이 필요합니다.")
-    a.cases = [] if a.fold_case or a.rows_case else a.cases or [["주함수"]]
+    a.cases = [] if a.fold_case or a.rows_case or a.task_case else a.cases or [["주함수"]]
     a.target, a.item = normalize("NFC", a.target), normalize("NFC", a.item)
     if a.name:
         a.name = normalize("NFC", a.name)
@@ -245,14 +267,18 @@ class Project:
                 self.find_consumers()
             self.load_libraries(prior)
         self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.scope, self.consumers)
-        self.probes = bind_cases(a, self.scope, self.consumers, self.folds)
+        self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
+            a, self.app, self.scope, self.consumers, self.folds)
+        self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
+        self.task_package = None
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
-                 Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"))
+                 Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
+                 Path(__file__).with_name("refactor_tasks.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -274,7 +300,8 @@ class Project:
                                     getattr(a, "order", None), getattr(a, "drop", None),
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
                                     getattr(a, "usage", False), getattr(a, "no_growth", False),
-                                    getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None)]))
+                                    getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None),
+                                    getattr(a, "task_key", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -434,6 +461,23 @@ class Project:
     def run_cases(self, directory, image, app, lock, cases):
         self.build(directory, image, app, lock)
         measure = getattr(self.a, "usage", False)
+        if app in self.tasks:
+            invariant(not cases)
+            original = None
+            if not lock and directory == self.base and app.endswith(".omni"):
+                # Assign missing identities just once. The edit must start
+                # from the very same package whose trace we compare.
+                _, package = self.read(app)
+                original, image = image, self.work/"anchored.obc"
+                self.run("build", package, image)
+            if lock:
+                require(digest((directory/app).read_bytes()) == self.checked[app],
+                        "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
+            results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
+                                                    bool(lock), original)
+            if measure:
+                self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
+            return results
         if app in self.folds:
             invariant(not cases)
             results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure)
@@ -472,7 +516,12 @@ class Project:
         path = self.base/file
         if path.suffix == ".omni":
             path = self.work/"base.ons"
-            self.run("pack", path, self.base/file)
+            if file in self.tasks and self.task_package is not None:
+                require(self.task_package == digest(path.read_bytes()), "E_STALE 작업 원본의 고정 ID가 달라졌습니다.")
+            else:
+                self.run("pack", path, self.base/file)
+                if file in self.tasks:
+                    self.task_package = digest(path.read_bytes())
         raw = path.read_bytes()
         doc = json.loads(raw)
         # Confirm byte-for-byte compatibility with this compiler's canonical serializer.
@@ -509,9 +558,13 @@ class Project:
                  if line.partition(" ")[0].partition("-")[0] in positions]
         return dict(removed=removed, source="\n".join(lines))
 
-    def pure(self, path, uid):
+    def effects(self, path, uid):
         result = json.loads(self.run("effects", path, uid, "--summary"))
-        require(result["selected"]["id"] == uid and result["effects"] == [],
+        require(result["selected"]["id"] == uid, "E_EFFECT 검사 대상 함수가 달라졌습니다.")
+        return result["effects"]
+
+    def pure(self, path, uid):
+        require(self.effects(path, uid) == [],
                 "E_EFFECT 파일·동시 작업의 실행 순서가 관련된 함수는 처리하지 않습니다.")
 
     def subject(self, value=False):
@@ -529,7 +582,15 @@ class Project:
     def edit_function(self, previous=None):
         a = self.a
         file, doc, path, fn = self.subject()
-        self.pure(path, fn["id"])
+        # Only pure calculations can leave a task body. Never move
+        # a wait, send, spawn, cancellation or indirectly effectful call.
+        guarded = a.action in ("extract", "block") and self.app in self.tasks and not self.lock
+        if guarded:
+            effects = self.effects(path, fn["id"])
+            require(all(e["operation"].startswith(("task.", "channel.")) for e in effects),
+                    "E_EFFECT 파일을 함께 쓰는 작업을 분리할 수 없습니다.")
+        else:
+            self.pure(path, fn["id"])
         edit = Edit(doc, fn)
         if a.action == "inline":
             root = None
@@ -570,7 +631,12 @@ class Project:
                     from refactor_sources import selector
                     ids, evidence = selector(self, path, doc, fn, a.item, root)
                     selection = ids[0] + ".." + ids[-1]
-                info = Block(edit, selection, a.name, facts, root).apply()
+                block = Block(edit, selection, a.name, facts, root)
+                if guarded and effects:
+                    require(not block.propagates and all(block.old[k]["kind"] in ("const", "var")
+                                                        for k in block.chosen),
+                            "E_EFFECT 작업 함수에서는 실패를 전파하지 않는 연속된 계산 선언만 분리할 수 있습니다.")
+                info = block.apply()
                 if feeding:
                     invariant(info["selected"] == ids)
                     info["feeding"] = evidence
@@ -592,7 +658,18 @@ class Project:
                         self.pure(path, uid)
         candidate = self.write(file, doc)
         removed = info.get("removedIds", [])
-        self.pure(candidate, info["callerIds"][0] if removed else fn["id"])
+        if guarded:
+            if a.action == "block":
+                helper_id = info["helperId"]
+            else:
+                call = edit.nodes[info["site"]]["attributes"]["value"]
+                invariant(call[0] == "call")
+                helper_id = call[1]
+            invariant(helper_id in edit.new)
+            self.pure(candidate, helper_id)
+            require(self.effects(candidate, fn["id"]) == effects, "E_EFFECT 작업 함수의 효과가 달라졌습니다.")
+        else:
+            self.pure(candidate, info["callerIds"][0] if removed else fn["id"])
         info.update(addedIds=len(edit.new), preservedIds=len(edit.original["nodes"]) - len(removed))
         return info
 
@@ -685,7 +762,15 @@ COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모�
 def compare_cases(app, before, after):
     require(len(before) == len(after), f"E_BEHAVIOR {app}의 실행 예시 개수가 바뀌었습니다.")
     for i, (old, new) in enumerate(zip(before, after), 1):
-        if "callbacks" in old:
+        if "tasks" in old:
+            field = refactor_fold.difference(old, new)
+            if field:
+                label = {"tasks.messagesSha256": "송신·수신 위치 또는 전달값",
+                         "tasks.historySha256": "작업 선언·입력·연결 또는 완료 순서",
+                         "value": "최종 반환값"}.get(field, "작업 결과")
+                raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령)에서 '
+                              f'{label} 차이를 확인했습니다 ({field}).')
+        elif "callbacks" in old:
             field = refactor_fold.difference(old, new)
             if field and field.startswith("result.review."):
                 label = {"cellUses": "칸 사용 횟수", "cellUsesSha256": "칸 위치나 사용 방식·순서",
@@ -876,6 +961,11 @@ def display_report(report):
         print(f"함께 검사한 앱  {app} · 실행 결과와 상태 {len(results)}건 일치")
     for app, cases in [("기준 앱", report["results"]), *report["consumers"].items()]:
         for i, case in enumerate(cases, 1):
+            if "tasks" in case:
+                trace = case["tasks"]
+                print(f'{app} 작업 예시 {i}  ·  한 차례 {case["quantum"]}명령  ·  '
+                      f'시작 {trace["workers"]}건 · 연결 {trace["channels"]}개 · '
+                      f'송신 {trace["sent"]}건 · 수신과 회수 {trace["delivered"]}건  ·  작업 기록 일치')
             if "callbacks" in case:
                 record = case["result"]
                 status = "성공" if record["root"]["tag"] == "ok" else "실패"

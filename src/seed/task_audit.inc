@@ -36,6 +36,9 @@ static void audit_offer(CoreMachine *actor,CoreInst *inst,int pc,Value offer) {
     else if(cleanup) ++audit.cleanups;
     else ++audit.normal;
     if(!audit_events) return;
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     static const char *const reasons[]={"capacity","budget","no-scope"};
     int site=trace_site(inst),target=trace_node(functions[inst->a].node);
     CoreMachine *owner=task_owner(actor);
@@ -46,11 +49,17 @@ static void audit_offer(CoreMachine *actor,CoreInst *inst,int pc,Value offer) {
        boolean registration receipt rather than a waitable ticket. */
     if(accepted) printf(",\"ticket\":%u",task_stats.started);
     else printf(",\"reason\":\"%s\"",reasons[offer.boolean]);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review&&accepted) printf(",\"frameLimit\":%u",task_frame_count(inst->a));
+#endif
     puts("}");
 }
 static void audit_file(CoreMachine *actor,CoreInst *inst,int pc) {
     ++audit.files;
     if(!audit_events) return;
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     int site=trace_site(inst);
     printf("{\"event\":\"admit\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"operation\":\"file.close\",\"ticket\":%u}\n",
            actor->serial,task_owner(actor)->serial,site,pc,task_stats.started);
@@ -59,6 +68,9 @@ static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,i
     ++audit.requests;
     if(accepted) ++audit.accepted;
     if(!audit_events) return;
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     int site=trace_site(inst);
     printf("{\"event\":\"request\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d,\"accepted\":%s}\n",
            actor->serial,((TaskReceipt *)handle.payload)->serial,site,pc,accepted?"true":"false");
@@ -78,6 +90,16 @@ static void audit_finish(CoreMachine *m,const char *event) {
             if(receipt->owner) ++audit.member_errors; else ++audit.root_errors;
         }
     }
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) {
+        review_count();
+        if(equal(event,"done")||equal(event,"failed")) {
+            printf("{\"event\":\"returned\",\"ticket\":%u",m->serial);
+            review_value(m->result);
+            puts("}");
+        }
+    }
+#endif
     if(audit_events)
         printf("{\"event\":\"finish\",\"ticket\":%u,\"outcome\":\"%s\"}\n",m->serial,event);
 }
@@ -103,6 +125,9 @@ static void audit_wait(CoreMachine *m,TaskReceipt *receipt,CoreInst *inst,int pc
         }
     }
     if(!audit_events) return;
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     int site=trace_site(inst);
     printf("{\"event\":\"%s\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d",
            ready?"read":"park",m->serial,receipt->serial,site,pc);

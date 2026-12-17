@@ -44,6 +44,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [여러 곳을 함께 고치기](docs/implementation/REFACTOR.md) | `guide`로 [인화 예제](examples/refactor/05-값의출처.omni)의 여러 후보 중 실제로 옮길 계산을 고르고 사본을 저장합니다. `explore`로 함수와 분리 후보를 살펴보고 `assist --direct`로 옮길 계산과 남길 계산을 대조할 수 있습니다. 로컬 AI 제안에도 `--guard`로 이 검사를 적용할 수 있습니다. 함수 분리와 [합치기](docs/implementation/INLINE.md), 입력 묶기, [쓰지 않는 입력 제외와 순서 변경](docs/implementation/REFACTOR.md#9-3-1-15--쓰지-않는-입력을-빼고-순서-바꾸기), 패키지 간 모듈 이동을 한 요청으로 처리합니다. `--workspace`로 폴더가 다른 앱을 찾아 앱마다 지켜야 할 결과를 확인하고, 폴더 구조를 유지한 사본을 만듭니다. |
 | [파일을 읽는 앱의 구조 바꾸기](docs/implementation/FOLD-REFACTOR.md) | `--fold-case`로 코드를 바꾸기 전후에 같은 파일을 읽습니다. 녹음과 지형 앱이 공유하는 코드를 옮길 때 정상 결과, 실패 단계, 오류 위치를 함께 확인합니다. |
 | [표를 읽는 앱의 구조 바꾸기](docs/implementation/ROW-REFACTOR.md) | `--rows-case`로 주문표에서 어느 칸을 읽고 행마다 어떤 값을 넘겼는지 비교합니다. 최종 합계가 같아도 잘못된 열을 읽은 변경을 걸러냅니다. |
+| [동시 작업을 쓰는 앱의 구조 바꾸기](docs/implementation/TASK-REFACTOR.md) | `--task-case`로 함수 분리 전후에 누가 어떤 값을 주고받았는지 확인합니다. 실행 순서가 달라진 독립 작업과 실제 연결이 바뀐 경우를 구별합니다. |
 | [단가와 수량 구별하기](docs/implementation/VALUE-TYPES.md) | 같은 정수여도 섞어 쓰면 안 되는 값을 구분합니다. 입력이나 칸을 선택하면 관련 호출·생성·복사를 함께 고칩니다. |
 | [한 번 구한 결과 함께 읽기](docs/implementation/VIRT-TICKETS.md) | [작업표 공유](examples/systems/작업표공유.omni)에서 두 작업이 같은 합계를 읽어 두 배와 세 배를 구합니다. 일반 실행기와 가상 기기 모두 2,502,500을 반환합니다. |
 | [받는 도중 취소하기](docs/implementation/VIRT-CANCEL.md) | [첫 값만 받기](examples/systems/첫값만받기.omni)에서 37을 받고 다음 보내기를 취소합니다. 요청을 접수했는지, 실제로 중단됐는지 각각 확인합니다. |

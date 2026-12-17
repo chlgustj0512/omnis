@@ -45,6 +45,13 @@ static void gc_prune_channels(void) {
 }
 static void channel_close_cell(Channel *ch,int reason,unsigned actor) {
     if(!ch->item.type) channel_reserved-=channel_charge(ch);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) {
+        review_count();
+        printf("{\"event\":\"seal\",\"channel\":%u,\"actor\":%u,\"reason\":\"%s\",\"buffered\":%s}\n",
+               ch->serial,actor,channel_errors[reason],ch->item.type?"true":"false");
+    }
+#endif
     ch->end=reason; ch->permit=0;
     channel_detach(ch);
     if(task_trace) printf("{\"event\":\"channel-close\",\"channel\":%u,\"actor\":%u,\"reason\":\"%s\",\"buffered\":%s}\n",

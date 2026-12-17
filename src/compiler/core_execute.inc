@@ -214,7 +214,7 @@ struct Channel {
 };
 struct CoreMachine {
     CoreFrame first,*deeper;
-    int depth; Value result;
+    int depth,frame_limit; Value result;
     Value *ticket,*reason_cell,*waiting;
     Type wait_type;
     unsigned long ticks;
@@ -232,7 +232,7 @@ static CoreMachine main_machine,*core_machines;
 static CoreFrame main_deeper[MAX_DEPTH-1];
 static CoreFrame *core_frame(CoreMachine *m,int depth) {
     if(depth==1) return &m->first;
-    core_require(m->deeper!=NULL);
+    core_require(m->deeper!=NULL&&depth>1&&depth<=m->frame_limit);
     return &m->deeper[depth-2];
 }
 #include "value_watch.inc"
@@ -267,7 +267,7 @@ static void gc_machine_roots(CoreMachine *m) {
     gc_value(&m->result);
     gc_mark(m->issue_link,GC_ISSUE_LINK,1);
     gc_mark(m->ticket,GC_RECEIPT,1); gc_mark(m->reason_cell,GC_VALUE,1);
-    int capacity=m->deeper?MAX_DEPTH:1;
+    int capacity=m->frame_limit;
     for(int d=1;d<=capacity;++d) {
         CoreFrame *frame=core_frame(m,d);
         if(!frame->active) { *frame=(CoreFrame){0}; continue; }
@@ -320,6 +320,19 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
 static Value file_read_at(Type type,Value reader,Number offset,unsigned char *buffer,DWORD capacity,CoreMachine *actor);
 static Value file_read_chunk(Type type,Value reader,Number offset,CoreMachine *actor);
 static int task_audit,audit_events,audit_responsibility,audit_require_read,audit_passes;
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+#define OMNIS_TASK_REVIEW
+static int task_review,task_measuring;
+static unsigned review_events;
+static Buffer *review_links;
+static void review_count(void) {
+    if(++review_events>32768) om_fail("E_TASK_REVIEW","작업 비교 기록의 한도를 넘었습니다.");
+}
+static void review_link(Value v);
+static void review_value(Value v);
+static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted);
+static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result);
+#endif
 static void audit_arguments(CoreMachine *actor,CoreInst *inst,int pc,Value *args,unsigned spawn);
 static void audit_return(CoreMachine *actor,CoreInst *inst,int pc,Value value);
 static void audit_received(CoreMachine *actor,CoreInst *inst,int pc,Value handle);
@@ -437,6 +450,9 @@ resume: ;
                 frame->live=f->slots+sp;
                 Value offer=task_start(m,i,stack+base);
                 if(task_audit) audit_offer(m,i,origin_pc,offer);
+#ifdef OMNIS_TASK_REVIEW
+                if(task_review) review_arguments(m,i,stack+base,offer.tag==V_OK);
+#endif
                 if(audit_passes&&offer.tag==V_OK) audit_arguments(m,i,origin_pc,stack+base,1);
                 sp=base; stack[sp++]=offer; break;
             }
@@ -449,6 +465,9 @@ resume: ;
                     frame->pc=pc-1; frame->sp=sp; frame->live=f->slots+sp;
                     return CORE_CHANNEL_WAIT;
                 }
+#ifdef OMNIS_TASK_REVIEW
+                if(task_review) review_channel(m,i,stack+sp-args,channel_result);
+#endif
                 sp-=args; stack[sp++]=channel_result; break;
             }
             case IR_FILE_RECEIVE: {
@@ -654,13 +673,43 @@ finish_frame:
     frame->values[dest]=returned; frame->live=dest+1;
     goto resume;
 }
+/* Tasks reserve all their frame descriptors up front, but only synchronous
+   calls can increase their depth. The verified graph belongs to this program.
+   Never follow an unchecked, unreachable target or recurse past MAX_DEPTH. */
+#define OMNIS_TASK_FRAMES
+_Static_assert(MAX_DEPTH<128,"task frame count");
+static unsigned task_frame_bound(int fn,unsigned remaining) {
+    CoreFunction *f=&core_functions[fn];
+    if(!remaining) return 0; /* Unknown, do not cache a truncated subtree. */
+    if(!f->calls_function) return 1;
+    if(f->task_frames) return f->task_frames;
+    f->task_frames=MAX_DEPTH; /* A back edge needs the full allowance. */
+    unsigned need=1;
+    for(int pc=0;pc<f->count;++pc) {
+        CoreInst *i=&f->code[pc];
+        if(i->op!=IR_CALL) continue;
+        if(i->a<0||i->a>=function_count||!core_functions[i->a].source) return MAX_DEPTH;
+        unsigned below=task_frame_bound(i->a,remaining-1);
+        if(!below) { f->task_frames=0; return 0; }
+        if(below>=MAX_DEPTH-1) return MAX_DEPTH;
+        if(below+1>need) need=below+1;
+    }
+    f->task_frames=need;
+    return need;
+}
+static unsigned task_frame_count(int fn) {
+    unsigned count=task_frame_bound(fn,MAX_DEPTH);
+    if(count) return count;
+    core_functions[fn].task_frames=MAX_DEPTH;
+    return MAX_DEPTH;
+}
 #include "seed/tasks.inc"
 #ifndef OMNIS_GENERATOR_EXPORT
 #include "region_frames.inc"
 #endif
 static Value run_core_args(int fn,const Value *args,const int *slots) {
     memset(main_deeper,0,sizeof(main_deeper));
-    main_machine=(CoreMachine){.deeper=main_deeper}; core_machines=&main_machine;
+    main_machine=(CoreMachine){.deeper=main_deeper,.frame_limit=MAX_DEPTH}; core_machines=&main_machine;
 #ifndef OMNIS_GENERATOR_EXPORT
     if(om_region_reserved) om_region_enter(args,core_functions[fn].params);
 #endif

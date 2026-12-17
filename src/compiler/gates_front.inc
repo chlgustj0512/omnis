@@ -28,6 +28,9 @@
 #include "upgrade_review.inc"
 #include "bytecode.inc"
 #include "front/entry.inc"
+#ifdef OMNIS_TASK_REVIEW
+#include "front/task_review.inc"
+#endif
 #include "ticket_flow.inc"
 #include "fold_file.inc"
 #undef OMNIS_FOLD_BUDGET

@@ -115,7 +115,16 @@ int wmain(int argc,wchar_t **wargv) {
     if(argc<3||(!equal(argv[1],"run")&&!project_result&&!result_tree&&!use_core&&!dump&&!check)||((check||dump)&&argc!=3)) { usage(); return 2; }
     int at=3;
     if(task_trace) at=task_trace_options(argc,wargv);
-    while(task_audit && at<argc) {
+    int comparing_tasks=0;
+#ifdef OMNIS_TASK_REVIEW
+    if(task_audit&&at<argc&&(equal(argv[at],"--review")||equal(argv[at],"--usage"))) {
+        comparing_tasks=1;
+        task_review=audit_events=equal(argv[at++],"--review");
+        task_measuring=!task_review;
+        if(at==argc||!strncmp(argv[at],"--",2)) om_fail("E_ARGUMENT","작업 비교에는 함수 이름이 필요합니다.");
+    }
+#endif
+    while(task_audit && !comparing_tasks && at<argc) {
         int *flag=equal(argv[at],"--events")?&audit_events:
                   equal(argv[at],"--responsibility")?&audit_responsibility:
                   equal(argv[at],"--require-read")?&audit_require_read:NULL;
@@ -152,10 +161,12 @@ int wmain(int argc,wchar_t **wargv) {
             if(equal(argv[at],"--arg")) has_data=1; else has_grant=1;
         }
         else if(project_result&&equal(argv[at],"--member")) ++selectors;
-        else if(!task_execution_option(argv[at],argv[at+1],task_trace||equal(argv[1],"run")))
+        else if(!task_execution_option(argv[at],argv[at+1],task_trace||comparing_tasks||equal(argv[1],"run")))
             om_fail("E_ARGUMENT","지원하는 실행 옵션과 중복 여부를 확인하세요.");
         at+=2;
     }
+    if(comparing_tasks&&(has_grant||chunk_pool.enabled))
+        om_fail("E_ARGUMENT","작업 비교는 자료 인자와 메모리 안의 작업만 받습니다.");
     if(project_result&&!selectors) { usage(); return 2; }
     int is_package=0; tool_document_location(argv[2]);
     size_t bytes; char *data=read_file_bytes(argv[2],ONS_LIMIT,&bytes);
@@ -177,6 +188,9 @@ int wmain(int argc,wchar_t **wargv) {
         else if(types[type].family!=F_FILE_SOURCE)
             om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
     }
+#ifdef OMNIS_TASK_REVIEW
+    if(task_measuring) fold_measure();
+#endif
     if(has_grant) use_core=1;
     if(use_core&&!loaded_obc) compile_core(index);
     if(watching) watch_file_offsets();
@@ -222,10 +236,24 @@ int wmain(int argc,wchar_t **wargv) {
             }
         }
         if(audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
+#ifdef OMNIS_TASK_REVIEW
+        if(task_review) review_request(entry,argv,input_args,count);
+#endif
         if(!task_audit||audit_events) puts("}");
     }
     begin_task_trace();
+#ifdef OMNIS_TASK_REVIEW
+    if(task_measuring) review_begin_ticks=fold_clock();
+#endif
     Value result=run_prepared_entry(index,use_core,count?args:NULL,count?slots:NULL);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_measuring) { review_ticks=fold_elapsed(review_begin_ticks); gc_peak(); }
+    if(task_review) {
+        fputs("{\"event\":\"returned\",\"ticket\":0",stdout);
+        review_value(result);
+        puts("}");
+    }
+#endif
     free(watch_offsets); watch_offsets=NULL;
     DWORD release_error=file_release_grants();
     if(file_effect_trace) {
@@ -246,6 +274,10 @@ int wmain(int argc,wchar_t **wargv) {
     if(tracing) {
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
+#ifdef OMNIS_TASK_REVIEW
+        if(task_measuring) review_usage();
+        if(task_review) printf(",\"reviewEvents\":%u",review_events);
+#endif
         trace_execution_result(out.data,watching);
     } else puts(out.data);
     if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);

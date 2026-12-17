@@ -71,6 +71,9 @@ static void task_enqueue(CoreMachine *m) {
 static CoreMachine *task_reserve(CoreMachine *owner,size_t extra) {
     CoreMachine *child=om_alloc(sizeof(*child)+extra);
     if(extra) child->deeper=(CoreFrame *)(child+1);
+#ifdef OMNIS_TASK_FRAMES
+    child->frame_limit=1+(int)(extra/sizeof(CoreFrame));
+#endif
     TaskReceipt *receipt=om_alloc(sizeof(*receipt));
     child->ticket=&receipt->result; child->reason_cell=om_alloc(sizeof(Value));
     child->owner=owner;
@@ -117,7 +120,11 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     /* Only a synchronous CALL can push another frame on this machine.
        Keep the whole reservation together so collection and activation
        need no additional allocation for the frame metadata. */
+#ifdef OMNIS_TASK_FRAMES
+    size_t extra=(task_frame_count(i->a)-1)*sizeof(CoreFrame);
+#else
     size_t extra=core_functions[i->a].calls_function?(MAX_DEPTH-1)*sizeof(CoreFrame):0;
+#endif
     CoreMachine *child=task_reserve(owner,extra);
     child->is_scope=i->op==IR_SCOPE||cleanup;
     child->wait_type=cleanup?cleanup_wait_type(functions[i->a].result):task_wait_type(ticket); child->fuel=fuel;

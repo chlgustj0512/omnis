@@ -65,7 +65,8 @@ typedef struct {
 typedef struct {
     CoreInst *code; int count,capacity;
     int *labels,label_count,label_capacity;
-    Type *locals,result; int slots,params,iterators,stack_size,calls_function;
+    Type *locals,result; int slots,params,iterators,stack_size;
+    unsigned calls_function:1,task_frames:7;
     int *init_blocks; uint32_t *init_masks;
     uint32_t *needed_slots;
     Node *source;

@@ -56,6 +56,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_FOLD_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_rows_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_ROWS_REFACTOR_TEST' }
+    python -B -X utf8 -u tests/check_task_refactor.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_TASK_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_consumers.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
     python -B -X utf8 -u tests/check_workspace.py --exe $runner

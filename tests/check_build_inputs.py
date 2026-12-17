@@ -112,6 +112,7 @@ def include_map(zig, stage, meta):
             assert "compiler/" + shared in names, (unit, shared)
         assert {"seed/file_resources.inc", "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
         assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
+        assert ("compiler/front/task_review.inc" in names) == (unit == "compiler/compiler.c"), unit
     # The seed, public compiler and generator share the task audit,
     # logical value inspection and garbage collector. Only the latter
     # two use packed, paged storage. Check the actual resolved paths.

@@ -385,6 +385,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build fold-rows 실행파일.obc 시작 누적 완료 --read-file 표 [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok] [--usage | --review-rows]\n"
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
+             "omnis-build audit-tasks 실행파일.obc (--review | --usage) 함수 [--arg 값 ...] [--task-quantum 수] [--channel-bytes 수]\n"
              "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"
              "omnis-build review-readers-linked 함수 잠금 소비자 라이브러리...\n"
              "omnis-build trace-files 실행파일.obc [--effects] [함수] [--read-file 파일 | --arg 값]...\n"

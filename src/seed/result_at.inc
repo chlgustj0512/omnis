@@ -11,6 +11,9 @@ static void result_tree_node(Buffer *out,Buffer *scalar,Value value,int package,
     if(row_observing&&opaque) om_fail("E_ROWS_REVIEW","확인할 수 없는 상태가 포함됩니다.");
     if(t==TY_TEXT) ROW_TOUCH(value,'V');
 #endif
+#ifdef OMNIS_TASK_REVIEW
+    if(review_links&&opaque) review_link(value);
+#endif
     if(sequence_type(t)||family==F_RECORD||matchable(t)||opaque||t==TY_TEXT) om_tick();
     append(out,"{\"type\":");
     if(package) write_type(out,t);

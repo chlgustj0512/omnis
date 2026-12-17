@@ -231,7 +231,10 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
     /* Compare the validated lock used by the linker, never a second read
        of its path. The library loader still verifies every ID and revision. */
     ImportLock *lock=read_lock(lock_path);
-    if(expected.lock&&!equal(expected.lock,revision_hash(lock->text,strlen(lock->text))))
+    const char *lock_hash=NULL;
+    if(expected.lock||target_view.rv64==5) lock_hash=revision_hash(lock->text,strlen(lock->text));
+    if(target_view.rv64==5) target_view.fault.lock=lock_hash;
+    if(expected.lock&&!equal(expected.lock,lock_hash))
         om_fail("E_INPUT_LOCK","검토한 후보와 잠금 정보가 다릅니다. 패키지 판본과 별명을 확인하세요.");
     if(!recheck_libraries && !readback_custom && !custom_generator && !edit_words &&
        prepare_commands && !explain_results && !atexit(drop_idle_units)) collecting_units=1;
@@ -285,6 +288,12 @@ static int standalone_build(int argc,wchar_t **argv) {
     for(int i=first;i<argc;++i) {
         const wchar_t *arg=argv[i];
         if(inspect&&!wcscmp(arg,L"--json")&&!json_seen) { json_seen=1; continue; }
+        if(inspect&&!wcscmp(arg,L"--fault")) {
+            if(target_view.fault.expected||argc-i<3)
+                om_fail("E_ARGUMENT","--fault에는 빌드의 faultKey와 기기 오류 한 줄이 필요합니다.");
+            target_fault_request(utf8(argv[i+1]),utf8(argv[i+2]));
+            i+=2; continue;
+        }
 #ifdef OMNIS_PORTABLE
         if(preview) {
             int many=!wcscmp(arg,L"--find-many"),search=many||!wcscmp(arg,L"--find");
@@ -360,8 +369,11 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
         else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
     }
+    target_view.rv64=rv64;
     if(inspect) {
-        target_view.rv64=rv64; target_view.circuit=circuit;
+        if(target_view.fault.expected&&rv64!=5)
+            om_fail("E_ARGUMENT","--fault는 --rv64-virt 대상에서만 쓸 수 있습니다.");
+        target_view.circuit=circuit;
         target_view.target=build_target_name(circuit,rv64);
     }
     if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
@@ -378,6 +390,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     prepare_commands=custom_generator?NULL:keep_expression;
     int packed=0;
     char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected);
+    if(rv64==5)
+        target_view.fault.source=packed?loaded_revision:revision_hash(source,strlen(source));
     int sites=0,generated=generate_program(source,&sites);
     /* Use the same checker, generator, linked modules and entry as build.
        These read-only commands never publish an intermediate executable. */

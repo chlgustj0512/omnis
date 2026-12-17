@@ -68,6 +68,9 @@ static void rv_guard(RvEmit *e,enum RvTest fn,int a,int b,int reason) {
     if(target_view.active&&e->code&&!e->omit&&(unsigned)reason<32)
         target_view.guards|=1u<<reason;
     RV_OVER(fn,a,b,rv_stop(e,reason));
+    if(target_view.fault.expected && e->code && !e->omit &&
+       target_view.fault.reason==reason && (unsigned)e->pc-4==target_view.fault.offset)
+        target_view.fault.at_guard=reason;
 }
 static void rv_goto(RvEmit *e,int target) { rv_j(e,0,e->layout->offset[target]); }
 /* The first four expression values occupy t3..t6. Save only the live
@@ -357,6 +360,7 @@ static void rv_pass(RvEmit *e,int entry) {
             if(target_view.active) {
                 CoreInst *i=f->code+pc;
                 target_view.guards=0;
+                target_view.fault.at_guard=0;
                 target_view.operation=(i->op==IR_UNARY||i->op==IR_BINARY)&&i->primitive?
                                       i->primitive:core_names[i->op];
             }

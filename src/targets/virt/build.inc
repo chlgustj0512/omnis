@@ -176,6 +176,50 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
     }
     fputs("]}",stdout);
 }
+/* The root may report a descendant's fault. Follow the same call,
+   spawn, scope and cleanup edges as the compiler, including cycles.
+   This filters unrelated tasks, not infeasible branches within a task. */
+static int virt_fault_reachable(const RvEmit *e,int root,const CoreFunction *owner) {
+    int *queue=om_alloc((size_t)function_count*sizeof(*queue));
+    unsigned char *seen=om_alloc((size_t)function_count);
+    int count=1;
+    queue[0]=root;
+    seen[root]=1;
+    for(int j=0;j<count;j++) {
+        int fn=queue[j];
+        const CoreFunction *f=core_functions+fn;
+        if(f==owner) return 1;
+        for(int pc=0;pc<f->count;pc++) {
+            const CoreInst *i=f->code+pc;
+            if(e->functions[fn].depth[pc]<0 || !core_calls_function(i->op)) continue;
+            int child=i->a;
+            core_require(child>=0 && child<function_count && core_functions[child].source);
+            if(seen[child]) continue;
+            seen[child]=1;
+            queue[count++]=child;
+        }
+    }
+    return 0;
+}
+/* A byte-identical executable can come from a package with different
+   stable IDs. Include the checked input and lock, without rereading either.
+   Bump the domain if the source attribution convention changes. */
+static void virt_fault_key(const char *image,const RvEmit *e,const VirtTasks *tasks,int block) {
+    TargetFault *f=&target_view.fault;
+    char material[240];
+    int n=snprintf(material,sizeof(material),"omnis-virt-fault/1:%s:%s:%s",
+                   f->source,f->lock?f->lock:"-",image);
+    core_require(n>0 && (size_t)n<sizeof(material));
+    f->key=revision_hash(material,(size_t)n);
+    if(!f->expected) return;
+    target_view.phase="fault";
+    tool_document_location("--fault");
+    if(!equal(f->expected,f->key))
+        om_fail("E_FAULT_KEY","빌드 기록과 원문·패키지 판본 또는 기기 실행 파일이 다릅니다.");
+    if(block||(!tasks->count)!=(!f->task)||f->task>tasks->count||!f->site||
+       (f->task&&!virt_fault_reachable(e,tasks->roots[f->task-1],f->site->function)))
+        om_fail("E_FAULT_SITE","이 기기의 오류 명령과 보고된 작업 형식·코드·주소가 맞지 않습니다.");
+}
 static int virt_build(const char *output,const char *name,int block,int stats,int sites,int generated,VirtTasks *v) {
     if(output&&!rv_elf_name(output)) om_fail("E_RV_FILE","독립 실행에는 .elf 파일을 지정하세요.");
     VirtBoot boot={.block=block};
@@ -206,6 +250,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
     RvTrace trace={0};
     if(stats) trace=rv_trace_plan(&e);
     const char *hash=revision_hash((const char *)e.file,e.file_size);
+    virt_fault_key(hash,&e,v,block);
     if(target_view.active) return target_ready(e.file_size,hash);
     publish_bytes(output,(const char *)e.file,e.file_size,0,0);
     printf("{\"target\":\"rv64-virt\",\"profile\":\"%s\",\"bytes\":%u,\"sha256\":\"%s\","
@@ -213,6 +258,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
            "\"stackBytes\":%u,\"uartBlock\":%d,\"inputs\":%d,\"faultHandler\":%u",
            v->io?"omnis-virt-channels/1":v->count?"omnis-virt-tasks/1":"omnis-virt/1",e.file_size,hash,sites,generated,sites-generated,VIRT_BASE,VIRT_STACK,RV_RAM_SIZE,
            block,core_functions[entry].params,VIRT_BASE+boot.fault);
+    target_field("faultKey",target_view.fault.key);
     if(v->count) vt_manifest(v,&e);
     if(stats) virt_ranges(&trace,extent);
     puts("}");

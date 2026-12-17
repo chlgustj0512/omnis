@@ -103,6 +103,8 @@ $file = '.\build\first\구간.obc'
 .\build\first\omnis.exe build .\examples\systems\독립실행.omni .\build\guest.elf --rv64-virt --stats
 ```
 
+기기가 `OMNIS ERR` 또는 `OMNIS TASK … ERR`로 멈추면 빌드 결과의 `faultKey`와 오류 한 줄을 보관한다. [기기 오류 주소에서 원문 찾기](docs/implementation/FAULT-SITES.md)의 예제로 `check-target --fault`를 실행하면 같은 문장의 두 연산도 구별할 수 있다.
+
 [가상 기기 실행 안내](docs/implementation/VIRT.md)에 QEMU(가상 기기)의 경로, 실행 명령, 입력 방법과 결과 해석이 있다. 기존 `run-rv64`는 시험 보드용이다. 전체 검사에 `-QemuPath`로 `qemu-system-riscv64.exe`의 위치를 지정하면 가상 기기를 부팅한다. 생략하면 실행 파일 구조와 기존 보드 대조까지 검사한다.
 
 ### 1-6. 여러 독립 계산을 번갈아 실행하기

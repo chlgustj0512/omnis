@@ -79,7 +79,7 @@ def runtime_boundary(exe, work, qemu):
         assert hazard["id"] == site["id"] and hazard["functionId"] == named(doc, "body")["id"]
         run(exe, "build", paths[1], image, *flags)
         assert report["sha256"] == digest(image)
-        images[target] = image, report["sha256"]
+        images[target] = image, report["sha256"], report["faultKey"], hazard
 
     boots = 0
     for name, data, value in (("empty", b"", -10), ("zero", b"\x00", MAX), ("one", b"\x01", MAX + 1)):
@@ -88,7 +88,7 @@ def runtime_boundary(exe, work, qemu):
         for path in paths:
             assert run(exe, "run", path, "--read-file", raw) == f"성공(성공({value}))"
         if qemu:
-            for target, (image, expected) in images.items():
+            for target, (image, expected, key, hazard) in images.items():
                 blob = work / (name + target + ".bin")
                 packer = pack if target == FILE else pack_disk
                 assert packer(raw, blob) == len(data)
@@ -96,6 +96,12 @@ def runtime_boundary(exe, work, qemu):
                 result, _ = guest(qemu, image, opts, 6 if value > MAX else 0)
                 if value > MAX:
                     assert re.fullmatch(r"ERR 03 [0-9a-f]{16}", result), result
+                    flags = TARGET, target, "main", TRACE
+                    error = "OMNIS TASK 01 " + result
+                    found = preview(exe, paths[1], *flags, "--fault", key, error)
+                    assert found["fault"]["site"] == hazard and found["fault"]["task"] == 1
+                    other = images[DISK if target == FILE else FILE][2]
+                    preview(exe, paths[1], *flags, "--fault", other, error, error="E_FAULT_KEY")
                 else:
                     assert result == ok(8, value), result
                 assert digest(image) == expected

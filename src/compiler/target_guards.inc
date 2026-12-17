@@ -6,7 +6,17 @@ struct TargetSite {
     int pc,reason,certain;
     TargetSite *next;
 };
+/* The guest reports the address of the jump to its fault handler.
+   A source statement may contain several different checks. Only an
+   exact emitted jump with the reported reason can select an instruction. */
 typedef struct {
+    const char *expected,*key,*lock,*source;
+    unsigned offset;
+    int task,reason,at_guard;
+    TargetSite budget,*site;
+} TargetFault;
+typedef struct {
+    TargetFault fault;
     const char *phase,*target,*operation;
     Type subject;
     int active,json,circuit,rv64;
@@ -75,6 +85,7 @@ static void target_record(CoreFunction *f,int pc,int reason) {
     *site=(TargetSite){.function=f,.pc=pc,.reason=reason,.certain=test};
     if(target_view.last) target_view.last->next=site;
     else target_view.first=site;
+    if(target_view.fault.at_guard==reason) target_view.fault.site=site;
     target_view.last=site;
     ++target_view.count;
 }
@@ -100,7 +111,13 @@ static void target_state(Type type) {
 static void target_observe(RvEmit *e,CoreFunction *f,int pc) {
     target_state(f->code[pc].type);
     unsigned guards=target_view.guards;
-    if(guards&(1u<<RV_LIMIT)) ++target_view.limits;
+    if(guards&(1u<<RV_LIMIT)) {
+        ++target_view.limits;
+        if(target_view.fault.at_guard==RV_LIMIT) {
+            target_view.fault.budget=(TargetSite){.function=f,.pc=pc,.reason=RV_LIMIT};
+            target_view.fault.site=&target_view.fault.budget;
+        }
+    }
     if(guards&(1u<<RV_RANGE)) target_record(f,pc,RV_RANGE);
     if(guards&(1u<<RV_DOMAIN)) target_record(f,pc,RV_DOMAIN);
     if(guards&(1u<<RV_ZERO_DIVIDE)) target_record(f,pc,RV_ZERO_DIVIDE);

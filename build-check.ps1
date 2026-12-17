@@ -148,6 +148,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
+    python -B -X utf8 -u tests/check_fault_sites.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_FAULT_SITES' }
     python -B -X utf8 -u tests/check_contract_sites.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_CONTRACT_SITES' }
     python -B -X utf8 -u tests/check_upgrade_contracts.py --exe $runner --seed (Join-Path $dest 'base/seed.exe')

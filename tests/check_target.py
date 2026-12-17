@@ -33,7 +33,10 @@ def inspect(exe, source, *flags, error=None):
     report = json.loads(result.stdout)
     assert report["format"] == "omnis-check-target/1"
     assert report["executed"] is report["published"] is False
-    assert report["buildable"] is (error is None), report
+    if error and report["phase"] == "fault":
+        assert "--fault" in flags and report["buildable"] and report["faultMatched"] is False, report
+    else:
+        assert report["buildable"] is (error is None), report
     if error:
         assert report["error"]["code"] == error and "sha256" not in report, report
     else:

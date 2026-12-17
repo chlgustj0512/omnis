@@ -7,6 +7,41 @@ static const char *build_target_name(int circuit,int rv64) {
 static void target_field(const char *key,const char *value) {
     if(value) { printf(",\"%s\":",key); print_core_string(value); }
 }
+/* Parse only the two error records actually emitted by this target.
+   The address has fixed width. Never silently truncate high bits. */
+static unsigned target_fault_hex(const char *s,int width) {
+    unsigned n=0;
+    for(int i=0;i<width;i++) {
+        char c=s[i];
+        if(c>='0' && c<='9') n=n*16+(unsigned)(c-'0');
+        else if(c>='a' && c<='f') n=n*16+(unsigned)(c-'a'+10);
+        else if(c>='A' && c<='F') n=n*16+(unsigned)(c-'A'+10);
+        else om_fail("E_ARGUMENT","기기 오류의 번호와 주소는 16진수입니다.");
+    }
+    return n;
+}
+static void target_fault_request(const char *key,const char *line) {
+    TargetFault *f=&target_view.fault;
+    if(strlen(key)!=64||strspn(key,"0123456789abcdef")!=64)
+        om_fail("E_ARGUMENT","--fault에는 실행 파일을 만들 때 표시한 faultKey가 필요합니다.");
+    if(strncmp(line,"OMNIS ",6)) om_fail("E_ARGUMENT","OMNIS로 시작하는 기기 오류 한 줄을 지정하세요.");
+    line+=6;
+    if(!strncmp(line,"TASK ",5)) {
+        if(strlen(line)<8||line[7]!=' ') om_fail("E_ARGUMENT","기기 작업 번호를 확인하세요.");
+        f->task=(int)target_fault_hex(line+5,2);
+        if(!f->task||f->task>VT_MAX_TASKS) om_fail("E_ARGUMENT","기기 작업 번호가 범위를 벗어났습니다.");
+        line+=8;
+    }
+    if(strlen(line)!=23||strncmp(line,"ERR ",4)||line[6]!=' ')
+        om_fail("E_ARGUMENT","기기에서 출력한 ERR 코드와 주소가 필요합니다.");
+    f->reason=(int)target_fault_hex(line+4,2);
+    if(target_fault_hex(line+7,8)) om_fail("E_FAULT_SITE","이 기기의 명령 주소 범위를 벗어났습니다.");
+    unsigned address=target_fault_hex(line+15,8);
+    if(address<VIRT_BASE||address-VIRT_BASE>=RV_MAX_CODE||(address&3))
+        om_fail("E_FAULT_SITE","기기 명령 주소의 범위와 정렬을 확인하세요.");
+    f->offset=address-VIRT_BASE;
+    f->expected=key;
+}
 static void target_heading(int success) {
     printf("{\"format\":\"omnis-check-target/1\",\"buildable\":%s,\"executed\":false,\"published\":false",
            success?"true":"false");
@@ -32,6 +67,18 @@ static const char *target_guidance(const ReviewFailure *failure) {
     return NULL;
 }
 static int target_refusal(const ReviewFailure *failure) {
+    /* Failure to match a log cannot invalidate a successfully built image.
+       There is no source line to blame for a mismatched key or address. */
+    if(equal(target_view.phase,"fault")) {
+        if(target_view.json) {
+            target_heading(1);
+            fputs(",\"faultMatched\":false,\"error\":{\"code\":",stdout);
+            print_core_string(failure->code);
+            target_field("message",failure->message);
+            puts("}}");
+        } else printf("기기 오류 위치 확인 실패 · %s\n%s\n",failure->code,failure->message);
+        return equal(failure->code,"E_RESOURCE")?3:2;
+    }
     const char *tip=target_guidance(failure);
     const char *subject=target_view.subject?type_name(target_view.subject):NULL;
     if(target_view.json) {
@@ -60,6 +107,7 @@ static int target_refusal(const ReviewFailure *failure) {
 }
 static const char *target_reason(int reason,int json) {
     switch(reason) {
+        case RV_LIMIT: return json?"resource-limit":"실행 자원 한도 초과";
         case RV_RANGE: return json?"integer-range":"부호 있는 64비트 정수 범위 초과";
         case RV_ZERO_DIVIDE: return json?"zero-divisor":"0으로 나누기";
         case RV_DOMAIN: return json?"domain":"허용되지 않는 반복 횟수";
@@ -76,12 +124,12 @@ static void target_site_print(const TargetSite *site) {
         target_field("file",n->filename); target_field("function",owner->name);
         target_field("module",owner->module); target_field("functionId",owner->id);
         target_field("operation",op); target_field("reason",target_reason(site->reason,1));
-        target_field("condition",site->certain?"fails-if-reached":"value-dependent");
+        target_field("condition",site->reason==RV_LIMIT?"budget-dependent":site->certain?"fails-if-reached":"value-dependent");
         putchar('}');
     } else {
         printf("%s:%d [%s] %s · %s · %s · %s\n",n->filename,i->line,n->path_text,
                owner->name,op,target_reason(site->reason,0),
-               site->certain?"이 계산에 도달하면 중단":"값에 따라 중단 가능");
+               site->reason==RV_LIMIT?"실행 예산에 따라 중단":site->certain?"이 계산에 도달하면 중단":"값에 따라 중단 가능");
         if(n->id) printf("  고정 ID %s\n",n->id);
     }
 }
@@ -115,12 +163,37 @@ static void target_states(int json) {
     }
     if(json) putchar(']'); else if(comma) putchar('\n');
 }
+/* A lookup validates a reported location. It cannot prove that a supplied
+   log was produced by this image or reconstruct a particular call stack. */
+static int target_fault_result(size_t bytes,const char *sha) {
+    TargetFault *f=&target_view.fault;
+    TargetSite *s=f->site;
+    const Node *owner=s->function->source;
+    if(target_view.json) {
+        target_heading(1);
+        printf(",\"bytes\":%zu,\"sha256\":\"%s\",\"faultKey\":\"%s\","
+               "\"faultMatched\":true,\"fault\":{\"code\":\"%02x\",\"address\":\"%016x\",",bytes,sha,f->key,
+               (unsigned)f->reason,VIRT_BASE+f->offset);
+        if(f->task) printf("\"task\":%d,",f->task);
+        fputs("\"site\":",stdout); target_site_print(s); puts("}}");
+    } else {
+        if(f->task) printf("작업 %02x · ",(unsigned)f->task);
+        printf("기기 오류 %02x · 명령 주소 %016x · 중간 명령 %d\n",
+               (unsigned)f->reason,VIRT_BASE+f->offset,s->pc);
+        if(owner->module) printf("모듈 %s · ",owner->module);
+        target_site_print(s);
+        if(owner->id) printf("  함수 ID %s\n",owner->id);
+    }
+    return 0;
+}
 static int target_ready(size_t bytes,const char *sha) {
     target_view.phase="image";
     review_failure=NULL;
+    if(target_view.fault.expected) return target_fault_result(bytes,sha);
     int json=target_view.json;
     if(json) {
         target_heading(1);
+        target_field("faultKey",target_view.fault.key);
         if(!target_view.circuit) target_states(1);
         printf(",\"bytes\":%zu,\"sha256\":\"%s\",\"runtimeChecks\":[",bytes,sha);
     } else {

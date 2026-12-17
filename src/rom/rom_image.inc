@@ -5,6 +5,7 @@
 enum { ROM_META=176, ROM_BASE=RV_ROM+RV_MAX_CODE+ROM_META,
        ROM_CAP=RV_RAM-ROM_BASE, ROM_MAGIC=0x4f4, ROM_SEAL_WORDS=5 };
 _Static_assert(ROM_BASE==1114288 && ROM_CAP==982864,"board data layout");
+#define OMNIS_RV_ROM 1
 #define ROM_FILE_MAX (RV_MAX_CODE+ROM_META+ROM_CAP)
 typedef struct {
     const unsigned char *code,*data;

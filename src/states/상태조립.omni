@@ -4,13 +4,6 @@
     교체(첫줄:5,끝줄:6,처음:"    return types[t].family==F_RESULT&&types[t].second==TY_TEXT&&",마지막:"           (machine_scalar(types[t].first)||types[t].first==TY_INTEGER);",새글:"    Family kind=types[t].family;\n    return kind==F_OPTION||kind==F_OBSERVATION||kind==F_RESULT;\n")
 ])
 
-23 함수 상태출력
-23-1 출력 조립상태
-23-2 반환 준비([
-    교체(첫줄:82,끝줄:82,처음:"static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {",마지막:"static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {",새글:"#include \"state_read.inc\"\nstatic void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {\n"),
-    교체(첫줄:89,끝줄:89,처음:"    if(tag==RV_EXACT) value=rx_text(ram,result,pc);",마지막:"    if(tag==RV_EXACT) value=rx_text(ram,result,pc);",새글:"    if(tag==ST_TEXT||tag>=256) value=state_report(ram,result,tag,failed,pc);\n    else if(tag==RV_EXACT) value=rx_text(ram,result,pc);\n")
-])
-
 24 함수 상태번역
 24-1 출력 조립상태
 24-2 반환 준비([
@@ -34,6 +27,5 @@
 25-1 출력 목록<목록<글자>>
 25-2 반환 [
     ["상태표시","targets/current/rv_fixed.inc","rv_fixed.inc","b29b66b0fdd7670bd46e78a87fdbed115ee753f4bd0328e45d4de42d391115a8","243154fe3236a7e301b3b309de94499d009329c3846dfd97f7475d4fc9a122ad"],
-    ["상태출력","targets/current/rv_board.inc","rv_board.inc","c4042fa1c321b8a761db587dfe9d5dff8fc7f9a0c5f6f3b45c667167ed772dfc","aa63d8aa1f36c2cfd9c3c178df5c48fd6197c048600aa8209e14cfa1d93f6f32"],
     ["상태번역","targets/current/rv64.inc","rv64.inc","df9d797de7091ec4bfa7bfc74a598d75a2260a264e9b6a9639145976c4285c4f","938af0080f56d73089e9c33d52798d48b41f0745a10a99dcccbf2e99c01f3a79"]
 ]

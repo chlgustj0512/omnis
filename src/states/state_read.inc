@@ -1,6 +1,16 @@
 /* Decode only guest offsets. Validate the descriptor independently, including
    matching the constructor sequence to the A2 discriminator. */
-static const char *state_read_text(const unsigned char *ram,uint64_t address,uint64_t pc) {
+static const char *state_read_text(const unsigned char *ram,uint64_t address,uint64_t pc,const RomView *view) {
+#ifdef OMNIS_RV_ROM
+    if(view->data) {
+        uint64_t offset=address-ROM_BASE;
+        if((offset&7)||offset>=view->bytes||!view->starts[offset/8])
+            rv_fault("E_RV_BOARD",pc,"글자의 시작 주소가 아닙니다.");
+        return om_copy((const char *)view->data+offset+8,(size_t)rv_read(view->data+offset,8));
+    }
+#else
+    (void)view;
+#endif
     if(!address) return "E_RANGE";
     uint64_t off=address-RV_RAM;
     if((off&7)||off>ST_TEXT_BYTES-8)
@@ -15,8 +25,8 @@ static const char *state_read_text(const unsigned char *ram,uint64_t address,uin
     memcpy(text,s,(size_t)n); text[n]=0;
     return text;
 }
-static const char *state_report(const unsigned char *ram,uint64_t value,uint64_t tag,uint64_t flag,uint64_t pc) {
-    if(tag==ST_TEXT) return state_read_text(ram,value,pc);
+static const char *state_report(const unsigned char *ram,uint64_t value,uint64_t tag,uint64_t flag,uint64_t pc,const RomView *view) {
+    if(tag==ST_TEXT) return state_read_text(ram,value,pc,view);
     Buffer out={0};
     uint64_t path=tag>>8;
     int leaf=(int)(tag&255),depth=0,empty=0,close=0;
@@ -32,7 +42,7 @@ static const char *state_report(const unsigned char *ram,uint64_t value,uint64_t
     }
     if(!depth||(flag>>depth)||empty!=(leaf==RVST_EMPTY)||(empty&&value))
         rv_fault("E_RV_BOARD",pc,"상태 표시가 손상됐습니다.");
-    if(leaf==ST_TEXT) json_string(&out,state_read_text(ram,value,pc));
+    if(leaf==ST_TEXT) json_string(&out,state_read_text(ram,value,pc,view));
     else if(leaf==RV_INT||leaf==RV_UINT) {
         int neg=leaf==RV_INT&&(value>>63);
         char buf[32];

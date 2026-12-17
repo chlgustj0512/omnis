@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from build_states import direct_address
+from build_states import direct_address, direct_board, state_outputs, state_view_count
 import build_states as previous
 from build_states import ROOT,execute,digest
 
@@ -22,10 +22,9 @@ def verify_generation(folder=BUILD):
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
-    keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc".split())
-    keys.update("base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
+    keys.update(state_outputs(doc, rom=True))
     if direct_address(doc):
-        assert len(keys)==50
+        assert len(keys)==(45 if direct_board(doc) else 50)
     else:
         keys.update("address_vm.c base/address_vm.c".split())
         assert len(keys)==52
@@ -43,7 +42,9 @@ def verify_predecessor():
     old=previous.verify_generation()
     assert old["seed"]==doc["seed"]
     changed={"전체주소.omni","relocation.obc","address_id.h","component_ids.h","doctor.obc","doctor.json","omnis.exe"}
-    redirected=["rv64.inc","rv_board.inc","stage/bootstrap/lower/expr_link.c"]
+    redirected=["rv64.inc","stage/bootstrap/lower/expr_link.c"]
+    if not direct_board(doc):
+        redirected.append("rv_board.inc")
     if not direct_address(doc):
         redirected.append("address_vm.c")
     for name in redirected:
@@ -56,9 +57,9 @@ def verify_predecessor():
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==10
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
-    assert len(views)==(13 if direct_address(doc) else 14)
+    assert len(views)==state_view_count(doc)
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
-    assert len(views)==(19 if direct_address(doc) else 21)
+    assert len(views)==state_view_count(doc, rom=True)
     for i,row in enumerate(views):
         src=(DEST if row["source"].startswith("base/") else ROOT/"src")/row["source"]
         filename=row["output"]

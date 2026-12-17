@@ -35,8 +35,8 @@ function New-OmnisView([string]$Tool,[string]$Work) {
     $receipt=(Invoke-OmnisStep $Tool $request) | ConvertFrom-Json
     if ($receipt.files -ne 2 -or $receipt.sha256 -cne (Get-OmnisDigest $combined)) { throw 'E_STATE_JOIN' }
     New-OmnisObject $Tool $combined $view
-    if ((Get-OmnisDigest $view) -cne 'c218cb26a6258111d0031722823a04963bb206ae85f31df1e79819ac7328357e') { throw 'E_STATE_RULE' }
-    $files=@('rv_fixed.inc','rv_board.inc','rv64.inc')
+    if ((Get-OmnisDigest $view) -cne 'e0a58bbfc47f122cb66a799f467d5b5df6b4a774bf86136cb6b605a88ab91fd4') { throw 'E_STATE_RULE' }
+    $files=@('rv_fixed.inc','rv64.inc')
     $origins=@($files | ForEach-Object { "targets/current/$_" })
     Write-OmnisViews $Tool $Work $view '상태대상' $origins $files 'stateviews.json'
 }
@@ -216,7 +216,7 @@ try {
     foreach ($file in 'generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
-            '상태원문.omni','stateview.obc','stateviews.json','rv_fixed.inc','rv64.inc','rv_board.inc',
+            '상태원문.omni','stateview.obc','stateviews.json','rv_fixed.inc','rv64.inc',
             'view.obc','doctor.obc','doctor.json','views.json','component_ids.h',$outputs[0],$outputs[1],$outputs[2],$outputs[3],$outputs[4],$outputs[5],$outputs[6],$outputs[7],$outputs[8],$outputs[9]) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }

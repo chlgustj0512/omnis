@@ -21,6 +21,10 @@ GENERATOR_INPUTS = {
 
 
 ADDRESS_UNIT = "targets/current/address_vm.c"
+BOARD_INPUTS = {
+    "targets/current/rv_board.inc", "targets/profile/origins.inc", "states/states.inc",
+    "states/state_read.inc", "rom/rom_image.inc", "rom/rom_emit.inc",
+}
 
 # Generated list readers must never intercept source-relative includes.
 # Track both sides independently: the private generator has its own heap.
@@ -140,6 +144,11 @@ def include_map(zig, stage, meta):
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, checker):
         names = {key for _, key in result[unit]}
         assert "seed/upgrade_review.inc" in names, unit
+        if unit == "compiler/compiler.c":
+            assert BOARD_INPUTS <= names, BOARD_INPUTS - names
+        else:
+            assert not names & BOARD_INPUTS, (unit, names & BOARD_INPUTS)
+        assert "states/ram_emit.inc" not in names, unit
         assert ("compiler/front/upgrade_contracts.inc" in names) == (unit == "compiler/compiler.c"), unit
         for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
             assert "seed/" + name + ".inc" in names, (unit, name)
@@ -189,13 +198,14 @@ def check(dest, zig=None, prepared=None):
         "trace/visits.inc", "values/compare.inc",
         "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
-    files.update(GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
+    files.update(BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key
     imports = set(meta["imports"])
     assert len(imports) == len(meta["imports"]) and imports <= inputs.keys()
-    assert not imports.intersection({"address_vm.c", "compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
+    assert not imports.intersection({"rv_board.inc", "rom_origins.inc", "states.inc", "state_read.inc",
+                                     "address_vm.c", "compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
                                      "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c",
                                      "dense_tasks.inc", "dense_audit.inc", "dense_responsibility.inc",
                                      "gc.inc", "result_at.inc", "flat_list.inc",

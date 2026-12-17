@@ -79,13 +79,28 @@ static char *rx_text(const unsigned char *ram,uint64_t pos,uint64_t pc) {
     *out=0;
     return text;
 }
-static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {
+/* Before the read-only segment was introduced, only RAM held text.
+   Those builds pass NULL and never access a segment descriptor. */
+#ifndef OMNIS_RV_ROM
+typedef struct RomView RomView;
+#endif
+#ifdef OMNIS_RV_STATES
+#include "state_read.inc"
+#endif
+static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches,const RomView *view) {
+#ifndef OMNIS_RV_STATES
+    (void)view;
+#endif
     char number[96]; const char *value=NULL;
     if(tag==RV_POWER_DOMAIN) rv_fault("E_DOMAIN",pc,"0의 0제곱은 정의하지 않습니다.");
     if(tag==RV_RANGE) rv_fault("E_RV_RANGE",pc,"64비트로 정확하게 계산할 수 없습니다. 일반 실행기를 사용하세요.");
     if(tag==RV_DOMAIN) rv_fault("E_DOMAIN",pc,"반복 횟수는 0 이상이어야 합니다.");
     if(tag==RV_ZERO_DIVIDE) rv_fault("E_ZERO_DIVIDE",pc,"0으로 나눌 수 없습니다.");
     if(tag==RV_LIMIT) rv_fault("E_RESOURCE",pc,"계산 횟수, 호출 공간 또는 숫자 저장 한도를 넘었습니다.");
+#ifdef OMNIS_RV_STATES
+    if(tag==ST_TEXT||tag>=256) value=state_report(ram,result,tag,failed,pc,view);
+    else
+#endif
     if(tag==RV_EXACT) value=rx_text(ram,result,pc);
     else if(tag==RV_INT||tag==RV_UINT||tag==RV_RESULT||tag==RV_URESULT) {
         int checked=tag==RV_RESULT||tag==RV_URESULT;
@@ -118,6 +133,15 @@ static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,u
 }
 static int rv_run_checked(const char *path,int stats,const char *source,const char *entry,const RvEmit *prepared,int exact) {
     tool_document_location(path);
+#ifdef OMNIS_RV_ROM
+    size_t total;
+    const unsigned char *file=(const unsigned char *)read_file_bytes(path,ROM_FILE_MAX,&total);
+    RomView view=rom_parse(file,total,rv_elf_name(path));
+    size_t bytes=view.commands;
+    const unsigned char *rom=view.code;
+    const RomView *image=&view;
+#else
+    const RomView *image=NULL;
     size_t bytes; int elf=rv_elf_name(path);
     unsigned char *rom=(unsigned char *)read_file_bytes(path,RV_MAX_CODE+RV_ELF,&bytes);
     if(elf) {
@@ -127,11 +151,16 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
         rom+=RV_ELF;
     }
     if(!bytes||bytes>RV_MAX_CODE||bytes%4) om_fail("E_RV_FILE","기계어 길이가 올바르지 않습니다.");
+#endif
     uint64_t kernel=0;
     if(source) {
         RvEmit e=prepared?*prepared:rv_make(source,entry,0,exact);
         tool_document_location(source);
-        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes))
+        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes)
+#ifdef OMNIS_RV_ROM
+           ||e.data_size!=view.bytes||(view.bytes&&memcmp(e.data,view.data,view.bytes))
+#endif
+        )
             om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
         if(rv_profile) rv_profile_begin(&e);
         rv_debug=e.functions;
@@ -148,7 +177,7 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
         uint64_t a=x[(w>>15)&31],b=x[(w>>20)&31],n=rv_sign(w>>20,12);
         uint64_t next=pc+4,v=0;
         if(w==RV_BREAK) {
-            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches);
+            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches,image);
             return 0;
         } else if(op==0x13) {
             unsigned sh=(w>>20)&63;
@@ -177,6 +206,14 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
             else if(fn==6) v=a|b;
             else if(fn==7) v=a&b;
             else goto invalid;
+#ifdef OMNIS_RV_ROM
+        } else if(op==3&&view.data&&(fn==3||fn==4)&&a+n-ROM_BASE<view.bytes) {
+            uint64_t off=a+n-ROM_BASE;
+            if(fn==3) {
+                if((off&7)||!view.starts[off/8]) rv_fault("E_RV_BOARD",pc,"글자 길이의 시작 주소가 아닙니다.");
+                v=rv_read(view.data+off,8);
+            } else v=view.data[off];
+#endif
         } else if((op==3||op==0x23)&&fn==3) {
             if(op==0x23) n=rv_sign((ext<<5)|rd,12);
             uint64_t off=a+n-RV_RAM;

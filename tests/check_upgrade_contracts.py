@@ -68,9 +68,9 @@ def review(exe, candidate, *groups, expected, focus=None, seed=False):
     return rows
 
 
-def actual(exe, entry, lib, want, error=None):
+def actual(exe, entry, lib, want, error=None, *, output=None):
     _, label, _, src, *_ = entry
-    out = src.parent / f"{label}-{lib.stem}.obc"
+    out = src.parent / (output or f"{label}-{lib.stem}.obc")
     flags = ["--lock", lib.with_suffix(".lock"), "--library", lib]
     report = inspect(exe, src, *flags, error=error)
     assert inspect(exe, src, *flags, *FULL, error=error) == report
@@ -298,6 +298,45 @@ def effects(exe):
     assert row["changedImplementations"] and "changedReferences" not in row
 
 
+def review_inputs(exe, root):
+    """A valid build and a build of the reviewed inputs are separate properties."""
+    home = root / "review-inputs"
+    home.mkdir()
+    old = package(exe, home, "base", CURRENT)
+    candidate = package(exe, home, "unused", CURRENT + fn(2, "추가", [], "integer", ["return 10"]))
+    other = package(exe, home, "different", CURRENT.replace("return 7", "return 8"))
+    base_lock, reviewed_lock, other_lock = [lock(exe, lib) for lib in (old, candidate, other)]
+    entry = consumer(home, "app", main("A::처리(7)"), base_lock, old)
+    src = entry[3]
+    row, = review(exe, candidate, entry, expected=["checked"])
+    assert row["baseLockSha256"] == digest(base_lock)
+    assert row["candidateLockSha256"] == digest(reviewed_lock) != digest(base_lock)
+    assert row["sourceTextSha256"] == digest(src)
+    actual(exe, entry, candidate, "7")
+
+    # A mismatched revision is already rejected, without publishing a file.
+    wrong = home / "wrong.obc"
+    run(exe, "build", src, wrong, "--lock", other_lock, "--library", candidate, error="E_REVISION")
+    assert not wrong.exists()
+
+    # Replacing both files is valid. The source is unchanged but this is
+    # a different candidate and a new review sees the changed function.
+    alternate, = review(exe, other, entry, expected=["implementation-changed"])
+    assert alternate["candidateLockSha256"] == digest(other_lock) != row["candidateLockSha256"]
+    assert alternate["sourceTextSha256"] == row["sourceTextSha256"]
+    actual(exe, entry, other, "8")
+
+    # Keep the name, fixed IDs and original candidate. Both reviews say
+    # "checked", but the input text and resulting behavior have changed.
+    updated = consumer(home, "app", main("A::처리(7) + 2"), base_lock, old)
+    assert updated == entry
+    edited, = review(exe, candidate, updated, expected=["checked"])
+    assert edited["sourceTextSha256"] == digest(src) != row["sourceTextSha256"]
+    assert edited["candidateLockSha256"] == row["candidateLockSha256"]
+    actual(exe, updated, candidate, "9", output="edited.obc")
+    print("검토 입력 · 잠금만 바꾸면 거절, 검토한 쌍 7, 다른 쌍 8, 앱 변경 9")
+
+
 def suite(exe, seed, home):
     boundaries(exe, home, seed)
     shapes(exe, home)
@@ -306,6 +345,7 @@ def suite(exe, seed, home):
     boards(exe, home)
     deep(exe, home)
     effects(exe)
+    review_inputs(exe, home)
     print("판본 검토 · 입력·출력·묶음·고정 ID·본문·파일 효과와 실제 빌드 결과 대조")
 
 

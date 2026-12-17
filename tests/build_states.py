@@ -15,6 +15,24 @@ SOURCE=INPUT/"정수변환.omni"
 PROOF="a20215ed35ba4afc35b40efd443212bef9c2e6fdbe8919d91ebf59f78e06c18d"
 
 
+def direct_board(doc):
+    """Reject a partially upgraded chain of assembly programs."""
+    images = {
+        "stateview.obc": "e0a58bbfc47f122cb66a799f467d5b5df6b4a774bf86136cb6b605a88ab91fd4",
+        "romview.obc": "9dff0cf306f547dde8d7a46bff68a7d66a243bcef66ff6b88a1f303d26c3190a",
+        "denseview.obc": "6f78752b6e3e1dfadf4dee072826c2bac312e723ca3832adee69900bb73ed6f6",
+        "pageview.obc": "f899c679895875c90435706f5a6af39616b9793927f9f48ca6fe610732183898",
+    }
+    return matches_generation(doc, images, "board")
+
+
+def matches_generation(doc, images, stage):
+    files = doc["verified"]
+    present = [files[k] == value for k, value in images.items() if k in files]
+    assert not any(present) or all(present), f"mixed {stage} assembly generations"
+    return any(present)
+
+
 def direct_address(doc):
     """In newer archives the address unit is never staged or rewritten."""
     images = {
@@ -23,10 +41,26 @@ def direct_address(doc):
         "denseview.obc": "f6154c2f912bbe8880ab068383bb232fe47d2acdaf4b0812c141ece819c7be5f",
         "pageview.obc": "3d38af8a509a6073fbf433e66f9f9a62e4d56242e0cf254051147883eb37e203",
     }
-    files = doc["verified"]
-    present = [files[k] == value for k, value in images.items() if k in files]
-    assert not any(present) or all(present), "mixed address assembly generations"
-    return any(present)
+    return direct_board(doc) or matches_generation(doc, images, "address")
+
+
+def state_outputs(doc, rom=False):
+    files = set("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc".split())
+    if rom:
+        files.update("base/rv64.inc base/stage/bootstrap/lower/expr_link.c 읽기원문.omni romview.obc romviews.json".split())
+    if not direct_board(doc):
+        files.add("rv_board.inc")
+        if rom:
+            files.update("base/rv_board.inc states.inc state_read.inc rom_origins.inc".split())
+    return files
+
+
+def state_view_count(doc, rom=False):
+    if direct_board(doc):
+        return 14 if rom else 12
+    if direct_address(doc):
+        return 19 if rom else 13
+    return 21 if rom else 14
 
 
 def verify_generation(folder=BUILD):
@@ -35,9 +69,9 @@ def verify_generation(folder=BUILD):
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
-    keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc".split())
+    keys.update(state_outputs(doc))
     if direct_address(doc):
-        assert len(keys)==41
+        assert len(keys)==(40 if direct_board(doc) else 41)
     else:
         keys.add("address_vm.c")
         assert len(keys)==42
@@ -61,7 +95,7 @@ def verify_predecessor():
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==10
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
-    assert len(views)==(13 if direct_address(doc) else 14)
+    assert len(views)==state_view_count(doc)
     for i,row in enumerate(views):
         src=ROOT/"src"/row["source"]
         filename=row["output"]

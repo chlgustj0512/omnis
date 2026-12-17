@@ -374,7 +374,7 @@ static int rv_elf_name(const char *path) {
     if(ext&&!_stricmp(ext,".bin")) return 0;
     om_fail("E_RV_FILE","기계어 파일 이름은 .elf 또는 .bin으로 끝나야 합니다.");
 }
-#include "rom_origins.inc"
+#include "targets/profile/origins.inc"
 
 static void rv_map(RvEmit *e) {
     RvTrace trace=rv_trace_plan(e);

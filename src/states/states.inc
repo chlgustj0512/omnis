@@ -1,11 +1,13 @@
 /* OM-RV1 state extension. Bit 0 is the outer constructor. Unwrapping
    consumes exactly one bit, including when the payload is another sum. */
+#define OMNIS_RV_STATES 1
 enum { ST_TEXT=13,RVST_EMPTY=14,RVST_MAX_DEPTH=16,ST_TEXT_BYTES=1024 };
 _Static_assert(MAX_DEPTH*2032+ST_TEXT_BYTES<=RV_RAM_SIZE,"text and stack must not overlap");
-typedef struct StatePlan {
-    const char *strings[ST_TEXT_BYTES/8];
-    int offsets[ST_TEXT_BYTES/8],count,used;
-} StatePlan;
+#ifdef OMNIS_RV_ROM
+#include "rom_emit.inc"
+#else
+#include "ram_emit.inc"
+#endif
 void om_state_path(const int *,int,int,uint64_t *);
 void om_state_at(int,int,int,uint64_t *);
 
@@ -15,29 +17,24 @@ static int state_legacy(Type t) {
 }
 static void state_type(Type t,int depth,int *leaves) {
     if(rv_checked(t)) {
+#ifdef OMNIS_RV_ROM
+        if(depth>=RVST_MAX_DEPTH)
+            om_fail("E_RV_DEPTH","상태 중첩이 최소 %d단계입니다. 보드 한도는 %d단계입니다.",depth+1,RVST_MAX_DEPTH);
+#else
         if(depth>=RVST_MAX_DEPTH)
             om_fail("E_RV_DEPTH","시험 보드의 상태 중첩 한도는 16단계입니다.");
+#endif
         state_type(types[t].first,depth+1,leaves);
         state_type(types[t].second,depth+1,leaves);
         return;
     }
+#ifdef OMNIS_RV_ROM
+    if(++*leaves>128) om_fail("E_RV_LIMIT","한 자료형의 결과 경로가 최소 %d개입니다. 한도는 128개입니다.",*leaves);
+#else
     if(++*leaves>128) om_fail("E_RV_LIMIT","한 자료형의 결과 경로가 128개를 넘습니다.");
+#endif
     if(t!=TY_NONE && t!=TY_INTEGER && t!=TY_BOOLEAN && t!=TY_LOGIC && t!=TY_TEXT && !machine_scalar(t))
         om_fail("E_RV_TYPE","보드 상태에 담을 수 없는 자료형입니다.");
-}
-static int state_string(StatePlan *p,const char *s,int add) {
-    if(equal(s,"E_RANGE")) return 0;
-    for(int i=0;i<p->count;i++) if(equal(p->strings[i],s)) return p->offsets[i];
-    if(!add) om_fail("E_RV_STATE_RULE","등록되지 않은 글자 상수입니다.");
-    size_t n=strlen(s);
-    size_t need=8+((n+7)&~(size_t)7);
-    if(need>(size_t)(ST_TEXT_BYTES-p->used))
-        om_fail("E_RV_TEXT_LIMIT","보드의 글자 상수 저장 한도 1024바이트를 넘습니다.");
-    int j=p->count++;
-    p->strings[j]=s;
-    p->offsets[j]=RV_RAM+p->used;
-    p->used+=(int)need;
-    return p->offsets[j];
 }
 static void state_collect(RvEmit *e,CoreFunction *f,RvLayout *l) {
     if(e->rx) return;
@@ -45,30 +42,20 @@ static void state_collect(RvEmit *e,CoreFunction *f,RvLayout *l) {
         if(l->depth[pc]<0) continue;
         CoreInst *i=f->code+pc;
         Type t=i->type;
+#ifdef OMNIS_RV_ROM
+        if(!e->range_site&&state_legacy(t)&&(i->op==IR_BINARY||i->op==IR_UNARY)) e->range_site=i;
+#endif
         if((rv_checked(t)&&!state_legacy(t)) || (t==TY_TEXT&&i->op!=IR_STORE) ||
            ((i->op==IR_VARIANT||i->op==IR_MAKE_VARIANT)&&i->a==V_ERR)) {
             if(!e->states) e->states=om_alloc(sizeof(StatePlan));
             if(i->op==IR_CONST&&t==TY_TEXT) {
                 location(i->source); current_line=i->line;
+#ifdef OMNIS_RV_ROM
+                state_string(e->states,i->literal->text,i);
+#else
                 state_string(e->states,i->literal->text,1);
+#endif
             }
-        }
-    }
-}
-static void state_init(RvEmit *e) {
-    StatePlan *p=e->states;
-    if(!p||!p->count) return;
-    rv_li(e,T0,RV_RAM);
-    for(int j=0;j<p->count;j++) {
-        const unsigned char *s=(const unsigned char *)p->strings[j];
-        int off=p->offsets[j]-RV_RAM,n=(int)strlen(p->strings[j]);
-        rv_li(e,T1,(unsigned)n);
-        rv_fields(e,FORM_S,0,0,3,T0,T1,off);
-        for(int k=0;k<n;k+=8) {
-            uint64_t word=0;
-            for(int b=0;b<8&&k+b<n;b++) word|=(uint64_t)s[k+b]<<(8*b);
-            rv_li(e,T1,word);
-            rv_fields(e,FORM_S,0,0,3,T0,T1,off+8+k);
         }
     }
 }
@@ -118,7 +105,11 @@ static void state_range(RvEmit *e,CoreInst *i,int h) {
     if(!e->states || !state_legacy(i->type) || (i->op!=IR_BINARY&&i->op!=IR_UNARY)) return;
     int k=h-(i->op==IR_BINARY?2:1);
     rv_ld(e,T0,e->layout->shadow+e->operands+k);
+#ifdef OMNIS_RV_ROM
+    RV_OVER(RV_SAME,T0,0,rv_li(e,T1,(unsigned)state_string(e->states,"E_RANGE",NULL)); rv_set(e,k,T1));
+#else
     RV_OVER(RV_SAME,T0,0,rv_set(e,k,0));
+#endif
 }
 
 static void state_array(RvEmit *e,CoreInst *i,int k) {

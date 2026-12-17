@@ -7,7 +7,6 @@
     교체(첫줄:218,끝줄:218,처음:"            if((i->a==TY_TEXT||i->b==TY_TEXT) &&",마지막:"            if((i->a==TY_TEXT||i->b==TY_TEXT) &&",새글:"            if(i->c==EX_TEXT_AT){rom_text_at(e,top-1); break;}\n            if((i->a==TY_TEXT||i->b==TY_TEXT) &&\n"),
     교체(첫줄:272,끝줄:272,처음:"    rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,1000000-steps); rv_li(e,DEPTH,MAX_DEPTH);",마지막:"    rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,1000000-steps); rv_li(e,DEPTH,MAX_DEPTH);",새글:"    state_init(e);\n    rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,1000000-steps); rv_li(e,DEPTH,MAX_DEPTH);\n"),
     교체(첫줄:274,끝줄:274,처음:"    state_init(e);",마지막:"    state_init(e);",새글:""),
-    교체(첫줄:301,끝줄:301,처음:"#include \"targets/profile/origins.inc\"",마지막:"#include \"targets/profile/origins.inc\"",새글:"#include \"rom_origins.inc\"\n"),
     교체(첫줄:308,끝줄:308,처음:"    if(e->rx) printf(\",\\\"numeric\\\":\\\"exact\\\",\\\"arithmeticStart\\\":%u\",RV_ROM+e->rx[RX_copy]);",마지막:"    if(e->rx) printf(\",\\\"numeric\\\":\\\"exact\\\",\\\"arithmeticStart\\\":%u\",RV_ROM+e->rx[RX_copy]);",새글:"    rom_map(e);\n    if(e->rx) printf(\",\\\"numeric\\\":\\\"exact\\\",\\\"arithmeticStart\\\":%u\",RV_ROM+e->rx[RX_copy]);\n"),
     교체(첫줄:366,끝줄:366,처음:"    rv_pass(&e,entry);",마지막:"    rv_pass(&e,entry);",새글:"    else rom_plan(&e);\n    rv_pass(&e,entry);\n"),
     교체(첫줄:368,끝줄:369,처음:"    unsigned char *file=om_alloc(prefix+size);",마지막:"    if(prefix) rv_header(file,size);",새글:"    rom_file(&e,prefix,size);\n"),
@@ -21,54 +20,10 @@
     교체(첫줄:351,끝줄:351,처음:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",마지막:"        return (Buffer){.data=(char *)(machine.code-prefix),.length=prefix+(unsigned)machine.pc};",새글:"        return (Buffer){.data=(char *)machine.file,.length=machine.file_size};\n")
 ])
 
-29 함수 보드읽기
-29-1 출력 조립상태
-29-2 반환 준비([
-    교체(첫줄:83,끝줄:83,처음:"static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {",마지막:"static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches) {",새글:"static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches,const RomView *view) {\n"),
-    교체(첫줄:90,끝줄:90,처음:"    if(tag==ST_TEXT||tag>=256) value=state_report(ram,result,tag,failed,pc);",마지막:"    if(tag==ST_TEXT||tag>=256) value=state_report(ram,result,tag,failed,pc);",새글:"    if(tag==ST_TEXT||tag>=256) value=state_report(ram,result,tag,failed,pc,view);\n"),
-    교체(첫줄:123,끝줄:131,처음:"    size_t bytes; int elf=rv_elf_name(path);",마지막:"    if(!bytes||bytes>RV_MAX_CODE||bytes%4) om_fail(\"E_RV_FILE\",\"기계어 길이가 올바르지 않습니다.\");",새글:"    size_t total;\n    const unsigned char *file=(const unsigned char *)read_file_bytes(path,ROM_FILE_MAX,&total);\n    RomView view=rom_parse(file,total,rv_elf_name(path));\n    size_t bytes=view.commands;\n    const unsigned char *rom=view.code;\n"),
-    교체(첫줄:136,끝줄:136,처음:"        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes))",마지막:"        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes))",새글:"        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes)||e.data_size!=view.bytes||\n           (view.bytes&&memcmp(e.data,view.data,view.bytes)))\n"),
-    교체(첫줄:153,끝줄:153,처음:"            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches);",마지막:"            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches);",새글:"            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches,&view);\n"),
-    교체(첫줄:182,끝줄:182,처음:"        } else if((op==3||op==0x23)&&fn==3) {",마지막:"        } else if((op==3||op==0x23)&&fn==3) {",새글:"        } else if(op==3&&view.data&&(fn==3||fn==4)&&a+n-ROM_BASE<view.bytes) {\n            uint64_t off=a+n-ROM_BASE;\n            if(fn==3) {\n                if((off&7)||!view.starts[off/8]) rv_fault(\"E_RV_BOARD\",pc,\"글자 길이의 시작 주소가 아닙니다.\");\n                v=rv_read(view.data+off,8);\n            } else v=view.data[off];\n        } else if((op==3||op==0x23)&&fn==3) {\n")
-])
-
-30 함수 상수읽기
-30-1 출력 조립상태
-30-2 반환 준비([
-    교체(첫줄:5,끝줄:8,처음:"typedef struct StatePlan {",마지막:"} StatePlan;",새글:"#include \"rom_emit.inc\"\n"),
-    교체(첫줄:19,끝줄:19,처음:"            om_fail(\"E_RV_DEPTH\",\"시험 보드의 상태 중첩 한도는 16단계입니다.\");",마지막:"            om_fail(\"E_RV_DEPTH\",\"시험 보드의 상태 중첩 한도는 16단계입니다.\");",새글:"            om_fail(\"E_RV_DEPTH\",\"상태 중첩이 최소 %d단계입니다. 보드 한도는 %d단계입니다.\",depth+1,RVST_MAX_DEPTH);\n"),
-    교체(첫줄:24,끝줄:24,처음:"    if(++*leaves>128) om_fail(\"E_RV_LIMIT\",\"한 자료형의 결과 경로가 128개를 넘습니다.\");",마지막:"    if(++*leaves>128) om_fail(\"E_RV_LIMIT\",\"한 자료형의 결과 경로가 128개를 넘습니다.\");",새글:"    if(++*leaves>128) om_fail(\"E_RV_LIMIT\",\"한 자료형의 결과 경로가 최소 %d개입니다. 한도는 128개입니다.\",*leaves);\n"),
-    교체(첫줄:27,끝줄:40,처음:"}",마지막:"    return p->offsets[j];",새글:""),
-    교체(첫줄:48,끝줄:48,처음:"        if((rv_checked(t)&&!state_legacy(t)) || (t==TY_TEXT&&i->op!=IR_STORE) ||",마지막:"        if((rv_checked(t)&&!state_legacy(t)) || (t==TY_TEXT&&i->op!=IR_STORE) ||",새글:"        if(!e->range_site&&state_legacy(t)&&(i->op==IR_BINARY||i->op==IR_UNARY)) e->range_site=i;\n        if((rv_checked(t)&&!state_legacy(t)) || (t==TY_TEXT&&i->op!=IR_STORE) ||\n"),
-    교체(첫줄:53,끝줄:53,처음:"                state_string(e->states,i->literal->text,1);",마지막:"                state_string(e->states,i->literal->text,1);",새글:"                state_string(e->states,i->literal->text,i);\n"),
-    교체(첫줄:55,끝줄:71,처음:"        }",마지막:"            rv_fields(e,FORM_S,0,0,3,T0,T1,off+8+k);",새글:""),
-    교체(첫줄:121,끝줄:121,처음:"    RV_OVER(RV_SAME,T0,0,rv_set(e,k,0));",마지막:"    RV_OVER(RV_SAME,T0,0,rv_set(e,k,0));",새글:"    RV_OVER(RV_SAME,T0,0,rv_li(e,T1,(unsigned)state_string(e->states,\"E_RANGE\",NULL)); rv_set(e,k,T1));\n")
-])
-
-31 함수 결과읽기
-31-1 출력 조립상태
-31-2 반환 준비([
-    교체(첫줄:3,끝줄:3,처음:"static const char *state_read_text(const unsigned char *ram,uint64_t address,uint64_t pc) {",마지막:"static const char *state_read_text(const unsigned char *ram,uint64_t address,uint64_t pc) {",새글:"static const char *state_read_text(const unsigned char *ram,uint64_t address,uint64_t pc,const RomView *view) {\n    if(view->data) {\n        uint64_t offset=address-ROM_BASE;\n        if((offset&7)||offset>=view->bytes||!view->starts[offset/8])\n            rv_fault(\"E_RV_BOARD\",pc,\"글자의 시작 주소가 아닙니다.\");\n        return om_copy((const char *)view->data+offset+8,(size_t)rv_read(view->data+offset,8));\n    }\n"),
-    교체(첫줄:18,끝줄:19,처음:"static const char *state_report(const unsigned char *ram,uint64_t value,uint64_t tag,uint64_t flag,uint64_t pc) {",마지막:"    if(tag==ST_TEXT) return state_read_text(ram,value,pc);",새글:"static const char *state_report(const unsigned char *ram,uint64_t value,uint64_t tag,uint64_t flag,uint64_t pc,const RomView *view) {\n    if(tag==ST_TEXT) return state_read_text(ram,value,pc,view);\n"),
-    교체(첫줄:35,끝줄:35,처음:"    if(leaf==ST_TEXT) json_string(&out,state_read_text(ram,value,pc));",마지막:"    if(leaf==ST_TEXT) json_string(&out,state_read_text(ram,value,pc));",새글:"    if(leaf==ST_TEXT) json_string(&out,state_read_text(ram,value,pc,view));\n")
-])
-
-32 함수 기록읽기
-32-1 출력 조립상태
-32-2 반환 준비([
-    교체(첫줄:11,끝줄:11,처음:"    const char *hash;",마지막:"    const char *hash;",새글:"    const char *hash,*text_hash;\n    unsigned text_bytes;\n"),
-    교체(첫줄:88,끝줄:88,처음:"    rv_record.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));",마지막:"    rv_record.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));",새글:"    if(e->data_size) {\n        rv_record.text_hash=revision_hash((const char *)e->data,e->data_size);\n        rv_record.text_bytes=e->data_size;\n    }\n    rv_record.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));\n"),
-    교체(첫줄:102,끝줄:102,처음:"    fputs(\",\\\"ranges\\\":[\",stdout);",마지막:"    fputs(\",\\\"ranges\\\":[\",stdout);",새글:"    if(t->text_hash) printf(\",\\\"textSha256\\\":\\\"%s\\\",\\\"textBytes\\\":%u\",t->text_hash,t->text_bytes);\n    fputs(\",\\\"ranges\\\":[\",stdout);\n")
-])
-
 33 함수 읽기대상
 33-1 출력 목록<목록<글자>>
 33-2 반환 [
-    ["명령읽기","base/rv64.inc","rv64.inc","938af0080f56d73089e9c33d52798d48b41f0745a10a99dcccbf2e99c01f3a79","f086a96b2ce3d500dd007d8405ee2d9c66f9c7926d45d2b1e1c2c5137ee25689"],
-    ["파일읽기","base/stage/bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","72331852e48fe49d0623b6e6694ade35165b746c7ec4ce77ac6333e404ec14a8","af2e01fb425ce6fbb9445d28a377286b9e03538cdf9393c8dae6b9b21edc063a"],
-    ["보드읽기","base/rv_board.inc","rv_board.inc","aa63d8aa1f36c2cfd9c3c178df5c48fd6197c048600aa8209e14cfa1d93f6f32","e809c306f6d8f221c21c15f30d4fe3a39e84a7c118351ba7b71e3fb1e6b04fe3"],
-    ["상수읽기","states/states.inc","states.inc","bea8e1949927ea038c90552395a57c4a79ddc3994c2faea796b797a6ce6ce9be","6edce35cc50c55228b0057ae880b4548aa987768a488971399e33572783610d5"],
-    ["결과읽기","states/state_read.inc","state_read.inc","e745c5f69eb5b27bb6100cbcaf58cce6f0b35160192a8d4de9c8ad679cf6222b","bdc46a3360c189671382ff99809d82078fd367b1ef16a66fe51a47e7f65b8cb2"],
-    ["기록읽기","targets/profile/origins.inc","rom_origins.inc","057b3a28ea1003e957e8f5cd77c172669738fa6a68523e0b910a01aab363a06a","58c14345fd49e9f52cdd1978450b5dda3be9aa53c4abdf52a1dd36d1d45077a1"]
+    ["명령읽기","base/rv64.inc","rv64.inc","938af0080f56d73089e9c33d52798d48b41f0745a10a99dcccbf2e99c01f3a79","75baf7371736cbf5a42d6c6008bb300d8daf26176e98ff94e55e31db5b727c52"],
+    ["파일읽기","base/stage/bootstrap/lower/expr_link.c","stage/bootstrap/lower/expr_link.c","72331852e48fe49d0623b6e6694ade35165b746c7ec4ce77ac6333e404ec14a8","af2e01fb425ce6fbb9445d28a377286b9e03538cdf9393c8dae6b9b21edc063a"]
 ]
 

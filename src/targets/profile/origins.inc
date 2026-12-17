@@ -9,6 +9,10 @@ typedef struct {
     int length,bytes;
     unsigned *visits;
     const char *hash;
+#ifdef OMNIS_RV_ROM
+    const char *text_hash;
+    unsigned text_bytes;
+#endif
 } RvTrace;
 
 static int rv_profile;
@@ -85,6 +89,12 @@ static RvTrace rv_trace_plan(const RvEmit *e) {
 static void rv_profile_begin(const RvEmit *e) {
     rv_record=rv_trace_plan(e);
     rv_record.hash=revision_hash((const char *)e->code,(size_t)e->pc);
+#ifdef OMNIS_RV_ROM
+    if(e->data_size) {
+        rv_record.text_hash=revision_hash((const char *)e->data,e->data_size);
+        rv_record.text_bytes=e->data_size;
+    }
+#endif
     rv_record.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));
     memset(rv_record.visits,0,(size_t)(e->pc/4)*sizeof(unsigned));
 }
@@ -99,6 +109,9 @@ static void rv_profile_end(const char *result,unsigned count,unsigned stack,unsi
            "\"stack_peak\":%u,\"bank_switches\":%u,\"value\":",
            RV_ROM,t->bytes,t->hash,RV_ADDRESS_ID,count,stack,switches);
     print_core_string(result);
+#ifdef OMNIS_RV_ROM
+    if(t->text_hash) printf(",\"textSha256\":\"%s\",\"textBytes\":%u",t->text_hash,t->text_bytes);
+#endif
     fputs(",\"ranges\":[",stdout);
     for(int j=0;j<t->length;j++) {
         const RvRange *r=t->rows+j;

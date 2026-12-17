@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
-from build_states import direct_address
+from build_states import direct_address, direct_board, state_outputs, state_view_count
 import build_rom as previous
 from build_rom import ROOT,execute,digest
 
@@ -39,7 +39,7 @@ def rewritten_targets(doc):
 def view_count(doc, pages=False):
     """Cumulative rules, including all earlier assembly stages."""
     if direct_address(doc):
-        return 23 if pages else 21
+        return state_view_count(doc, rom=True) + (4 if pages else 2)
     if direct_readers(doc):
         return 26 if pages else 24
     older = (45, 38) if legacy_dense(doc) else (37, 32)
@@ -52,8 +52,7 @@ def verify_generation(folder=BUILD):
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
-    keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc".split())
-    keys.update("base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
+    keys.update(state_outputs(doc, rom=True))
     keys.update("prev/gates_front.inc 목록원문.omni denseview.obc denseviews.json dense_main.c".split())
     if not direct_readers(doc):
         keys.update("renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc".split())
@@ -63,7 +62,7 @@ def verify_generation(folder=BUILD):
     if historical:
         keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc".split())
     if direct_address(doc):
-        assert len(keys)==55
+        assert len(keys)==(50 if direct_board(doc) else 55)
     else:
         keys.update("address_vm.c base/address_vm.c prev/address_vm.c".split())
         assert len(keys)==(72 if historical else 66)+len(targets)-(8 if direct_readers(doc) else 0)
@@ -93,9 +92,9 @@ def verify_predecessor():
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==10
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
-    assert len(views)==(13 if direct_address(doc) else 14)
+    assert len(views)==state_view_count(doc)
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
-    assert len(views)==(19 if direct_address(doc) else 21)
+    assert len(views)==state_view_count(doc, rom=True)
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
     assert len(views)==view_count(doc)
     for i,row in enumerate(views):

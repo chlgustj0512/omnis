@@ -30,6 +30,21 @@ static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
     l->shadow=plan[1];
 }
 
+/* A task enters through the same function prologue as a direct call.
+   Use its verified receive plan for both the sender and the monitor. */
+typedef struct { int value,tag; } RvArgRegisters;
+static RvArgRegisters rv_arg_registers(const RvLayout *target,int slot) {
+    rv_abi_require(slot>=0 && slot<8);
+    const int *input=target->entry+5+4*slot;
+    return (RvArgRegisters){input[1],input[3]};
+}
+static void rv_emit_argument(RvEmit *e,int pos,RvArgRegisters regs) {
+    if(regs.tag) {
+        rv_abi_require(e->layout->shadow!=0);
+        rv_ld(e,regs.tag,e->layout->shadow+e->operands+pos);
+    }
+    rv_get(e,regs.value,pos);
+}
 static void rv_frame_inputs(RvEmit *e,int params) {
     for(int j=0;j<params;j++) {
         const int *r=e->layout->entry+5+4*j;
@@ -76,14 +91,14 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
     rv_abi_require(p[1]==target->entry[3] && p[2]==target->entry[4] &&
         (!p[2] || e->layout->shadow));
     for(int k=0;k<n;k++) {
-        const int *r=p+5+kept+3*k,*in=target->entry+5+4*i->arg_slots[k];
-        rv_abi_require(r[1]==in[1] && r[2]==in[3] && (!r[2] || e->layout->shadow));
+        const int *r=p+5+kept+3*k;
+        RvArgRegisters in=rv_arg_registers(target,i->arg_slots[k]);
+        rv_abi_require(r[1]==in.value && r[2]==in.tag && (!r[2] || e->layout->shadow));
     }
     for(int k=0;k<kept;k++) rv_sd(e,p[5+k],e->operands+k);
     for(int k=0;k<n;k++) {
         const int *r=p+5+kept+3*k;
-        if(r[2]) rv_ld(e,r[2],flag+r[0]);
-        rv_get(e,r[1],r[0]);
+        rv_emit_argument(e,r[0],(RvArgRegisters){r[1],r[2]});
         if(p[3]) rv_set(e,r[0],0);
     }
     rv_guard(e,RV_DIFFERENT,DEPTH,0,RV_LIMIT);

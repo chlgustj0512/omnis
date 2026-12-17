@@ -192,6 +192,14 @@ $file = '.\build\first\구간.obc'
 ./build/first/omnis.exe check-target examples/rv64/선택반환.omni --rv64-virt --file-in 주함수 --json
 ```
 
+### 1-22. 여러 작업의 출력을 다음 작업에 넘기기
+
+[두 바이트 예제](examples/rv64/선택전달.omni)는 두 읽기 작업이 값을 돌려주면 조립 작업을 시작한다. [입력과 실패 사유 검증](docs/implementation/TASK-INPUTS.md)에 인자 순서, 두 실행 환경의 지원 범위, 임시 결과를 사용할 때의 제한과 추가 검사 방법을 적었다.
+
+```powershell
+./build/first/omnis.exe check-target examples/rv64/선택전달.omni --rv64-virt --disk-in 주함수 --json
+```
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

@@ -238,8 +238,14 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     if(v->io->tickets) vc_sd(e,13,VC_CHILD,VW_GRANT);
     vc_sd(e,14,VC_CHILD,VC_RX);
     vc_sd(e,15,VC_CHILD,VC_TX);
+    /* Saved user registers live in the context table. The monitor can
+       use the same register numbers for its own pointers and masks. */
     for(int j=0;j<i->b;j++) {
-        rv_ld(e,T0,A0+j); vc_sd(e,T0,VC_CHILD,A0+j);
+        RvArgRegisters arg=rv_arg_registers(e->functions+i->a,j);
+        rv_ld(e,T0,arg.value); vc_sd(e,T0,VC_CHILD,arg.value);
+        if(arg.tag) {
+            rv_ld(e,T0,arg.tag); vc_sd(e,T0,VC_CHILD,arg.tag);
+        }
     }
     vr_spawn(e,child);
     vt_address(e,T0,e->functions[i->a].start); vc_sd(e,T0,VC_CHILD,VT_PC);

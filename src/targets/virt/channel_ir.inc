@@ -158,8 +158,8 @@ static int vc_failure_type(Type t) {
     return vc_error(t)||types[t].family==F_START_ERROR||t==TY_INTEGER;
 }
 /* Local choices travel as a payload word and a distinct tag word.
-   The type constructor bounds the nesting depth. These are not record
-   field layouts, spawn arguments or channel payloads. */
+   The type constructor bounds the nesting depth. Record fields and
+   channel payloads have their own layouts. */
 static Type vc_option_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
@@ -171,6 +171,19 @@ static int vc_observed_scalar(Type t) {
 }
 static int vc_state_value(Type t) {
     return (types[t].family==F_OPTION||types[t].family==F_OBSERVATION) && vc_observed_scalar(t);
+}
+/* The extra register transports a discriminant, never an access grant.
+   Even an inactive arm must not hide a ticket, endpoint, file handle,
+   list root or a record requiring its own transfer protocol. vc_type
+   independently checks whether the target can implement each type. */
+static int vc_argument_data(Type t) {
+    switch(types[t].family) {
+    case F_RESULT: return vc_argument_data(types[t].first)&&vc_argument_data(types[t].second);
+    case F_OPTION: case F_OBSERVATION: return vc_argument_data(types[t].first);
+    case F_TASK_REASON: return vc_failure_type(t);
+    case F_START_ERROR: case F_STOP_REASON: return 1;
+    default: return vc_error(t)||t==TY_INTEGER||truth_type(t)||machine_scalar(t);
+    }
 }
 static int vc_returnable(Type t) { return vc_word(t)||vc_state_value(t); }
 static int vc_wait_result(Type t) {
@@ -480,8 +493,9 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
                 if(io->files && (kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK)) continue;
+                if(rv_checked(t)&&vc_argument_data(t)) continue;
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
-                    om_fail("E_VIRT_CHANNEL","가상 기기에서 자식 작업에 넘길 수 있는 입력은 단일 값, 고정 폭 묶음, 연결 끝점, 작업표입니다.");
+                    om_fail("E_VIRT_CHANNEL","가상 기기의 자식 작업에 %s 형식을 그대로 전달할 수 없습니다. 상태 안의 자원이나 묶음은 먼저 대조해 꺼내세요.",type_name(t));
             }
         } else if(!vl_site(i) && !vf_site(i) && !vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&
                   (i->op!=IR_CHANNEL || i->c==CH_SENDER || i->c==CH_CODE)) continue;
@@ -569,7 +583,10 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     if(vc_spawn_op(i->op)) {
         base=h-vc_arguments(i);
         vr_arguments_out(e,i,base);
-        for(int j=0;j<i->b;j++) rv_get(e,A0+i->arg_slots[j],base+j);
+        /* Expressions are evaluated in source order. The two registers
+           for each pair belong to its named parameter, not its position. */
+        for(int j=0;j<i->b;j++)
+            rv_emit_argument(e,base+j,rv_arg_registers(e->functions+i->a,i->arg_slots[j]));
         if(i->c) rv_get(e,VC_OFFER,h-1);
     } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
         base=h-1;

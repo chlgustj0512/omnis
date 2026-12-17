@@ -76,7 +76,7 @@ def repeat_reads():
 
 
 def symbol(info, text):
-    names = dict(enumerate(info["textSymbols"]))
+    names = dict(enumerate(info.get("textSymbols", ())))
     for row in info["channels"]["literals"]:
         assert row["symbol"] not in names
         names[row["symbol"]] = row["text"]
@@ -121,8 +121,8 @@ def cases():
     yield "reuse", repeat_reads(), "성공(90)", ok(8, 90)
 
 
-def compile_task(exe, doc, flags=FLAGS):
-    image = doc.with_suffix(".elf")
+def compile_task(exe, doc, flags=FLAGS, image=None):
+    image = image or doc.with_suffix(".elf")
     info = json.loads(run(exe, "build", doc, image, *flags, "--stats"))
     assert preview(exe, doc, *flags)["sha256"] == digest(image) == info["sha256"]
     return image, info
@@ -143,20 +143,6 @@ def mixed(exe, work, qemu):
         assert [line for line in lines if line.startswith("OMNIS TASK ")] == [
             "OMNIS TASK 01 " + state(1), "OMNIS TASK 02 FAIL 12 INNER E_RANGE",
             "OMNIS TASK 03 " + ok(0, 0)], lines
-
-
-def refused(exe, work):
-    # The argument register only carries the word. Do not discard a tag.
-    program = fn(1, "take0", [("n", "option<integer>")], "result<option<integer>,text>", [
-        "return ok(n)"]) + fn(2, "main", [], "result<result<option<integer>,task_reason<text>>,task.start_error>", [
-            "const h value:propagate(task.start(take0(n:none)))", "return ok(task.wait(h))"])
-    doc = host(exe, work, "argument", program, "성공(성공(없음))")
-    code = "E_VIRT_CHANNEL"
-    error = preview(exe, doc, *FLAGS, error=code)["error"]
-    assert error["path"] == "2-2" and error["id"], error
-    image = doc.with_suffix(".elf")
-    run(exe, "build", doc, image, *FLAGS, error=code)
-    assert not image.exists()
 
 
 def compare_images(exe, previous, work):
@@ -226,8 +212,7 @@ def suite(exe, work, qemu, previous):
                 assert [int(x, 16) for x in cancel.split()[2:]] == [1, 1, 1]
         count += 1
     mixed(exe, work, qemu)
-    refused(exe, work)
-    print(f"작업 상태 · 단일 시작점 {count}개, 혼합 시작점 3개와 입력 거절 검사, "
+    print(f"작업 상태 · 단일 시작점 {count}개, 혼합 시작점 3개 검사, "
           + (f"기기 부팅 {count+1}건" if qemu else "기기 실행 미검증")
           + (f", 직전판 거절 {rejected}건" if previous else ""))
 

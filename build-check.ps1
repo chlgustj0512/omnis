@@ -166,6 +166,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
     python -B -X utf8 -u tests/check_task_states.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TASK_STATES' }
+    python -B -X utf8 -u tests/check_task_inputs.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_TASK_INPUTS' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TYPE_CONTEXT' }
     python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs

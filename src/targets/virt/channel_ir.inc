@@ -31,7 +31,7 @@ typedef struct VirtIO {
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
     int list_peers,list_lend,list_back,list_refresh,list_admit;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
-    int state_roots,state_workers;
+    int state_roots,state_workers,channel_choices;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
@@ -80,7 +80,7 @@ static const char *vf_site(CoreInst *i) {
 static int vc_symbol(VirtIO *io,const char *s,int create);
 static void vc_prepare(VirtTasks *v) {
     int peers=v->count>1;
-    int active=0,receipts=0,cancels=0,scopes=0,issues=0,lists=0,shift=0;
+    int active=0,receipts=0,cancels=0,scopes=0,issues=0,lists=0,shift=0,choices=0;
     for(int k=0;k<function_count;k++) {
         CoreFunction *f=core_functions+k;
         if(!f->source) continue;
@@ -95,6 +95,7 @@ static void vc_prepare(VirtTasks *v) {
             if(kind==F_OPTION||kind==F_OBSERVATION||(kind==F_RESULT&&!state_legacy(i->type))||
                ((i->op==IR_VARIANT||i->op==IR_MAKE_VARIANT)&&i->a==V_ERR)) active=1;
             if(vi_inspect(i)) issues=1;
+            if(i->op==IR_CHANNEL && i->c<=CH_DIRECT && types[i->a].family==F_OPTION) choices=1;
             Type seq=vl_list(i->type)?i->type:vl_type(i);
             if(seq) {
                 active=lists=1;
@@ -123,6 +124,7 @@ static void vc_prepare(VirtTasks *v) {
         v->io->files=!!v->file_in;
         v->io->disk=v->disk;
         if(v->disk) (void)vc_symbol(v->io,file_error_code(FILE_READ_FAILED),1);
+        v->io->channel_choices=choices;
         v->io->budget=16000000;
         v->io->tickets=receipts;
         v->io->cancels=cancels;
@@ -134,7 +136,6 @@ static void vc_prepare(VirtTasks *v) {
 static int vc_word(Type t) {
     return vl_list(t) || t==TY_BOOLEAN || t==TY_LOGIC || t==TY_INTEGER || t==TY_TEXT || machine_scalar(t) || types[t].family==F_RECORD;
 }
-static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK; }
 static void vc_reject(void) {
     om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 기기가 지원하는 단일 값과 그 선택·관측 상태, 글자 기호, 고정 폭 묶음 또는 단일 값 목록을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
 }
@@ -220,8 +221,17 @@ static void vc_type(VirtIO *io,Type t) {
         (void)vr_plan(io,t,0);
         return;
     }
-    if(channel_end(kind) && vc_wire(types[t].first) &&
-       (io->files||types[types[t].first].family!=F_FILE_CHUNK)) return;
+    if(channel_end(kind) && channel_shape(types[t].first)) {
+        Type item=types[t].first;
+        if(types[channel_leaf(item)].family==F_FILE_CHUNK&&!io->files) vc_reject();
+        if(types[item].family==F_OPTION) (void)vr_plan(io,item,0);
+        return;
+    }
+    if(kind==F_RESULT && types[types[t].second].family==F_CHANNEL_ERROR &&
+       types[types[t].first].family==F_OPTION && channel_shape(types[t].first)) {
+        vc_type(io,types[t].first);
+        return;
+    }
     if(kind==F_TASK && vc_returnable(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
@@ -597,8 +607,19 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         if(i->op==IR_CHANNEL && (i->c==CH_SENDER||i->c==CH_CODE)) return 1;
         int argc=vc_arguments(i);
         base=h-argc;
-        if(i->op==IR_CHANNEL && i->c==CH_SEND)
-            vr_exchange(e,types[i->a].first,e->operands+base+1,0,1);
+        if(i->op==IR_CHANNEL && i->c==CH_SEND) {
+            Type item=types[i->a].first;
+            vr_exchange(e,item,e->operands+base+1,0,1);
+            /* Register 12 survives a parked send. Reserve bit zero for
+               the receiver's outer result. Never read a plain value's
+               uninitialized shadow in a mixed program. */
+            if(io->channel_choices) {
+                if(types[item].family==F_OPTION) {
+                    rv_ld(e,12,flags+base+1);
+                    rv_i(e,19,12,1,12,1);
+                } else rv_addi(e,12,0,0);
+            }
+        }
         for(int j=0;j<argc;j++) rv_get(e,A0+j,base+j);
     } else return 0;
     VcSite *site=io->cursor;

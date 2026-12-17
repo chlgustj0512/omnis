@@ -51,6 +51,9 @@ static void gc_mark(const void *ptr,unsigned tag,unsigned length) {
 }
 static void gc_value(const Value *v) {
     Type t=v->inline_type?v->inline_type:v->type;
+#ifdef OMNIS_CHANNEL_CHOICES
+    if(v->inner_inline) t=v->inner_inline; /* ok(some(inline leaf)) */
+#endif
     if(numeric(t)||machine_scalar(t)) {
         if(!v->number.word) {
             gc_mark(v->number.num.d,GC_RAW,0);

@@ -48,7 +48,8 @@ static int channel_element(Type root) {
         channel_layouts[root].bytes=sizeof(Allocation)+FILE_CHUNK_LIMIT;
         return 1;
     }
-    if(types[root].family!=F_RECORD) return 0;
+    /* Include every possible box, even if this send contains none. */
+    if(types[root].family!=F_RECORD && !channel_choice(root)) return 0;
     if(channel_layouts[root].state) return channel_layouts[root].state==LAYOUT_SAFE;
     /* Explicit frames avoid expanding shared subrecords exponentially or
        consuming the host call stack for chains of forward declarations. */
@@ -129,7 +130,7 @@ static void prepare_record_types(void) {
     }
     refresh_record_traits();
     for(Type t=FIRST_COMPOUND;t<type_count;++t) if(channel_end(types[t].family)&&!channel_element(types[t].first)) {
-        location(record_decls[types[t].first]);
+        location(record_decls[channel_leaf(types[t].first)]);
         om_fail("E_CHANNEL_TYPE","이 묶음 안에 크기가 정해지지 않은 값 또는 실행 권한이 있습니다.");
     }
 }

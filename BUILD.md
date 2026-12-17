@@ -200,6 +200,12 @@ $file = '.\build\first\구간.obc'
 ./build/first/omnis.exe check-target examples/rv64/선택전달.omni --rv64-virt --disk-in 주함수 --json
 ```
 
+[밝기 예제](examples/rv64/선택연결.omni)는 두 차례의 응답을 받는다. 첫 응답이 ‘없음’이면 75를 유지하고 다음 응답이 0이면 불을 끈다. 합계는 `성공(75)`다. [전달과 취소 검사](docs/implementation/CHANNEL-CHOICES.md)에서 아직 기다리는 경우와 닫힌 뒤 남은 값도 다룬다.
+
+```powershell
+./build/first/omnis.exe run ./examples/rv64/선택연결.omni
+```
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

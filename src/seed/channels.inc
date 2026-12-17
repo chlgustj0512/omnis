@@ -19,6 +19,15 @@ static Value channel_error(Type result,int reason) {
     return (Value){.type=result,.tag=V_ERR,.inline_type=types[result].second,.boolean=reason};
 }
 static Value channel_ok(Type result,Value value) {
+#ifdef OMNIS_CHANNEL_CHOICES
+    if(types[types[result].first].family==F_OPTION) {
+        /* Wrapping may run on the sender's turn, after the receiver
+           has parked. Do not allocate or borrow the mutable cell. */
+        core_require(value.type==types[result].first && (value.tag==V_NONE||value.tag==V_SOME));
+        value.inner_inline=value.inline_type;
+        value.inner_tag=value.tag;
+    }
+#endif
     value.inline_type=types[result].first; value.type=result; value.tag=V_OK; return value;
 }
 static void channel_event(const char *name,Channel *ch,unsigned actor) {
@@ -98,7 +107,7 @@ static Value channel_open(Type type,int direct) {
     task_resource_trap=outer;
     ch->serial=++channel_serial; ch->direct=direct; ch->element=element;
     channel_reserved+=cost;
-    if(task_trace&&(types[element].family==F_RECORD||types[element].family==F_FILE_CHUNK))
+    if(task_trace&&(types[element].family==F_RECORD||types[element].family==F_FILE_CHUNK||channel_choice(element)))
         printf("{\"event\":\"channel-open%s\",\"channel\":%u,\"actor\":%u,\"reservedSlotBytes\":%zu}\n",
                direct?"-direct":"",ch->serial,task_actor,cost);
     else channel_event(direct?"open-direct":"open",ch,task_actor);

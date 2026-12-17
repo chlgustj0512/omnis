@@ -148,11 +148,21 @@ static void vc_open(RvEmit *e) {
 }
 static void vc_take(RvEmit *e) {
     vr_channel(e,VR_TAKE);
+    if(e->boot->tasks->io->channel_choices) {
+        /* Bit zero marks delivery. The remaining bits already have
+           the position required by a successful receive or recovery. */
+        vc_ld(e,T0,VC_CELL,VC_FULL);
+        rv_addi(e,T0,T0,-1);
+        rv_sd(e,T0,VT_FLAG);
+    }
     vc_sd(e,0,VC_CELL,VC_FULL);
     vc_count(e,VC_READ);
     vc_ld(e,T0,VC_CELL,VC_ITEM);
     vc_sd(e,0,VC_CELL,VC_ITEM);
-    vc_result(e,T0,0);
+    if(e->boot->tasks->io->channel_choices) {
+        rv_sd(e,T0,A0);
+        rv_j(e,0,e->boot->tasks->io->reply);
+    } else vc_result(e,T0,0);
 }
 static void vc_receive(RvEmit *e) {
     vc_ld(e,T0,VC_CELL,VC_FULL);
@@ -177,7 +187,10 @@ static void vc_send(RvEmit *e) {
     vr_channel(e,VR_DIRECT);
     rv_ld(e,T0,A1);
     vc_sd(e,T0,VC_CHILD,A0);
-    vc_sd(e,0,VC_CHILD,VT_FLAG);
+    if(e->boot->tasks->io->channel_choices) {
+        rv_ld(e,T0,VT_FLAG);
+        vc_sd(e,T0,VC_CHILD,VT_FLAG);
+    } else vc_sd(e,0,VC_CHILD,VT_FLAG);
     vc_sd(e,0,VC_CHILD,VC_RETRY);
     vc_advance(e,VC_CHILD);
     vc_wake(e,VC_RECV_WAIT);
@@ -194,7 +207,11 @@ static void vc_send(RvEmit *e) {
     rv_ld(e,T0,A1);
     vc_sd(e,T0,VC_CELL,VC_ITEM);
     vc_sd(e,0,VC_CELL,VC_PERMIT);
-    rv_addi(e,T0,0,1); vc_sd(e,T0,VC_CELL,VC_FULL);
+    if(e->boot->tasks->io->channel_choices) {
+        rv_ld(e,T0,VT_FLAG);
+        rv_addi(e,T0,T0,1);
+    } else rv_addi(e,T0,0,1);
+    vc_sd(e,T0,VC_CELL,VC_FULL);
     vc_wake(e,VC_RECV_WAIT);
     vc_count(e,VC_ACCEPT);
     vc_constant(e,1,0);

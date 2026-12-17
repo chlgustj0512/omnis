@@ -34,7 +34,9 @@ static void body_collect(BodyEvidence *e) {
         } else {
             Type child=types[t].first;
             obc_expect(child>=0 && child<type_count);
-            Family sub=types[child].family;
+            /* Options already have their own entries. The channel
+               profile is selected by the storage at the leaf. */
+            Family sub=types[channel_end(f)?channel_leaf(child):child].family;
             obc_expect((unsigned)sub<FAMILIES);
             if(types_seen[f][sub]) continue;
             types_seen[f][sub]=1;
@@ -79,7 +81,7 @@ static void body_verify_sites(const BodyEvidence *e) {
             if(!first[OM_REQ_TASKS] && f>=F_TASK && f<=F_FILE_CHUNK) first[OM_REQ_TASKS]=k+1;
             if(!first[OM_REQ_ARRAY] && f==F_ARRAY) first[OM_REQ_ARRAY]=k+1;
             if(f==F_FILE_CHUNK) level=7;
-            else if(channel_end(f) && types[types[t].first].family==F_RECORD) level=6;
+            else if(channel_end(f) && types[channel_leaf(types[t].first)].family==F_RECORD) level=6;
             else if(f>=F_CHANNEL_RX && f<=F_CHANNEL_ERROR) level=5;
             else if(f==F_FILE_RECEIVER) level=4;
             else if(file_family(f)) level=3;

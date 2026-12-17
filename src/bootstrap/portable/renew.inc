@@ -260,7 +260,9 @@ static void profile_reasons(Buffer *b) {
         if(s.type) {
             append(b,":{\"type\":");integer_text(b,s.type);
             append(b,",\"family\":");json_string(b,f.name);
-            if(*f.detail) { append(b,",\"itemFamily\":");json_string(b,f.detail); }
+            if(channel_end(types[s.type].family) && channel_choice(types[s.type].first)) {
+                append(b,",\"itemFamily\":\"option\",\"payloadFamily\":");json_string(b,f.detail);
+            } else if(*f.detail) { append(b,",\"itemFamily\":");json_string(b,f.detail); }
             if(f.width) {
                 append(b,",\"width\":");integer_text(b,bit_width(s.type)?bit_width(s.type):abs(f.width));
                 if(fixed(s.type)) { append(b,",\"signed\":");append(b,profile_bool(f.width<0)); }

@@ -89,7 +89,7 @@ static Type planned_type(TypePlan *plan,int index,int depth) {
                     }
                     type_delimiter(p,">");
                 }
-                if(channel_end(family) && !channel_scalar(a) && types[a].family!=F_RECORD && types[a].family!=F_FILE_CHUNK)
+                if(channel_end(family) && !channel_shape(a))
                     om_fail("E_CHANNEL_TYPE","연결 항목은 크기가 정해진 값 또는 묶음이어야 합니다.");
                 result=family==F_ARRAY?array_type(a,length):compound_type(family,a,b);
             }

@@ -1,3 +1,6 @@
+/* Only the live host and its generator carry a second inline tag.
+   Frozen bootstrap hosts retain their original Value and wire checks. */
+#define OMNIS_CHANNEL_CHOICES 1
 #include "variant_types.inc"
 typedef struct Value Value;
 typedef struct ListStorage ListStorage;
@@ -20,7 +23,10 @@ struct Value {
 #else
     Number number;
 #endif
-    int boolean; const char *text; Variant tag;
+    /* Both fields use alignment gaps. On channel receipt the outer
+       result wraps an option that may itself hold an inline leaf. */
+    int boolean; Type inner_inline;
+    const char *text; Variant tag,inner_tag;
     union { Value *payload; ListStorage *storage; };
     unsigned length;
 };
@@ -41,7 +47,8 @@ enum { STOP_RESOURCE, STOP_CANCELLED, STOP_CHILD };
    pointer into the collection. inline_type occupies padding on x64. */
 static Value unwrap(Value v) {
     if(v.inline_type) {
-        v.type=v.inline_type; v.inline_type=0; v.tag=V_INVALID;
+        v.type=v.inline_type; v.inline_type=v.inner_inline; v.tag=v.inner_tag;
+        v.inner_inline=0; v.inner_tag=V_INVALID;
         return v;
     }
     if(!v.payload) om_fail("E_INTERNAL","갈래에 담긴 값이 없습니다.");

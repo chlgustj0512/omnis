@@ -257,7 +257,11 @@ static void obc_types(ObcStream *s) {
             int a=obc_uint(s,s->cursor?0:types[t].first,t-1);
             table_role(s,TT_SECOND);
             int b=obc_uint(s,s->cursor?0:types[t].second,t-1);
-            if(channel_end(family)) obc_expect(!b&&(channel_scalar(a)||(s->record_channels&&types[a].family==F_RECORD)||(s->chunks&&types[a].family==F_FILE_CHUNK)));
+            if(channel_end(family)) {
+                Type leaf=channel_leaf(a);
+                obc_expect(!b&&(channel_scalar(leaf)||(s->record_channels&&types[leaf].family==F_RECORD)||
+                                (s->chunks&&types[leaf].family==F_FILE_CHUNK)));
+            }
             else if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) obc_expect(!a&&!b);
             else obc_expect(a&&(family==F_RESULT||family==F_TASK?b!=0:family==F_TASK_REASON?types[b].family==F_STOP_REASON:
                               family==F_OBSERVATION?b==TY_TEXT:b==0));
@@ -647,7 +651,7 @@ static int scope_features_present(void) {
     int groups=0;
     for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) return 7;
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(channel_end(types[t].family)&&types[types[t].first].family==F_RECORD) return 6;
+        if(channel_end(types[t].family)&&types[channel_leaf(types[t].first)].family==F_RECORD) return 6;
     for(int t=FIRST_COMPOUND;t<type_count;t++) if(types[t].family>=F_CHANNEL_RX&&types[t].family<=F_CHANNEL_ERROR) return 5;
     for(int t=FIRST_COMPOUND;t<type_count;++t)
         if(types[t].family==F_FILE_RECEIVER) return 4;

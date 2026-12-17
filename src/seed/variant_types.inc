@@ -36,6 +36,24 @@ static Type read_named_type(Parser *p);
 static int file_family(Family family) { return family>=F_FILE_SOURCE&&family<=F_FILE_RECEIVER; }
 static int channel_end(Family family) { return family==F_CHANNEL_RX||family==F_CHANNEL_TX; }
 static int channel_scalar(Type t) { return t==TY_BOOLEAN||t==TY_LOGIC||machine_scalar(t); }
+/* Classify only the storage required by an endpoint. Keep the full
+   item type for matching, ownership, bytecode and nominal identity. */
+#ifdef OMNIS_CHANNEL_CHOICES
+static int channel_choice(Type t) { return types[t].family==F_OPTION; }
+static Type channel_leaf(Type t) {
+    while(types[t].family==F_OPTION) t=types[t].first;
+    return t;
+}
+static int channel_shape(Type t) {
+    Type leaf=channel_leaf(t);
+    return channel_scalar(leaf)||types[leaf].family==F_RECORD||types[leaf].family==F_FILE_CHUNK;
+}
+#else
+/* Keep the bootstrap's original membership checks in place. */
+#define channel_choice(t) 0
+#define channel_leaf(t) (t)
+#define channel_shape(t) (channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK)
+#endif
 static int channel_element(Type t);
 static int carries_result(Type type) { return traits[type].width!=0; }
 static TypeTraits compound_traits(Family family,Type a,Type b) {
@@ -195,7 +213,7 @@ static Type read_type(Parser *p,int depth) {
             if(!equal(part,"send_end")&&!equal(part,"receive_end")) om_fail("E_CHANNEL_TYPE","연결의 송신끝·수신끝·오류 종류를 확인하세요.");
             expect(p,"<"); Type item=read_type(p,depth+1); expect(p,">");
             /* Nominal record fields may be declared later in this document. */
-            if(!channel_scalar(item)&&types[item].family!=F_RECORD&&types[item].family!=F_FILE_CHUNK)
+            if(!channel_shape(item))
                 om_fail("E_CHANNEL_TYPE","연결 항목은 크기가 정해진 값 또는 묶음이어야 합니다.");
             return compound_type(equal(part,"send_end")?F_CHANNEL_TX:F_CHANNEL_RX,item,0);
         }

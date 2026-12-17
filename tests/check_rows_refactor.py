@@ -1,0 +1,332 @@
+"""Use the public VM and real editor. Exercise mistakes hidden by equal totals."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import struct
+from tempfile import TemporaryDirectory
+
+from check_refactor import CLI, SHOP, Suite, digest, refactor, run
+from check_fold_refactor import reject
+from check_refactor_guide import choose, save
+from check_workspace import tree
+
+PROGRAM = """1 함수 시작
+1-1 입력 열들 종류:목록<글자>
+1-2 입력 초기 종류:정수
+1-3 출력 결과<정수,글자>
+1-4 조건 값:목록.조회(열들,1)!=있음("가격")
+1-4-1 참일때
+1-4-1-1 반환 실패("머리")
+1-4-2 거짓일때
+1-5 반환 성공(초기)
+
+2 함수 갱신
+2-1 입력 누계 종류:정수
+2-2 입력 행 종류:목록<글자>
+2-3 출력 결과<정수,글자>
+2-4 상수 대상 값:목록.조회(행,1)
+2-5 조건 값:대상=있음("중단")
+2-5-1 참일때
+2-5-1-1 반환 실패("본문")
+2-5-2 거짓일때
+2-6 조건 값:대상=있음("A")
+2-6-1 참일때
+2-6-1-1 반환 성공(누계+1)
+2-6-2 거짓일때
+2-7 반환 성공(누계)
+
+3 함수 완료
+3-1 입력 마지막 종류:정수
+3-2 출력 결과<정수,글자>
+3-3 조건 값:마지막<0
+3-3-1 참일때
+3-3-1-1 반환 실패("음수")
+3-3-2 거짓일때
+3-4 상수 합계 값:마지막+0
+3-5 반환 성공(합계)
+"""
+CALLS = ["시작", "갱신", "완료"]
+EXTRACT = ["extract", "완료", "합계", "결과만들기"]
+
+
+def table(suite, name, body):
+    path = suite.home/name
+    path.write_bytes(body.encode())
+    return path
+
+
+def sample(path, initial=2, mode="csv"):
+    return ["--rows-case", *CALLS, mode, path, str(initial)]
+
+
+def check_cells(review, header=1, column=1):
+    # Independent event stream. The header is record 1. Includes reads
+    # inside option equality and the callback boundaries, even at EOF.
+    h = sha256()
+
+    def cells(record, col, ops):
+        for op in ops:
+            h.update(op.encode()+struct.pack("<QQ", record, col))
+
+    def boundary(phase, record):
+        h.update(phase.encode()+b"\0"+struct.pack("<Q", record))
+
+    cells(1, header, "IL")
+    boundary("start", 1)
+    for n in (2, 3):
+        cells(n, column, "ILL")
+        boundary("step", n)
+    boundary("finish", 3)
+    assert review["cellUses"] == 8 and review["cellUsesSha256"] == h.hexdigest(), review
+
+
+def hidden(suite, name, good, bad, data, entries, field, **expected):
+    """Check the counterexample before injecting it into a proposed copy."""
+    src = table(suite, name+".omni", good)
+    candidate = table(suite, name+" 오답.omni", bad)
+    reports = []
+    for p in (src, candidate):
+        image = p.with_suffix(".obc")
+        run(suite.exe, "build", p, image)
+        args = [suite.exe, "fold-rows", image, *CALLS, "--read-file", data]
+        if entries:
+            args += ["--arg", "2"]
+        ordinary = json.loads(run(*args))
+        report = json.loads(run(*args, "--review-rows"))
+        review = report.pop("review")
+        assert ordinary == report and "review" not in ordinary
+        reports.append((ordinary, review))
+    (before, old), (after, new) = reports
+    assert before == after and before["root"]["tag"] == "ok"
+    assert {k for k in old if old[k] != new[k]} == {field}, (old, new)
+    if entries:
+        assert before["root"]["payload"]["value"] == "3"
+        check_cells(old)
+        check_cells(new, **expected)
+        args = [src, *EXTRACT, *sample(data)]
+    else:
+        args = [src, "extract", "완료", "반환", "결과만들기", "--rows-case", *CALLS, "csv", data]
+
+    class Incorrect(refactor.Project):
+        def build(self, directory, image, app, lock):
+            if directory == self.after:
+                (directory/app).write_bytes(candidate.read_bytes())
+            super().build(directory, image, app, lock)
+
+    reject(suite, Incorrect, args, "E_ROW_TRACE", "최종 결과는 같지만", "1번째", field)
+    assert src.read_text("utf8") == good
+
+
+def counterexamples(suite):
+    data = table(suite, "같은 열.csv", "가격,가격\nA,A\nB,B")
+    hidden(suite, "열이름", PROGRAM, PROGRAM.replace("조회(열들,1)", "조회(열들,2)"),
+           data, True, "cellUsesSha256", header=2)
+    hidden(suite, "가격열", PROGRAM, PROGRAM.replace("조회(행,1)", "조회(행,2)"),
+           data, True, "cellUsesSha256", column=2)
+    hidden(suite, "계산행", PROGRAM, PROGRAM.replace('있음("A")', '있음("B")'),
+           data, True, "statesSha256")
+    last = (CLI.parent/"마지막행.omni").read_text("utf8")
+    first = last.replace("2-4 반환 성공(있음(이번행))", """2-4 대조 값:직전
+2-4-1 경우 패턴:없음
+2-4-1-1 반환 성공(있음(이번행))
+2-4-2 경우 패턴:있음(지난행)
+2-4-2-1 반환 성공(직전)""")
+    for i, text in enumerate(["", '같은\n두 줄']):
+        rows = table(suite, f"같은 행{i}.csv", f'메모\n"{text}"\n"{text}"')
+        hidden(suite, f"기록{i}", last, first, rows, False, "cellUsesSha256")
+
+
+def limits(suite):
+    # Internal differences alone cannot prove a user-visible regression.
+    # Conversely, the same trace on one input does not prove equivalence.
+    data = table(suite, "두 종류.csv", "가격\nA\nB")
+    more = table(suite, "세 종류.csv", "가격\nA\nB\nC")
+    src = table(suite, "범위.omni", PROGRAM)
+    args = [src, *EXTRACT, *sample(data)]
+    swapped = PROGRAM.replace('대상=있음("중단")', '있음("중단")=대상')
+    different = PROGRAM.replace('대상=있음("A")', '대상!=있음("B")')
+
+    def substitute(source):
+        class Candidate(refactor.Project):
+            def build(self, directory, image, app, lock):
+                if directory == self.after:
+                    (directory/app).write_bytes(source.encode())
+                super().build(directory, image, app, lock)
+        return Candidate
+
+    reject(suite, substitute(swapped), args, "E_ROW_TRACE", "최종 결과는 같지만", "칸 위치나 사용 방식")
+    left, right = (suite.home/p for p in ("원래.obc", "변경.obc"))
+    run(suite.exe, "build", src, left)
+    run(suite.exe, "build", table(suite, "조건.omni", different), right)
+
+    def trace(image, path):
+        return json.loads(run(suite.exe, "fold-rows", image, *CALLS, "--read-file", path,
+                              "--arg", "2", "--review-rows"))
+
+    assert trace(left, data) == trace(right, data)
+    assert [trace(p, more)["root"]["payload"]["value"] for p in (left, right)] == ["3", "4"]
+    reject(suite, substitute(different), [*args, *sample(more)], "E_BEHAVIOR", "2번째", "payload.value")
+
+
+def examples(suite):
+    src = table(suite, "정산.omni", PROGRAM)
+    data = table(suite, "값.csv", "가격,판매\nA,A\nB,B")
+    tsv = table(suite, "값.tsv", '\ufeff가격\t판매\r\nA\t"인용""\n문자"\r\nB\tB')
+    head = table(suite, "머리.csv", "가격,판매\n")
+    bad = table(suite, "열누락.csv", "다름\nA\nB")
+    stop = table(suite, "중단.csv", "가격\nA\n중단\nB")
+    args = [src, *EXTRACT]
+    probes = [*sample(data), *sample(tsv, 7, "tsv"), *sample(head, -1), *sample(bad), *sample(stop)]
+    summary = run(*(part for part in suite.tool if part != "--json"), *args, *probes, "--usage")
+    assert "시작에서 실패 일치" in summary and "누적에서 실패 일치" in summary
+    assert "마무리에서 실패 일치" in summary and "2열 · 자료 2행" in summary
+    assert summary.count("칸 사용과 상태 일치") == 5 and "원본·요청 지문" in summary
+    _, report = suite.edit("연속 분리", *args, *probes, "--row-bytes", 64, "--usage",
+                           "--then", "extract", "갱신", "대상", "검사하기")
+    results = [item["result"] for item in report["results"]]
+    assert len(report["steps"]) == 2
+    assert [(r["phase"], r["rows"], r["root"]["tag"], r["root"]["payload"]["value"]) for r in results] == [
+        ("finish", 2, "ok", "3"), ("finish", 2, "ok", "8"), ("finish", 0, "err", "음수"),
+        ("start", 0, "err", "머리"), ("step", 2, "err", "본문")]
+    assert results[-1]["bytesConsumed"] < stop.stat().st_size
+    assert results[0]["review"]["headerSha256"] == results[1]["review"]["headerSha256"]
+    assert results[0]["review"]["argumentsSha256"] != results[1]["review"]["argumentsSha256"]
+    assert [r["review"]["separator"] for r in results] == ["csv", "tsv", "csv", "csv", "csv"]
+    for r in results:
+        assert r["review"]["rowBytes"] == 64 and r["review"]["argumentCount"] == 1
+    for side in ("before", "after"):
+        counts = report["usage"][side][src.name]["samples"]
+        assert len(counts) == len(results) and all(c["instructions"] > 0 for c in counts)
+        assert [c["finishTicks"] is None for c in counts] == [False]*3+[True]*2
+    suite.edit("증가", *args, *sample(data), "--no-growth", error="E_GROWTH")
+    pkg = suite.home/"정산.ons"
+    run(suite.exe, "pack", pkg, src)
+    _, edited = suite.edit("패키지", pkg, *EXTRACT, *sample(data), "--row-bytes", 64)
+    assert edited["results"] == report["results"][:1]
+
+    menu = [*suite.tool, src, "guide", "합계 계산을 「결과만들기」 함수로 분리해줘."]
+    pick, = choose([*menu, *sample(data)])
+    run(*menu, *sample(data, 4), "--pick", pick["pick"], error="E_STALE")
+    saved = save([*menu, *sample(data)], pick, suite.home/"안내")
+    expected = ["--expect", json.loads(run(*suite.tool, *args, *sample(data)))["basis"]]
+    assert saved["results"][0]["result"]["root"]["payload"]["value"] == "3"
+    for case in [sample(data, 1), sample(data, mode="tsv"), [*sample(data), "--row-bytes", 63]]:
+        suite.edit("판본", *args, *case, *expected, error="E_STALE")
+    data.write_bytes(data.read_bytes().replace(b"A,A", b"A,C"))
+    suite.edit("다른 값", *args, *sample(data), *expected, error="E_STALE")
+    with data.open("r+b"):
+        suite.edit("쓰기", *args, *sample(data), error="E_FOLD_INPUT")
+
+    for switches, error in [
+        (["--row-bytes", "5"], "E_CASE"), (sample(data, mode="auto"), "E_CASE"),
+        (sample(data)[:-1], "E_FOLD_TYPE"), (["--rows-case", *CALLS, "csv"], "E_CASE"),
+        ([*sample(data), "--case", "완료", "3"], "E_CASE"),
+        ([*sample(data), "--row-bytes", "3"], "E_ROWS_SIZE"),
+        ([*sample(data), "--row-bytes", "0"], "E_CASE"),
+        (sample(table(suite, "너비.csv", "가격,추가\nA")), "E_ROWS_WIDTH"),
+        (sample(table(suite, "누락.csv", '가격\n"A')), "E_ROWS_QUOTE")]:
+        suite.edit("거절", *args, *switches, error=error)
+
+    class DifferentTool(refactor.Project):
+        def __init__(self, args, work, prior=None):
+            super().__init__(args, work, prior)
+            if prior:
+                self.tools[self.exe] = "0"*64
+
+    reject(suite, DifferentTool, [*args, *sample(data), "--then", "extract", "갱신", "대상", "검사하기"],
+           "E_STALE", "2단계", "실행기")
+
+    class Untrusted(refactor.Project):
+        def run(self, *parts):
+            raw = super().run(*parts)
+            if "--review-rows" in parts:
+                reply = json.loads(raw)
+                reply["root"]["payload"]["value"] = "999"
+                raw = json.dumps(reply).encode()
+            return raw
+    reject(suite, Untrusted, [*args, *sample(data)], "E_FOLD_RESULT")
+
+
+def stream(suite):
+    src = table(suite, "긴 표.omni", PROGRAM)
+    image = src.with_suffix(".obc")
+    run(suite.exe, "build", src, image)
+    path = table(suite, "긴 표.csv", "가격,판매\n" + "A,A\nB,B\n"*4096)
+    args = [suite.exe, "fold-rows", image, *CALLS, "--read-file", path, "--arg", "2"]
+    for extra in [("--usage", "--review-rows"), ("--review-rows", "--review-rows"),
+                  ("--usage", "--usage"), ("--review-rows", "--usage")]:
+        run(*args, *extra, error="E_ARGUMENT")
+    plain = json.loads(run(*args))
+    measured = json.loads(run(*args, "--usage"))
+    tracked = json.loads(run(*args, "--review-rows"))
+    assert measured.pop("usage")["instructions"] > 0
+    review = tracked.pop("review")
+    assert review["cellUses"] == 2 + 3*8192
+    assert plain == measured == tracked and plain["root"]["payload"]["value"] == "4098"
+    assert plain["rows"] == 8192 and plain["reads"] > 1
+    assert json.loads(run(*args, "--review-rows"))["review"] == review
+
+
+def linked(suite):
+    work = suite.home/"여러 앱"
+    shutil.copytree(SHOP, work)
+    other = "표.omni"
+    shutil.copyfile(work/"가게.lock", work/"표.lock")
+    helper = "가격::차감(원가:초기,할인:1)"
+    (work/other).write_bytes(PROGRAM.replace("성공(초기)", f"성공({helper})").encode())
+    data = table(suite, "공유.csv", "가격\nA\nB\n")
+    before = tree(work)
+    args = [*suite.tool, work/"가게.omni", "extract", "가격::차감", "중간", "계산한값",
+            "--workspace", work, "--app-rows-case", other, *CALLS, "csv", data, "10"]
+    run(*args, "--app-case", other, "완료", "3", error="E_CASE")
+    dest = suite.home/"연결 사본"
+    saved = json.loads(run(*args, "--out", dest))
+    assert saved["results"][0]["value"] == "[24, 6, 6]"
+    assert saved["consumers"][other][0]["result"]["root"]["payload"]["value"] == "10"
+    assert tree(work) == before and tree(dest) == saved["after"]
+
+
+def orders(suite):
+    data = CLI.parent/"주문현황.csv"
+    src = CLI.parent/"마지막행.omni"
+    _, report = suite.edit("주문 사본", src, "extract", "완료", "반환", "결과만들기",
+                           "--rows-case", *CALLS, "csv", data, "--usage")
+    record, = report["results"]
+    result = record["result"]
+    assert record["inputSha256"] == digest(data) and record["callbacks"] == CALLS
+    assert (result["rows"], result["columns"], result["review"]["cellUses"]) == (6, 4, 28)
+    assert [s["value"] for s in result["root"]["payload"]["payload"]["list"]] == ["기본", "우유", "함", "재주문"]
+
+    # The actual search package takes a list of records as its start
+    # argument. All three probes read the same file and select the same column.
+    pkg = suite.home/"주문 집계.ons"
+    run(suite.exe, "pack", pkg, CLI.parent/"조건찾기.omni", CLI.parent/"표누적.omni")
+    probes = []
+    for word in ("차", "우유", "물"):
+        probes.extend(["--rows-case", "집계시작", "집계누적", "집계완료",
+                       "csv", data, f'[일치(열:"상품",내용:"{word}")]'])
+    _, counts = suite.edit("주문 집계 사본", pkg, "extract", "집계완료", "반환", "계산결과", *probes)
+    results = [r["result"] for r in counts["results"]]
+    assert [r["root"]["payload"]["value"] for r in results] == ["3", "2", "1"]
+    assert len({r["review"]["headerSha256"] for r in results}) == 1
+    assert len({r["review"]["argumentsSha256"] for r in results}) == 3
+
+
+def main(exe):
+    with TemporaryDirectory() as folder:
+        suite = Suite(Path(folder), exe)
+        counterexamples(suite)
+        limits(suite)
+        examples(suite)
+        stream(suite)
+        linked(suite)
+        orders(suite)
+        print("표 구조 편집 · 최종 결과가 같은 오답 5건 거절, 연속 분리와 연결 앱, 표의 열·상태·세 단계 오류·판본 대조")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    main(parser.parse_args().exe.resolve(strict=True))

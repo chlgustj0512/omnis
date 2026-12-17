@@ -144,7 +144,7 @@ try {
         'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
-        'seed/fold_file.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
+        'seed/fold_file.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {
         $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash

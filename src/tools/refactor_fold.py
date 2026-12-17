@@ -5,7 +5,7 @@ from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 from unicodedata import normalize
 
 from refactor_ops import Refusal, encode, require
@@ -79,11 +79,36 @@ class Pinned:
                     "E_STALE 비교할 입력 파일의 내용이 달라졌습니다.")
 
 
+class Table(NamedTuple):
+    mode: str
+    limit: int
+    values: tuple[str, ...]
+
+    def options(self):
+        flags = ["--row-bytes", str(self.limit)]
+        if self.mode == "tsv":
+            flags.append("--tsv")
+        for literal in self.values:
+            flags.extend(("--arg", literal))
+        return flags
+
+
+def specifications(args):
+    for spec in args.fold_case:
+        yield None, *spec, None
+    for spec in args.app_fold_case:
+        yield *spec, None
+    for parts in [*((None, *spec) for spec in args.rows_case), *args.app_rows_case]:
+        require(6 <= len(parts) <= 21 and parts[4] in ("csv", "tsv"),
+                "E_CASE 표 예시에 시작 누적 완료 csv|tsv 파일과 필요한 시작 인자(최대 15개)를 지정하세요.")
+        app, start, step, finish, mode, filename, *values = parts
+        yield app, start, step, finish, filename, Table(mode, args.row_bytes or 1048576, tuple(values))
+
+
 def pin_cases(args, stack):
     """One lifetime for all stages, including interactive review and final rename."""
     pins, cases, review = {}, [], []
-    specs = [(None, *spec) for spec in args.fold_case] + args.app_fold_case
-    for number, (app, start, step, finish, filename) in enumerate(specs, 1):
+    for number, (app, start, step, finish, filename, table) in enumerate(specifications(args), 1):
         entries = [normalize("NFC", s) for s in (start, step, finish)]
         require(all(entries) and filename, "E_CASE 시작·누적·완료 함수와 파일을 지정하세요.")
         path = absolute(filename)
@@ -94,25 +119,27 @@ def pin_cases(args, stack):
             except Refusal as exc:
                 raise Refusal(f"{exc} (파일 예시 {number})") from None
         pin = pins[key]
-        cases.append((app, entries, pin))
+        cases.append((app, entries, pin, table))
         review.append([app, entries, pin.identity, pin.size, pin.fingerprint])
+        if table:
+            review[-1].append(table)
     args.fold_cases = cases
     args.fold_key = sha256(encode(review)).hexdigest() if review else None
 
 
 def bind(args, main, workspace, consumers):
     cases = {}
-    for app, entries, pin in getattr(args, "fold_cases", []):
+    for app, entries, pin, table in getattr(args, "fold_cases", []):
         name = main
         if app is not None:
             name = workspace.option(app, ".omni") if workspace else app
             require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
-        cases.setdefault(name, []).append((entries, pin))
+        cases.setdefault(name, []).append((entries, pin, table))
     return cases
 
 
 def check_inputs(cases):
-    unique = {pin.identity: pin for rows in cases.values() for _, pin in rows}
+    unique = {pin.identity: pin for rows in cases.values() for _, pin, _ in rows}
     for pin in unique.values():
         pin.check(contents=True)
 
@@ -135,6 +162,34 @@ def check_result(data, size):
             and ((phase == "step" and root["tag"] == "err" and count and used == min(size, count * 512))
                  or (phase == "finish" and used == size)),
             "E_FOLD_RESULT 파일 실행의 단계·결과·읽은 길이를 확인할 수 없습니다.")
+
+
+def check_table(data, size, table, entries):
+    review = data.get("review")
+    root, phase = data.get("root"), data.get("phase")
+    rows, columns = data.get("rows"), data.get("columns")
+    used, reads = data.get("bytesConsumed"), data.get("reads")
+    require(data.get("format") == "omnis-fold-rows/1" and isinstance(root, dict)
+            and isinstance(root.get("type"), str) and root["type"].startswith("result<")
+            and root.get("tag") in ("ok", "err") and isinstance(root.get("payload"), dict)
+            and all(type(n) is int for n in (rows, columns, used, reads))
+            and 1 <= columns <= 4096 and 0 <= rows < used <= size and 1 <= reads <= used
+            and ((phase == "finish" and used == size)
+                 or (root["tag"] == "err" and ((phase == "start" and not rows) or (phase == "step" and rows)))),
+            "E_FOLD_RESULT 표 실행의 단계·행·열·결과·읽은 길이를 확인할 수 없습니다.")
+
+    def fingerprint(s):
+        return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+
+    request = sha256(b"".join(s.encode("utf8")+b"\0" for s in [*entries, *table.values])).hexdigest()
+    require(isinstance(review, dict) and review.get("format") == "omnis-row-review/1"
+            and review.get("separator") == table.mode and review.get("requestSha256") == request
+            and type(review.get("rowBytes")) is int and review["rowBytes"] == table.limit
+            and type(review.get("argumentCount")) is int and review["argumentCount"] == len(table.values)
+            and type(review.get("cellUses")) is int and review["cellUses"] >= 0
+            and all(fingerprint(review.get(k)) for k in ("headerSha256", "argumentsSha256",
+                                                          "cellUsesSha256", "statesSha256")),
+            "E_FOLD_RESULT 표의 실행 조건이나 칸·상태 비교 지문을 확인할 수 없습니다.")
 
 
 def difference(old, new, path=""):
@@ -164,13 +219,22 @@ def execute(run, image, cases, measure):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
-        for entries, pin in cases:
-            pin.check()
-            raw = run("fold-file", image, *entries, "--read-file", pin.path, *(["--usage"] if measure else []))
-            pin.check()
-            data = json.loads(raw, object_pairs_hook=visible_fields)
-            require(isinstance(data, dict), "E_FOLD_RESULT 파일 실행 결과가 없습니다.")
-            check_result(data, pin.size)
+        for entries, pin, table in cases:
+            command = ["fold-rows" if table else "fold-file", image, *entries, "--read-file", pin.path]
+            if table:
+                command.extend(table.options())
+
+            def invoke(*options):
+                pin.check()
+                raw = run(*command, *options)
+                pin.check()
+                reply = json.loads(raw, object_pairs_hook=visible_fields)
+                require(isinstance(reply, dict), "E_FOLD_RESULT 파일 실행 결과가 없습니다.")
+                return reply
+
+            data = invoke("--usage") if measure else invoke()
+            if not table:
+                check_result(data, pin.size)
             if measure:
                 usage = data.pop("usage", None)
                 require(isinstance(usage, dict) and (frequency is None or frequency == usage.get("ticksPerSecond")),
@@ -185,6 +249,12 @@ def execute(run, image, cases, measure):
                 require(type(frequency) is int and frequency > 0 and all(type(t) is int and t >= 0 for t in times),
                         "E_USAGE 단계별 실행 시간이 없습니다.")
                 samples.append(dict(usage, ticks=sum(times)))
+            if table:
+                traced = invoke("--review-rows")
+                check_table(traced, pin.size, table, entries)
+                review = traced.pop("review")
+                require(not difference(data, traced), "E_FOLD_RESULT 표 추적 실행과 일반 실행 결과가 다릅니다.")
+                data["review"] = review
             # Include the full result tree (also for application errors), never timings.
             results.append(dict(entry=entries[1], callbacks=entries, inputBytes=pin.size,
                                 inputSha256=pin.fingerprint, result=data))

@@ -56,6 +56,11 @@ def cli():
                    help="읽기 전용 파일로 누적 실행을 비교합니다. 파일마다 반복")
     p.add_argument("--app-fold-case", action="append", nargs=5, default=[], metavar=("앱", *fold),
                    help="추가 앱의 상대 경로와 누적 실행 예시. 입력 파일은 명령 실행 폴더 기준")
+    p.add_argument("--rows-case", action="append", nargs="+", default=[], metavar="표예시",
+                   help="시작 누적 완료 csv|tsv 입력파일 [시작인자 ...]. 표마다 반복")
+    p.add_argument("--app-rows-case", action="append", nargs="+", default=[], metavar="앱과표예시",
+                   help="추가 앱의 상대 경로와 표 예시. 파일은 명령 실행 폴더 기준")
+    p.add_argument("--row-bytes", type=int, help="모든 표 예시에 적용할 한 행의 바이트 한도 (1~1048576)")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
@@ -137,11 +142,15 @@ def cli():
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
-    if a.fold_case or a.app_fold_case:
+    if a.row_bytes is not None and (not (a.rows_case or a.app_rows_case) or not 1 <= a.row_bytes <= 1048576):
+        p.error("E_CASE --row-bytes는 표 예시와 함께 1~1048576바이트로 지정하세요.")
+    if a.app_rows_case and not (a.workspace or a.siblings):
+        p.error("--app-rows-case에는 --workspace 또는 --siblings가 필요합니다.")
+    if a.fold_case or a.app_fold_case or a.rows_case or a.app_rows_case:
         if a.action in ("explore", "assist") or a.unbox_inputs:
             p.error("파일 예시는 구조 편집과 guide에서 사용합니다. --unbox-inputs와 함께 쓸 수 없습니다.")
-        if a.fold_case and a.cases:
-            p.error("E_CASE 같은 앱에는 --case와 --fold-case 중 하나를 사용하세요.")
+        if (a.fold_case or a.rows_case) and a.cases:
+            p.error("E_CASE 같은 앱에는 --case와 파일 예시를 함께 지정할 수 없습니다.")
         if a.app_fold_case and not (a.workspace or a.siblings):
             p.error("--app-fold-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
@@ -179,7 +188,7 @@ def cli():
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
         p.error("--library에는 --lock이 필요합니다.")
-    a.cases = [] if a.fold_case else a.cases or [["주함수"]]
+    a.cases = [] if a.fold_case or a.rows_case else a.cases or [["주함수"]]
     a.target, a.item = normalize("NFC", a.target), normalize("NFC", a.item)
     if a.name:
         a.name = normalize("NFC", a.name)
@@ -678,6 +687,11 @@ def compare_cases(app, before, after):
     for i, (old, new) in enumerate(zip(before, after), 1):
         if "callbacks" in old:
             field = refactor_fold.difference(old, new)
+            if field and field.startswith("result.review."):
+                label = {"cellUses": "칸 사용 횟수", "cellUsesSha256": "칸 위치나 사용 방식·순서",
+                         "statesSha256": "행마다 넘긴 상태나 처리 위치"}.get(field.split(".")[-1], "검사 조건")
+                raise Refusal(f"E_ROW_TRACE {app}의 {i}번째 파일 예시에서 최종 결과는 같지만 "
+                              f"{label} 기록이 다릅니다 ({field}). 의도한 변경인지 확인이 필요합니다.")
             require(not field, f"E_BEHAVIOR {app}의 {i}번째 파일 예시에서 {field} 항목이 달라졌습니다.")
         else:
             require(old == new, f"E_BEHAVIOR {app}의 {i}번째 실행 예시에서 결과나 상태가 바뀌었습니다.")
@@ -818,7 +832,8 @@ def prepare(original):
                 nxt.workspace = project.after
             nxt.library = [project.after/n for n in (*project.libs.values(), *project.copies)]
         project = Project(nxt, work, project)
-        invariant(project.tools == original.tools)
+        require(project.tools == original.tools,
+                f"E_STALE {i}단계 전에 편집 도구나 실행기가 바뀌었습니다. 처음부터 다시 검토하세요.")
         steps.append(project.verify(steps[-1]))
     if a.then:
         original.freshness()
@@ -864,9 +879,14 @@ def display_report(report):
             if "callbacks" in case:
                 record = case["result"]
                 status = "성공" if record["root"]["tag"] == "ok" else "실패"
-                phase = "누적" if record["phase"] == "step" else "마무리"
-                print(f'{app} 파일 예시 {i}  ·  {phase}에서 {status} 일치  ·  '
-                      f'{record["bytesRead"]}/{case["inputBytes"]}바이트 읽음')
+                phase = {"start": "시작", "step": "누적", "finish": "마무리"}[record["phase"]]
+                if "review" in record:
+                    print(f'{app} 표 예시 {i}  ·  {phase}에서 {status} 일치  ·  '
+                          f'{record["columns"]}열 · 자료 {record["rows"]}행  ·  '
+                          f'{record["bytesConsumed"]}/{case["inputBytes"]}바이트 처리  ·  칸 사용과 상태 일치')
+                else:
+                    print(f'{app} 파일 예시 {i}  ·  {phase}에서 {status} 일치  ·  '
+                          f'{record["bytesRead"]}/{case["inputBytes"]}바이트 읽음')
     for name, ids in report["retainedPins"].items():
         print(f"일부 판본 유지  {name} · {', '.join(ids)}")
     for name, reason in report["excludedLocks"].items():

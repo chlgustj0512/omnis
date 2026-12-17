@@ -631,6 +631,7 @@ resume: ;
                 else {
                     if(i->b>=0) {
                         locals[i->b]=list_item(it->collection,it->index);
+                        ROW_TOUCH(locals[i->b],'E');
                         if(member_trace) member_op(m,i,origin_pc,"element",-1-i->b,iterator_place(i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
                         else if(operand_trace) operand_define(i,origin_pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
                         if(frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,pc-1,"element");

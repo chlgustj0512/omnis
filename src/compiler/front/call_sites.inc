@@ -159,7 +159,7 @@ static void usage(void) {
          "  omnis run <파일.omni, .ons 또는 .obc> [함수 이름]\n"
 #ifdef OMNIS_ROWS_DRIVER
          "  omnis fold-files <프로그램> <시작> <누적> <완료> --read-file <파일> ... --write-text <새파일>\n"
-         "  omnis fold-rows <프로그램> <시작> <누적> <완료> --read-file <표> [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok]\n"
+         "  omnis fold-rows <프로그램> <시작> <누적> <완료> --read-file <표> [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok] [--usage | --review-rows]\n"
 #endif
          "  omnis fold-file <프로그램> <시작 함수> <누적 함수> <완료 함수> --read-file <파일> [--require-ok]  (실패값이면 선택적으로 종료값 1)\n"
          "  omnis build <파일.omni 또는 .ons> <새 파일.obc>  (자체 바이트코드 제작)\n"

@@ -317,6 +317,12 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 .\refactor.ps1 examples/files/줄바꿈세기.omni extract 완료 반환 결과만들기 --fold-case 시작 조각세기 완료 examples/files/공유표식위치.omni --usage
 ```
 
+[표 예시](docs/implementation/ROW-REFACTOR.md)를 지정하면 읽은 칸과 행마다 바뀐 값도 비교한다. 아래 예제는 따옴표 안에 줄바꿈이 든 주문을 한 행으로 읽고, 4열과 자료 6행을 처리한 뒤 마지막 주문을 돌려준다. 탭으로 나뉜 파일은 `csv` 대신 `tsv`를 지정한다.
+
+```powershell
+.\refactor.ps1 src/tools/마지막행.omni extract 완료 반환 결과만들기 --rows-case 시작 갱신 완료 csv src/tools/주문현황.csv --usage
+```
+
 이름이 같은 계산이 여러 곳에 있다면 [선택형 함수 분리](docs/implementation/REFACTOR.md)의 `guide`로 앞뒤 문장까지 보고 고른다. 번호를 입력하면 변경과 실행 결과를 보여 준다. 아래 명령은 마지막에 `저장`을 입력할 때만 새 폴더를 만든다. Enter로 취소할 수 있다.
 
 ```powershell

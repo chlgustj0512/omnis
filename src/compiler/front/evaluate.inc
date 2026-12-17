@@ -114,6 +114,7 @@ static int compare_values(Value a,Value b,int depth) {
     if(numeric(a.type)||machine_scalar(a.type)) return num_compare(a.number,b.number);
     if(a.type==TY_TEXT) {
         if(!a.text||!b.text) om_fail("E_INTERNAL","글자 값의 내부 상태가 올바르지 않습니다.");
+        ROW_TOUCH(a,'L'); ROW_TOUCH(b,'R');
         return strcmp(a.text,b.text);
     }
     return a.boolean-b.boolean;
@@ -180,6 +181,7 @@ static Value some_item(Type option,Value item) {
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
+    if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) ROW_TOUCH(a.storage->items[offset],'A');
     if(op==ARR_GET) return a.storage->items[offset];
     if(op==ARR_TO) { a.type=t; return a; }
     if(op==ARR_FROM&&a.length==array_lengths[types[t].first]) {
@@ -195,6 +197,7 @@ static unsigned array_offset(Value source,Value index) {
 /* Text has no embedded NUL. Literals, input rows and OBC constants cache
    their byte size; small host-created messages can omit the cache. */
 static unsigned text_bytes(Value text) {
+    ROW_TOUCH(text,'B');
     return text.length?text.length:(unsigned)strlen(text.text);
 }
 /* Join immutable values once. The sum cannot silently wrap or be truncated.
@@ -243,7 +246,10 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
     if(kind==EX_STRUCTURE_EQUAL) { result.boolean=compare_values(a,b,0)==0; return result; }
     if(kind==EX_AT) {
         unsigned index=list_position(a,b);
-        return index?some_item(type,list_item(a,index-1)):(Value){.type=type,.tag=V_NONE};
+        if(!index) return (Value){.type=type,.tag=V_NONE};
+        Value item=list_item(a,index-1);
+        ROW_TOUCH(item,'I');
+        return some_item(type,item);
     }
     if(kind==EX_APPEND) {
         /* A large copy may exhaust headroom before the next scheduled

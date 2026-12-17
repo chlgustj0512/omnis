@@ -127,7 +127,8 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        assert ("compiler/front/fold_pace.inc" in names) == (unit == "stage:address_vm.c"), unit
+        for key in ("compiler/front/fold_pace.inc", "compiler/front/row_review.inc", "seed/fold_rows.inc"):
+            assert (key in names) == (unit == "stage:address_vm.c"), (unit, key)
         for key in ("compiler/front/pace_clock.inc", "compiler/front/cooperate.inc", "compiler/front/turns.inc"):
             assert (key in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/blocks.inc", "compiler/front/block_timer.inc"):
@@ -159,7 +160,7 @@ def check(dest, zig=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/fold_file.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
+        "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
     files.update(GENERATOR_INPUTS)
     assert set(meta["current"]) == files

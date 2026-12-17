@@ -11,6 +11,17 @@ typedef struct {
     char separator,*scratch;
 } RowInput;
 
+/* Instrument only the public image runtime. The legacy seed has no
+   review context or usage clock. */
+#ifdef OMNIS_ROW_REVIEW
+static void row_after(const RowInput *in,FoldPhase event,const char *phase,Value result) {
+    fold_observe(event,in->rows-1);
+    if(row_observing) row_review_state(phase,in->rows,in->consumed,result);
+}
+#else
+#define row_after(in,event,phase,result) ((void)0)
+#endif
+
 static volatile LONG row_interrupted;
 static BOOL WINAPI row_interrupt(DWORD signal) {
     if(signal!=CTRL_C_EVENT&&signal!=CTRL_BREAK_EVENT) return FALSE;
@@ -48,6 +59,9 @@ static void row_finish_cell(RowInput *in,Value *row,unsigned n) {
     if(n&&!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,in->scratch,(int)n,NULL,0))
         row_error(in,row->length+1,"E_ROWS_UTF8","올바른 UTF-8이 아닙니다.");
     Value text={.type=TY_TEXT,.length=n,.text=n?om_copy(in->scratch,n):""};
+#ifdef OMNIS_ROW_REVIEW
+    if(row_review.enabled) text.cell=(RowCell){.column=row->length+1,.record=in->rows+1};
+#endif
     *row=append_list(*row,text);
 }
 /* A delimiter or newline inside quotes belongs to the field. The byte limit
@@ -118,6 +132,10 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     int require_ok=0,count=1,positions[MAX_PARAMS]={0},slots[MAX_PARAMS]={0};
     for(int at=8;at<argc;++at) {
         if(equal(argv[at],"--require-ok")&&!require_ok) require_ok=1;
+#ifdef OMNIS_ROW_REVIEW
+        else if(equal(argv[at],"--review-rows")&&!row_review.enabled&&!fold_usage.enabled) row_review.enabled=1;
+        else if(equal(argv[at],"--usage")&&!fold_usage.enabled&&!row_review.enabled) fold_measure();
+#endif
         else if(equal(argv[at],"--tsv")&&in.separator==',') in.separator='\t';
         else if(equal(argv[at],"--row-bytes")&&!in.limit&&at+1<argc) in.limit=row_limit(argv[++at]);
         else if(equal(argv[at],"--arg")&&at+1<argc&&count<MAX_PARAMS) positions[count++]=++at;
@@ -156,27 +174,39 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     Value args[MAX_PARAMS]={0};
     prepare_entry(entries[0],1,args,literals);
     GcRoot keep;gc_push(&keep,args,MAX_PARAMS);
+    fold_observe(FOLD_BEGIN,0);
     if(!row_next(&in,args,list)) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
     unsigned width=args[0].length;
     const char *phase="start";
+#ifdef OMNIS_ROW_REVIEW
+    if(row_review.enabled) row_review_start(argv,positions,args,count);
+#endif
     steps=0; obc_dispatches=0;
     Value result=run_core_args(entries[0],args,slots);
+    row_after(&in,FOLD_START,phase,result);
     memset(args+1,0,(MAX_PARAMS-1)*sizeof(Value));
     while(result.tag==V_OK) {
         args[0]=unwrap(result);
         args[1]=(Value){0};
+        fold_observe(FOLD_BEGIN,in.rows-1);
         gc_safe();
         if(!row_next(&in,args+1,list)) {
             phase="finish";
             result=fold_call(entries[2],args);
+            row_after(&in,FOLD_FINISH,phase,result);
             break;
         }
         if(args[1].length!=width)
             om_fail("E_ROWS_WIDTH","표의 %llu번째 기록에 열 %u개가 필요하지만 %u개입니다.",
                     (unsigned long long)in.rows,width,args[1].length);
         phase="step";
+        fold_observe(FOLD_READ,in.rows-1);
         result=fold_call(entries[1],args);
+        row_after(&in,FOLD_STEP,phase,result);
     }
+#ifdef OMNIS_ROW_REVIEW
+    if(row_observing) row_review_end();
+#endif
     core_require(result.tag==V_OK||result.tag==V_ERR);
     if(result.tag==V_ERR) result.type=end->result;
     gc_pop(&keep);
@@ -187,8 +217,18 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     result_tree_node(&tree,&scalar,result,package,0);
     if(handles_cancel) SetConsoleCtrlHandler(row_interrupt,FALSE);
     row_continue();
-    printf("{\"format\":\"omnis-fold-rows/1\",\"phase\":\"%s\",\"bytesConsumed\":%llu,\"reads\":%llu,"
-           "\"rows\":%llu,\"columns\":%u,\"root\":%s}\n",phase,(unsigned long long)in.consumed,
-           (unsigned long long)in.reads,(unsigned long long)(in.rows-1),width,tree.data);
+#define ROW_REPORT "{\"format\":\"omnis-fold-rows/1\",\"phase\":\"%s\",\"bytesConsumed\":%llu,\"reads\":%llu,\"rows\":%llu,\"columns\":%u,\"root\":%s"
+#ifdef OMNIS_ROW_REVIEW
+    if(row_review.enabled||fold_usage.enabled) {
+        printf(ROW_REPORT,phase,(unsigned long long)in.consumed,(unsigned long long)in.reads,
+               (unsigned long long)(in.rows-1),width,tree.data);
+        if(row_review.enabled) row_review_emit(in.separator,in.limit,count);
+        else fold_usage_emit(equal(phase,"finish"));
+        if(puts("}")==EOF||fflush(stdout)||ferror(stdout)) om_fail("E_WRITE","표 처리 결과를 쓰지 못했습니다.");
+    } else
+#endif
+    printf(ROW_REPORT "}\n",phase,(unsigned long long)in.consumed,(unsigned long long)in.reads,
+           (unsigned long long)(in.rows-1),width,tree.data);
+#undef ROW_REPORT
     return require_ok&&result.tag==V_ERR;
 }

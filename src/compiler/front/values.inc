@@ -1,8 +1,26 @@
 #include "variant_types.inc"
 typedef struct Value Value;
 typedef struct ListStorage ListStorage;
+#ifdef OMNIS_GENERATOR_EXPORT
+#define OMNIS_ROW_REVIEW
+/* Input text has no numeric payload. Preserve its origin through ordinary
+   value copies (including empty and equal strings) without growing Value. */
+typedef struct { unsigned column; uint64_t record; } RowCell;
+_Static_assert(sizeof(RowCell)<=sizeof(Number)&&_Alignof(RowCell)<=_Alignof(Number),"cell layout");
+static int row_observing;
+static void row_touch(const Value *v,char op);
+#define ROW_TOUCH(v,op) do { if(row_observing) row_touch(&(v),op); } while(0)
+#else
+#define ROW_TOUCH(v,op) ((void)0)
+#endif
 struct Value {
-    Type type,inline_type; Number number; int boolean; const char *text; Variant tag;
+    Type type,inline_type;
+#ifdef OMNIS_ROW_REVIEW
+    union { Number number; RowCell cell; };
+#else
+    Number number;
+#endif
+    int boolean; const char *text; Variant tag;
     union { Value *payload; ListStorage *storage; };
     unsigned length;
 };

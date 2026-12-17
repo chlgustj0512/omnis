@@ -35,6 +35,9 @@
    compile a second and third CSV adapter into the shell and checker. */
 #if !defined(OMNIS_BOOTSTRAP_NATIVE) && !defined(OMNIS_LOCAL_VM_EXPORT)
 #define OMNIS_ROWS_DRIVER
+#ifdef OMNIS_ROW_REVIEW
+#include "front/row_review.inc"
+#endif
 #include "fold_rows.inc"
 #include "fold_files.inc"
 #endif

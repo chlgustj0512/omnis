@@ -382,7 +382,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build trace-tasks 원본.omni|꾸러미.ons|실행파일.obc [--turns] [함수] [--task-quantum 차례당명령수] [실행 옵션]\n"
              "omnis-build fold-file 프로그램 시작 누적 완료 --read-file 파일 [--require-ok] [--usage] [--pace-bytes 초당바이트] [--gc-growth-bytes 바이트] [--yield-every 조각수] [--lower-priority] [--trace-progress]\n"
              "omnis-build fold-files 실행파일.obc 시작 누적 완료 --read-file 파일 ... --write-text 새파일\n"
-             "omnis-build fold-rows 실행파일.obc 시작 누적 완료 --read-file 표 [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok]\n"
+             "omnis-build fold-rows 실행파일.obc 시작 누적 완료 --read-file 표 [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok] [--usage | --review-rows]\n"
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
              "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"

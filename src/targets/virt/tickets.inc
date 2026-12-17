@@ -116,6 +116,12 @@ static void vw_values(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     rv_ld(e,T0,A0);
     rv_addi(e,T1,0,0);
+    if(v->io->state_workers) {
+        /* Waiting only changes the error type. The success branch keeps
+           its entire tag, even when the same ticket is read again. */
+        rv_addi(e,T2,0,VT_OK);
+        RV_OVER(RV_DIFFERENT,16,T2,rv_ld(e,T1,VT_FLAG));
+    }
     rv_addi(e,T2,0,VT_FAIL);
     RV_OVER(RV_DIFFERENT,16,T2,
         /* Insert an execution_failed bit between err and its payload. */
@@ -162,6 +168,10 @@ static void vw_complete(RvEmit *e) {
     vc_sd(e,T1,VC_CELL,VW_FLAG);
     vr_ticket(e,1);
     if(v->io->scopes) {
+        if(v->io->state_workers) {
+            vc_ld(e,T1,VC_CELL,VW_FLAG);
+            rv_i(e,19,T1,7,T1,1); /* only outer err is an unread failure */
+        }
         vc_sd(e,0,VC_CELL,VS_UNREAD);
         rv_ld(e,T0,VS_OWNER);
         RV_OVER(RV_SAME,T0,0,

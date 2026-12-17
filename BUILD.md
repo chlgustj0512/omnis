@@ -184,6 +184,14 @@ $file = '.\build\first\구간.obc'
 
 [파형 차이 예제와 측정](docs/implementation/VIRT-RESERVE.md)에 명령과 조건별 비용이 있다. 기본 검사에 `tests/check_virt_reserve.py`가 포함된다. `--stress`는 동시 실행과 직렬 입출력, `--measure`는 같은 작업에서 예약을 켜고 끈 경우를 비교한다.
 
+### 1-21. 작업에서 값의 유무까지 돌려받기
+
+[첫 바이트 예제](examples/rv64/선택반환.omni)는 파일 끝과 실제 값 0을 구별한다. [작업 결과의 형식과 재검사](docs/implementation/TASK-STATES.md)에 기기 출력과 정확한 시험 범위를 적었다. 기본 검사는 두 방식의 파일 입력, 상태 전달과 실패 사유를 대조한다. 전체 바이트 검사는 선택해서 실행한다.
+
+```powershell
+./build/first/omnis.exe check-target examples/rv64/선택반환.omni --rv64-virt --file-in 주함수 --json
+```
+
 ## 2. 편집 검증
 
 옴니스의 함수 하나를 실행할 때는 다음처럼 공개 이름과 인자를 지정한다. 첫 열은 원본, 둘째 열부터는 후보이며 일치하는 첫 번째 후보의 번호가 나온다.

@@ -85,7 +85,9 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         if(v->list_reserve) printf(",\"reservedLists\":%d",v->list_writers[fn]?v->list_reserve:0);
         Type record=v->io?vr_result(core_functions[fn].result):0;
         if(record) printf(",\"record\":%d",record);
-        if(v->io && (record||v->io->extended||v->io->tickets||v->io->lists)) {
+        int state=v->io&&vc_state_layout(core_functions[fn].result);
+        if(state) printf(",\"stateEncoding\":\"tag-word/1\",\"stateTag\":%d",VC_STATE_TAG);
+        if(v->io && (state||record||v->io->extended||v->io->tickets||v->io->lists)) {
             fputs(",\"result\":",stdout);
             print_core_string(types[core_functions[fn].result].spelling);
         }
@@ -139,7 +141,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         }
         fputs("]}",stdout);
     }
-    for(int k=0;k<v->count;k++) if(v->io->issues||vc_tag(core_functions[v->roots[k]].result)==ST_TEXT) {
+    for(int k=0;k<v->count;k++) if(v->io->issues||v->io->state_roots||vc_tag(core_functions[v->roots[k]].result)==ST_TEXT) {
         fputs(",\"textSymbols\":[",stdout);
         for(int i=0;i<VC_REASONS;i++) {
             if(i) putchar(',');

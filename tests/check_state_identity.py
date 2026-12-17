@@ -189,24 +189,28 @@ def choices(exe, work, qemu):
 def limits(exe, work):
     # No guest pointer may come from a local symbol. An internal state
     # need not be a valid entry point result or an E_RANGE failure.
+    count = 0
+    outputs = {"reason": "result<integer,text>", "option": "option<integer>", "text-option": "option<text>"}
     for name, program, task_code in (
         ("length", main('text.byte_length("x")'), "E_VIRT_TYPE"),
         ("index", fn(1, "main", [], "integer", [
             some('text.byte_at("x",0)', "return item", none="return -9")]), "E_VIRT_CHANNEL"),
         ("reason", main('err("wrong")', "result<integer,text>"), None),
-        ("option", main("some(0)", "option<integer>"), "E_VIRT_CHANNEL"),
+        ("option", main("some(0)", "option<integer>"), None),
+        ("text-option", main('some("x")', "option<text>"), "E_VIRT_CHANNEL"),
     ):
         src = source(work, pin(program, name, 0, True))
         for flags, code in (((TARGET, "main"), "E_VIRT_TYPE"), (TASK, task_code)):
             if not code:
                 continue
             issue = rejected(exe, src, flags, code)
-            output = name in ("reason", "option")
+            output = name in outputs
             path = "1-1" if output else "1-2"
             assert issue["id"] == fixed_id(f"{name}/0/{path}"), issue
             if output:
-                assert issue["declaredType"] == ("option<integer>" if name == "option"
-                                                 else "result<integer,text>"), issue
+                assert issue["declaredType"] == outputs[name], issue
+            count += 1
+    return count
 
 
 def baseline(previous, work):
@@ -241,8 +245,8 @@ def suite(exe, work, qemu, previous):
         baseline(previous, work)
     recording(exe, work, qemu)
     total = choices(exe, work, qemu)
-    limits(exe, work)
-    print(f"상태와 선언 · 선언 위치 8건, 호출 오류 4건, 녹음 6건, 선택 9건, 비교 {total}건, 범위 실패 이유 4건, 기기 거절 7건 · "
+    denied = limits(exe, work)
+    print(f"상태와 선언 · 선언 위치 8건, 호출 오류 4건, 녹음 6건, 선택 9건, 비교 {total}건, 범위 실패 이유 4건, 기기 거절 {denied}건 · "
           + ("시험 보드와 QEMU 단독·작업 실행 대조" if qemu else "시험 보드 실행, QEMU 미검증"))
 
 

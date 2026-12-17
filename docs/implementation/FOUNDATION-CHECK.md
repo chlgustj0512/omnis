@@ -127,7 +127,7 @@ Microsoft의 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/file
 | 2⁶³ 상수, 해당 위치의 바이트, 유리수 1/3 | Windows는 각각 정확한 수, 위치 범위 실패, 정확한 분수. 기기 빌드는 처음 두 경우 `E_RV_RANGE`, 마지막 `E_RV_TYPE`으로 거부하고 실행 파일 없음 |
 | M + 1 | Windows 값 2⁶³. 가상 기기 작업은 실행 중 `ERR 03`과 명령 주소를 보고하고 상태 6으로 종료 |
 
-[공통 검사](../../tests/check_common_semantics.py)의 기기 부팅 32건은 파일 22건, 숫자·상태 4건과 입력에 따라 결과가 달라지는 6건이다.
+[공통 검사](../../tests/check_common_semantics.py)의 기본 기기 부팅 44건은 파일 22건, 숫자·상태 4건, 입력에 따라 산술 결과가 달라지는 6건과 [작업에서 첫 바이트의 존재까지 보존하는 12건](TASK-STATES.md)이다.
 
 **파일을 바꾸고 같은 실행 파일을 다시 썼을 때**　첫 바이트가 있으면 M에 더한다. 없으면 예제에서 정한 값 −10을 돌려준다. Windows의 세 경로와 기기의 메모리·디스크 경로를 대조했다.
 

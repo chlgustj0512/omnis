@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from check_refactor import digest, named, read, run, sub
+from check_refactor import digest, named, read, run
 from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
@@ -60,27 +60,41 @@ def faults(exe, work):
     print("파일 경계 · 실제 읽기 실패, 길이 조회 실패 두 경로, 마지막 한 바이트 대조")
 
 
-def optional_task_output(exe, work):
-    # Exercise the current target boundary explicitly. When the ABI carries
-    # a child option, replace the rejection with checks of all three results.
-    program = with_reader([match("file.byte_at(r,0)", ERROR, ["return ok(v)"])], "option<integer>")
-    paths = forms(exe, work, "optional-task", program)
+def optional_task_output(exe, work, qemu, entry, reason, program, exhaustive):
+    paths = forms(exe, work, "optional-" + entry, program)
+    declared = f"result<result<option<integer>,task_reason<{reason}>>,task.start_error>"
+    images = {}
+    for target in (FILE, DISK):
+        flags = TARGET, target, entry, TRACE
+        image = work / f"optional-{reason}{target}.elf"
+        report = preview(exe, paths[1], *flags)
+        info = json.loads(run(exe, "build", paths[1], image, *flags, "--stats"))
+        assert report["sha256"] == digest(image) == info["sha256"]
+        task, = info["tasks"]
+        assert (task["stateEncoding"], task["stateTag"], task["result"]) == ("tag-word/1", 18, declared)
+        images[target] = image, report["sha256"]
     data = work / "optional.dat"
-    for payload, value in [(b"", "없음"), (b"\x00", "있음(0)"), (b"\x01", "있음(1)")]:
+    boots = 0
+    values = range(256) if exhaustive else (0, 1)
+    for index, n in enumerate([None, *values]):
+        if n is None:
+            payload, value, tag, word = b"", "없음", 1, 0
+        else:
+            payload, value, tag, word = bytes([n]), f"있음({n})", 0, n
         data.write_bytes(payload)
         for path in paths:
             assert run(exe, "run", path, "--read-file", data) == f"성공(성공({value}))"
-    declared = "result<result<option<integer>,task_reason<text>>,task.start_error>"
-    doc = read(paths[1])
-    result, = [row for row in sub(doc, named(doc, "main")) if row["kind"] == "output"]
-    for target in (FILE, DISK):
-        flags = TARGET, target, "main", TRACE
-        issue = preview(exe, paths[1], *flags, error="E_VIRT_CHANNEL")["error"]
-        assert issue["declaredType"] == declared and issue["id"] == result["id"]
-        image = work / f"optional{target}.elf"
-        run(exe, "build", paths[1], image, *flags, error="E_VIRT_CHANNEL")
-        assert not image.exists()
-    print("작업 선택값 · 빈 파일과 0·1 구별, 기기 반환형 거절 위치 확인")
+        if qemu:
+            for target, (image, expected) in images.items():
+                blob = work / f"optional-{reason}{index}{target}.bin"
+                assert (pack if target == FILE else pack_disk)(data, blob) == len(payload)
+                opts = options(blob) if target == FILE else (*ICOUNT, *device(blob.name))
+                result, _ = guest(qemu, image, opts)
+                assert result == f"OK 12 {tag:016x} {word:016x}", (target, value, result)
+                assert digest(image) == expected and data.read_bytes() == payload
+                boots += 1
+    print(f"작업 선택값 · {reason} · 빈 파일과 첫 바이트 {len(values)}종 구별, 기기 반환형 검사, 부팅 {boots}건")
+    return boots
 
 
 def runtime_boundary(exe, work, qemu):
@@ -136,7 +150,7 @@ def runtime_boundary(exe, work, qemu):
     return boots
 
 
-def suite(exe, work, qemu):
+def suite(exe, work, qemu, exhaustive=False):
     raw, memory, disk = (work / name for name in ("input.dat", "memory.bin", "disk.raw"))
     raw.write_bytes(DATA)
     assert pack(raw, memory) == pack_disk(raw, disk) == len(DATA)
@@ -205,7 +219,10 @@ def suite(exe, work, qemu):
             else:
                 assert result == ok(tag, 2 if tag == 2 else value), (name, result)
             boots += 1
-    optional_task_output(exe, work)
+    program = with_reader([match("file.byte_at(r,0)", ERROR, ["return ok(v)"])], "option<integer>")
+    boots += optional_task_output(exe, work, qemu, "main", "text", program, exhaustive)
+    sample = Path(__file__).resolve().parents[1] / "examples/rv64/선택반환.omni"
+    boots += optional_task_output(exe, work, qemu, "주함수", "file.error", sample.read_text(encoding="utf8"), exhaustive)
     boots += runtime_boundary(exe, work, qemu)
     print(f"공통 계약 · 파일 {len(cases)}종, 정수 양끝과 모름, Windows 원문·저장본·바이트코드 대조, "
           f"대상 빌드 거부 {len(rejected)}종, "
@@ -217,8 +234,10 @@ if __name__ == "__main__":
     cli.add_argument("--exe", type=Path, required=True)
     cli.add_argument("--qemu", type=Path)
     cli.add_argument("--fault-exe", type=Path)
+    cli.add_argument("--all-first-bytes", action="store_true")
     args = cli.parse_args()
     with TemporaryDirectory() as folder:
-        suite(args.exe.resolve(strict=True), Path(folder), args.qemu.resolve(strict=True) if args.qemu else None)
+        qemu = args.qemu.resolve(strict=True) if args.qemu else None
+        suite(args.exe.resolve(strict=True), Path(folder), qemu, args.all_first_bytes)
         if args.fault_exe:
             faults(args.fault_exe.resolve(strict=True), Path(folder))

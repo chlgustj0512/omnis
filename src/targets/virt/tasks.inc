@@ -105,7 +105,7 @@ static void vt_seed(RvEmit *e) {
             rv_addi(e,T0,0,k+1); rv_sd(e,T0,VC_SERIAL);
             rv_li(e,T0,16000000); rv_sd(e,T0,VC_FUEL);
         }
-        rv_addi(e,T0,0,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
+        vc_load_tag(e,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     if(vt_serial(v)) vu_seed(e);
@@ -208,6 +208,31 @@ static void vw_terminal(RvEmit *e) {
     rv_here(e,&outer);
     rv_here(e,&plain);
 }
+/* A state value has zero or one choice bit. A stop reason also
+   sets a bit deeper in the word, but always keeps its error bit.
+   Leave all errors to the existing result/reason decoder. */
+static RvLocal vt_other_type(RvEmit *e) {
+    rv_ld(e,T0,VT_TYPE);
+    rv_i(e,19,T1,7,T0,255);
+    rv_addi(e,VC_ID,0,VC_STATE_TAG);
+    return rv_when(e,RV_DIFFERENT,T1,VC_ID);
+}
+static void vt_state_success(RvEmit *e) {
+    RvLocal other=vt_other_type(e);
+    rv_addi(e,T1,VT_FLAG,-1);
+    rv_r(e,7,0,T1,T1,VT_FLAG);
+    RvLocal multiple=rv_when(e,RV_DIFFERENT,T1,0);
+    /* RV64 variable shifts take the low six bits of each byte. */
+    rv_i(e,19,T1,5,T0,8);
+    rv_r(e,5,0,VC_MASK,VT_FLAG,T1);
+    RvLocal below=rv_when(e,RV_SAME,VC_MASK,0);
+    rv_i(e,19,T1,5,T0,16);
+    rv_r(e,5,0,VC_MASK,VT_FLAG,T1);
+    RV_OVER(RV_DIFFERENT,VC_MASK,0,vt_done(e,VT_OK));
+    rv_here(e,&below);
+    rv_here(e,&multiple);
+    rv_here(e,&other);
+}
 static void vt_trap(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->trap);
@@ -239,6 +264,7 @@ static void vt_trap(RvEmit *e) {
     RvLocal unexpected=rv_when(e,RV_DIFFERENT,T0,T1);
     vt_address(e,T1,v->complete);
     RvLocal guard=rv_when(e,RV_DIFFERENT,T2,T1);
+    if(v->io && (v->io->state_roots||v->io->state_workers)) vt_state_success(e);
     rv_ld(e,T1,VT_CHECKED);
     RV_OVER(RV_DIFFERENT,T1,0,vt_done(e,VT_OK));
     RV_OVER(RV_DIFFERENT,VT_FLAG,0,vt_done(e,VT_OK));
@@ -307,6 +333,15 @@ static void vt_field(RvEmit *e,int slot,int digits) {
     rv_ld(e,T0,slot);
     virt_hex(e,T0,digits);
 }
+static void vt_state_prefix(RvEmit *e) {
+    RvLocal other=vt_other_type(e);
+    rv_ld(e,T1,VT_FLAG);
+    rv_i(e,19,T0,5,T0,8);
+    rv_r(e,5,0,VC_MASK,T1,T0);
+    virt_string(e," ");
+    virt_hex(e,VC_MASK,16);
+    rv_here(e,&other);
+}
 static void vt_report(RvEmit *e) {
     VirtTasks *v=e->boot->tasks;
     virt_label(e,&v->report);
@@ -326,6 +361,7 @@ static void vt_report(RvEmit *e) {
             rv_addi(e,T1,0,VL_TAG);
             RV_OVER(RV_DIFFERENT,T0,T1,rv_j(e,0,v->io->list_report));
         }
+        if(v->io && v->io->state_roots) vt_state_prefix(e);
         if(v->io && v->io->reports) vi_report_value(e);
         else { virt_string(e," "); vr_prefix(e); vt_field(e,A0,16); }
         if(v->io && v->io->lists) virt_label(e,&v->io->list_printed); );
@@ -382,6 +418,7 @@ static void vt_kernel(RvEmit *e) {
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
             rv_declaration(rv_output_node(f),f->result);
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
+            if(vc_state_layout(f->result)) v->io->state_roots=1;
             target_view.subject=0;
             if(vs_leaf(f->result)) v->io->causes=1;
             if(vi_report(f->result)) v->io->reports=1;

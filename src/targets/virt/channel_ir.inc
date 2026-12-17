@@ -31,6 +31,7 @@ typedef struct VirtIO {
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
     int list_peers,list_lend,list_back,list_refresh,list_admit;
     int tickets,reserve,wait,extended,cancels,cancel,files,disk;
+    int state_roots,state_workers;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
     int literals,slot,serve,finish,deny,reply,cycle,operation[CH_COUNT];
@@ -135,7 +136,7 @@ static int vc_word(Type t) {
 }
 static int vc_wire(Type t) { return channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK; }
 static void vc_reject(void) {
-    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 판정, 논리, 정수, 비트열, 글자 기호 또는 고정 폭 묶음을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
+    om_fail("E_VIRT_CHANNEL","가상 기기에서 이 자료형은 지원하지 않습니다. 작업 성공값에는 기기가 지원하는 단일 값과 그 선택·관측 상태, 글자 기호, 고정 폭 묶음 또는 단일 값 목록을 사용하세요. 연결에 보내는 정수는 폭을 지정하세요.");
 }
 /* Retain the existing rejection code for tools. Nested lists can be
    inferred locally, even in a program with no channel operations. */
@@ -156,13 +157,9 @@ static int vc_failure_type(Type t) {
     }
     return vc_error(t)||types[t].family==F_START_ERROR||t==TY_INTEGER;
 }
-static int vc_wait_result(Type t) {
-    return types[t].family==F_RESULT && vc_word(types[t].first) &&
-           types[types[t].second].family==F_TASK_REASON && vc_failure_type(types[t].second);
-}
 /* Local choices travel as a payload word and a distinct tag word.
    The type constructor bounds the nesting depth. These are not record
-   field layouts, channel payloads or task completion formats. */
+   field layouts, spawn arguments or channel payloads. */
 static Type vc_option_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
@@ -171,6 +168,14 @@ static int vc_observed_scalar(Type t) {
     while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION)
         t=types[t].first;
     return t==TY_INTEGER||truth_type(t)||machine_scalar(t);
+}
+static int vc_state_value(Type t) {
+    return (types[t].family==F_OPTION||types[t].family==F_OBSERVATION) && vc_observed_scalar(t);
+}
+static int vc_returnable(Type t) { return vc_word(t)||vc_state_value(t); }
+static int vc_wait_result(Type t) {
+    return types[t].family==F_RESULT && vc_returnable(types[t].first) &&
+           types[types[t].second].family==F_TASK_REASON && vc_failure_type(types[t].second);
 }
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
@@ -194,8 +199,9 @@ static void vc_type(VirtIO *io,Type t) {
     if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
     if(kind==F_OBSERVATION && vc_observed_scalar(t)) return;
     if(kind==F_OPTION) {
-        Type inner=types[t].first;
-        if(vl_list(inner)||vc_option_leaf(t)==TY_INTEGER) return;
+        Type inner=types[t].first,leaf=vc_option_leaf(t);
+        if(vl_list(inner)||leaf==TY_INTEGER||
+           (types[leaf].family==F_OBSERVATION&&vc_observed_scalar(leaf))) return;
         if(vi_list(inner)||types[inner].family==F_ISSUE||
            (types[inner].family==F_TASK_REASON&&vc_failure_type(inner))) return;
         (void)vr_plan(io,t,0);
@@ -203,12 +209,11 @@ static void vc_type(VirtIO *io,Type t) {
     }
     if(channel_end(kind) && vc_wire(types[t].first) &&
        (io->files||types[types[t].first].family!=F_FILE_CHUNK)) return;
-    if(kind==F_TASK && vc_word(types[t].first) && vc_failure_type(types[t].second)) return;
+    if(kind==F_TASK && vc_returnable(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
-    if(kind==F_RESULT && types[t].second==TY_TEXT &&
-       (types[types[t].first].family==F_OPTION||types[types[t].first].family==F_OBSERVATION) &&
-       vc_observed_scalar(types[t].first)) {
+    if(kind==F_RESULT && vc_state_value(types[t].first) &&
+       (vc_error(types[t].second)||types[t].second==TY_INTEGER||types[types[t].second].family==F_START_ERROR)) {
         vc_type(io,types[t].first);
         return;
     }
@@ -242,12 +247,12 @@ static unsigned vc_layers(Type t) {
         mask|=(vc_error(error)?1u:2u)<<(2*n);
         t=types[t].first;
     }
-    if(!vc_wait_result(t)&&!vc_word(t)) vc_reject_type(t);
+    if(!vc_wait_result(t)&&!vc_returnable(t)) vc_reject_type(t);
     return mask;
 }
 static int vc_shape(Type t) {
     if(vi_report(t)) return VC_REPORT;
-    if(vc_word(t)) return VC_PLAIN;
+    if(vc_returnable(t)) return VC_PLAIN;
     if(vc_wait_result(t)) return VC_WAIT_RESULT;
     if(types[t].family==F_RESULT) {
         Type first=types[t].first,second=types[t].second;
@@ -255,8 +260,8 @@ static int vc_shape(Type t) {
             (void)vc_layers(t);
             return VC_NESTED;
         }
-        if(vc_word(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
-        if(vc_word(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
+        if(vc_returnable(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
+        if(vc_returnable(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
     }
     vc_reject_type(t);
     return 0;
@@ -277,9 +282,31 @@ static unsigned vc_levels(Type t) {
     core_require(levels>0 && levels<32);
     return 1u<<levels;
 }
+/* VT_TYPE retains its low byte for the serial report. Two private bytes
+   delimit the choice bits after all success wrappers. In particular,
+   ok(err(...)) and ok(none) cannot be distinguished by the bit alone. */
+enum { VC_STATE_TAG=18 };
+static int vc_state_layout(Type t) {
+    int prefix=0;
+    while(types[t].family==F_RESULT) { prefix++; t=types[t].first; }
+    if(!vc_state_value(t)) return 0;
+    int end=prefix;
+    while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION) {
+        end++;
+        t=types[t].first;
+    }
+    if(end>=64) om_fail("E_RV_DEPTH","작업 결과의 상태 표시가 한 단어에 들어가지 않습니다.");
+    return VC_STATE_TAG|(prefix<<8)|(end<<16);
+}
+static void vc_load_tag(RvEmit *e,int tag) {
+    if(tag>255) rv_li(e,T0,(unsigned)tag);
+    else rv_addi(e,T0,0,tag);
+}
 static int vc_tag(Type t) {
     int shape=vc_shape(t);
     if(shape==VC_REPORT) return 15;
+    int state=vc_state_layout(t);
+    if(state) return state;
     if(vl_result(t)) return VL_TAG;
     if(vr_result(t)) return VR_TAG;
     if(shape==VC_PLAIN) return rv_type(t);
@@ -447,6 +474,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
             CoreFunction *child=core_functions+i->a;
             core_require(child->source && child->params==i->b);
             int shape=vc_shape(child->result);
+            if(vc_state_layout(child->result)) io->state_workers=1;
             if(shape!=VC_CHECKED && shape!=VC_WAIT_RESULT && shape!=VC_START_RESULT) vc_reject();
             for(int n=0;n<i->b;n++) {
                 Type t=child->locals[n];

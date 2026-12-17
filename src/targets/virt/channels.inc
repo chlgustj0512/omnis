@@ -256,7 +256,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     rv_li(e,T0,MAX_DEPTH); vc_sd(e,T0,VC_CHILD,DEPTH);
     if(i->c) rv_ld(e,T0,VC_OFFER); else rv_li(e,T0,TASK_DEFAULT_FUEL);
     vc_sd(e,T0,VC_CHILD,VC_FUEL);
-    rv_addi(e,T0,0,vc_tag(child->result)); vc_sd(e,T0,VC_CHILD,VT_TYPE);
+    vc_load_tag(e,vc_tag(child->result)); vc_sd(e,T0,VC_CHILD,VT_TYPE);
     rv_addi(e,T0,0,vc_shape(child->result)); vc_sd(e,T0,VC_CHILD,VT_CHECKED);
     unsigned levels=vc_levels(child->result);
     if(levels) {
@@ -415,7 +415,7 @@ static void vc_finish(RvEmit *e) {
     if(v->io->extended) {
         /* An inner error in ok(err(...)) remains visible in VT_DONE.
            For closing channels and supervising children the outer call
-           succeeded. No worker returns a nested success payload. */
+           succeeded. Successful choices have already reached VT_OK. */
         rv_addi(e,T0,0,VT_FAIL);
         RV_OVER(RV_DIFFERENT,16,T0,
             rv_ld(e,T0,VT_FLAG);

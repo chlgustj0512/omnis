@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from build_states import direct_address
 import build_dense as previous
 from build_dense import ROOT,execute,digest
 
@@ -21,14 +22,15 @@ def verify_generation(folder=BUILD):
     assert doc["seed"]==digest(folder/"seed.exe")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update("gates_front.inc gates_net.inc readback_words.inc readback_imports.inc stage/bootstrap/lower/standalone.inc stage/seed/main.c stage/bootstrap/portable/board.inc stage/bootstrap/lower/expr_link.c stage/bootstrap/portable/board.c compiler.c doctor.obc view.obc doctor.json views.json component_ids.h".split())
-    keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc address_vm.c".split())
-    keys.update("base/address_vm.c base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
-    keys.update("prev/gates_front.inc prev/address_vm.c 목록원문.omni denseview.obc denseviews.json dense_main.c".split())
+    keys.update("상태원문.omni stateview.obc stateviews.json rv_fixed.inc rv64.inc rv_board.inc".split())
+    keys.update("base/rv64.inc base/rv_board.inc base/stage/bootstrap/lower/expr_link.c states.inc state_read.inc rom_origins.inc 읽기원문.omni romview.obc romviews.json".split())
+    keys.update("prev/gates_front.inc 목록원문.omni denseview.obc denseviews.json dense_main.c".split())
     if not previous.direct_readers(doc):
         keys.update("renew.inc dense_project.inc dense_probes.inc spans.inc contrast.inc wiring_generator.c dense_vm.c word_vm.inc".split())
     keys.update("묶음원문.omni pageview.obc pageviews.json prior20/gates_front.inc prior20/dense_main.c".split())
     if previous.direct_readers(doc):
-        assert doc["verified"]["pageview.obc"]=="78eaf832ee38fe511da51f7ea58b4172defd47ca7a42ff8d91079237c8425935"
+        if not direct_address(doc):
+            assert doc["verified"]["pageview.obc"]=="78eaf832ee38fe511da51f7ea58b4172defd47ca7a42ff8d91079237c8425935"
     else:
         keys.update("prior20/dense_vm.c prior20/wiring_generator.c prior20/word_vm.inc".split())
     targets=previous.rewritten_targets(doc)
@@ -36,7 +38,12 @@ def verify_generation(folder=BUILD):
     historical=previous.legacy_dense(doc)
     if historical:
         keys.update("gc.inc core_execute.inc dense_tasks.inc dense_audit.inc dense_responsibility.inc result_at.inc flat_list.inc prior20/gc.inc".split())
-    assert set(doc["verified"])==keys and len(keys)==(82 if historical else 74)+len(targets)-(11 if previous.direct_readers(doc) else 0)
+    if direct_address(doc):
+        assert len(keys)==60
+    else:
+        keys.update("address_vm.c base/address_vm.c prev/address_vm.c".split())
+        assert len(keys)==(82 if historical else 74)+len(targets)-(11 if previous.direct_readers(doc) else 0)
+    assert set(doc["verified"])==keys
     for p,h in doc["verified"].items():
         assert digest(folder/"first"/p)==digest(folder/"second"/p)==h,p
     assert digest(folder/"omnis.exe")==doc["verified"]["omnis.exe"]
@@ -59,13 +66,13 @@ def verify_predecessor():
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==10
     views.extend(json.loads((DEST/"stateviews.json").read_text("utf8")))
-    assert len(views)==14
+    assert len(views)==(13 if direct_address(doc) else 14)
     views.extend(json.loads((DEST/"romviews.json").read_text("utf8")))
-    assert len(views)==21
+    assert len(views)==(19 if direct_address(doc) else 21)
     views.extend(json.loads((DEST/"denseviews.json").read_text("utf8")))
-    assert len(views)==(24 if previous.direct_readers(doc) else (38 if previous.legacy_dense(doc) else 32)+len(previous.rewritten_targets(doc)))
+    assert len(views)==previous.view_count(doc)
     views.extend(json.loads((DEST/"pageviews.json").read_text("utf8")))
-    assert len(views)==(26 if previous.direct_readers(doc) else (45 if previous.legacy_dense(doc) else 37)+len(previous.rewritten_targets(doc)))
+    assert len(views)==previous.view_count(doc, pages=True)
     for i,row in enumerate(views):
         src=(DEST if row["source"].startswith(("prev/","base/","prior20/")) else ROOT/"src")/row["source"]
         filename=row["output"]

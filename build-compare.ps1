@@ -43,7 +43,7 @@ try {
         $file=Join-Path $stage 'compiler.c'
         [IO.File]::WriteAllText($file,$text.Replace($entry,$front).Replace($checked,$dispatch),[Text.UTF8Encoding]::new($false))
         $exe=Join-Path $stage 'omnis.exe'
-        & $ZigPath @flags "-I$work" @headers '-DOMNIS_PORTABLE=1' $file @units (Join-Path $work 'address_vm.c') (Join-Path $source 'seed/number.c') (Join-Path $work 'embedded.o') -municode -lnormaliz -lbcrypt -o $exe
+        & $ZigPath @flags "-I$work" @headers '-DOMNIS_PORTABLE=1' $file @units (Join-Path $source 'targets/current/address_vm.c') (Join-Path $source 'seed/number.c') (Join-Path $work 'embedded.o') -municode -lnormaliz -lbcrypt -o $exe
         if ($LASTEXITCODE) {throw "E_COMPILE $name"}
         $doctor=& $exe doctor --json | ConvertFrom-Json
         if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') {throw "E_ENGINE $name"}

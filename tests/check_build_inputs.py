@@ -20,6 +20,8 @@ GENERATOR_INPUTS = {
 }
 
 
+ADDRESS_UNIT = "targets/current/address_vm.c"
+
 # Generated list readers must never intercept source-relative includes.
 # Track both sides independently: the private generator has its own heap.
 PROJECT_READERS = {
@@ -119,7 +121,7 @@ def include_map(zig, stage, meta):
             if key:
                 headers.append((len(match[1]), key))
         result[unit] = headers
-    for unit in ("compiler/compiler.c", "stage:address_vm.c"):
+    for unit in ("compiler/compiler.c", ADDRESS_UNIT):
         names = {key for _, key in result[unit]}
         for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
             assert "compiler/" + shared in names, (unit, shared)
@@ -128,14 +130,14 @@ def include_map(zig, stage, meta):
         assert ("compiler/front/task_review.inc" in names) == (unit == "compiler/compiler.c"), unit
     for unit, rows in result.items():
         paths = [key for _, key in rows]
-        for files, consumer in ((PROJECT_READERS, "compiler/compiler.c"), (GENERATOR_READERS, "stage:address_vm.c")):
+        for files, consumer in ((PROJECT_READERS, "compiler/compiler.c"), (GENERATOR_READERS, ADDRESS_UNIT)):
             for key in files:
                 assert paths.count(key) == int(unit == consumer), (unit, key)
     # The seed, public compiler and generator share the task audit,
     # logical value inspection and garbage collector. Only the latter
     # two use packed, paged storage. Check the actual resolved paths.
     checker = "bootstrap/portable/checker.c"
-    for unit in ("compiler/compiler.c", "stage:address_vm.c", checker):
+    for unit in ("compiler/compiler.c", ADDRESS_UNIT, checker):
         names = {key for _, key in result[unit]}
         for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
             assert "seed/" + name + ".inc" in names, (unit, name)
@@ -144,17 +146,17 @@ def include_map(zig, stage, meta):
             assert (name in names) == (unit != checker), (unit, name)
     # The public query needs the scope analysis. Neither internal VM
     # should compile an additional copy of this user-facing operation.
-    for unit in ("compiler/compiler.c", "stage:address_vm.c", "bootstrap/portable/checker.c"):
+    for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
         for key in ("compiler/front/fold_pace.inc", "compiler/front/row_review.inc", "seed/fold_rows.inc"):
-            assert (key in names) == (unit == "stage:address_vm.c"), (unit, key)
+            assert (key in names) == (unit == ADDRESS_UNIT), (unit, key)
         for key in ("compiler/front/pace_clock.inc", "compiler/front/cooperate.inc", "compiler/front/turns.inc"):
             assert (key in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/blocks.inc", "compiler/front/block_timer.inc"):
             assert (key in names) == (unit == "compiler/compiler.c"), unit
         for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc"):
             assert (reader_file in names) == (unit == "compiler/compiler.c"), unit
-    generator = {key for _, key in result["stage:address_vm.c"]}
+    generator = {key for _, key in result[ADDRESS_UNIT]}
     assert GENERATOR_INPUTS <= generator, GENERATOR_INPUTS - generator
     reached = set(result) | {key for rows in result.values() for _, key in rows}
     assert "stage:stage/bootstrap/lower/expr_link.c" in reached
@@ -185,13 +187,13 @@ def check(dest, zig=None, prepared=None):
         "trace/visits.inc", "values/compare.inc",
         "seed/fold_file.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "bootstrap/portable/readback.inc", "trace/memory_budget.inc",
     })
-    files.update(GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS)
+    files.update(GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
     assert set(meta["current"]) == files
     for key in files:
         assert digest(src / key) == meta["current"][key].lower(), key
     imports = set(meta["imports"])
     assert len(imports) == len(meta["imports"]) and imports <= inputs.keys()
-    assert not imports.intersection({"compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
+    assert not imports.intersection({"address_vm.c", "compiler.c", "gates_front.inc", "embedded.o", "dense_vm.c",
                                      "core_execute.inc", "core_ir.inc", "rv64.inc", "dense_main.c",
                                      "dense_tasks.inc", "dense_audit.inc", "dense_responsibility.inc",
                                      "gc.inc", "result_at.inc", "flat_list.inc",

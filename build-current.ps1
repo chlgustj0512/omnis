@@ -118,7 +118,7 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
     $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-std=c23',"--embed-dir=$Work","-I$portable",'-c',(Join-Path $target 'data.c'),'-o',$object))
     $includes = @("-I$Work","-I$target","-I$portable","-I$source/seed","-I$bootstrap/lower","-I$source")
     $units = foreach ($part in 'checker','checker_number','generator_number') { Join-Path $portable "$part.c" }
-    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-s','-std=c11')+$includes+@('-DOMNIS_PORTABLE=1',
+    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-s','-std=c11')+$includes+@('-DOMNIS_PORTABLE=1','-DOMNIS_FLAT_ADDRESSES=1','-DOMNIS_ADDRESS_CORE_ONLY=1',
         (Join-Path $target 'compiler.c'))+$units+@((Join-Path $target 'address_vm.c'),(Join-Path $source 'seed/number.c'),
         $object,'-municode','-lnormaliz','-lbcrypt','-o',$exe))
     $meta = (Invoke-OmnisStep $exe @('builtins')) | ConvertFrom-Json

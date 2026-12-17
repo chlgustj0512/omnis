@@ -83,7 +83,7 @@ try {
         $header='#define OM_SCOPE_DIGEST "'+$scopeHash+'"'+[char]10+'static const unsigned char om_scope_program[] = {'+($bytes -join ',')+'};'+[char]10
         [IO.File]::WriteAllText((Join-Path $stage 'scope_rules.h'),$header,[Text.UTF8Encoding]::new($false))
         $exe=Join-Path $stage 'omnis.exe'
-        & $ZigPath @flags "-I$stage" "-I$work" @headers '-DOMNIS_PORTABLE=1' $file @units (Join-Path $work 'address_vm.c') (Join-Path $source 'seed/number.c') (Join-Path $work 'embedded.o') -municode -lnormaliz -lbcrypt -o $exe
+        & $ZigPath @flags "-I$stage" "-I$work" @headers '-DOMNIS_PORTABLE=1' $file @units (Join-Path $source 'targets/current/address_vm.c') (Join-Path $source 'seed/number.c') (Join-Path $work 'embedded.o') -municode -lnormaliz -lbcrypt -o $exe
         if ($LASTEXITCODE) {throw "E_COMPILE $name"}
         $doctor=& $exe doctor --json | ConvertFrom-Json
         if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') {throw "E_ENGINE $name"}

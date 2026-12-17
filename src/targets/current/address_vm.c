@@ -2,7 +2,25 @@
    type checks, GC roots and interpreter. No source-heap handles cross over. */
 #include "wiring_generator.c"
 const char *om_address_data(size_t *bytes);
-static int address_fn[12]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+/* The early builders embed shorter versions of the Omnis rule library.
+   Check exactly the functions supplied by that library, including purity. */
+#if defined(OMNIS_ADDRESS_CORE_ONLY) && defined(OMNIS_ADDRESS_STATES_ONLY)
+#error "Choose one address library"
+#endif
+/* Only the pre-packing builds used a direct, signed slot index.
+   Keep their exact code generation without bypassing packed storage. */
+#if defined(OMNIS_FLAT_ADDRESSES) && defined(OMNIS_PACKED_LISTS)
+#error "Flat address reads require contiguous Value slots"
+#endif
+static int address_fn[]={
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+#ifndef OMNIS_ADDRESS_CORE_ONLY
+    -1,-1,
+#ifndef OMNIS_ADDRESS_STATES_ONLY
+    -1,-1,
+#endif
+#endif
+};
 
 static void address_load(void) {
     require_generator(!gc_roots && logic_fn<0);
@@ -67,7 +85,26 @@ static void address_load(void) {
     require_generator(conversion->params==3 && conversion->result==expected &&
         conversion->inputs[0]->declared==TY_TEXT &&
         conversion->inputs[1]->declared==TY_INTEGER && conversion->inputs[2]->declared==TY_INTEGER);
-    fold_require_pure(address_fn,12);
+#ifndef OMNIS_ADDRESS_CORE_ONLY
+    address_fn[12]=find_callable("주소::상태경로");
+    address_fn[13]=find_callable("주소::안전조회");
+    for(int i=12;i<=13;i++) {
+        Function *rule=functions+address_fn[i];
+        require_generator(rule->params==i-10 && rule->result==expected);
+        for(int j=0;j<rule->params;j++)
+            require_generator(rule->inputs[j]->declared==((i==12&&j==0)?logic_pins:TY_INTEGER));
+    }
+#ifndef OMNIS_ADDRESS_STATES_ONLY
+    address_fn[14]=find_callable("주소::글자위치");
+    address_fn[15]=find_callable("주소::읽기머리");
+    for(int i=14;i<16;i++) {
+        Function *rule=functions+address_fn[i];
+        require_generator(rule->params==2&&rule->result==expected&&rule->inputs[0]->declared==TY_INTEGER&&
+                          rule->inputs[1]->declared==(i==14?logic_pins:TY_INTEGER));
+    }
+#endif
+#endif
+    fold_require_pure(address_fn,sizeof address_fn / sizeof address_fn[0]);
     gc_begin();
 }
 
@@ -84,7 +121,11 @@ void om_addresses(int mode,int base,const int *data,int count,int *out) {
     int expected_count=mode?2*count:count;
     require_generator(reply.tag==V_OK && result.length==(unsigned)expected_count);
     for(int i=0;i<expected_count;++i) {
+#ifdef OMNIS_FLAT_ADDRESSES
         Value v=result.storage->items[i];
+#else
+        Value v=list_item(result,i);
+#endif
         int negative=v.number.sign<0;
         if(negative) v.number=num_neg(v.number);
         int x=generator_index(v,1048576u);
@@ -109,3 +150,9 @@ void om_addresses(int mode,int base,const int *data,int count,int *out) {
 #include "targets/frames/frames_vm.inc"
 
 #include "conversion_vm.inc"
+#ifndef OMNIS_ADDRESS_CORE_ONLY
+#include "state_vm.inc"
+#ifndef OMNIS_ADDRESS_STATES_ONLY
+#include "rom_vm.inc"
+#endif
+#endif

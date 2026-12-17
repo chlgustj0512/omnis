@@ -41,7 +41,8 @@ $approvedBases=@(
     '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee',
     'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846',
     '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946',
-    '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d'
+    '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d',
+    '4a2513c6c149b19f9174b416b55c616696e78526f73862a953fdc4ffeb702484'
 )
 if ($bootstrap -cnotin $approvedBases) {
     throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
@@ -51,7 +52,6 @@ if ($bootstrap -cnotin $approvedBases) {
 # its compiler.c, gates_front.inc, core_execute.inc and embedded.o are unused.
 $imports=@(
     'address_id.h','component_ids.h','gate_words.h','generated_fields.h',
-    'address_vm.c',
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
     'logic.obc','relocation.obc','doctor.obc',
     'gates_net.inc',
@@ -111,7 +111,7 @@ try {
         & $zig @flags '-std=c23' "--embed-dir=$stage" "-I$source" "-I$source/bootstrap/portable" -c (Join-Path $source 'assembly/data.c') -o $object
         if ($LASTEXITCODE) { throw "E_EMBED $name" }
         $sources=@(foreach ($file in $units) { Join-Path $source $file })+
-            @((Join-Path $stage 'address_vm.c'),(Join-Path $source 'seed/number.c'))
+            @((Join-Path $source 'targets/current/address_vm.c'),(Join-Path $source 'seed/number.c'))
         $exe=Join-Path $stage 'omnis.exe'
         Build-OmnisRunner $exe @()
         if ($RegionFaultTests -and $name -eq 'second') {
@@ -128,7 +128,7 @@ try {
         host=$meta.verified['omnis.exe']
         bootstrap=$bootstrap
         imports=$imports
-        units=$units+@('stage:address_vm.c','seed/number.c','assembly/data.c')
+        units=$units+@('targets/current/address_vm.c','seed/number.c','assembly/data.c')
         includes=$includes
         groups=$groups
         scope=$scope
@@ -142,7 +142,7 @@ try {
         'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
         'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
-        'targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc',
+        'targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc','targets/current/address_vm.c',
         'targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc',
         'targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','states/state_vm.inc','rom/rom_vm.inc',
         'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',

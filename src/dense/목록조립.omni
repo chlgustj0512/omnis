@@ -31,16 +31,9 @@
     교체(첫줄:2633,끝줄:2634,처음:"#include \"rv64.inc\"",마지막:"#include \"rv_board.inc\"",새글:"#include \"seed/rv64.inc\"\n#include \"seed/rv_board.inc\"\n")
 ])
 
-50 함수 주소목록
-50-1 출력 조립상태
-50-2 반환 준비([
-    교체(첫줄:102,끝줄:102,처음:"        Value v=result.storage->items[i];",마지막:"        Value v=result.storage->items[i];",새글:"        Value v=list_item(result,i);\n")
-])
-
 61 함수 목록대상
 61-1 출력 목록<목록<글자>>
 61-2 반환 [
     ["실행입력","prev/gates_front.inc","gates_front.inc","8bf2f92bf0874562520c29e18220988d41a7bdb4116b27f0e1b4ab7235833fea","9ed5cd840a84fdbabcfad11569b25f3876ee3f4318c511ffddb3b687c9eed998"],
-    ["번역입력","seed/main.c","dense_main.c","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452"],
-    ["주소목록","prev/address_vm.c","address_vm.c","76ab2a34de3feadf8c07855f6e956951a47fb06819f2d42b032d19676e977ba7","de0ea0e3128c39fff23594ecf17baff8135de07f11c927163c42c910a597520d"]
+    ["번역입력","seed/main.c","dense_main.c","9f30f6474d5700050ae2d4acb20913a91d60bf7173ad11b890d00cfbac002b1a","04055ea65bb615abccd258a5e27b134385dcf85a813d44b4965064619c662452"]
 ]

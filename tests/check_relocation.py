@@ -6,6 +6,7 @@ from build_relocation import BASE, BIN, DEST, PARENT, ADDRESS, ROOT, digest, exe
 from check_readback import read, driver
 import check_encoding as old
 import native_encoding as native
+from rv_offsets import decoded, signed
 
 def previous():
     export,evaluate=old.export,old.evaluate
@@ -17,19 +18,6 @@ def previous():
         result=native.test()
     assert result==dict(read(old.BASE/"native.json"),compiler=digest(BIN),reference=digest(PARENT))
     return report,result
-
-
-def signed(v,width):
-    return v-(1<<width) if v>>(width-1) else v
-
-
-def decoded(word):
-    op=word&127
-    if op==111:
-        return signed((word>>31<<20)|(word&0xff000)|((word>>20&1)<<11)|((word>>21&1023)<<1),21)
-    if op==99:
-        return signed((word>>31<<12)|((word>>7&1)<<11)|((word>>25&63)<<5)|((word>>8&15)<<1),13)
-    return None
 
 
 def boundary(w):

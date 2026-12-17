@@ -1,9 +1,12 @@
-/* Loop-carried assignments may differ on every visit, including exits via
-   named breaks. Forget those bindings, retaining facts about immutable copies. */
-static void reader_forget_writes(ReaderFrame *f,Node *list) {
+/* Mark only the destinations affected by an argument-dependent iteration
+   count. For an unknown count forget writes, preserving immutable copies. */
+static void reader_loop_writes(ReaderFrame *f,Node *list,int resolved) {
     for(Node *n=list;n;n=n->next) {
-        if(n->kind==K_SET) f->slots[n->slot]=(ReaderFact){0};
-        reader_forget_writes(f,n->child);
+        if(n->kind==K_SET) {
+            if(resolved) f->slots[n->slot].indexed=1;
+            else f->slots[n->slot]=(ReaderFact){0};
+        }
+        reader_loop_writes(f,n->child,resolved);
     }
 }
 /* Only a normal path through a nonempty loop proves the effects of
@@ -22,7 +25,7 @@ static int reader_iterations(Node *n,ReaderFact items,unsigned *count) {
     *count=0;
     if(n->mode==LOOP_TIMES) {
         if(n->expr->kind==EX_VALUE&&n->expr->value.number.sign<=0) return 1;
-        return reader_offset(n->expr,0,count)>0;
+        return reader_offset(items.bound,0,count)>0;
     }
     return n->mode==LOOP_WHILE&&n->expr->kind==EX_VALUE&&n->expr->value.boolean==LOGIC_FALSE;
 }
@@ -104,17 +107,51 @@ static int reader_replay(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items
     return 1;
 }
 
+/* Two counts may select the same final reader even when neither count
+   is known alone. Only compose plain copies. No branch may perform a
+   handoff, emit diagnostics or evaluate an argument a second time. */
+static int reader_pair_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items) {
+    unsigned cost=1+(unsigned)r->fn->slots+(unsigned)reader_statements(n->child);
+    if(cost>r->loops->remaining) return 0;
+    ReaderFrame *longer=reader_frame(r,f);
+    /* The larger count is nonzero. The copy check inspects the entire
+       body before changing any slots, including for a zero-count arm. */
+    int copies=reader_copy_loop(r,longer,n,items,items.bound.other);
+    if(copies) {
+        r->loops->remaining-=cost;
+        if(items.bound.value) reader_copy_loop(r,f,n,items,items.bound.value);
+        reader_join(r,f,longer);
+        if(r->parent&&(items.bound.from_root||items.indexed)) reader_loop_writes(f,n->child,1);
+    }
+    reader_recycle(r,longer);
+    return copies;
+}
+
 static void reader_loop(ReaderReview *r,ReaderFrame *f,Node *n) {
     ReaderFact items={0};
     if(n->mode!=LOOP_WHILE) items=reader_expr(r,f,n,n->expr);
     if(!f->live) return;
     unsigned count=0;
+    if(n->mode==LOOP_TIMES&&items.bound.state==RB_PAIR&&reader_pair_loop(r,f,n,items)) return;
     int known=reader_iterations(n,items,&count);
-    if(known&&!count) return;
+    int supplied=known&&r->parent&&(items.bound.from_root||items.indexed);
+    if(known&&!count) {
+        if(supplied) reader_loop_writes(f,n->child,1);
+        return;
+    }
     int guaranteed=known&&!reader_loop_jump(n->child);
-    if(guaranteed&&reader_replay(r,f,n,items,count)) return;
+    if(guaranteed) {
+        int outer=r->in_bound;
+        r->in_bound|=supplied;
+        int replayed=reader_replay(r,f,n,items,count);
+        r->in_bound=outer;
+        if(replayed) {
+            if(supplied) reader_loop_writes(f,n->child,1);
+            return;
+        }
+    }
     ++r->loops->summarized;
-    reader_forget_writes(f,n->child);
+    reader_loop_writes(f,n->child,0);
     if(n->mode==LOOP_WHILE) reader_expr(r,f,n,n->expr);
     ReaderFrame *body=reader_frame(r,f);
     if(n->mode==LOOP_EACH&&known&&count==1)
@@ -131,5 +168,5 @@ static void reader_loop(ReaderReview *r,ReaderFrame *f,Node *n) {
         f->open=reader_open_union(f->open,body->open);
     }
     reader_recycle(r,body);
-    reader_forget_writes(f,n->child);
+    reader_loop_writes(f,n->child,0);
 }

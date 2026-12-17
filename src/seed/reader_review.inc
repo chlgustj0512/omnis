@@ -29,6 +29,7 @@ typedef struct {
     ReaderZone *owner;             /* NULL for an explicit handoff */
     Expr *branch;                  /* first call from the review root */
     Node *member;                  /* nearest shared task launch */
+    int indexed;                   /* selected by a bound from the review root */
 } ReaderMove;
 typedef struct { int count; ReaderMove moves[]; } ReaderProof;
 typedef struct ReaderRecord ReaderRecord;
@@ -36,14 +37,42 @@ typedef struct ReaderState ReaderState;
 /* A failed wait covers two distinct exits. Only an explicit execution
    error proves that the task reached a return, not a stop. */
 typedef struct { ReaderState *any,*failed,*stopped; } ReaderFailure;
+/* Counts and subscript positions are facts about the evaluated value.
+   Never truncate an exact integer to make it fit the analysis. */
+enum { RB_UNKNOWN, RB_VALID, RB_OUTSIDE, RB_PAIR };
 typedef struct {
+    unsigned value,other;          /* RB_PAIR holds two distinct values, not a range */
+    unsigned char state,from_root;
+} ReaderBound;
+static ReaderBound reader_merge_bound(ReaderBound a,ReaderBound b) {
+    if(a.state==RB_UNKNOWN||b.state==RB_UNKNOWN) return (ReaderBound){0};
+    a.from_root|=b.from_root;
+    if(a.state==RB_OUTSIDE||b.state==RB_OUTSIDE)
+        return a.state==b.state?a:(ReaderBound){0};
+    if(a.state==RB_VALID&&b.state==RB_VALID) {
+        if(a.value!=b.value) {
+            a.other=a.value>b.value?a.value:b.value;
+            if(b.value<a.value) a.value=b.value;
+            a.state=RB_PAIR;
+        }
+        return a;
+    }
+    if(a.state==RB_VALID) {
+        b.from_root=a.from_root;
+        return a.value==b.value||a.value==b.other?b:(ReaderBound){0};
+    }
+    if(b.state==RB_VALID) return b.value==a.value||b.value==a.other?a:(ReaderBound){0};
+    return a.value==b.value&&a.other==b.other?a:(ReaderBound){0};
+}
+typedef struct {
+    ReaderBound bound;
     unsigned id,consumed;
     ReaderProof *pending,*expired,*possible;
     ReaderProof *owners;           /* creation sites with known lifetime */
     ReaderZone *receiver;
     ReaderState *on_success;
     ReaderFailure *failure,*reason;
-    int unknown_owner;
+    unsigned char unknown_owner,indexed;
     Variant known;
     ReaderRecord *record;
 } ReaderFact;
@@ -65,6 +94,7 @@ struct ReaderRecord {
     unsigned extent; /* sequence length + 1, zero when unknown */
     ReaderRecord *base,*other,*next_pair;
     ReaderMerge *merge;
+    ReaderBound *numbers;          /* compact scalar entries, projected lazily */
 };
 typedef struct ReaderPair ReaderPair;
 struct ReaderPair { unsigned left,right,id; ReaderPair *next; };
@@ -89,7 +119,7 @@ struct ReaderReview {
     ReaderZone *zone;
     Node *via;
     Expr *branch;
-    int focused;
+    int focused,in_bound;
     int *cost;
     ReaderOutput returned[2];       /* separate success and execution error */
     ReaderState *entry,*on_success,*on_failure,*interruptions;
@@ -210,10 +240,10 @@ static ReaderFrame *reader_frame(ReaderReview *r,ReaderFrame *source) {
     return f;
 }
 static void reader_recycle(ReaderReview *r,ReaderFrame *f) { f->next=r->spares; r->spares=f; }
-static int same_reader_move(ReaderMove a,ReaderMove b) { return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&a.branch==b.branch&&a.member==b.member; }
+static int same_reader_move(ReaderMove a,ReaderMove b) { return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&a.branch==b.branch&&a.member==b.member&&a.indexed==b.indexed; }
 static ReaderProof *reader_proof(ReaderReview *r,Node *n,Expr *e) {
     ReaderProof *p=om_alloc(sizeof(*p)+sizeof(ReaderMove));
-    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch,r->member}; return p;
+    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch,r->member,r->in_bound}; return p;
 }
 /* Both arguments contain evidence. Preserve distinct transfer locations. */
 static ReaderProof *reader_union(ReaderProof *a,ReaderProof *b) {
@@ -302,6 +332,7 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
         else { a.unknown_owner=1; if(!a.owners) a.owners=b.owners; }
     }
     a.unknown_owner|=b.unknown_owner;
+    a.indexed|=b.indexed;
     if(a.id!=b.id) {
         if(a.id&&b.id) {
             ReaderPair *p=m->ids;
@@ -316,6 +347,7 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
     if(a.consumed&&a.consumed==b.consumed&&a.pending&&b.pending) a.pending=reader_union(a.pending,b.pending);
     else { a.consumed=0; a.pending=NULL; }
     if(a.known!=b.known) a.known=0;
+    a.bound=reader_merge_bound(a.bound,b.bound);
     if(a.record!=b.record) {
         ReaderRecord *pair=m->pairs;
         /* Only intern pairs whose two identities are actually known. */
@@ -425,6 +457,7 @@ static ReaderFact reader_lookup(ReaderReview *r,ReaderRecord *record,Node *field
                 r->walk[depth++]=rec; rec=missing; continue;
             }
             ReaderFact v=b?reader_merge_fact(r,rec->merge,a->value,b->value):a?a->value:(ReaderFact){0};
+            if(rec->numbers&&!field&&key<rec->extent-1) v.bound=rec->numbers[key];
             v=reader_identify(r,type,v);
             reader_store_field(rec,field,key,v); found=rec->fields;
         }
@@ -438,7 +471,7 @@ static ReaderFact reader_project(ReaderReview *r,ReaderRecord *record,Node *fiel
 static ReaderFact reader_wrap(ReaderReview *r,Type type,Variant tag,ReaderFact item) {
     ReaderFact result={.known=tag};
     Type payload=payload_type(type,tag);
-    if(item.known||item.record||reader_shape(payload)) {
+    if(item.bound.state||item.known||item.record||reader_shape(payload)) {
         result.record=reader_record();
         reader_store_field(result.record,NULL,tag,reader_identify(r,payload,item));
     }
@@ -468,18 +501,14 @@ static ReaderFact reader_unwrap(ReaderReview *r,ReaderFrame *f,ReaderFact value,
     }
     if(!value.record&&!reader_shape(payload)) return (ReaderFact){0};
     ReaderFact item=reader_lookup(r,value.record,NULL,tag,payload);
+    item.indexed|=value.indexed;
     return reader_current(f->context,item);
 }
-/* Follow only immutable literal index aliases. A variable set by a loop or
-   input is not a proof that two accesses select the same element. */
-static int reader_offset(Expr *index,int one_based,unsigned *offset) {
-    while(index->kind==EX_REF&&index->ref.declaration->kind==K_CONST)
-        index=index->ref.declaration->expr;
-    if(index->kind!=EX_VALUE) return 0;
-    unsigned literal=0;
-    if(!num_bounded_unsigned(index->value.number,UINT_MAX,&literal)||
-       (one_based&&!literal)) return -1;
-    *offset=literal-one_based;
+/* Return 0 for unknown, -1 for a provably invalid position, 1 on success. */
+static int reader_offset(ReaderBound bound,int one_based,unsigned *offset) {
+    if(bound.state==RB_UNKNOWN||bound.state==RB_PAIR) return 0;
+    if(bound.state==RB_OUTSIDE||(one_based&&!bound.value)) return -1;
+    *offset=bound.value-one_based;
     return 1;
 }
 static ReaderFact reader_write_index(ReaderReview *r,ReaderFact old,Type item,unsigned key,
@@ -515,12 +544,13 @@ static ReaderFact reader_sequence(ReaderReview *r,ReaderFrame *f,Expr *e,
         return reader_write_index(r,left,item,extent-1,right,extent+1);
     }
     unsigned key=0;
-    int known=reader_offset(e->right,!array,&key);
+    int known=reader_offset(right.bound,!array,&key);
     if(extent==1||known<0||(known&&extent&&key>=extent-1)) return (ReaderFact){.known=V_NONE};
     if(!known) return none;
     ReaderFact value;
     if(e->kind==EX_REPLACE) value=reader_write_index(r,left,item,key,replacement,extent);
     else value=reader_current(f->context,reader_lookup(r,left.record,NULL,key,item));
+    value.indexed|=left.indexed||(r->parent&&right.bound.from_root);
     if(array&&e->slot==ARR_GET) return value;
     ReaderFact result=reader_wrap(r,e->type,V_SOME,value);
     if(!extent) result.known=V_INVALID;
@@ -609,18 +639,19 @@ static void reader_visits(Buffer *out,ReaderIteration *v) {
     char text[40]; snprintf(text,sizeof(text),",\"visit\":%u}",v->visit);
     append(out,text);
 }
-static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite,int concurrent,ReaderAccess *earlier) {
+static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite,int concurrent,int indexed,ReaderAccess *earlier) {
     int exits=0,crosses=0,members=0;
     for(int k=0;k<proof->count;++k) {
         ReaderMove m=proof->moves[k];
         if(m.owner) ++exits;
         if(m.member) ++members;
+        indexed|=m.indexed;
         if((m.owner?m.owner->branch:m.branch)!=r->branch) crosses=1;
     }
-    /* In a document scan, an incident wholly inside one child is
-       reported by that declaration's own pass. Keep cross-call evidence
-       and task or scope routes when the user selected one review root. */
-    if(r->parent&&!crosses&&!((exits||members)&&r->focused)) return;
+    /* An independent incident in a child belongs to its own pass. A
+       caller-supplied count or subscript can instead select the grant
+       or operation here. Do not carry that selection into unrelated uses. */
+    if(r->parent&&!crosses&&!indexed&&!r->in_bound&&!((exits||members)&&r->focused)) return;
     Buffer *out=definite?r->out:&r->conditional;
     int *count=definite?&r->findings:&r->candidates;
     if((*count)++) append(out,",");
@@ -692,6 +723,13 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
 static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
     ReaderFact none={0};
     if(!e||!reader_step(f)) return none; /* expression tick */
+    if(e->kind==EX_VALUE&&e->type==TY_INTEGER) {
+        unsigned value;
+        if(num_bounded_unsigned(e->value.number,UINT_MAX,&value))
+            none.bound=(ReaderBound){value,0,RB_VALID,!r->parent};
+        else none.bound=(ReaderBound){0,0,RB_OUTSIDE,!r->parent};
+        return none;
+    }
     if(e->kind==EX_REF) {
         if(!reader_step(f)) return none; /* load */
         ReaderFact *slot=&f->slots[e->slot];
@@ -711,7 +749,11 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         ReaderFact accepted=reader_wrap(r,e->type,V_OK,(ReaderFact){.receiver=r->zone});
         accepted.known=V_INVALID; return accepted;
     }
-    if(e->kind==EX_FIELD) return reader_current(f->context,reader_project(r,left.record,e->ref.declaration));
+    if(e->kind==EX_FIELD) {
+        ReaderFact field=reader_project(r,left.record,e->ref.declaration);
+        field.indexed|=left.indexed;
+        return reader_current(f->context,field);
+    }
     if(e->kind==EX_RECORD||e->kind==EX_COPY) {
         if(e->kind==EX_COPY&&!e->argc) return left;
         none.record=reader_record();
@@ -750,7 +792,11 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         unsigned index=0;
         for(Expr *v=e->elements;v;v=v->next_element) {
             ReaderFact item=reader_expr(r,f,n,v);
-            if(captures||item.known||item.record)
+            if(item.bound.state) {
+                if(!none.record->numbers)
+                    none.record->numbers=om_alloc((size_t)e->length*sizeof(ReaderBound));
+                none.record->numbers[index]=item.bound;
+            } else if(captures||item.known||item.record)
                 reader_store_field(none.record,NULL,index,reader_identify(r,v->type,item));
             ++index;
         }
@@ -781,12 +827,12 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         operand=reader_lifetime(r,reader_current(f->context,operand));
         ReaderProof *proof=operand.expired,*possible=operand.possible;
         if(proof) {
-            reader_finding(r,n,e,arg,op,proof,1,0,NULL); none.known=V_ERR; return none;
+            reader_finding(r,n,e,arg,op,proof,1,0,operand.indexed,NULL); none.known=V_ERR; return none;
         }
         int concurrent=0;
         ReaderProof *overlap=reader_concurrent(f,operand.id,&concurrent);
         if(overlap) possible=possible?reader_union(possible,overlap):overlap;
-        if(possible) reader_finding(r,n,e,arg,op,possible,0,concurrent,NULL);
+        if(possible) reader_finding(r,n,e,arg,op,possible,0,concurrent,operand.indexed,NULL);
         reader_remember(r,operand.id,n,e,arg,op);
         if(op==EX_FILE_MOVE&&operand.id) {
             if(e->kind==EX_CALL) {
@@ -797,6 +843,7 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
             if(!reader_may_move(r,operand,right.receiver)) return (ReaderFact){.known=V_ERR};
             none=reader_grant(r,n,e,right.receiver);
             none.consumed=operand.id; none.pending=reader_proof(r,n,e);
+            none.pending->moves[0].indexed|=operand.indexed;
             reader_other_uses(r,f,operand.id,none.pending);
             /* A machine may stop immediately after the operation, even
                before the next propagate, match, assignment or return. */
@@ -867,7 +914,7 @@ static int write_reader_review(Buffer *out,Node *selected) {
         }
         reader_body(&r,f,body_start(r.fn));
         for(ReaderAccess *u=r.warnings;u;u=u->warning)
-            reader_finding(&r,u->site,u->expr,u->arg,u->op,u->conflicts,0,1,u);
+            reader_finding(&r,u->site,u->expr,u->arg,u->op,u->conflicts,0,1,0,u);
         r.warnings=NULL;
     }
     append(out,"],\"conditional\":[");

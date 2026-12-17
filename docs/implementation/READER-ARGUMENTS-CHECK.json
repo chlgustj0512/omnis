@@ -1,0 +1,407 @@
+{
+  "format": "omnis-reader-arguments/1",
+  "runner": "059c3543bc6b73c65768b4967c082bb7fa00583b152bf40d908b6fe930898526",
+  "cases": [
+    {
+      "case": "pass-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "9a4279662e2646f1135104254a8fe1ca5a1d26f9afe0495097bd25c1d51335c6",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "pass-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "832d2010d05adb18ddc8352ca38ad069baf9fde76e4d1450766efcc111515933",
+      "previous": "definite",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "return-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "bb0ee788f9a9f987c2d90dff8b48c3f2a60d3993207ab97d86fc5a864a51e4c9",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "return-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "b66bbab28f3c4b16e7deae86fcf0b4ef148aed90da456c519b801accc3cdd26f",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "read-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "7bed7e8c3fe8b4ef32d6a588cc3f752c58dc26c9bd0f76fd379056972d23af0c",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "read-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "bee970f89e2b31099b6521fef65ccc4fa4d4a371a3ccc7b5cb3257fe4260a6f5",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "both-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "1b2a7b73e39d466dab8415d75c66aef3bad5b2c4398438c291a14ea0c553a6f1",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "both-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "b793682153b5ef2fe1fab36419721825096dc44453c04465c3622116b07b17ca",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "relay-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "adef8db49d3cccac5886f177955ddd27048975c736d15308a82b3bb24f80bcdb",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "relay-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "3fc2e5fbb2540e0d5be308141f932c6e2deb8b256cc79ea6f4a42d4a71b764f6",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "task-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "f53a191cf659890459cdf2531613a1b86ffb998a473be9f513b8ee0263dd4493",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "task-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "74c1271ac1fff5cb3201851b624b46c5c73e0769b77289a15728a92106d83e8a",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "swap-0",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "af9ff773a163e9443ef4365b12906ad32c8bdab157ecb208d8e79164fd73c6b2",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "swap-63",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "60975f84cde189ab52561bc6b4ff66c47e520ea0622a237f51efe30757611ddb",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "swap-64",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "7bc1480cd4b08b18bc2fea5ce4758e5802adbf94c67bd70c64b6cc898971b845",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "swap-65",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "100ca07ff34d7c02d28477fbb1d742b0de6bacd9c364ebf170e06a5d78f14fd2",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "swap-66",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "579ff2648746b21d0f4c46fb5a128530c0a376c3612c51ba24f473b5f3c48f53",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "index-0",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "3330a25575bd045638599223aa20e41282dde861abdcc4136d8c345b6641c1eb",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "index-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "0642a76e55fdf604f25d625912d3a808745d76acd092402d13df20429a3301d3",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "index-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "79d4e2cde881ab97fc299645083962816080f4186f1ac865f564c1a39451158b",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "index-3",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "21d8047cbf17dadbfc3c8673fe3e98a872d3f529457e90c118e4c2dfe1030742",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "index-4294967298",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "fb882878039952233a7f43d964d99f1ad356f21bcc6313d71467b1186860ccce",
+      "previous": "clear",
+      "previousUnexpandedLoops": 0
+    },
+    {
+      "case": "overwrite-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "8e809e0c46d018dcbfdb472629733231d6a297305d82a1325058ebb9ba13cc42",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "alias-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "709451d4e1519363bef3cb2e275ef1401688245eb92ebe483616fc233f5888d7",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "overwrite-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "db018318f1dabafe234a27203685e33ecc8884f13dda813a1984afc5a75928b4",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "alias-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "99fe0012b7de5143ee7a1cb9724115c74eec0851ce7bfdb627af670cb5336ac0",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "join-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "7a121a3c46943f9dbff6c0619c3c89387b50b7cb4c523f2e7cd97f3e36512bd5",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "list-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "196cdc085f5a013b8e0e15a9a53921faa164318a6e4e0a8b08e40cc36de9cd40",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "option-1",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "fbcb181ab320b80e11728178d4db9e74cf1fd89c7e0e3a49d10cb5400228665e",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "join-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "ad57238035172a6c4698f27fd0792979da2d077bb6bfb1215ef3a90c4f47aa9b",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "list-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "06270674c4435d2e99f9e7c0267c92e8ae65b84eae5f4cd6f5dd733d37f5a487",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "option-2",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "d8b8175ac3ca0b3355a00be95aeeb05f58c09af4d755d2c826fc842a97a739e7",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "branch-true",
+      "expired": false,
+      "diagnosis": "conditional",
+      "unexpandedLoops": 0,
+      "linkedSha256": "eb586525a1b0fe0824d5daca1d840a28fc0af4ac785c3e621d1b2fb6e71c890e",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "branch-false",
+      "expired": true,
+      "diagnosis": "conditional",
+      "unexpandedLoops": 0,
+      "linkedSha256": "6e3332fa42b1f67e73c806f58429c65fce234c74d7dd5bcff2665bdca5e0a57d",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-1-3-true",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "3f4f2a5c0046ced8724a608e4a24b9d6c363df1b0cdb0de2cbb5aa9db3f9f857",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-1-3-false",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "d16dee9d806e5fe1c95e5e977ebd286ee6a7f43fea466c06c09a2eaf8c2af5f1",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-2-4-true",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "55b5e8687390ff6031f5cc4eb28a95c4b6c938220499b3cffd0f4032eb66fbae",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-2-4-false",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "f5d505197b7c9cd87bcd73cbeb729a7ca07198e6fccc5d3786fc0961f777b0c2",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-0-2-true",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "a7aca3ab656a52783d599188c5caf64eda7bef0cda9713ecee8a6dcf26445e4e",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-0-2-false",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "73fa57c6e702a4bc8bf927ef2ad755c649070c4faf9b5bcb7da152a092e768d3",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-63-65-true",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "bd6a42cc5474ceda4ae6ccac30856d2948e595cadbe2bd0a8e6742040141ee8b",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-63-65-false",
+      "expired": false,
+      "diagnosis": "clear",
+      "unexpandedLoops": 0,
+      "linkedSha256": "7da63dfbf1a78425b0857f639776f16f0f76f144b1e9a931de6fe06fc6d47e1f",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-66-64-true",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "dc8e64d4ab9043fdebc9f62c15c85cddbde5c88f1fd3e1d24e7e44e8d896222c",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    },
+    {
+      "case": "pair-66-64-false",
+      "expired": true,
+      "diagnosis": "definite",
+      "unexpandedLoops": 0,
+      "linkedSha256": "d1c1da09669bc9bbddaea32dc3f2b4353444e8cd0e2226a30a23493c546409cb",
+      "previous": "clear",
+      "previousUnexpandedLoops": 1
+    }
+  ],
+  "previous": "d0908fcf8f6a815396938833a77a70729b8afa3e12b6e82b33e600d60ec832e0",
+  "rotationChecks": {
+    "executed": 64,
+    "reviewOnly": 8
+  }
+}

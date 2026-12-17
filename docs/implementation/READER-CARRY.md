@@ -1,6 +1,6 @@
 # 10-3-4-15 · 반복한 뒤에는 어느 읽기표가 남을까
 
-[언어 재점검](LANGUAGE-FOUNDATION.md) · [작업 사이의 순서](READER-OVERLAP.md) · [반복 분석 코드](../../src/seed/reader_loops.inc) · [검사](../../tests/check_reader_carry.py) · [판본별 기록](READER-CARRY-CHECK.json)
+[언어 재점검](LANGUAGE-FOUNDATION.md) · [작업 사이의 순서](READER-OVERLAP.md) · [패키지에 횟수와 표 넘기기](READER-ARGUMENTS.md) · [반복 분석 코드](../../src/seed/reader_loops.inc) · [검사](../../tests/check_reader_carry.py) · [판본별 기록](READER-CARRY-CHECK.json)
 
 2026-12-17 · Windows x64 · [비교판 eb5ae7f](https://github.com/chlgustj0512/omnis/commit/eb5ae7f23a13b67aa017d6d02059fb220a0afdeb)
 

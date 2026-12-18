@@ -3,7 +3,7 @@
    type/name contracts, OBC checks and atomic publication are shared. */
 #define OMNIS_BOOTSTRAP_EXPR 1
 #define wmain seed_main
-#ifdef OMNIS_ASSEMBLY_HOST
+#if defined(OMNIS_ASSEMBLY_HOST) || defined(OMNIS_LOGIC_HOST)
 #include "bootstrap/portable/gates_seed.h"
 #else
 #include "../../seed/main.c"
@@ -362,7 +362,7 @@ static Buffer build_output(const char *input,const char *output,int circuit,int 
 }
 #endif
 #ifdef OMNIS_BOOTSTRAP_NATIVE
-#ifdef OMNIS_ASSEMBLY_HOST
+#ifdef OMNIS_ARCHIVED_HOST
 #include "stage/bootstrap/lower/standalone.inc"
 #else
 #include "standalone.inc"

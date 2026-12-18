@@ -19,7 +19,6 @@ $portable = Join-Path $source 'bootstrap/portable'
 $bootstrap = Join-Path $source 'bootstrap'
 $compilerFlags = @('-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
 $utf8 = [Text.UTF8Encoding]::new($false)
-. (Join-Path $target 'host.ps1')
 
 function Get-OmnisDigest([string]$File) {
     (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash.ToLowerInvariant()
@@ -112,7 +111,6 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
     }
     Join-OmnisTarget $Tool $Work
     New-OmnisHeaders $Tool $Work
-    New-OmnisHostView $root $Work
     $object = Join-Path $Work 'embedded.o'
     $exe = Join-Path $Work 'omnis.exe'
     $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-std=c23',"--embed-dir=$Work","-I$portable",'-c',(Join-Path $target 'data.c'),'-o',$object))

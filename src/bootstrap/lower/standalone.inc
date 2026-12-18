@@ -144,6 +144,9 @@ static const char *sibling_image(const wchar_t *name) {
 static void open_standalone_checker(const char *checker,const char *generator) {
     width_contracts=operator_contracts=context_contracts=call_contracts=1;
     use_source_reader=om_source_open(checker?checker:sibling_image(L"contracts.obc"),checker!=NULL);
+#ifdef OMNIS_HOST_REPLAY
+    readback_custom=checker!=NULL;
+#endif
     custom_generator=generator!=NULL;
     om_generator_open(generator?generator:sibling_image(L"generator.obc"));
     if(!generator && !om_types_available())
@@ -155,7 +158,12 @@ static void open_standalone_checker(const char *checker,const char *generator) {
 #include "input_records.inc"
 #include "impact.inc"
 #include "verify_read.inc"
+#if defined(OMNIS_VARIANT_HOST) && defined(OMNIS_DIAGNOSTICS)
+/* Use the checked diagnostic adapter alongside the variant headers. */
+#include <argument_edits.inc>
+#else
 #include "argument_edits.inc"
+#endif
 #include "argument_history.inc"
 static int standalone_operators(const char *input) {
     atexit(cleanup);
@@ -224,10 +232,19 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
         return load_checked(path,packed);
     }
     ImportLock *lock=read_lock(lock_path);
+#ifdef OMNIS_HOST_REPLAY
+    readback_begin();
+#endif
     read_libraries(lock,count,libs);
+#ifdef OMNIS_HOST_REPLAY
+    readback_link();
+#endif
     tool_document_location(path);
     char *source=read_source(path);
     check_link(lock,source,path);
+#ifdef OMNIS_HOST_REPLAY
+    readback_drop();
+#endif
     return source;
 }
 static int standalone_build(int argc,wchar_t **argv) {
@@ -319,7 +336,16 @@ static int standalone_build(int argc,wchar_t **argv) {
 #endif
     if(map||verify) {
         RvEmit machine=rv_emit_entry(find_entry(*entry?entry:NULL),0,rv64-1);
+#ifdef OMNIS_ASSEMBLY_HOST
+        if(map) {
+            if(rv_explain) rv_details(&machine);
+            rv_map(&machine);
+            if(rv_explain) puts("}");
+            return 0;
+        }
+#else
         if(map) { rv_map(&machine);return 0; }
+#endif
         return rv_run_checked(output,stats,source_path,NULL,&machine,rv64-1);
     }
     Net *net=NULL;
@@ -352,6 +378,11 @@ static int standalone_build(int argc,wchar_t **argv) {
         operand_stats.plans?"omnis":"legacy",operand_stats.plans,operand_stats.plans?OM_VALUE_PLANS:0,
         operand_stats.literals,operand_stats.unary,operand_stats.binary);
     if(stats) printf(",\"directRows\":%u",om_direct_rows());
+#ifdef OMNIS_HOST_REPLAY
+    if(stats && lock_path)
+        printf(",\"linkedScanReuses\":%u,\"linkedScanDiscards\":%u,\"linkedScanPeakBytes\":%zu",
+               readback_hits,readback_freed,readback_peak);
+#endif
     if(stats&&!circuit&&!rv64) printf(",\"typeReader\":\"%s\",\"typeWords\":%d,\"typeChunks\":%d,\"typeBytes\":%d",
         type_trace.words?"omnis":"legacy",type_trace.words,type_trace.chunks,type_trace.length);
     if(stats&&!circuit&&!rv64) printf(",\"functionReader\":\"%s\",\"functionWords\":%d,\"functionChunks\":%d,\"functionBytes\":%d",

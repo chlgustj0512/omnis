@@ -8,11 +8,14 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from bootstrap_host import RV_IMAGES, direct_rv, host_outputs, host_view_count
+from bootstrap_host import RV_IMAGES, check_plan, direct_rv, direct_seed, host_outputs, host_view_count
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = (("view", "조립대상"), ("stateview", "상태대상"), ("romview", "읽기대상"),
@@ -31,6 +34,9 @@ def inside(parent, relative):
 
 
 def page_stages(meta):
+    if direct_seed(meta):
+        assert direct_seed(meta) == "pages", "incomplete page build"
+        return ()
     if not direct_rv(meta):
         return STAGES
     assert RV_IMAGES.items() <= meta["verified"].items(), "incomplete page build"
@@ -147,11 +153,63 @@ def check_regressions(rows, baseline):
     return sensitive
 
 
+def scan_direct(zig, src, stage):
+    """Use the builder's three independent C consumers, including the checker.
+    Record source-relative names only. Stage outputs must not replace source."""
+    paths = "pages dense rom states assembly targets/current bootstrap/portable seed bootstrap/lower ."
+    env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
+               ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
+    flags = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-std=c11", "-E", "-P", "-H",
+             "-DOMNIS_PORTABLE=1", "-DOMNIS_VERIFIED_HOST=1", "-DOMNIS_PAGES_HOST=1",
+             f"-I{stage}", *["-I" + str(src / part) for part in paths.split()]]
+    plans = check_plan(stage, "pages")["files"]
+    host, generator, checker = plans[0], "targets/current/address_vm.c", "bootstrap/portable/checker.c"
+    expected = {host: set(plans), generator: {"seed/main.c", "dense/flat_list.inc", "pages/page_tree.inc"},
+                checker: {"seed/main.c"}}
+    maps = {}
+    for unit, required in expected.items():
+        run = subprocess.run([*flags, src / unit], cwd=ROOT, env=env, capture_output=True, timeout=120)
+        assert run.returncode == 0, (unit, run.stderr[-600:])
+        sources = [unit]
+        for match in re.finditer(r"^\.+ (.+)$", run.stderr.decode("utf8"), re.M):
+            path = Path(match[1].strip()).resolve()
+            if path.is_relative_to(src):
+                sources.append(path.relative_to(src).as_posix())
+            elif path.is_relative_to(stage):
+                assert path.suffix == ".h", path
+            else:
+                assert not path.is_relative_to(ROOT / "src"), path
+        assert set(plans).intersection(sources) == required, (unit, required, set(plans).intersection(sources))
+        assert all(sources.count(key) == 1 for key in required), unit
+        code = b"\n".join(line for line in run.stdout.splitlines() if line.strip())
+        assert code
+        maps[unit] = (sources, hashlib.sha256(code).hexdigest())
+    return maps
+
+
+def shifted_sources(zig, base):
+    """Shift all selected sources together and compare both include order and
+    expanded code. A count of zero retired commands alone proves neither."""
+    with TemporaryDirectory() as temp:
+        src = Path(temp).resolve() / "src"
+        shutil.copytree(ROOT / "src", src)
+        paths = check_plan(base / "first", "pages")["files"]
+        before = scan_direct(zig, src, base / "first")
+        for key in paths:
+            path = inside(src, key)
+            path.write_bytes(b"\n/* shifted input */\n" + path.read_bytes())
+        after = scan_direct(zig, src, base / "second")
+        assert before == after, [key for key in before if before[key] != after[key]]
+        print(f"초기 제작 · 원문 {len(paths)}개 줄 이동, 컴파일 단위 {len(before)}개의 포함 순서와 전처리 결과 일치")
+        return {"shifted": paths, "consumers": list(before)}
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dest", type=Path, help="local build-check output with the include map")
     cli.add_argument("--baseline", type=Path, help="reject new line dependencies against this report")
     cli.add_argument("--report", type=Path)
+    cli.add_argument("--zig", type=Path, default=ROOT / ".tools/zig-x86_64-windows-0.17.0/zig.exe")
     args = cli.parse_args()
     dest = args.dest.resolve(strict=True)
     base = dest / "base"
@@ -169,6 +227,7 @@ def main():
                 assert {key + ".obc", key + "s.json"} <= meta["verified"].keys()
             manifests.append(probe(stage, Path(temp), stages))
     assert manifests[0] == manifests[1]
+    direct = shifted_sources(args.zig, base) if not stages else None
     rows = manifests[0]
     assert sum(row["stage"] == "view" for row in rows) == host_view_count(meta)
     for stage, _ in stages:
@@ -176,17 +235,24 @@ def main():
         print(stage, len(group), dict(Counter(r["outcome"] for r in group)))
     totals = dict(Counter(r["outcome"] for r in rows))
     usage = consumers(rows, dest, meta["verified"]["omnis.exe"])
-    print("두 세대 일치", len(rows), totals, usage)
+    if stages:
+        print("두 세대 일치", len(rows), totals, usage)
+    else:
+        print("두 세대 입력 계획과 결과 일치 · 줄 교체 절차 없음")
     if args.baseline:
-        fragile = check_regressions(rows, json.loads(args.baseline.read_bytes()))
+        baseline = json.loads(args.baseline.read_bytes())
+        fragile = check_regressions(rows, baseline)
+        if "directInputs" in baseline:
+            assert direct == baseline["directInputs"], "review changed seed inputs or consumers"
         print(f"줄 위치 의존 · 직접 {fragile['direct']}개, 선행 {fragile['upstream']}개, "
               f"그 밖의 조립 {fragile['copied'] + fragile['bootstrap']}개, 새 의존 없음")
     if args.report:
         header = dict(format="omnis-view-probe/1", host=meta["verified"]["omnis.exe"],
                       generations=2, totals=totals, usage=usage)
+        if direct:
+            header["directInputs"] = direct
         with args.report.open("x", encoding="utf8", newline="\n") as file:
-            lines = ",\n".join("    " + json.dumps(r, ensure_ascii=False) for r in rows)
-            file.write(json.dumps(header, indent=2)[:-2] + ',\n  "rows": [\n' + lines + '\n  ]\n}\n')
+            file.write(json.dumps(dict(header, rows=rows), indent=2, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

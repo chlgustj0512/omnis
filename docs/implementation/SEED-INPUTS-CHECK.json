@@ -1,0 +1,25 @@
+{
+  "format": "omnis-view-probe/1",
+  "host": "c804ae33e8086ca77a440e68182139d231df369006862f043083f93aa4b419f3",
+  "generations": 2,
+  "totals": {},
+  "usage": {},
+  "directInputs": {
+    "shifted": [
+      "targets/current/compiler.c",
+      "seed/main.c",
+      "bootstrap/lower/standalone.inc",
+      "bootstrap/portable/readback_words.inc",
+      "bootstrap/portable/readback_imports.inc",
+      "assembly/doctor.inc",
+      "dense/flat_list.inc",
+      "pages/page_tree.inc"
+    ],
+    "consumers": [
+      "targets/current/compiler.c",
+      "targets/current/address_vm.c",
+      "bootstrap/portable/checker.c"
+    ]
+  },
+  "rows": []
+}

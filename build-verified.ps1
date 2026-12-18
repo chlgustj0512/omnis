@@ -20,7 +20,7 @@ $bootstrap = Join-Path $source 'bootstrap'
 $compilerFlags = @('-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
 $utf8 = [Text.UTF8Encoding]::new($false)
 $assembly=Join-Path $source 'assembly'
-. (Join-Path $assembly 'views.ps1')
+. (Join-Path $assembly 'inputs.ps1')
 function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
     New-OmnisObject $Tool (Join-Path $assembly '구성검사.omni') $check
@@ -135,15 +135,14 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
     }
     Join-OmnisTarget $Tool $Work
     New-OmnisHeaders $Tool $Work
-    New-OmnisView $Tool $Work 'host'
+    $hostInputs=New-OmnisInputs $Tool $Work 'host'
     New-OmnisManifest $Tool $Work
     $object = Join-Path $Work 'embedded.o'
     $exe = Join-Path $Work 'omnis.exe'
     $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-std=c23',"--embed-dir=$Work","-I$source","-I$portable",'-c',(Join-Path $assembly 'data.c'),'-o',$object))
     $includes = @("-I$Work","-I$assembly","-I$target","-I$portable","-I$source/seed","-I$bootstrap/lower","-I$source")
     $units = foreach ($part in 'checker','checker_number','generator_number') { Join-Path $portable "$part.c" }
-    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-s','-std=c11')+$includes+@('-DOMNIS_PORTABLE=1','-DOMNIS_FLAT_ADDRESSES=1','-DOMNIS_ADDRESS_CORE_ONLY=1',
-        (Join-Path $Work 'compiler.c'))+$units+@((Join-Path $target 'address_vm.c'),(Join-Path $source 'seed/number.c'),
+    $null = Invoke-OmnisStep $zig (@('cc')+$compilerFlags+@('-s','-std=c11')+$includes+@('-DOMNIS_PORTABLE=1','-DOMNIS_FLAT_ADDRESSES=1','-DOMNIS_ADDRESS_CORE_ONLY=1')+$hostInputs+$units+@((Join-Path $target 'address_vm.c'),(Join-Path $source 'seed/number.c'),
         $object,'-municode','-lnormaliz','-lbcrypt','-o',$exe))
     $meta = (Invoke-OmnisStep $exe @('builtins')) | ConvertFrom-Json
     foreach ($item in 'contracts.obc','generator.obc') {
@@ -180,7 +179,7 @@ try {
     foreach ($file in @('generator.omni','contracts.omni','전체주소.omni','generator.obc','contracts.obc','profile.obc',
             'spans.obc','quantities.obc','contrast.obc','logic.obc','rules.obc','fields.obc','join.obc','order.obc',
             'relocation.obc','address_id.h','generated_fields.h','gate_words.h','호출.bin','omnis.exe',
-            'view.obc','doctor.obc','doctor.json','views.json','component_ids.h') + $hostRules.Paths.Output) {
+            'inputs.obc','host-plan.json','doctor.obc','doctor.json','component_ids.h')) {
         $hash = Get-OmnisDigest (Join-Path $first $file)
         if ($hash -cne (Get-OmnisDigest (Join-Path $second $file))) { throw "E_REPRODUCE $file" }
         $verified[$file]=$hash

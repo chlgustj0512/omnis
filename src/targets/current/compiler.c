@@ -36,7 +36,14 @@ static void gate_table(void) {
     }
     puts("]}");
 }
+#ifdef OMNIS_VERIFIED_HOST
+#include "doctor.inc"
+#endif
 int wmain(int argc,wchar_t **argv) {
+#ifdef OMNIS_VERIFIED_HOST
+    int checked=om_startup(argc,argv);
+    if(checked>=0) return checked;
+#endif
     if(argc>=2 && !wcscmp(argv[1],L"profile-rv64")) {
         if(argc<4 || !*argv[2] || !*argv[3] || !wcsncmp(argv[2],L"--",2) || !wcsncmp(argv[3],L"--",2)) {
             SetConsoleOutputCP(CP_UTF8);

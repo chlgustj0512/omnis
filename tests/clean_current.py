@@ -29,7 +29,7 @@ Windows x64와 PowerShell 7에서 확인했습니다. 외부 제작 도구는 Zi
 
 def sources():
     files=[ROOT/"build-current.ps1",ROOT/"src/bootstrap/lower/prepare_stage.ps1",
-           ROOT/"src/targets/current/host.ps1",ROOT/"src/tools/수량근거.omni"]
+           ROOT/"src/tools/수량근거.omni"]
     for sub in ("bootstrap","targets","seed"):
         files.extend(p for p in (ROOT/"src"/sub).rglob("*") if p.suffix in {".c",".h",".inc",".omni"})
     return {f.relative_to(ROOT).as_posix():f for f in sorted(files)}

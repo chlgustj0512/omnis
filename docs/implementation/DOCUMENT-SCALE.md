@@ -78,7 +78,7 @@ omnis edit 삽입본.ons 새판본 제거본.ons remove 추가된ID
 
 [제작 절차](../../build-sources.ps1)가 받아들이는 초기 제작본의 지문이 바뀌었다. 이전 준비본에는 예전 [원문 판독](../../src/bootstrap/원문위치.omni), [실행 규격](../../src/bootstrap/lower/실행규격.omni)과 작업 이력 코드가 포함돼 있다. 이전 준비본을 지정하면 `E_BOOTSTRAP_ID`로 거부한다. [빌드 안내](../../BUILD.md)대로 새 폴더에 `-Prepared` 없이 제작한다. 과거 결과를 재현할 때는 해당 커밋의 절차와 준비본을 함께 쓴다.
 
-문장 수 한도를 분리한 당시 컴파일러에서 같이 쓰는 원문 17개를 추가로 [입력 대조](../../tests/check_build_inputs.py)한다. 초기 제작 단계에는 [작업 이력의 포함문을 바꾸는 규칙](../../src/dense/목록조립.omni)이 남았다. 이번에도 해당 줄이 35에서 40으로 옮겨져 조립 규칙과 지문을 함께 고쳤다. 이번에 실제로 불러온 파일 목록인 `compiler-includes.json`을 보면 현재 실행기와 주소 처리기는 `dense_tasks.inc`와 `dense_audit.inc`를, 검사기는 `seed/tasks.inc`와 `seed/task_audit.inc`를 사용한다.
+문장 수 한도를 분리한 당시 컴파일러에서 같이 쓰는 원문 17개를 추가로 [입력 대조](../../tests/check_build_inputs.py)한다. 초기 제작 단계에는 [작업 이력의 포함문을 바꾸는 규칙](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/dense/목록조립.omni)이 남았다. 이번에도 해당 줄이 35에서 40으로 옮겨져 조립 규칙과 지문을 함께 고쳤다. 이번에 실제로 불러온 파일 목록인 `compiler-includes.json`을 보면 현재 실행기와 주소 처리기는 `dense_tasks.inc`와 `dense_audit.inc`를, 검사기는 `seed/tasks.inc`와 `seed/task_audit.inc`를 사용한다.
 
 **후속 조치**　[작업 이력과 목록의 원문 공유](DIRECT-INPUTS.md)에서 해당 조립을 제거했다. 실행기·생성기·검사기가 공통 파일을 읽는지와 작업 실패가 제대로 기록되는지를 기본 검사에 포함했다.
 

@@ -28,7 +28,7 @@
 | 초기 제작 두 세대에서 지문을 대조한 항목 | 92 | 84 |
 | 현재 컴파일러로 복사한 항목 | 54 | 40 |
 
-[이전 결과](BOOTSTRAP-VIEWS-CHECK.json)와 [새 결과](DIRECT-INPUTS-CHECK.json)를 대조했다. [목록](../../src/dense/목록조립.omni)에서 6개, [묶음](../../src/pages/묶음조립.omni)에서 2개를 없앴다. 회수 코드는 두 번 조립하던 파일이다. 남은 47개 중 첫 줄 이동에 민감한 것은 직접 26개, 앞 단계 5개, 초기 제작 전용 15개다. 규칙 수는 평소 편집의 실패 확률, 작업 시간 또는 실행 속도를 뜻하지 않는다.
+[이전 결과](BOOTSTRAP-VIEWS-CHECK.json)와 [새 결과](DIRECT-INPUTS-CHECK.json)를 대조했다. [목록](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/dense/목록조립.omni)에서 6개, [묶음](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/pages/묶음조립.omni)에서 2개를 없앴다. 회수 코드는 두 번 조립하던 파일이다. 남은 47개 중 첫 줄 이동에 민감한 것은 직접 26개, 앞 단계 5개, 초기 제작 전용 15개다. 규칙 수는 평소 편집의 실패 확률, 작업 시간 또는 실행 속도를 뜻하지 않는다.
 
 **복사 목록이 따로 줄어든 이유**　조립을 없앤 파일 중 현재판에 복사하던 5개를 빼고, 실행기에 실제로 [내장하는 자료](../../src/assembly/data.c) 9개만 이름으로 선택해 사용하지 않던 실행용 파일 9개도 뺐다. 남은 40개는 이전·새 제작본에서 파일별로 일치한다. 이전 검증 목록의 항목을 임의로 빼고 재사용할 수는 없다. 사본의 승인 목록에서 실행기를 빼면 `E_BOOTSTRAP_ID`, 승인된 목록을 그대로 두고 첫 세대의 `generator.obc`를 바꾸면 `E_INPUT`으로 중단됐고 최종 실행기는 생기지 않았다.
 

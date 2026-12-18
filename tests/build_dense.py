@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import direct_seed, predecessor, verify_direct, archived_join
 from bootstrap_host import direct_rv, host_outputs, host_view_count
 from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_rom as previous
@@ -19,26 +20,28 @@ PROOF="62f3eb822c02fdc56129f8bbd1035d428a3ffd8644d768194d37133b181d1439"
 
 def legacy_dense(doc):
     # Historical archives include the line-based task and storage rewrites.
-    return doc["verified"]["denseview.obc"] in {
+    return doc["verified"].get("denseview.obc") in {
         "c6aa0d5b4747c12d8d0dbf057ec5858b8ba3fc515fba1ccfd5140810a8189865",
         "f6ecfa433f9690406919eb32607763268f3a9873ea9ffbe10a3263254cd32623",
     }
 
 
 def direct_readers(doc):
-    return direct_address(doc) or doc["verified"]["denseview.obc"]=="691a2f481bcdaff1399ca4d5f0e168c66db5d9ca3e589d9d233c5707bf45aa1d"
+    return direct_address(doc) or doc["verified"].get("denseview.obc")=="691a2f481bcdaff1399ca4d5f0e168c66db5d9ca3e589d9d233c5707bf45aa1d"
 
 
 def rewritten_targets(doc):
     # The earlier archives contain generated copies of ten VM inputs.
-    if legacy_dense(doc) or doc["verified"]["denseview.obc"]=="da250054db59477250745bebdac5903ac65fe54f29dd2681ef7298fd5deaa29a":
+    if legacy_dense(doc) or doc["verified"].get("denseview.obc")=="da250054db59477250745bebdac5903ac65fe54f29dd2681ef7298fd5deaa29a":
         return set("targets/arithmetic/arithmetic_vm.inc targets/constants/constant_vm.inc conversion_vm.inc targets/elf/header_vm.inc targets/frames/frames_vm.inc targets/profile/origin_vm.inc targets/widths/width_vm.inc targets/blocks/graph_vm.inc state_vm.inc rom_vm.inc".split())
-    assert direct_readers(doc) or doc["verified"]["denseview.obc"]=="95999fb86461430c02e840715387ab533fc9e9da57ae0d44ddc324b6b184fa13"
+    assert direct_readers(doc) or doc["verified"].get("denseview.obc")=="95999fb86461430c02e840715387ab533fc9e9da57ae0d44ddc324b6b184fa13"
     return set()
 
 
 def view_count(doc, pages=False):
     """Cumulative rules, including all earlier assembly stages."""
+    if direct_seed(doc):
+        return 0
     if direct_address(doc):
         return state_view_count(doc, rom=True) + (4 if pages else 2)
     if direct_readers(doc):
@@ -51,6 +54,8 @@ def verify_generation(folder=BUILD):
     doc=json.loads((folder/"rebuild.json").read_text("utf8"))
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
+    if direct_seed(doc):
+        return verify_direct(folder, doc, "dense")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update(host_outputs(doc))
     keys.update(state_outputs(doc, rom=True))
@@ -76,11 +81,13 @@ def verify_generation(folder=BUILD):
 
 
 def verify_predecessor():
-    assert digest(previous.BASE/"verification.json")==PROOF
     doc=verify_generation()
-    assert digest(PARENT)==digest(previous.BIN)
-    old=previous.verify_generation()
-    assert old["seed"]==doc["seed"]
+    old=predecessor(previous,doc,PROOF)
+    if direct_seed(doc):
+        assert doc["verified"].keys()==old["verified"].keys()
+        changed={k for k,h in old["verified"].items() if doc["verified"][k]!=h}
+        assert changed=={"omnis.exe","host-plan.json"},changed
+        return doc
     changed={"views.json","omnis.exe","gates_front.inc"}
     redirected=["gates_front.inc"]
     if not direct_address(doc):
@@ -88,8 +95,12 @@ def verify_predecessor():
         redirected.append("address_vm.c")
     for name in redirected:
         assert doc["verified"]["prev/"+name]==old["verified"][name]
-    front=ROOT/"src/assembly/호스트조립.omni" if direct_rv(doc) else DEST/"읽기원문.omni"
-    assert (DEST/"목록원문.omni").read_bytes()==front.read_bytes()+b"\n"+(ROOT/"src/dense/목록조립.omni").read_bytes()
+    joined=DEST/"목록원문.omni"
+    if direct_rv(doc):
+        assert digest(joined)=="a05858f2a84e0b20acf02068845eea13dd2e43e970cbd4f0dd89a9faf4554440"
+    else:
+        archived_join(joined,(DEST/"읽기원문.omni").read_bytes(),
+                      "8b54403474379223337211ebab50dcf556de8f48b9e228d86d0bc984932562bb")
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))

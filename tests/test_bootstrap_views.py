@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from bootstrap_host import BASE_FILES, RECEIPTS, PLAN_IMAGE, digest, plan
 from bootstrap_host import CIRCUIT_IMAGES, LINK_IMAGES, RV_IMAGES, host_outputs, host_view_count
 from probe_bootstrap_views import check_regressions, page_stages
 
@@ -28,6 +29,37 @@ class BootstrapViews(unittest.TestCase):
             self.assertIn("src/assembly/build-variant.ps1", wrapper)
             self.assertIn(f"-Variant '{variant}'", wrapper)
             self.assertNotRegex(wrapper, r"(?i)readall|[.]replace\(|get-content")
+
+    def test_source_plan(self):
+        files = dict.fromkeys(BASE_FILES | RECEIPTS, "0" * 64)
+        files["inputs.obc"] = PLAN_IMAGE
+        doc = {"verified": files}
+        for profile in ("host", "dense", "pages"):
+            files["host-plan.json"] = digest(json.dumps(plan(profile), separators=(",", ":")).encode())
+            self.assertEqual(host_view_count(doc), 0)
+            self.assertEqual(host_outputs(doc), RECEIPTS)
+            if profile == "pages":
+                self.assertEqual(page_stages(doc), ())
+            else:
+                with self.assertRaisesRegex(AssertionError, "incomplete"):
+                    page_stages(doc)
+        for key in ("inputs.obc", "host-plan.json", "view.obc", "gates_front.inc", "dense_main.c",
+                    "compiler.c", "stage/bootstrap/lower/standalone.inc", "unknown.inc"):
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                page_stages({"verified": {**files, key: "1" * 64}})
+        for key in ("inputs.obc", "host-plan.json", "omnis.exe"):
+            with self.assertRaises(AssertionError):
+                page_stages({"verified": {k: v for k, v in files.items() if k != key}})
+
+    def test_no_native_rewriters(self):
+        root = Path(__file__).resolve().parents[1]
+        code = (root / "src/assembly/호스트조립.omni").read_text("utf8")
+        self.assertNotRegex(code, r"첫줄:|끝줄:|교체\(")
+        names = "current verified states rom dense pages gates readback".split()
+        for path in [root / f"build-{name}.ps1" for name in names] + [root / "src/assembly/inputs.ps1"]:
+            code = path.read_text("utf8").lower()
+            self.assertNotRegex(code, r"gates_front\.inc|dense_main\.c|standalone\.inc|view\.obc|views\.ps1|host\.ps1", path.name)
+            self.assertNotRegex(code, r"readalltext\([^\n]*(?:\.inc|\.c['\"])|writealltext\([^\n]*\.(?:inc|c)['\"]", path.name)
 
     def test_host_generations(self):
         # Unknown images use the old file layout. A partial upgrade must
@@ -79,10 +111,16 @@ class BootstrapViews(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for the optional archive driver")
     def test_variant_rejects_mixed_inputs_before_compiling(self):
         driver = Path(__file__).resolve().parents[1] / "build-trace.ps1"
-        for extra in ("mixed", "first/rv64.inc", "second/rv_fixed.inc", "second/stage/bootstrap/lower/expr_link.c"):
+        for extra in ("mixed", "first/rv64.inc", "second/rv_fixed.inc", "second/stage/bootstrap/lower/expr_link.c",
+                      "plan:mixed", "plan:first/gates_front.inc", "plan:second/compiler.c",
+                      "plan:second/stage/bootstrap/lower/standalone.inc", "plan:first/dense_main.c"):
             with self.subTest(extra=extra), TemporaryDirectory() as temp:
                 home = Path(temp)
                 files = RV_IMAGES.copy()
+                if extra.startswith("plan:"):
+                    files = {"inputs.obc": PLAN_IMAGE,
+                             "host-plan.json": digest(json.dumps(plan("pages"), separators=(",", ":")).encode())}
+                    extra = extra.removeprefix("plan:")
                 if extra == "mixed":
                     files["pageview.obc"] = CIRCUIT_IMAGES["pageview.obc"]
                     error = "E_VARIANT_GENERATION"

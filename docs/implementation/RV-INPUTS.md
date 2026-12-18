@@ -18,7 +18,7 @@
 
 - [초기 변환기](../../src/targets/current/rv64.inc)와 [정수 판별](../../src/targets/current/rv_fixed.inc)은 [주소 계산기](../../src/targets/current/address_vm.c)가 이미 쓰던 판 구분을 따른다. 가장 이른 판에는 기본 계산, 다음 판에는 상태값과 메모리 안의 글자, 그 뒤에는 읽기 전용 자료 구간까지 있다.
 - [파일 출력](../../src/bootstrap/lower/expr_link.c)은 읽기 전용 자료가 있으면 그 구간까지 저장한다. 초기 실행기 전용 명령만 도움말에 추가한다. [현재 컴파일러의 기기 변환기](../../src/compiler/rv64.inc)는 별개다.
-- 다섯 제작 스크립트가 [경로와 결과를 확인하는 절차](../../src/assembly/views.ps1)를 공유한다. 조립 프로그램이 요청하는 입력·출력은 [미리 정한 목록](../../src/assembly/host.psd1)과 맞아야 한다. 이전 제작본의 실행 파일이 같아도 [제작 목록 전체의 지문](../../build-sources.ps1)과 각 파일의 내용이 맞아야 재사용한다.
+- 다섯 제작 스크립트가 [경로와 결과를 확인하는 절차](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/assembly/views.ps1)를 공유한다. 조립 프로그램이 요청하는 입력·출력은 [미리 정한 목록](../../src/assembly/host.psd1)과 맞아야 한다. 이전 제작본의 실행 파일이 같아도 [제작 목록 전체의 지문](../../build-sources.ps1)과 각 파일의 내용이 맞아야 재사용한다.
 
 ## 2 · 결과가 같았는지
 
@@ -61,4 +61,4 @@ python -B -X utf8 tests/check_rv_inputs.py build/first/base/omnis.exe build/firs
 
 이전판과 같은 실험판을 대조할 때는 두 경로를 나란히 지정한다. `current`와 `verified`는 `--profile core`, `states`는 `--profile states`, 나머지 세 판은 `--profile rom`이다. `--same-images`는 같은 기계어가 나와야 하는 비교에만 사용한다.
 
-**남은 문제**　[본체·실행·시동](../../src/assembly/호스트조립.omni) 세 규칙과 [목록](../../src/dense/목록조립.omni)·[묶음](../../src/pages/묶음조립.omni) 각 두 규칙이 남았다. 이 단계가 실패하면 처음부터 만드는 전체 제작도 멈춘다. 옛 판을 재현하는 C 조건 분기도 유지해야 한다. 최초 제작에 쓰는 외부 도구는 그대로여서 옴니스가 자체 언어만으로 다음 컴파일러를 만들 수 있는 단계에는 이르지 않았다.
+**이 판본에서 남은 문제**　[본체·실행·시동](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/assembly/호스트조립.omni) 세 규칙과 [목록](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/dense/목록조립.omni)·[묶음](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/pages/묶음조립.omni) 각 두 규칙이 남았다. [다음 정리](SEED-INPUTS.md)에서 이 일곱 규칙을 제거했다. 이 단계가 실패하면 처음부터 만드는 전체 제작도 멈춘다. 옛 판을 재현하는 C 조건 분기도 유지해야 한다. 최초 제작에 쓰는 외부 도구는 그대로여서 옴니스가 자체 언어만으로 다음 컴파일러를 만들 수 있는 단계에는 이르지 않았다.

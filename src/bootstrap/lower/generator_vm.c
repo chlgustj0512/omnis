@@ -12,7 +12,7 @@ unsigned om_direct_rows(void) { return direct_rows; }
 #define wmain generator_image_driver
 #if defined(OMNIS_SOURCE_COMPILER)
 #include "gates_front.inc"
-#elif defined(OMNIS_DENSE_HOST) || defined(OMNIS_PAGES_HOST)
+#elif defined(OMNIS_ARCHIVED_HOST) && (defined(OMNIS_DENSE_HOST) || defined(OMNIS_PAGES_HOST))
 #include "dense_main.c"
 #else
 #include "../../seed/main.c"

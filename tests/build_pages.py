@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import direct_seed, predecessor, verify_direct, archived_join
 from bootstrap_host import direct_rv, host_outputs, host_view_count
 from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_dense as previous
@@ -21,6 +22,8 @@ def verify_generation(folder=BUILD):
     doc=json.loads((folder/"rebuild.json").read_text("utf8"))
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
+    if direct_seed(doc):
+        return verify_direct(folder, doc, "pages")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update(host_outputs(doc))
     keys.update(state_outputs(doc, rom=True))
@@ -52,16 +55,19 @@ def verify_generation(folder=BUILD):
 
 
 def verify_predecessor():
-    assert digest(previous.BASE/"verification.json")==PROOF
     doc=verify_generation()
-    assert digest(PARENT)==digest(previous.BIN)
-    old=previous.verify_generation()
-    assert old["seed"]==doc["seed"]
+    old=predecessor(previous,doc,PROOF)
+    if direct_seed(doc):
+        assert doc["verified"].keys()==old["verified"].keys()
+        changed={k for k,h in old["verified"].items() if doc["verified"][k]!=h}
+        assert changed=={"omnis.exe","host-plan.json"},changed
+        return doc
     redirections={v[8:] for v in doc["verified"] if v.startswith("prior20/")}
     changed={"denseviews.json","omnis.exe",*redirections}
     for name in redirections:
         assert doc["verified"]["prior20/"+name]==old["verified"][name]
-    assert (DEST/"묶음원문.omni").read_bytes()==(DEST/"목록원문.omni").read_bytes()+b"\n"+(ROOT/"src/pages/묶음조립.omni").read_bytes()
+    archived_join(DEST/"묶음원문.omni",(DEST/"목록원문.omni").read_bytes(),
+                  "b0c8ebf2f2a3401d565f5972747fa89947a98360021ed7615a761b13387e999d")
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
     views=json.loads((DEST/"views.json").read_text("utf8"))

@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from hashlib import sha256
 import json,subprocess,sys
 from check_frames import read,driver
+from bootstrap_host import check_plan, direct_seed
 from build_states import ROOT,BASE,BIN,DEST,execute,digest,verify_predecessor
 
 
@@ -70,6 +71,9 @@ def doctor():
 
 
 def views():
+    profile=direct_seed(read(DEST.parent/"rebuild.json"))
+    if profile:
+        return dict(plan=check_plan(DEST,profile),views=[],failures=[])
     rows=read(DEST/"views.json")
     source=ROOT/"src/assembly/호스트조립.omni"
     source_lines=(ROOT/"src/seed/circuit.inc").read_bytes().splitlines(keepends=True)

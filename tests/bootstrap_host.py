@@ -1,5 +1,67 @@
 """Check archived host inputs without loading the historical benchmark suites."""
 
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+PLAN_IMAGE = "6a9a0efde22234a8136f79f8375b31d15099127723a62dbeb5511139bd9bd03a"
+COMMON = ["targets/current/compiler.c", "seed/main.c", "bootstrap/lower/standalone.inc",
+          "bootstrap/portable/readback_words.inc", "bootstrap/portable/readback_imports.inc", "assembly/doctor.inc"]
+STORAGE = {"host": [], "dense": ["dense/flat_list.inc", "dense/dense_list.inc"],
+           "pages": ["dense/flat_list.inc", "pages/page_tree.inc"]}
+RECEIPTS = {"doctor.obc", "inputs.obc", "doctor.json", "host-plan.json", "component_ids.h"}
+BASE_FILES = set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc "
+                 "quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc "
+                 "address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
+
+
+def plan(profile):
+    return {"profile": profile, "files": COMMON + STORAGE[profile]}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def direct_seed(doc):
+    files = doc["verified"]
+    if not {"inputs.obc", "host-plan.json"}.intersection(files):
+        return False
+    assert files.get("inputs.obc") == PLAN_IMAGE, "unknown host plan"
+    assert set(files) == BASE_FILES | RECEIPTS, "mixed seed assembly generations"
+    for key in STORAGE:
+        if files["host-plan.json"] == digest(json.dumps(plan(key), separators=(",", ":")).encode()):
+            return key
+    raise AssertionError("unknown host profile")
+
+
+def check_plan(stage, profile):
+    image = stage / "inputs.obc"
+    assert digest(image.read_bytes()) == PLAN_IMAGE
+    receipt = json.loads((stage / "host-plan.json").read_bytes())
+    assert receipt == plan(profile)
+    rows = subprocess.check_output([stage / "omnis.exe", "run", image, "조립대상"], timeout=60)
+    assert json.loads(rows) == [["host", *COMMON], ["dense", *STORAGE["dense"]], ["pages", *STORAGE["pages"]]]
+    for path in receipt["files"]:
+        assert (Path(__file__).resolve().parents[1] / "src" / path).is_file(), path
+    shadows = {p.relative_to(stage).as_posix() for p in stage.rglob("*")
+               if p.is_file() and p.suffix in {".c", ".inc", ".h"}} - BASE_FILES - RECEIPTS
+    assert not shadows, shadows
+    return receipt
+
+
+def verify_direct(folder, doc, profile):
+    assert direct_seed(doc) == profile
+    for generation in ("first", "second"):
+        stage = folder / generation
+        for path, expected in doc["verified"].items():
+            assert digest((stage / path).read_bytes()) == expected, path
+        check_plan(stage, profile)
+    assert digest((folder / "omnis.exe").read_bytes()) == doc["verified"]["omnis.exe"]
+    return doc
+
+
 RV_IMAGES = {
     "view.obc": "9cca4ac47524ea55fbab4ec10100a57ae4ca41a68861a21ea3bf7a5b24f5062c",
     "denseview.obc": "74842332d0f4f7d1c164234adb0516b0cbd7bbb5743f1a155f2deb3d24a64345",
@@ -23,6 +85,27 @@ LINK_IMAGES = {
 }
 
 
+def predecessor(previous, doc, proof):
+    """Keep sealed-release checks for archived builds. A fresh chain
+    compares its own independently validated executables and seed."""
+    old = previous.verify_generation()
+    if direct_seed(doc):
+        assert old["verified"]["omnis.exe"] == previous.digest(previous.BIN)
+    else:
+        assert previous.digest(previous.BASE / "verification.json") == proof
+        assert previous.digest(previous.BASE / "omnis.exe") == previous.digest(previous.BIN)
+    assert old["seed"] == doc["seed"]
+    return old
+
+
+def archived_join(path, prefix, suffix_hash):
+    # The archived rule source is already in the combined input. Check the
+    # original parts without requiring those retired files in a new checkout.
+    data = path.read_bytes()
+    assert data.startswith(prefix + b"\n")
+    assert digest(data[len(prefix) + 1:]) == suffix_hash
+
+
 def matches_generation(doc, images, stage):
     files = doc["verified"]
     present = [files[k] == value for k, value in images.items() if k in files]
@@ -31,6 +114,8 @@ def matches_generation(doc, images, stage):
 
 
 def direct_rv(doc):
+    if direct_seed(doc):
+        return True
     if not matches_generation(doc, RV_IMAGES, "RV"):
         return False
     # The three supported prefixes end after host, dense or pages. Old
@@ -54,6 +139,8 @@ def direct_links(doc):
 
 
 def host_view_count(doc):
+    if direct_seed(doc):
+        return 0
     if direct_rv(doc):
         return 3
     if direct_circuit(doc):
@@ -62,6 +149,8 @@ def host_view_count(doc):
 
 
 def host_outputs(doc):
+    if direct_seed(doc):
+        return RECEIPTS.copy()
     paths = {
         "gates_front.inc", "gates_net.inc", "stage/bootstrap/lower/standalone.inc", "stage/seed/main.c",
         "stage/bootstrap/portable/board.inc", "stage/bootstrap/lower/expr_link.c",

@@ -26,17 +26,26 @@ $base=(Get-Item -LiteralPath $Prepared).FullName
 $meta=Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $base 'rebuild.json') | ConvertFrom-Json -AsHashtable
 
 $rules=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'host.psd1')
-# The preceding generation already uses the current driver but still
-# provides the generated expression linker beside that driver.
-$direct=$meta.verified['view.obc'] -eq $rules.Images['view.obc']
+# A new page build contributes data, never a host implementation.
+$fromSource=$meta.verified.Contains('inputs.obc') -or $meta.verified.Contains('host-plan.json')
+if ($fromSource -and ($meta.verified['inputs.obc'] -cne $rules.Plan -or
+                      $meta.verified['host-plan.json'] -cne $rules.PagePlan)) { throw 'E_VARIANT_GENERATION' }
+$direct=$fromSource -or $meta.verified['view.obc'] -eq $rules.Images['view.obc']
 # An archived -I directory can shadow the direct backend even when
 # the obsolete file is absent from the manifest. Check both generations
 # before compiling either of them.
 foreach ($image in $rules.Images.Keys) {
-    if ($direct -ne ($meta.verified[$image] -eq $rules.Images[$image])) { throw 'E_VARIANT_GENERATION' }
+    if ($fromSource) {
+        if ($meta.verified.Contains($image)) { throw 'E_VARIANT_GENERATION' }
+    } elseif ($direct -ne ($meta.verified[$image] -eq $rules.Images[$image])) { throw 'E_VARIANT_GENERATION' }
 }
 if ($direct) {
-    foreach ($item in 'rv64.inc','rv_fixed.inc','stage/bootstrap/lower/expr_link.c') {
+    $obsolete='rv64.inc','rv_fixed.inc','stage/bootstrap/lower/expr_link.c'
+    if ($fromSource) {
+        $obsolete+='compiler.c','gates_front.inc','dense_main.c','stage/bootstrap/lower/standalone.inc',
+                   'dense_probes.inc','views.json','denseviews.json','pageviews.json','view.obc','denseview.obc','pageview.obc'
+    }
+    foreach ($item in $obsolete) {
         if ($meta.verified.Contains($item) -or (Test-Path -LiteralPath (Join-Path $base "first/$item")) -or
             (Test-Path -LiteralPath (Join-Path $base "second/$item"))) { throw "E_VARIANT_SHADOW $item" }
     }
@@ -107,6 +116,8 @@ try {
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
     $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0','-s','-std=c11')
+    if ($fromSource) { $flags+='-DOMNIS_VARIANT_HOST=1','-DOMNIS_VERIFIED_HOST=1' }
+    else { $flags+='-DOMNIS_ARCHIVED_HOST=1' }
     if (!$direct) { $flags+='-DOMNIS_ARCHIVED_LINK=1' }
     $flags+=foreach ($feature in $features) { '-DOMNIS_'+$feature.ToUpperInvariant()+'=1' }
     $parts=@(
@@ -126,8 +137,17 @@ try {
         foreach ($item in $meta.verified.Keys) {
             if ((Get-FileHash -LiteralPath (Join-Path $work $item)).Hash -ne $meta.verified[$item]) {throw "E_INPUT $name $item"}
         }
-        if ((Get-FileHash -LiteralPath (Join-Path $work 'compiler.c')).Hash -ne $hostHash) {throw 'E_HOST'}
-        $options=@("-I$adapters","-I$stage","-I$work")
+        $options=@("-I$adapters","-I$stage")
+        if ($fromSource) {
+            # Keep the prepared directory out of the header search path.
+            foreach ($header in 'component_ids.h','address_id.h','generated_fields.h','gate_words.h') {
+                if (!$meta.verified.Contains($header)) { throw "E_INPUT $name $header" }
+                [IO.File]::Copy((Join-Path $work $header),(Join-Path $stage $header))
+            }
+        } else {
+            if ((Get-FileHash -LiteralPath (Join-Path $work 'compiler.c')).Hash -ne $hostHash) {throw 'E_HOST'}
+            $options+="-I$work"
+        }
         if ('diagnostics' -in $features) {
             Copy-VariantHeader $stage 'argument_edits.inc' '43de0897e67105275115b095b86ae854877682138a632e2778c06a2cf1e65e95'
             Copy-VariantHeader $stage 'scalar.inc' 'a2f1a41711252a8ffcec67b716bd2fc20a93f04ded4f175927a1098bcf0767ff'

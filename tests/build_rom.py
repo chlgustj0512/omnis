@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import direct_seed, predecessor, verify_direct
 from bootstrap_host import direct_rv, host_outputs, host_view_count
 from build_states import direct_address, direct_board, state_outputs, state_receipts, state_view_count
 import build_states as previous
@@ -21,6 +22,8 @@ def verify_generation(folder=BUILD):
     doc=json.loads((folder/"rebuild.json").read_text("utf8"))
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
+    if direct_seed(doc):
+        return verify_direct(folder, doc, "host")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update(host_outputs(doc))
     keys.update(state_outputs(doc, rom=True))
@@ -38,11 +41,8 @@ def verify_generation(folder=BUILD):
 
 
 def verify_predecessor():
-    assert digest(previous.BASE/"verification.json")==PROOF
     doc=verify_generation()
-    assert digest(PARENT)==digest(previous.BIN)
-    old=previous.verify_generation()
-    assert old["seed"]==doc["seed"]
+    old=predecessor(previous,doc,PROOF)
     changed={"전체주소.omni","relocation.obc","address_id.h","component_ids.h","doctor.obc","doctor.json","omnis.exe"}
     redirected=[] if direct_rv(doc) else ["rv64.inc","stage/bootstrap/lower/expr_link.c"]
     if not direct_board(doc):
@@ -57,6 +57,8 @@ def verify_predecessor():
     assert (DEST/"전체주소.omni").read_bytes()==(previous.DEST/"전체주소.omni").read_bytes()+b"\n"+(ROOT/"src/rom/글자배치.omni").read_bytes()
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name not in changed),name
+    if direct_seed(doc):
+        return doc
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
     views.extend(state_receipts(DEST, doc, "stateviews.json"))

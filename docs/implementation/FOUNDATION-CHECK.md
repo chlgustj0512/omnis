@@ -98,7 +98,9 @@ python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
 
 [한 바이트 입력 검사](BYTE-CASES.md)는 [입력별 결과를 모으는 원문](../../src/compiler/target_bytes.inc)을 직접 포함한다. 최종 입력은 원문 259개, 초기 제작 13개, 새 헤더 2개로 274개다. [직전판](https://github.com/chlgustj0512/omnis/commit/e9bc437017c166bc1f23e4eee8ac6edded26c3e0)과 비교한 기존 입력의 내용 변경은 [값 추적](../../src/compiler/target_values.inc) 한 곳이다. 이때 초기 조립의 줄 위치 의존 규칙은 12개였다.
 
-[초기 기기 변환과 파일 출력](RV-INPUTS.md)에서 다섯 규칙을 없앴다. 이전 제작본을 재사용하거나 새로 만들 때 최종 입력 274개의 경로·내용·사용처가 일치했다. 변경 전과 후의 입력 중 [실험판의 식 연결을 고르는 파일](../../src/bootstrap/portable/board.c)만 내용이 달라졌다. 최종 실행 파일은 같았다. [현재 검사 기준](RV-INPUTS-CHECK.json)에서 줄에 의존하는 일곱 규칙은 초기 제작에만 쓰인다.
+[초기 기기 변환과 파일 출력](RV-INPUTS.md)에서 다섯 규칙을 없앴다. 이전 제작본을 재사용하거나 새로 만들 때 최종 입력 274개의 경로·내용·사용처가 일치했다. 변경 전과 후의 입력 중 [실험판의 식 연결을 고르는 파일](../../src/bootstrap/portable/board.c)만 내용이 달라졌다. 최종 실행 파일은 같았다. [당시 검사 기준](RV-INPUTS-CHECK.json)에서 줄에 의존하는 일곱 규칙은 초기 제작에만 쓰였다.
+
+[씨앗과 목록](SEED-INPUTS.md)에서 남은 일곱 규칙을 없앴다. [현재 검사 기준](SEED-INPUTS-CHECK.json)은 초기 제작에서 선택한 원문 8개와 컴파일 단위 3개를 기록한다. 선택한 입력의 줄을 옮긴 뒤 실제 포함 순서와 전처리 결과를 비교한다. 최종 입력은 원문 259개, 초기 제작 13개와 새로 만든 헤더 2개다. 변경 전과 같은 274개 경로 중 세 원문의 내용 지문이 달라졌고, 최종 실행 파일은 바이트 단위로 같았다.
 
 **이전 세 규칙의 교체 구간**　[변경 전 조립 원문](https://github.com/chlgustj0512/omnis/blob/051ec413a933aace469867a43962d790dd78efaa/src/assembly/호스트조립.omni)의 지시를 두 세대의 `view.obc`에서 각각 조회했다. 최종 컴파일러가 직접 읽는 파일에 영향을 주는 세 규칙에는 줄 번호로 지정한 구간이 일곱 곳 있었다.
 

@@ -28,7 +28,7 @@
 ## 2 · 제작 경로가 어떻게 바뀌었나
 
 - [낱말 처리](../../src/bootstrap/lower/statement_words.inc)와 [가져오기](../../src/seed/imports.inc)는 원문을 직접 컴파일한다. 실행기 전용 [낱말 연결](../../src/bootstrap/portable/readback_words.inc)과 [가져오기 연결](../../src/bootstrap/portable/readback_imports.inc) 안에서만 `OMNIS_READBACK`을 켠다. 이 기능은 검증한 패키지를 연결할 때 이미 읽은 낱말을 재사용한다. 내부 생성기와 검사기는 이 저장 공간을 공유하지 않는다.
-- 다섯 제작 스크립트가 같은 [입출력 경로와 조립 프로그램 지문](../../src/assembly/host.psd1)을 읽는다. [옴니스가 돌려준 목록](../../src/assembly/호스트조립.omni)의 경로와 순서를 따로 검증한다. 조립 프로그램이 임의로 다른 파일을 쓰도록 두지 않는다. 원문을 직접 쓴다는 것은 출력용 조립 규칙을 두 개 없앴다는 뜻이다. 초기 본체에서 연결 파일을 선택하는 줄은 아직 고정돼 있다.
+- 다섯 제작 스크립트가 같은 [입출력 경로와 조립 프로그램 지문](../../src/assembly/host.psd1)을 읽는다. [옴니스가 돌려준 목록](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/assembly/호스트조립.omni)의 경로와 순서를 따로 검증한다. 조립 프로그램이 임의로 다른 파일을 쓰도록 두지 않는다. 원문을 직접 쓴다는 것은 출력용 조립 규칙을 두 개 없앴다는 뜻이다. 초기 본체에서 연결 파일을 선택하는 줄은 아직 고정돼 있다.
 - [현재 제작 절차](../../build-sources.ps1)는 이전 제작본을 재사용할 때도 두 사본을 가져오지 않는다. [검사](../../tests/check_build_inputs.py)는 초기 제작본에서 가져오는 목록과 실제 컴파일 때 선택한 경로를 모두 확인한다.
 
 | 관찰 항목 | [비교판](BOARD-INPUTS-CHECK.json) | [수정판](LINK-INPUTS-CHECK.json) |

@@ -25,7 +25,7 @@
 
 ## 2 · 없앤 단계와 유지한 경계
 
-- [목록 조립](../../src/dense/목록조립.omni)에서 도구·항목·검산·구간·구별·생성·전달·낱말 8개, [묶음 조립](../../src/pages/묶음조립.omni)에서 조립기·배선·낱말 3개를 뺐다. 기존 컴파일러 전용 사본 두 개를 제거했다.
+- [목록 조립](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/dense/목록조립.omni)에서 도구·항목·검산·구간·구별·생성·전달·낱말 8개, [묶음 조립](https://github.com/chlgustj0512/omnis/blob/e41c8e6cf2edc070656ff9d37eb3cac209efb073/src/pages/묶음조립.omni)에서 조립기·배선·낱말 3개를 뺐다. 기존 컴파일러 전용 사본 두 개를 제거했다.
 - [검산](../../src/bootstrap/portable/probes.inc)에서 값의 상태를 기록할 때도 원소를 논리 순서로 읽는다. 현재판의 계산 구간 입력, 방문 추적과 메모리 정산은 현재판에서만 실행한다. [비교 명령](../../src/bootstrap/portable/contrast.inc)은 차이를 드러낼 수 있는 입력을 고른다.
 - [내부 생성기](../../src/bootstrap/lower/generator_vm.c)의 실행 상태와 사용자 코드의 실행 상태는 계속 분리한다. 정수는 저장 폭과 묶음에 맞춰 읽는다. 자료형을 확인한 레코드·글자 목록은 연속 저장일 때만 직접 읽는다. [낱말 복원](../../src/bootstrap/lower/word_vm.inc)은 긴 글자와 긴 수식에 각각 대응한다.
 - [현재 빌드](../../build-sources.ps1)는 허용된 과거 제작본의 전체 지문을 확인한 뒤 필요한 24개만 가져온다. [입력 검사](../../tests/check_build_inputs.py)가 실제로 선택된 경로와 두 세대를 대조한다. 이전판의 제작본을 사용한 빌드에 실행 파일이 동일한 새 제작본의 목록을 잘못 지정하면 검사에서 거절했다.

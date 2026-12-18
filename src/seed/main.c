@@ -35,10 +35,22 @@ typedef struct Allocation {
 } Allocation;
 static Allocation *allocations;
 static size_t allocated;
+#ifdef OMNIS_HOST_REPLAY
+static size_t retained_code_bytes,readback_reserved;
+static void readback_drop(void);
+#else
 static size_t retained_code_bytes;
+#endif
 static void discard_idle_code(void);
+#ifdef OMNIS_HOST_REPLAY
+static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes-readback_reserved; }
+#else
 static size_t available_bytes(void) { return MEMORY_LIMIT-allocated-retained_code_bytes; }
+#endif
 static size_t room_for(size_t required) {
+#ifdef OMNIS_HOST_REPLAY
+    if(readback_reserved && required>available_bytes()) readback_drop();
+#endif
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
@@ -363,7 +375,24 @@ struct Value {
     union { Value *payload; ListStorage *storage; };
     unsigned length;
 };
+/* The checker always uses ordinary slots. Only the host and its private
+   generator opt into packed storage. Historical command variants have
+   a paged host with an ordinary generator. */
+#if defined(OMNIS_GATE_RECIPES) || defined(OMNIS_GENERATOR_EXPORT)
+#if defined(OMNIS_PAGES_HOST) || (defined(OMNIS_GATE_RECIPES) && defined(OMNIS_VARIANT_HOST))
+#define OMNIS_SEED_PAGES 1
+#define OMNIS_SEED_PACKED 1
+#elif defined(OMNIS_DENSE_HOST)
+#define OMNIS_SEED_PACKED 1
+#endif
+#endif
+#ifdef OMNIS_SEED_PAGES
+struct ListStorage { unsigned used,capacity:27,packed:1,tier:4; Value items[]; };
+#elif defined(OMNIS_SEED_PACKED)
+struct ListStorage { unsigned used,capacity:31,packed:1; Value items[]; };
+#else
 struct ListStorage { unsigned used,capacity; Value items[]; };
+#endif
 typedef struct TaskReceipt TaskReceipt;
 typedef struct TaskIssueLink TaskIssueLink;
 struct TaskIssueLink { TaskReceipt *child; TaskIssueLink *next; };
@@ -387,6 +416,14 @@ static Value unwrap(Value v) {
     return *v.payload;
 }
 
+/* Each argument is evaluated once. Ordinary slots use a direct load,
+   while packed slots must be decoded by the selected representation. */
+#ifdef OMNIS_SEED_PACKED
+#define SEED_LIST_ITEM list_item
+#else
+#define SEED_LIST_ITEM(list,index) ((list).storage->items[(index)])
+#endif
+
 static ListStorage *list_storage(unsigned required,size_t preferred) {
     size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
     if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
@@ -398,6 +435,12 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
     storage->capacity=(unsigned)capacity;
     return storage;
 }
+#ifdef OMNIS_SEED_PAGES
+#include "../dense/flat_list.inc"
+#include "../pages/page_tree.inc"
+#elif defined(OMNIS_SEED_PACKED)
+#include "../dense/dense_list.inc"
+#else
 /* A value sees only its prefix. Slots before used are write-once, even
    if earlier versions or index lookups still point into this block. */
 static Value append_list(Value list,Value element) {
@@ -415,6 +458,7 @@ static Value append_list(Value list,Value element) {
     storage->items[list.length]=element; storage->used=length;
     list.storage=storage; list.length=length; return list;
 }
+#endif
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
                EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE } ExprKind;
 typedef enum { CH_OPEN,CH_DIRECT,CH_SENDER,CH_ARM,CH_SEND,CH_RECEIVE,CH_CLOSE,CH_RECOVER,CH_CODE,CH_COUNT } ChannelOp;
@@ -892,7 +936,11 @@ static void parse_line(const char *s,int line,size_t offset) {
     parse_statement(n,s,offset+(size_t)(s-origin));
 }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+#ifdef OMNIS_HOST_REPLAY
+#include "../bootstrap/portable/readback_words.inc"
+#else
 #include "../bootstrap/lower/statement_words.inc"
+#endif
 #include "../bootstrap/lower/declared_type.inc"
 #endif
 static const char *primary_attribute(Kind kind) {
@@ -2047,7 +2095,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
                     location(n); om_tick(); gc_safe();
                     if(n->mode==LOOP_EACH||n->mode==LOOP_TIMES) {
                         if(index==remaining) break;
-                        if(n->mode==LOOP_EACH) frame->slots[n->slot]=header.storage->items[index];
+                        if(n->mode==LOOP_EACH) frame->slots[n->slot]=SEED_LIST_ITEM(header,index);
                     } else if(n->mode==LOOP_WHILE) {
                         Value test=eval(n->expr,frame,0);
                         if(frame->propagating) { gc_pop(&loop); return 1; }
@@ -2111,7 +2159,7 @@ static int compare_values(Value a,Value b,int depth) {
     if(depth>128) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
     if(sequence_type(a.type)||types[a.type].family==F_RECORD) {
         if(a.length!=b.length) return 1;
-        for(unsigned i=0;i<a.length;++i) { om_tick(); if(compare_values(a.storage->items[i],b.storage->items[i],depth+1)) return 1; }
+        for(unsigned i=0;i<a.length;++i) { om_tick(); if(compare_values(SEED_LIST_ITEM(a,i),SEED_LIST_ITEM(b,i),depth+1)) return 1; }
         return 0;
     }
     if(types[a.type].family) {
@@ -2137,7 +2185,7 @@ static int target_equality(Value a,Value b,int depth) {
         if(a.length!=b.length) return LOGIC_FALSE;
         int result=LOGIC_TRUE;
         for(unsigned i=0;i<a.length;++i) {
-            om_tick(); int same=target_equality(a.storage->items[i],b.storage->items[i],depth+1);
+            om_tick(); int same=target_equality(SEED_LIST_ITEM(a,i),SEED_LIST_ITEM(b,i),depth+1);
             if(same==LOGIC_FALSE) return LOGIC_FALSE;
             if(same==LOGIC_UNKNOWN) result=LOGIC_UNKNOWN;
         }
@@ -2159,13 +2207,38 @@ static int target_equality(Value a,Value b,int depth) {
    prefix: another list may have subsequently appended to the same storage. */
 static Value replace_list(Type option,Value list,unsigned position,Value item) {
     if(!position) return (Value){.type=option,.tag=V_NONE};
+#ifdef OMNIS_SEED_PAGES
+    if(uses_pages(list)) {
+        if(page_reserve(list)>available_bytes()) {
+            GcRoot keep,add;
+            gc_push(&keep,&list,1); gc_push(&add,&item,1);
+            gc_collect(); gc_pop(&add); gc_pop(&keep);
+        }
+        Value next=page_change(list,position-1,item);
+        return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,
+                       .storage=next.storage,.length=next.length};
+    }
+#endif
+#ifdef OMNIS_SEED_PACKED
+    int32_t n;
+    item.type=types[list.type].first;
+    int pack=list.storage->packed&&dense_value(item,&n);
+    size_t bytes=(size_t)list.length*(pack?sizeof(int32_t):sizeof(Value));
+#else
     size_t bytes=(size_t)list.length*sizeof(Value);
+#endif
     if(bytes+sizeof(Allocation)+sizeof(ListStorage)>available_bytes()) gc_collect();
+#ifdef OMNIS_SEED_PACKED
+    ListStorage *copy=list_clone(list,list.length,list.length,pack);
+    if(pack) dense_put(copy,position-1,n);
+    else copy->items[position-1]=item;
+#else
     ListStorage *copy=list_storage(list.length,list.length);
     memcpy(copy->items,list.storage->items,bytes);
     copy->used=list.length;
     item.type=types[list.type].first;
     copy->items[position-1]=item;
+#endif
     return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,.storage=copy,.length=list.length};
 }
 static unsigned list_position(Value list,Value index) {
@@ -2204,15 +2277,15 @@ static unsigned text_bytes(Value text) {
 static Value text_join(Value list) {
     size_t total=0;
     for(unsigned i=0;i<list.length;++i) {
-        unsigned n=text_bytes(list.storage->items[i]);
+        unsigned n=text_bytes(SEED_LIST_ITEM(list,i));
         if(n>=MEMORY_LIMIT-total) om_fail("E_RESOURCE","합친 글자가 실행기 메모리 한도를 넘습니다.");
         total+=n;
     }
     if(!total) return (Value){.type=TY_TEXT,.text=""};
-    if(list.length==1) return list.storage->items[0];
+    if(list.length==1) return SEED_LIST_ITEM(list,0);
     char *s=om_alloc(total+1),*dst=s;
     for(unsigned i=0;i<list.length;++i) {
-        Value v=list.storage->items[i]; unsigned n=text_bytes(v);
+        Value v=SEED_LIST_ITEM(list,i); unsigned n=text_bytes(v);
         memcpy(dst,v.text,n); dst+=n;
     }
     return (Value){.type=TY_TEXT,.text=s,.length=(unsigned)total};
@@ -2221,7 +2294,7 @@ static Value text_decode(Type result,Value list) {
     char *s=om_alloc((size_t)list.length+1);
     for(unsigned i=0;i<list.length;++i) {
         unsigned part;
-        if(!num_bounded_unsigned(list.storage->items[i].number,255,&part))
+        if(!num_bounded_unsigned(SEED_LIST_ITEM(list,i).number,255,&part))
             return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_BYTE_RANGE"};
         if(!part) return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_TEXT_NUL"};
         s[i]=(char)part;
@@ -2245,14 +2318,27 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
     if(kind==EX_STRUCTURE_EQUAL) { result.boolean=compare_values(a,b,0)==0; return result; }
     if(kind==EX_AT) {
         unsigned index=list_position(a,b);
-        return index?some_item(type,a.storage->items[index-1]):(Value){.type=type,.tag=V_NONE};
+        return index?some_item(type,SEED_LIST_ITEM(a,index-1)):(Value){.type=type,.tag=V_NONE};
     }
     if(kind==EX_APPEND) {
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
            must survive the retry. No other primitive collects mid-step. */
+#ifdef OMNIS_SEED_PACKED
+        int32_t n;
+        int packed=a.storage&&a.storage->packed;
+        int fits=packed&&dense_value(b,&n);
+        size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*(fits?sizeof(int32_t):sizeof(Value));
+        if(
+#ifdef OMNIS_SEED_PAGES
+            uses_pages(a)?page_reserve(a)>available_bytes():
+#endif
+            (need>available_bytes()&&(!a.storage||a.storage->used!=a.length||
+             a.storage->capacity==a.length||(packed&&!fits)))) {
+#else
         size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*sizeof(Value);
         if(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length)) {
+#endif
             GcRoot list,item;
             gc_push(&list,&a,1); gc_push(&item,&b,1);
             gc_collect();
@@ -2463,7 +2549,11 @@ static void save_checked_package(const char *destination);
 #include "core_ir.inc"
 #include "core_execute.inc"
 #include "core_dump.inc"
+#ifdef OMNIS_HOST_REPLAY
+#include "../bootstrap/portable/readback_imports.inc"
+#else
 #include "imports.inc"
+#endif
 #include "upgrade_review.inc"
 #include "bytecode.inc"
 /* Entry data uses the normal literal grammar and type checker. Reject names,
@@ -2544,7 +2634,7 @@ static void render_value(Buffer *out,Value value,int nested) {
         append(out,types[value.type].family==F_ARRAY?"배열[":"[");
         for(unsigned i=0;i<value.length;++i) {
             if(i) append(out,", ");
-            render_value(out,value.storage->items[i],nested+1);
+            render_value(out,SEED_LIST_ITEM(value,i),nested+1);
         }
         append(out,"]");
     } else if(types[value.type].family==F_RECORD) {
@@ -2592,6 +2682,7 @@ static void render_value(Buffer *out,Value value,int nested) {
     else if(truth_type(value.type)) append(out,value.boolean==LOGIC_UNKNOWN?"모름":value.boolean?"참":"거짓");
     else append(out,nested?quote_name(value.text,'"'):value.text);
 }
+#undef SEED_LIST_ITEM
 #include "result_at.inc"
 static int find_callable(const char *name) {
     int index=-1;
@@ -2630,8 +2721,13 @@ static int find_entry(const char *name) {
 #include "fold_rows.inc"
 #include "fold_files.inc"
 #endif
+#ifdef OMNIS_ASSEMBLY_HOST
+#include "../targets/current/rv64.inc"
+#include "../targets/current/rv_board.inc"
+#else
 #include "rv64.inc"
 #include "rv_board.inc"
+#endif
 #include "circuit.inc"
 #include "clock.inc"
 static int run_revisions(int argc,char **argv,int reuse) {

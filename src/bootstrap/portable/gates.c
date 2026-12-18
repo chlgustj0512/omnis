@@ -1,4 +1,5 @@
-#include "stage/bootstrap/portable/board.c"
+#define OMNIS_LOGIC_HOST 1
+#include "board.c"
 #undef wmain
 
 static void gate_report(Net *n,Buffer h) {

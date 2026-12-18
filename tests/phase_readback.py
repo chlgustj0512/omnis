@@ -66,13 +66,16 @@ def stage_copy(name):
     host=dest/"stage/bootstrap/portable"
     # Keep the host, generator and checker separate as in the unmodified binary.
     for f in ("bootstrap/portable/board.c","bootstrap/lower/expr_link.c"):
-        write(dest/"stage"/f,source(stage/"stage"/f))
-    main=source(SEED/"main.c" if older else stage/"gates_front.inc")
-    seed=source(stage/"stage/seed/main.c")
-    seed=replace(seed,'#include "seed/main.c"' if older else '#include "gates_front.inc"','#include "timed.inc"')
-    write(dest/"stage/seed/main.c",seed)
+        write(dest/"stage"/f,source((stage/"stage" if older else SRC)/f))
+    main=source(SEED/"main.c")
+    if older:
+        seed=replace(source(stage/"stage/seed/main.c"),'#include "seed/main.c"','#include "timed.inc"')
+        write(dest/"stage/seed/main.c",seed)
+    else:
+        write(host/"gates.c",source(PORT/"gates.c"))
+        write(host/"gates_seed.h",source(PORT/"gates_seed.h"))
     main=replace(main,'#include "number.h"','#include "number.h"\n'+HEADER)
-    words=source(LOWER/"statement_words.inc" if name!="readback" else stage/"readback_words.inc")
+    words=source(LOWER/"statement_words.inc" if name!="readback" else PORT/"readback_words.inc")
     if name=="readback" and '#include "bootstrap/lower/statement_words.inc"' in words:
         words=replace(words,'#include "bootstrap/lower/statement_words.inc"',source(LOWER/"statement_words.inc"))
     words=replace(words,"    if(om_scan_planned(s,bytes,&entry->scan,om_alloc,prepare_commands)) {",
@@ -84,21 +87,21 @@ def stage_copy(name):
     rows=source(LOWER/"source_rows.inc")
     marker, = (line for line in rows.splitlines() if line.startswith("    int count=om_source_rows("))
     rows=replace(rows,marker,"    long long t0=perf_now();\n"+marker+"\n    perf_ticks[5]+=perf_now()-t0;\n    read_stats[0]++;")
-    main=replace(main,'#include "../bootstrap/lower/statement_words.inc"' if name!="readback" else '#include "readback_words.inc"',words)
+    main=replace(main,'#include "../bootstrap/lower/statement_words.inc"' if name!="readback" else '#include "../bootstrap/portable/readback_words.inc"',words)
     main=replace(main,'#include "../bootstrap/lower/source_rows.inc"',rows)
     marker="static void check_document(void) {"
     main=replace(main,marker,marker+"\n    long long check_started=perf_now();")
     pos=main.index("\n}",main.index(marker))
     main=main[:pos]+"\n    perf_ticks[7]+=perf_now()-check_started; read_stats[2]++;"+main[pos:]
-    write(dest/"timed.inc",main)
-    standalone=source(LOWER/"standalone.inc" if name!="readback" else stage/"stage/bootstrap/lower/standalone.inc")
+    write(dest/("timed.inc" if older else "stage/seed/main.c"),main)
+    standalone=source(LOWER/"standalone.inc")
     loc="    custom_generator=generator!=NULL;"
     standalone=replace(standalone,loc,"    perf_mark(0);\n"+loc)
     loc="    read_libraries(lock,count,libs);"
     standalone=replace(standalone,loc,"    long long t0=perf_now();\n"+loc+"\n    perf_ticks[8]+=perf_now()-t0;")
     write(dest/"stage/bootstrap/lower/standalone.inc",standalone)
     for file in ("go.inc","board.inc"):
-        code=source(stage/"stage/bootstrap/portable"/file if file=="board.inc" else PORT/file)
+        code=source(stage/"stage/bootstrap/portable"/file if older and file=="board.inc" else PORT/file)
         loc="    open_standalone_checker(NULL,NULL);"
         code=replace(code,loc,"    perf_first();\n"+loc+"\n    perf_mark(1);")
         loc="    (void)generate_program(source,&sites);"
@@ -107,10 +110,12 @@ def stage_copy(name):
     zig=ROOT/".tools/zig-x86_64-windows-0.17.0/zig.exe"
     env=dict(os.environ,ZIG_LOCAL_CACHE_DIR=str(ROOT/".tools/zig-cache/local"),
              ZIG_GLOBAL_CACHE_DIR=str(ROOT/".tools/zig-cache/global"))
-    units=[PORT/(n+".c") for n in ("logic" if older else "gates","checker","wiring_generator","checker_number","generator_number")]
+    units=[PORT/"logic.c" if older else host/"gates.c"]
+    units+=[PORT/(n+".c") for n in ("checker","wiring_generator","checker_number","generator_number")]
     subprocess.run([zig,"cc","-target","x86_64-windows-gnu","-mcpu=x86_64","-O2","-g0","-s",
                     "-Wall","-Wextra","-Werror","-pedantic","-std=c11","-DOMNIS_PORTABLE=1",
-                    *["-I"+str(d) for d in [dest,stage,PORT,SEED,LOWER,SRC]],*units,
+                    *(["-DOMNIS_READBACK_HOST=1"] if name=="readback" else []),
+                    *["-I"+str(d) for d in [dest,dest/"stage",stage,PORT,SEED,LOWER,SRC]],*units,
                     SEED/"number.c",stage/"embedded.o","-municode","-lnormaliz","-lbcrypt",
                     "-o",dest/"measure.exe"],check=True,env=env)
 

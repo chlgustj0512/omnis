@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json,os
+from bootstrap_host import direct_seed, predecessor, verify_direct
 from bootstrap_host import host_outputs, host_view_count
 import build_current as previous
 from build_current import ROOT,execute,digest
@@ -20,6 +21,8 @@ def verify_generation(folder=BUILD):
     doc=json.loads((folder/"rebuild.json").read_text("utf8"))
     assert doc["format"]=="omnis-source-build/1" and doc["generations"]==2
     assert doc["seed"]==digest(folder/"seed.exe")
+    if direct_seed(doc):
+        return verify_direct(folder, doc, "host")
     keys=set("generator.omni contracts.omni 전체주소.omni generator.obc contracts.obc profile.obc spans.obc quantities.obc contrast.obc logic.obc rules.obc fields.obc join.obc order.obc relocation.obc address_id.h generated_fields.h gate_words.h 호출.bin omnis.exe".split())
     keys.update(host_outputs(doc))
     assert set(doc["verified"])==keys and len(keys)==25+host_view_count(doc)
@@ -30,13 +33,12 @@ def verify_generation(folder=BUILD):
 
 
 def verify_predecessor():
-    assert digest(previous.BASE/"verification.json")==PROOF
     doc=verify_generation()
-    assert digest(PARENT)==digest(previous.BIN)
-    old=previous.verify_generation()
-    assert old["seed"]==doc["seed"]
+    old=predecessor(previous,doc,PROOF)
     for name,h in old["verified"].items():
         assert (doc["verified"][name]==h)==(name!="omnis.exe"),name
+    if direct_seed(doc):
+        return doc
     views=json.loads((DEST/"views.json").read_text("utf8"))
     assert len(views)==host_view_count(doc)
     for i,row in enumerate(views):

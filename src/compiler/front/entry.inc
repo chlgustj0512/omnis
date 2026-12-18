@@ -92,6 +92,10 @@ static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots
         GcRoot returned;
         gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
     }
+    /* The entry has returned. Display and verification have their own
+       bounded traversal. A precharged OBC retains the old combined limit.
+       Never replenish during a call, iteration, suspension or child task. */
+    if(!loaded_obc || !obc_precharged) steps=0;
     return result;
 }
 static Value execute_entry(int fn,int use_core) {

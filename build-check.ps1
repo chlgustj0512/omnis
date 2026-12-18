@@ -132,7 +132,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_PORTABLE_INPUTS' }
     python -B -X utf8 -u tests/check_address_inputs.py --exe $runner --builder (Join-Path $dest 'base/omnis.exe')
     if ($LASTEXITCODE) { throw 'E_ADDRESS_INPUTS' }
-    python -B -X utf8 -u tests/check_board_inputs.py $runner (Join-Path $dest 'base/omnis.exe')
+    python -B -X utf8 -u tests/check_board_inputs.py $runner --bootstrap (Join-Path $dest 'base/omnis.exe')
     if ($LASTEXITCODE) { throw 'E_BOARD_INPUTS' }
     python -B -X utf8 -u tests/check_circuit_inputs.py $runner (Join-Path $dest 'base/omnis.exe')
     if ($LASTEXITCODE) { throw 'E_CIRCUIT_INPUTS' }
@@ -206,6 +206,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_PEER_TYPES' }
     python -B -X utf8 -u tests/check_type_origins.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TYPE_ORIGINS' }
+    python -B -X utf8 -u tests/check_step_budget.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_STEP_BUDGET' }
     python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_STATE_IDENTITY' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs

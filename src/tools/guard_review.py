@@ -5,6 +5,7 @@ from aim_review import AimReview, KINDS, Reject, encoded, fingerprint, require, 
 from where_review import WhereReview
 
 GUARD_SHA = "812f2cf4541a2a44eba52efef3805decfab994fa61052b0f056d7835a60c62d5"
+CURRENT_GUARD_SHA = "a0ca84c0949ee0353c4962d61b8a79e660c5e9e17e8b118705cfa9e53eb769c3"
 
 
 def partition_goals(engine, image, flags, locks):
@@ -16,9 +17,10 @@ def partition_goals(engine, image, flags, locks):
     keep = [i for i, flag in enumerate(flags, 1) if flag == 1 or locks[i-1]]
     conflict = set(change).intersection(keep)
     error = "E_KEEP_CONFLICT" if conflict else (None if change else "E_KEEP_ONLY")
-    require(fingerprint(image) == GUARD_SHA, "E_KEEP_IMAGE")
+    pinned = fingerprint(image)
+    require(pinned in (GUARD_SHA, CURRENT_GUARD_SHA), "E_KEEP_IMAGE")
     raw = engine.run("run", image, "유지계약::분리", "--arg", encoded(flags), "--arg", encoded(locks))
-    require(fingerprint(image) == GUARD_SHA, "E_KEEP_IMAGE")
+    require(fingerprint(image) == pinned, "E_KEEP_IMAGE")
     expected = f'실패("{error}")' if error else f"성공({[change, keep]})"
     require(raw == expected, "E_KEEP_RESULT")
     if error:

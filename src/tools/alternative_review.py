@@ -14,6 +14,7 @@ from public_review import PinnedSession, Reject, WIDTH, fingerprint
 from omnis_values import spelling
 
 LIBRARY_SHA="aa246a69188f6ab5d0d9046e3829c244a3debacf60f1ee1a427ea5af4257abdc"
+CURRENT_LIBRARY_SHA = "21c824dea3ca8319ca4f2a716a44a2a501656708efbb510b68fbbb9ad2d223d4"
 
 
 def require(ok, code):
@@ -29,15 +30,17 @@ def digest_data(obj):
     return sha256(encoded(obj).encode("utf8")).hexdigest()
 
 
-def select(engine, library, rows):
+def select(engine, library, rows, *, expected_sha=None):
     """Verify the library and independently verify its witness on every pair."""
     library = Path(library).resolve(strict=True)
-    require(fingerprint(library) == LIBRARY_SHA, "E_WITNESS_IMAGE")
+    pinned = fingerprint(library)
+    require(pinned in (LIBRARY_SHA, CURRENT_LIBRARY_SHA), "E_WITNESS_IMAGE")
+    require(expected_sha is None or pinned == expected_sha, "E_WITNESS_IMAGE")
     require(1 <= len(rows) <= 128 and 2 <= len(rows[0]) <= 16, "E_PAIR_SIZE")
     width = len(rows[0])
     require(all(len(r) == width for r in rows), "E_PAIR_WIDTH")
     reply = engine.run("run", library, "갈림::찾기", "--arg", encoded(rows))
-    require(fingerprint(library) == LIBRARY_SHA, "E_WITNESS_IMAGE")
+    require(fingerprint(library) == pinned, "E_WITNESS_IMAGE")
     require(reply.startswith("성공(") and reply.endswith(")"), "E_PAIR_RESULT")
     keep = json.loads(reply[3:-1])
     require(isinstance(keep, list) and all(type(i) is int and 1 <= i <= len(rows) for i in keep)
@@ -110,14 +113,15 @@ def compare(exe, library, package, revision, examples, examples_sha, alternative
         # The same typed state must also have a consistent display.
         require(len(set(zip(row["states"], row["outputs"]))) == len(set(row["states"])), "E_DISPLAY")
     matrix = [row["labels"] for row in rows]
-    keep = select(session, library, matrix)
+    library_sha = fingerprint(library)
+    keep = select(session, library, matrix, expected_sha=library_sha)
     groups = {}
     for k in range(len(plans)):
         key = tuple(row[k] for row in matrix)
         groups.setdefault(key, []).append(k)
     session.current()
     data = dict(format="omnis-alternatives/1", packageId=session.package, revision=revision,
-                examplesSha256=examples_sha, librarySha256=LIBRARY_SHA, columns=plans, rows=rows,
+                examplesSha256=examples_sha, librarySha256=library_sha, columns=plans, rows=rows,
                 witnesses=keep, minimumGuaranteed=len(rows) <= 10 and len(plans) <= 10,
                 sameOnExamples=list(groups.values()), commands=session.calls)
     return dict(data, reportSha256=digest_data(data))

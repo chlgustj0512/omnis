@@ -10,6 +10,7 @@ import operator
 from aim_review import AimReview, Reject, require, encoded, fingerprint, spelling
 
 IMAGE = "2b7cf5001b4900cdb3ee5bc785363a7c23fdfafb012193eeba6874e8f27cb23e"
+CURRENT_IMAGE = "80520cfa0ac482ca09650c79c4afe5127ffadaa35071d34b54adaaeaacdcca5d"
 OPS = {"=":operator.eq, "!=":operator.ne, ">=":operator.ge, ">":operator.gt,
        "<=":operator.le, "<":operator.lt}
 
@@ -29,10 +30,11 @@ def locate(session, image, values, op, bound):
     # checked as canonical integers. Do not round-trip through floating point.
     vector = "[" + ",".join(numbers) + "]"
     require(len(vector) + len(limit) <= 24000, "E_FILTER_SIZE")
-    require(fingerprint(image) == IMAGE, "E_FILTER_IMAGE")
+    pinned = fingerprint(image)
+    require(pinned in (IMAGE, CURRENT_IMAGE), "E_FILTER_IMAGE")
     answer = session.run("run", image, "조건선택::위치", "--arg", vector,
                          "--arg", encoded(op), "--arg", limit)
-    require(fingerprint(image) == IMAGE and answer.startswith("성공(") and answer.endswith(")"),
+    require(fingerprint(image) == pinned and answer.startswith("성공(") and answer.endswith(")"),
             "E_FILTER_IMAGE")
     found = json.loads(answer[3:-1])
     expected = [i for i, v in enumerate(numbers, 1) if OPS[op](int(v), int(limit))]

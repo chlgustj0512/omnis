@@ -8,7 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src/tools"))
-from guard_review import GuardReview, Reject, fingerprint, GUARD_SHA
+from entry_budget import obc_entry
+from guard_review import GuardReview, Reject, fingerprint, GUARD_SHA, CURRENT_GUARD_SHA
 
 
 def check(exe):
@@ -31,7 +32,8 @@ def check(exe):
         witness = build(evidence)
         image = build(ROOT/"src/stdlib/filters/조건선택.omni")
         guard = build(ROOT/"src/stdlib/contracts/유지계약.omni")
-        assert fingerprint(guard) == GUARD_SHA
+        pinned = fingerprint(guard)
+        assert pinned in (GUARD_SHA, CURRENT_GUARD_SHA)
         probes = [
             ([2,0,1],[0,1,0],"성공([[1], [2, 3]])"),
             ([1,0],[1,0],'실패("E_KEEP_ONLY")'),
@@ -84,6 +86,33 @@ def check(exe):
                 raise AssertionError(code)
             assert not editor.destination.exists() and not editor._choices
             expected.append(code)
+        # Both editions are valid separately. Switching from one approved
+        # rule image to the other during a call must still abort the edit.
+        if pinned == CURRENT_GUARD_SHA:
+            for path, debit, error in ((image, 4, "E_FILTER_IMAGE"), (guard, 5, "E_KEEP_IMAGE"),
+                                       (aim, 17, "E_AIM_IMAGE"), (witness, 43, "E_WITNESS_IMAGE")):
+                current = path.read_bytes()
+                prior = obc_entry(current, 0, debit)
+                try:
+                    path.write_bytes(prior)
+                    assert start().act(mixed)["후보"]
+                    path.write_bytes(obc_entry(current, 0, debit + 1))
+                    denied(start(), mixed, error)
+                    path.write_bytes(current)
+                    editor = start()
+                    invoke = editor.engine.run
+
+                    def swap(*args):
+                        reply = invoke(*args)
+                        if args[0] == "run" and Path(args[1]) == path:
+                            path.write_bytes(prior)
+                        return reply
+
+                    with patch.object(editor.engine, "run", side_effect=swap):
+                        denied(editor, mixed, error)
+                    assert path.read_bytes() == prior
+                finally:
+                    path.write_bytes(current)
         denied(start(),seek(keep),"E_KEEP_ONLY")
         denied(start(),seek(keep,condition(inner,"1")),"E_DUPLICATE_CASE")
         denied(start(),seek(condition(inner,"00")),"E_INTEGER")
@@ -110,10 +139,10 @@ def check(exe):
             denied(e,seek(dict(cases=[1,4],value="0")),"E_KEEP_RESULT")
         e = start()
         e.act(mixed)
-        pinned = examples.read_bytes()
-        examples.write_bytes(pinned+b" ")
+        example_bytes = examples.read_bytes()
+        examples.write_bytes(example_bytes+b" ")
         denied(e,save,"E_EXAMPLES")
-        examples.write_bytes(pinned)
+        examples.write_bytes(example_bytes)
         e = start()
         e.act(mixed)
         retry = e.act(seek(condition(outer,"0",">")))
@@ -124,7 +153,7 @@ def check(exe):
             for name in names:
                 assert run("run",e.destination,name,"--arg",n)=="0"
                 assert run("run",package,name,"--arg",n)==("20" if name==outer and n>0 else "0")
-        return dict(compiler=fingerprint(exe),image=GUARD_SHA,probes=2*len(probes),
+        return dict(compiler=fingerprint(exe),image=pinned,probes=2*len(probes),
                     blocked=expected,observations=24,originalPreserved=True)
 
 if __name__=="__main__":

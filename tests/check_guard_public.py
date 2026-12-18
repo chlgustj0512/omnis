@@ -28,7 +28,21 @@ def public_files():
 
 
 def manifest():
-    return {p.relative_to(ROOT).as_posix():digest(p) for p in public_files()}
+    # Hash the published 0.23 sources, never execute them. Current editor
+    # code and the current compiler are exercised separately by check_checkout.
+    frozen = ROOT / "tests/fixtures/editor-0.23"
+    names = {"src/tools/guard_review.py", "tests/smoke_guard.py",
+             "tests/check_guards_native.py", "tests/check_guard_public.py"}
+    result = {}
+    for p in public_files():
+        key = p.relative_to(ROOT).as_posix()
+        result[key] = digest(frozen / (p.name + ".txt") if key in names else p)
+    for folder, files in (("aim", ("aim_review", "alternative_review")),
+                          ("where", ("aim_review", "alternative_review", "where_review"))):
+        original = read(ROOT / "output" / (folder + "-0.23") / "verification.json")["files"]
+        for name in files:
+            assert digest(frozen / (name + ".py.txt")) == original[f"src/tools/{name}.py"]
+    return result
 
 
 def check(proof=None):

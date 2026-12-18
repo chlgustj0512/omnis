@@ -2,22 +2,24 @@
   "source": {
     "base.h": "b7909d8e857cabb6575dca149f0d91b91d651d8ad3c38a4d9e946525e85e9767",
     "change.h": "29d9255c992aad9437db830fce0b1514cfd3192a398b444517c7152d14f96bb0",
+    "columns.h": "ce13dd392e8e6b4320faf7a1df9fd7f5d87c29475efea9d9057871b5348aa894",
     "file.h": "7588ce51b2f41075e18cfa9a5dfea14abc388df5db76009a36eae64b389bc588",
     "journal.h": "b6e3be51b60595e9622670a53df3d283c6b2c2233ab22ce32fda639902b6411f",
+    "migrate.c": "5191de090e5e077f269fb8c7a0564582899abe5f08e0280a44c3a1a46fb2764c",
     "store.c": "d120caaed9d4cad0c936db5833eb4b1376010499e254617fe4c470275173a198",
     "tree.h": "2f9c242a0dcdd32fbc764320c5cc8694b7852896041783883c9ae505f9a476c3",
     "저장이체.ps1": "f285d0db02ec74b4c7b327ce292002b0a950a61c04492d2775e52df7acd37581",
-    "build-storage.ps1": "cd2dcce6c67d8abd94c76b7fd3fd83a97ffc204fe9938bd33ae4699c1752283a",
+    "build-storage.ps1": "74ad2d78a001bdb1718ecffbd9e8dde2b4beb7df0ad0894d8ebe4d7bf594198e",
     "저장장부.omni": "52c6b99318be1be587a37098086b9cdd28406bdb2b278a7f90725e5f6d8ef9fb",
     "이체.omni": "b0e1ecc976968d35f84e4c3fa428650e45cc073b5668203bcf4f9bd10b26e124",
     "check_storage.py": "f58209bcf3ebb3b9250e53bd76559700bc72cb9b3bf57c62ac742e2dc682631e"
   },
-  "runner": "4afc1d8f5a5fb498b9929cd493669942acf3e181782abdb781d641d6857b6636",
+  "runner": "21cae82cd6c51f88a18e3182dd43773a6ddbf9581072f10e743f92768d1d9eaf",
   "binaries": {
     "omnis-store.exe": "1c19f806a2f267bedfc1bb5f15155329f6aa89f90f97bbcc7af2d2503fb9a952",
     "omnis-store-test.exe": "c00eac3c4221a1b1aa39e8dabc1132ea43781e719f64dc6d94ac8c7129cd654d",
-    "이체.obc": "877ececac460e5ec53937a1dafc327d5eea7aca39bddd8e272130b64c0d4f597",
-    "저장장부.obc": "4eaee3a31824142ceaee5c9b146bc6df507d27c5ace4af36c81b590fca774692"
+    "이체.obc": "1955a23356a14307d794c1f216a0ceb5a7ebc7f4bb3773234e93e23a2c037bd7",
+    "저장장부.obc": "cdac0daf84f2e0ddfd8317930eee3a0d00dafb5b2c552e82e09edbb2883ac9d3"
   },
   "index": {
     "readChecks": [
@@ -27,7 +29,7 @@
         "depth": 1,
         "pages": 8,
         "runs": 7,
-        "readMedianNs": 31994900
+        "readMedianNs": 13684600
       },
       {
         "rows": 240,
@@ -35,7 +37,7 @@
         "depth": 2,
         "pages": 61,
         "runs": 7,
-        "readMedianNs": 29869000
+        "readMedianNs": 12859600
       },
       {
         "rows": 2200,
@@ -43,7 +45,7 @@
         "depth": 3,
         "pages": 351,
         "runs": 7,
-        "readMedianNs": 29935200
+        "readMedianNs": 15822900
       }
     ],
     "updatePages": 1,

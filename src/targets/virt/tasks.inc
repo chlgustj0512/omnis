@@ -85,7 +85,7 @@ static void vt_seed(RvEmit *e) {
         rv_li(e,T0,stack+RV_RAM_SIZE); rv_sd(e,T0,SP);
         rv_li(e,T0,(stack>>2)|((RV_RAM_SIZE>>3)-1)); rv_sd(e,T0,VT_WINDOW);
         rv_li(e,T0,vt_context((k+1)%v->count)); rv_sd(e,T0,VT_NEXT);
-        rv_li(e,T0,1000000-steps); rv_sd(e,T0,BUDGET);
+        rv_li(e,T0,OM_STEP_LIMIT); rv_sd(e,T0,BUDGET);
         rv_li(e,T0,MAX_DEPTH); rv_sd(e,T0,DEPTH);
         if(v->io) {
             rv_sd(e,SP,VC_ROOT);

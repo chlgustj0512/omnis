@@ -792,7 +792,16 @@ static Buffer encode_obc(const char *input) {
     memset(&layout_stats,0,sizeof(layout_stats));
     ObcStream check={0};
 #endif
-    unsigned long initial_steps=steps; portable_core=1; compile_core(-1);
+    /* OBC1 carries the entry debit. A source check has its own limit:
+       spelling, package JSON and type discovery must not spend a new
+       program's execution allowance. Keep the bootstrap writer stable
+       and keep honouring existing images on load. */
+#ifdef OMNIS_SOURCE_COMPILER
+    unsigned long initial_steps=0;
+#else
+    unsigned long initial_steps=steps;
+#endif
+    portable_core=1; compile_core(-1);
 #ifdef OM_WIRE_HOST
     if(om_layout_ready()) layout_indices();
     else
@@ -846,6 +855,9 @@ static int obc_input(const char *path,const char *data,size_t size) {
     const char *ext=strrchr(path,'.');
     return (size>=sizeof(obc_magic)-1&&!memcmp(data,obc_magic,sizeof(obc_magic)-1))||(ext&&!_stricmp(ext,".obc"));
 }
+#ifdef OMNIS_SOURCE_COMPILER
+static int obc_precharged;
+#endif
 static void load_obc(const char *data,size_t size) {
     size_t magic=sizeof(obc_magic)-1;
     obc_expect(size>=magic+64&&!memcmp(data,obc_magic,magic));
@@ -869,5 +881,8 @@ static void load_obc(const char *data,size_t size) {
     obc_expect(actual.replace==s.list_replace && actual.arrays==s.arrays);
     obc_expect(s.version==1||s.scoped);
     verify_imports();
+#ifdef OMNIS_SOURCE_COMPILER
+    obc_precharged=initial_steps!=0;
+#endif
     steps=(unsigned long)initial_steps;
 }

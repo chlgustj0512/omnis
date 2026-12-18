@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from entry_budget import obc_entry
 from check_refactor import digest, run
 
 
@@ -70,7 +71,8 @@ def check(root, exe, base, peers):
     for i, runner in enumerate(runners):
         target = root / f"{i}.obc"
         run(runner, "build", source, target)
-        assert target.read_bytes() == image.read_bytes(), runner
+        reference = obc_entry(image.read_bytes(), 21, 21 if i < 2 else 0)
+        assert target.read_bytes() == reference, runner
 
     values = list(range(2049))
     extended = [values + [4294967297], values + [-2147483649], values]

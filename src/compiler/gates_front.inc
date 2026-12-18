@@ -66,6 +66,7 @@ static int run_revisions(int argc,char **argv,int reuse) {
         int entry=find_entry(argv[2]);
         if(revision_cache) start_core_revision(revision_cache,source,arg+1<argc);
         compile_core(entry);
+        steps=0; /* Compilation and cache hits do not change the run budget. */
         Value result=execute_entry(entry,1);
         Buffer value={0},row={0}; render_value(&value,result,0);
         append(&row,"{\"file\":"); json_string(&row,argv[arg]);

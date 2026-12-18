@@ -1,5 +1,5 @@
 {
-  "executable": "236058f0c41e591ef0ee2c93deb0baf2da29df9cf2a8ab9599901f275282e2c0",
+  "executable": "21cae82cd6c51f88a18e3182dd43773a6ddbf9581072f10e743f92768d1d9eaf",
   "sources": {
     "build-replica.ps1": "85e112d553bb61a0c0b16d832715d9a352c82a896b0fd6801e52f460ffeff495",
     "examples/data/주문보상.omni": "dfa85504a5a743f43a7927ab24f335685950cee719e946dcc54b3940d655b062",
@@ -17,7 +17,7 @@
   "binaries": {
     "omnis-replica.exe": "132c31c3dd6dab0ec34186aecf8c6f70cf11dd23793d4832814d1214a50d769c",
     "omnis-replica-test.exe": "8c66a7fc03963fdfb0c99cdebad8a6dbc536aa0ac0ec4fbf13894e6a4529c968",
-    "주문보상.obc": "8ff68bdc524b59478813289e735e3abce30c2ffd5c5070c60dd61913dfe7f6ac"
+    "주문보상.obc": "4f99c96fb26c65add920c6d776292146e43c12cb577ee589c0f04d998dd5f401"
   },
   "durabilityFaults": 36,
   "schedule": {

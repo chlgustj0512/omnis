@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src/tools"))
-from guard_review import GUARD_SHA
+from guard_review import CURRENT_GUARD_SHA, GUARD_SHA
 
 
 def contracts():
@@ -56,7 +56,8 @@ def check(exe):
     with TemporaryDirectory() as temp:
         image = Path(temp)/"유지계약.obc"
         run("build",ROOT/"src/stdlib/contracts/유지계약.omni",image)
-        assert sha256(image.read_bytes()).hexdigest()==GUARD_SHA
+        pinned = sha256(image.read_bytes()).hexdigest()
+        assert pinned in (GUARD_SHA, CURRENT_GUARD_SHA)
         vectors = list(contracts())
         for start in range(0,len(vectors),8):
             args = []
@@ -68,7 +69,7 @@ def check(exe):
                     args.extend(["--case",method,"--arg",f,"--arg",l])
                     expected.append((method,[f,l],result))
             info = run("run-many",image,*args)
-            assert info["imageSha256"]==GUARD_SHA and info["format"]=="omnis-batch/1"
+            assert info["imageSha256"]==pinned and info["format"]=="omnis-batch/1"
             for i,(row,want) in enumerate(zip(info["results"],expected,strict=True)):
                 assert row["type"]=="result<list<list<integer>>,text>"
                 assert (row["entry"],row["args"],row["value"])==want

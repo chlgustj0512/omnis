@@ -194,6 +194,9 @@ int wmain(int argc,wchar_t **wargv) {
     Node *watched=watching?select_watch(watch_label,slot_label):NULL;
     if(check) { puts("구조·자료형 검사 통과 (실행 시 오류까지 보장하지 않음)"); return 0; }
     if(dump) { compile_core(-1); print_core(); return 0; }
+    /* Same boundary as a newly built image. Count user-supplied entry
+       arguments and keep the stored debit of previously built images. */
+    if(!loaded_obc) steps=0;
     int index=count?find_callable(entry):find_entry(entry);
     if(functions[index].params!=count) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
     Expr *literals[MAX_PARAMS]={0};

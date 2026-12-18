@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from entry_budget import board_hash
 from check_refactor import ROOT, digest, run
 from test_channels import fn
 
@@ -38,7 +39,7 @@ def altered_text(tool, home, image, src, entry):
         run(tool, op, bad, error="E_RV_FILE")
 
 
-def check_image(tool, home, src, entry, expected, legacy):
+def check_image(tool, home, src, entry, expected, legacy, bootstrap=False):
     image, raw = home / (entry + ".elf"), home / (entry + ".bin")
     assert run(tool, "run", src, entry) == expected
     for path in (image, raw):
@@ -70,10 +71,13 @@ def check_image(tool, home, src, entry, expected, legacy):
     if entry == "대기중" and not legacy:
         assert data
         altered_text(tool, home, image, src, entry)
-    return digest(image), digest(raw)
+    if legacy:
+        return digest(image), digest(raw)
+    debit = 3 if bootstrap and src == SENSOR else 0
+    return board_hash(image, debit), board_hash(raw, debit)
 
 
-def check(tools, legacy=None):
+def check(tools, legacy=None, bootstrap=None):
     with TemporaryDirectory() as folder:
         root = Path(folder)
         cases = [(SENSOR, entry, expected) for entry, expected in CASES.items()]
@@ -83,10 +87,10 @@ def check(tools, legacy=None):
             cases.append((src, name, text))
         before = {src: digest(src) for src, _, _ in cases}
         reference = None
-        for index, tool in enumerate(tools):
+        for index, tool in enumerate([*tools, *([bootstrap] if bootstrap else [])]):
             home = root / str(index)
             home.mkdir()
-            images = [check_image(tool, home, *case, False) for case in cases]
+            images = [check_image(tool, home, *case, False, tool == bootstrap) for case in cases]
             assert len(set(images)) == len(images)
             if reference is None:
                 reference = images
@@ -105,13 +109,14 @@ def check(tools, legacy=None):
             assert not dest.exists()
         assert all(digest(src) == value for src, value in before.items())
         old = f"{2*(len(cases)-1)}개" if legacy else "별도 검사"
-        print(f"보드 결과 · 실행기 {len(tools)}개, 상태와 안내 8종, 글자 3종, "
+        print(f"보드 결과 · 실행기 {len(tools) + int(bootstrap is not None)}개, 상태와 안내 8종, 글자 3종, "
               f"기기 파일 {2*len(cases)}개, 글자 변경·손상 거절, 이전 형식 {old}")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("exe", type=Path, nargs="+", help="current and bootstrap executables")
+    cli.add_argument("exe", type=Path, nargs="+", help="current compilers")
     cli.add_argument("--legacy", type=Path, help="optional build-states host without a ROM segment")
+    cli.add_argument("--bootstrap", type=Path, help="builder with a precharged instruction budget")
     args = cli.parse_args()
-    check(args.exe, args.legacy)
+    check(args.exe, args.legacy, args.bootstrap)

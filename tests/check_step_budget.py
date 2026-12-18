@@ -1,0 +1,150 @@
+"""Separate checker work from execution and bounded display, preserving OBC1 debits."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+
+from check_common_semantics import ICOUNT, TARGET, boot, guest, ok
+from check_linked_units import main
+from check_refactor import digest, run
+from check_state_identity import TASK, source
+from check_target import inspect
+from entry_budget import obc_entry
+from source_fixture import fixed_id, pin
+
+
+def program(n, form):
+    loop = f"loop mode:times count:{n}"
+    if form == "scalar":
+        return main("0", setup=[loop])
+    xs = "[]" if form == "short" else "list<integer>.of()"
+    return main(f"slot0=list.at({xs},1)", "boolean", [
+        "const slot0 type:option<integer> value:없음", loop])
+
+
+def execute(exe, args, expected, *, site=None):
+    r = subprocess.run([exe, *args], capture_output=True, timeout=90)
+    if expected is None:
+        assert r.returncode == 3 and not r.stdout and b"E_RESOURCE" in r.stderr, r
+        if site:
+            assert fixed_id("limit/0/" + site) in r.stderr.decode(), r
+    else:
+        assert not r.returncode and not r.stderr and r.stdout.decode().strip() == expected, r
+
+
+def build(exe, path, image, *flags):
+    before = digest(path)
+    report = inspect(exe, path, *flags)
+    run(exe, "build", path, image, *flags)
+    assert digest(path) == before and digest(image) == report["sha256"]
+
+
+def devices(exe, qemu, path, scalar, passes):
+    tag = value = int(not scalar)
+    image = path.with_suffix(path.suffix + ".task.elf")
+    build(exe, path, image, *TASK)
+    if qemu:
+        got, _ = guest(qemu, image, ICOUNT, status=0 if passes else 6)
+        if passes:
+            assert got == ok(tag, value), got
+        else:
+            assert re.fullmatch(r"ERR 05 [0-9a-f]{16}", got), got
+    if not scalar:
+        return
+    board = path.with_suffix(path.suffix + ".board.elf")
+    build(exe, path, board, "--rv64", "main")
+    execute(exe, ["run-rv64", board], "0" if passes else None)
+    virt = path.with_suffix(path.suffix + ".virt.elf")
+    build(exe, path, virt, TARGET, "main")
+    if qemu:
+        raw = boot(qemu, virt, b"", 0 if passes else 5, options=ICOUNT)
+        if passes:
+            assert raw.decode().strip() == "OMNIS " + ok(0, 0)
+        else:
+            assert re.fullmatch(rb"OMNIS ERR 05 [0-9a-f]{16}\n", raw), raw
+
+
+def boundary(exe, qemu, work, n, scalar, passes):
+    # Count the language's instruction ticks independently of compiler work.
+    # Scalar: loop statement, count, n+1 tests, return and literal = n+5.
+    # Lookup adds two ticks for the constant and four for the larger return.
+    expected = ("0" if scalar else "참") if passes else None
+    last = "1-3" if scalar else "1-4"
+    images = set()
+    for form in (["scalar"] if scalar else ["short", "explicit"]):
+        home = work / (str(n) + form)
+        home.mkdir()
+        src = source(home, pin(program(n, form), "limit", 0, True))
+        pkg = src.with_suffix(".ons")
+        run(exe, "pack", pkg, src)
+        for path in (src, pkg):
+            image = path.with_suffix(path.suffix + ".obc")
+            build(exe, path, image)
+            assert obc_entry(image.read_bytes(), 0) == image.read_bytes()
+            for item in (path, image):
+                execute(exe, ["run", item], expected, site=last)
+            execute(exe, ["go", path], expected, site=last)
+            if passes:
+                rows = run(exe, "run-revisions", "main", path, path).splitlines()
+                assert [json.loads(row)["value"] for row in rows] == [expected, expected]
+                batch = json.loads(run(exe, "run-many", image, "--case", "main", "--case", "main"))
+                assert [row["value"] for row in batch["results"]] == [expected, expected]
+            else:
+                execute(exe, ["run-revisions", "main", path], None, site=last)
+                execute(exe, ["run-many", image, "--case", "main"], None, site=last)
+            if path == src:
+                images.add((digest(pkg), digest(image)))
+            devices(exe, qemu, path, scalar, passes)
+    assert len(images) == 1, images
+
+
+def legacy(exe, previous, work):
+    # Non-zero entry charges were part of existing executable contracts.
+    # Recreate the exact legacy bytes from a known one-byte entry field.
+    packages = set()
+    for form in ("short", "explicit"):
+        home = work / ("old-" + form)
+        home.mkdir()
+        src = source(home, pin(program(999984, form), "limit", 0, True))
+        pkg = src.with_suffix(".ons")
+        run(exe, "pack", pkg, src)
+        packages.add(digest(pkg))
+        for path, debit in ((src, 4 if form == "short" else 5), (pkg, 77)):
+            fresh = path.with_suffix(path.suffix + ".obc")
+            build(exe, path, fresh)
+            execute(exe, ["run", fresh], "참")
+            legacy_image = obc_entry(fresh.read_bytes(), 0, debit)
+            old = path.with_suffix(path.suffix + ".old.obc")
+            expected = "참" if debit == 4 else None
+            if previous:
+                build(previous, path, old)
+                assert old.read_bytes() == legacy_image, (path, debit)
+                execute(previous, ["run", path], expected)
+                execute(previous, ["run", old], expected)
+            else:
+                old.write_bytes(legacy_image)
+            execute(exe, ["run", old], expected)
+    assert len(packages) == 1
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("assertions required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--qemu", type=Path)
+    parser.add_argument("--previous", type=Path)
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
+    prev = args.previous.resolve(strict=True) if args.previous else None
+    qemu = args.qemu.resolve(strict=True) if args.qemu else None
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        legacy(exe, prev, root)
+        for scalar, at in ((True, 999995), (False, 999989)):
+            for extra in (0, 1):
+                boundary(exe, qemu, root, at + extra, scalar, extra == 0)
+    print("실행 예산 · 원문 두 표기와 저장본, 구판 차감 4·5·77, 실행 100만 단계와 한 단계 초과, "
+          "판본·일괄 검산·RV64" + ("·QEMU 단독·작업" if qemu else " · 가상 기기 미실행"))

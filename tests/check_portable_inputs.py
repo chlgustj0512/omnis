@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_list_access import SOURCE
+from entry_budget import obc_hash
 from check_refactor import ROOT, digest, run
 
 # Same-length outputs differ only in the last cell of the last input.
@@ -68,7 +69,7 @@ def spans(tool, home):
     assert digest(source) == before
 
 
-def compare(tool, image, names, cases, values, chosen, unresolved):
+def compare(tool, image, names, cases, values, chosen, unresolved, debit):
     args = ["--expect", digest(image)]
     fn = [s for name in names for s in ("--fn", name)]
     rows = [s for value in cases for s in ("--case", "--arg", value)]
@@ -88,11 +89,13 @@ def compare(tool, image, names, cases, values, chosen, unresolved):
             assert result["value"] == cell["value"] == want
             assert result["state"] == key and cell["class"] == expected.index(want)+1
             assert seen.setdefault(key, want) == want and reverse.setdefault(want, key) == key
-    return doc
+    # The CLI digest was verified against the original bytes above.
+    return {**doc, "imageSha256": obc_hash(image, debit)}
 
 
-def exercise(tool, home):
+def exercise(tool, home, bootstrap):
     spans(tool, home)
+    debit = 3 if bootstrap else 0
     source = home/"끝값.omni"
     source.write_bytes(LISTS.encode())
     img = home/"끝값.obc"
@@ -101,13 +104,13 @@ def exercise(tool, home):
     for n in SIZES:
         a = list(range(n+1))
         lists.append([str(a), str(a), str(a if n != 2048 else a[:-1]+[4294967297])])
-    result = compare(tool, img, ["같은값", "덧붙임", "마지막"], SIZES, lists, [9], [[1, 2]])
+    result = compare(tool, img, ["같은값", "덧붙임", "마지막"], SIZES, lists, [9], [[1, 2]], debit)
     states = home/"상태.obc"
     run(tool, "build", ROOT/"src/tools/상태구별.omni", states)
     names = ["확인표::"+name for name in ("비어있음", "대기", "연결오류", "영점")]
     empty = "성공(확인(없음))"
     values = [[empty]*4, [empty, '성공(미확인("대기"))', '실패("연결")', "성공(확인(있음(0)))"]]
-    status = compare(tool, states, names, ["참", "거짓"], values, [2], [])
+    status = compare(tool, states, names, ["참", "거짓"], values, [2], [], debit)
     return result, status
 
 
@@ -117,7 +120,7 @@ def rejected(tool, source, image, code):
     assert b":3 [1-2] " + code + b":" in p.stderr, p.stderr[:180]
 
 
-def words(tool, home):
+def words(tool, home, bootstrap):
     hashes = []
     source = home/"낱말.omni"
     image = home/"낱말.obc"
@@ -139,7 +142,7 @@ def words(tool, home):
                ",정수.넓히기(부호정수<13>.만들기(-4096))]\n")
     source.write_bytes(program.encode())
     run(tool, "build", source, image)
-    hashes.append(digest(image))
+    hashes.append(obc_hash(image, 2 if bootstrap else 0))
     for path in (source, image):
         assert json.loads(run(tool, "run", path)) == nums+[-4096]
     image.unlink()
@@ -154,11 +157,11 @@ def check(exe, base, peers):
         for i, tool in enumerate([exe, base/"omnis.exe", *peers]):
             home = Path(folder)/str(i)
             home.mkdir()
-            reports.append((exercise(tool, home), words(tool, home)))
+            reports.append((exercise(tool, home, i == 1), words(tool, home, i == 1)))
             assert reports[-1] == reports[0], tool
         seed_home = Path(folder)/"seed"
         seed_home.mkdir()
-        assert words(base/"seed.exe", seed_home) == reports[0][1]
+        assert words(base/"seed.exe", seed_home, True) == reports[0][1]
     print(f"구간과 검산 · 실행기 {len(reports)}개, 한영 구간 130곳, 목록 27건, 상태 8건, 씨앗 포함 낱말 5종·긴 식과 오류 위치 대조")
 
 

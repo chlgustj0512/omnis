@@ -6,6 +6,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
+from entry_budget import board_hash
 from check_refactor import digest, run
 from rv_offsets import decoded
 from test_channels import fn
@@ -84,7 +85,7 @@ def suite(tool, home, builder):
                         ("모름", '성공(미확인("대기🦊"))'), ("실패", '실패("연결")')):
         program = fn(1, "main", [], kind, ["return "+value])
         _, image = build(tool, home, name, program, value)
-        files[name] = digest(image)
+        files[name] = board_hash(image, 3 if builder else 0)
     assert len(set(files.values())) == len(files)
     # Historical builders point at the function. The current compiler
     # points at its output declaration. Reject a regression in either role.

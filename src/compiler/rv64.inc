@@ -393,7 +393,7 @@ static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
 static void rv_board_start(RvEmit *e,int entry) {
     e->pc=0;
     state_init(e);
-    rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,1000000-steps); rv_li(e,DEPTH,MAX_DEPTH);
+    rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,OM_STEP_LIMIT); rv_li(e,DEPTH,MAX_DEPTH);
     if(e->rx) rx_start(e);
     rv_j(e,RA,e->functions[entry].start);
     Type result=core_functions[entry].result;

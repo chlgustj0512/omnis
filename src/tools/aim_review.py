@@ -12,6 +12,7 @@ from public_review import PinnedSession, Reject, form, menu, parse, fingerprint,
 from alternative_review import require, validate, partition, select, encoded, digest_data
 
 AIM_SHA = "709d8d0a4ef4105ed9a03d7b2372c1328171af11d3ea70b38ead41101968b4b9"
+CURRENT_AIM_SHA = "4ad06e848db609c958bd18ee37a32f9c1d59b66d297dcc63225003474bc5de4c"
 KINDS = {"글자": "text", "정수": "integer", "판정": "boolean"}
 MAX_PLANS = 15
 MAX_PROPOSALS = 2
@@ -163,9 +164,10 @@ class AimReview:
             acceptable = {labels[j] for j, p in enumerate(plans, 1) if p["changed"].get(i) == wanted[i]}
             require(len(acceptable) <= 1 and 0 not in acceptable, "E_STATE")
             expected.append(next(iter(acceptable), max(labels)+1))
-        require(fingerprint(self.aim) == AIM_SHA, "E_AIM_IMAGE")
+        pinned = fingerprint(self.aim)
+        require(pinned in (AIM_SHA, CURRENT_AIM_SHA), "E_AIM_IMAGE")
         raw = s.run("run", self.aim, "목표::일치", "--arg", encoded(expected), "--arg", encoded(matrix))
-        require(fingerprint(self.aim) == AIM_SHA and raw.startswith("성공(") and raw.endswith(")"), "E_AIM_IMAGE")
+        require(fingerprint(self.aim) == pinned and raw.startswith("성공(") and raw.endswith(")"), "E_AIM_IMAGE")
         matches = json.loads(raw[3:-1])
         direct = [j for j, p in enumerate(plans, 1) if p["changed"] == wanted]
         require(type(matches) is list and all(type(j) is int for j in matches) and matches == direct, "E_AIM_RESULT")

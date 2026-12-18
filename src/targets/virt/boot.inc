@@ -85,7 +85,7 @@ static void virt_finish(RvEmit *e,int failed) {
     rv_j(e,0,e->pc);
 }
 static void virt_call(RvEmit *e,int entry) {
-    rv_li(e,BUDGET,1000000-steps);
+    rv_li(e,BUDGET,OM_STEP_LIMIT);
     rv_li(e,DEPTH,MAX_DEPTH);
     rv_j(e,RA,e->functions[entry].start);
 }

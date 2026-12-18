@@ -7,7 +7,7 @@ enum { TT_COUNT, TT_KIND, TT_MACHINE, TT_FIRST, TT_SECOND, TT_NAME, TT_ORIGIN,
 typedef struct TypeTrace {
     OmTypeTable table;
     const unsigned char *start,*window;
-    int next,role,words,chunks,length,offsets[MAX_NODES+1],entries;
+    int next,role,words,chunks,length,storage[MAX_NODES+1],*offsets,entries;
 } TypeTrace;
 /* Header phases 7 and 8 use the same scope decoder as nominal types. */
 enum { FH_COUNT, FH_NAME, FH_ORIGIN, FH_RESULT, FH_PARAMS, FH_SLOTS, FH_LOCAL,
@@ -28,6 +28,7 @@ static void table_begin(ObcStream *s) {
     TypeTrace *x=&type_trace;
     memset(x,0,sizeof(*x));
     x->start=r->cursor;
+    x->offsets=x->storage;
     x->table=(OmTypeTable){.version=s->version,.machine=s->machine,.tasks=s->tasks,
         .level=s->groups+s->cleanups+s->files+s->handoff+s->channels+s->record_channels+s->chunks,
         .arrays=s->arrays,.origins=s->origin_count,.index=FIRST_COMPOUND};
@@ -42,6 +43,7 @@ static void headers_begin(ObcStream *s) {
     TypeTrace *x=&header_trace;
     memset(x,0,sizeof(*x));
     x->start=r->cursor;
+    x->offsets=x->storage;
     x->table=(OmTypeTable){.headers=1,.version=s->version,.origins=s->origin_count,
                           .type_limit=type_count,.declarations=s->declarations};
     r->trace=x;
@@ -68,7 +70,7 @@ static int table_number(ObcStream *s,const unsigned char *p,int ref) {
     ++x->words;
     if(cell->step==(t->headers?(int)FH_NAME:(int)TT_KIND)) {
         int base=t->headers?0:FIRST_COMPOUND;
-        obc_expect(x->entries<MAX_NODES-base);
+        obc_expect(x->entries<(t->headers?function_count:MAX_NODES)-base);
         x->offsets[base+x->entries++]=(int)(p-x->start);
     }
     return cell->number;

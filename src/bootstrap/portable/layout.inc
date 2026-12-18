@@ -29,7 +29,14 @@ static void layout_roots(int *queue) {
         Node *n=functions[j].node;
         inputs[j]=(OmEntry){n->unit,n->alias!=NULL,n->visibility==S_PUBLIC};
     }
-    int size=om_layout_starts(inputs,function_count,order);
+    int size=0;
+    for(int first=0;first<function_count;first+=MAX_NODES) {
+        int n=function_count-first;
+        if(n>MAX_NODES) n=MAX_NODES;
+        int chosen=om_layout_starts(inputs+first,n,order+size);
+        for(int k=0;k<chosen;++k) order[size+k]+=first;
+        size+=chosen;
+    }
     int k=0;
     for(int j=0;j<function_count;j++) {
         Node *n=functions[j].node;

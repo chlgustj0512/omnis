@@ -141,13 +141,22 @@ static void check_document(void) {
             om_fail("E_ID","문장 고정 번호가 중복됩니다: %s",nodes[i]->id);
     }
     release_since(before_ids,bytes_before_ids);
+    /* Keep pointers stable during checking and lowering. Each function must
+       be a distinct root of this already bounded document. */
+    int capacity=0;
+    for(Node *n=roots;n;n=n->next) if(n->kind==K_FUNCTION) ++capacity;
+    functions=om_alloc((size_t)capacity*sizeof(*functions));
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+    if(indexed_roots && capacity>MAX_NODES)
+        function_roots.member_links=om_alloc((size_t)capacity*ROOT_KEYS*sizeof(int));
+#endif
     for(Node *n=roots;n;n=n->next) {
         location(n);
         if(n->kind==K_RECORD) continue;
         if(n->kind!=K_FUNCTION) om_fail("E_STRUCTURE","최상위 문장은 함수 또는 묶음이어야 합니다.");
         if(find_record(n->name,NULL,n->module,n->unit)) om_fail("E_NAME","함수와 묶음의 이름이 겹칩니다: %s",n->name);
         if(has_own_function(n,n->name)) om_fail("E_NAME","함수 이름이 중복됩니다: %s",n->name);
-        if(function_count==MAX_NODES) om_fail("E_RESOURCE","함수 수 한도를 넘었습니다.");
+        if(function_count>=capacity) om_fail("E_STRUCTURE","함수 선언 수가 문서와 다릅니다.");
         Function *f=&functions[function_count++]; f->node=n; f->name=n->name;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
         if(indexed_roots) index_root(&function_roots,n,function_count-1);

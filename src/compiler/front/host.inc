@@ -19,8 +19,8 @@
 #include "bootstrap/lower/generator_vm.h"
 #endif
 
-/* MAX_NODES remains the legacy bound for functions and type handles.
-   Source positions have their own checked domain in the host and generator. */
+/* MAX_NODES still bounds type handles and individual lookup batches.
+   Function tables use the validated declaration count within a document. */
 #define MAX_NODES 4096
 #define OM_GROW_DOCUMENT 1
 #define MAX_TOKENS 8192

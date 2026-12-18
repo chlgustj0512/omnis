@@ -593,7 +593,11 @@ static void reset_document(void) {
     type_uses=NULL; type_count=FIRST_COMPOUND; stored_type_only=0; reading_owner=NULL;
     memset(record_decls,0,sizeof(record_decls));
     memset(traits+FIRST_COMPOUND,0,sizeof(traits)-FIRST_COMPOUND*sizeof(*traits));
+#ifdef OM_GROW_DOCUMENT
+    functions=NULL;
+#else
     memset(functions,0,sizeof(functions));
+#endif
     current_line=1; current_path="-"; package_id=NULL; package_extensions=NULL; loaded_revision=NULL;
 }
 static char *load_package(const char *original) {

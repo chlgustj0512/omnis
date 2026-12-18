@@ -162,6 +162,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_LINKED_UNIT_REUSE' }
     python -B -X utf8 -u tests/check_document_scale.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
+    python -B -X utf8 -u tests/check_function_scale.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_FUNCTION_SCALE' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
     python -B -X utf8 -u tests/check_fault_sites.py --exe $runner @virtArgs

@@ -46,7 +46,7 @@ void om_instructions(const char *const *names,int count,OmOperation *out) {
     release_since(gc_base,gc_base_bytes);
 }
 int om_next_calls(int size,const OmEdge *edges,int count,int *selected) {
-    instruction_expect(om_instructions_ready() && size>0 && size<=MAX_NODES && count>0 && count<=OM_EDGE_BATCH);
+    instruction_expect(om_instructions_ready() && size>0 && size<=OM_ORIGIN_LIMIT && count>0 && count<=OM_EDGE_BATCH);
     Value args[]={natural(size),layout_list(functions[follow_fn].inputs[1]->declared,count)};
     GcRoot keep;gc_push(&keep,args,2);
     for(int i=0;i<count;i++) {

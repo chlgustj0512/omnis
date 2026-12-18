@@ -15,7 +15,7 @@ typedef struct {
     TargetSite *fault;
 } TargetByte;
 typedef struct {
-    TargetSite *first[MAX_NODES];
+    TargetSite **first;
     TargetCall path[TARGET_CALL_DEPTH];
     int task,steps,until,calls,failed,passed,unresolved,limited;
     unsigned partial;
@@ -267,6 +267,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
 static void target_value_checks(void) {
     if(!target_view.layouts||!target_view.first) return;
     TargetValues v={0};
+    v.first=om_alloc((size_t)function_count*sizeof(*v.first));
     for(TargetSite *s=target_view.first;s;s=s->next) {
         int k=(int)(s->function-core_functions);
         if(!v.first[k]) v.first[k]=s;

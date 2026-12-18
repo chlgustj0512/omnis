@@ -178,7 +178,7 @@ Microsoft의 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/file
 
 ## 10-3-4-5-3 · 문장 수, 함수 수, 입력 수를 따로 바꿨을 때
 
-2026-12-18 · [검사 원문 생성](../../tests/probe_language_limits.py)의 `--functions`를 포함한 Windows x64 결과다. 한도를 늘릴 때는 더 큰 쪽도 정답을 반환하면 허용한다.
+2026-12-18 · [기준판 d0cc08e](https://github.com/chlgustj0512/omnis/commit/d0cc08ed65d9535cf15c0af114b43fe426638752)의 [검사 원문 생성](../../tests/probe_language_limits.py)의 `--functions`를 포함한 Windows x64 결과다. [이후 함수 보관 구조와 검사 변경](FUNCTION-SCALE.md)에서 같은 표본을 다시 실행했다.
 
 | 같은 파일에서 바꾼 것 | 확인한 결과 |
 |---|---|
@@ -186,7 +186,7 @@ Microsoft의 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/file
 | 함수 1,365개를 유지한 채 4,095 → 4,096 → 4,097문장 | 세 경우 모두 1이었다. 초기 기준판에서는 마지막 사례가 실패했다. [문서 한도 개선](DOCUMENT-SCALE.md) 이후의 동작이다. |
 | 함수마다 세 문장씩 적고 총 4,095 → 4,096 → 4,097함수 | 첫 두 경우는 원문 실행과 빌드한 파일 실행 모두 각각 4,095와 4,096이었다. 마지막 파일은 244,391바이트였다. 원문 실행과 빌드 모두 `[4097] E_RESOURCE`로 멈췄고 중간 명령 파일을 남기지 않았다. |
 
-마지막 시험은 시작 함수에서 첫 번째와 마지막 보조 함수를 호출해 두 값을 합산한다. 모든 함수를 호출하거나 재귀 깊이를 시험한 결과는 아니다. [함수 개수 검사](../../src/compiler/front/check_body.inc)와 [함수 보관 배열](../../src/compiler/front/statements.inc)이 같은 상수를 쓴다. 이 상수는 [자료형](../../src/compiler/front/host.inc)과 [패키지 검사](../../src/compiler/front/linked_units.inc)에도 연결된다. 한도 상향은 함수 저장 공간, 참조와 오류 위치, 메모리 예산을 함께 검증하는 별도 변경으로 다룬다.
+마지막 시험은 시작 함수에서 첫 번째와 마지막 보조 함수를 호출해 두 값을 합산한다. 모든 함수를 호출하거나 재귀 깊이를 시험한 결과는 아니다. 기준판에서는 함수 수·자료형 수·일부 배열이 같은 상수를 썼다. 현재 [함수 검사](../../src/compiler/front/check_body.inc)는 선언 개수에 맞춰 보관 공간을 확보한다. 현재의 검사 명령은 함수 4,097개에서 거부하면 실패한다. 이전판과의 비교는 [규모 검증 기록](FUNCTION-SCALE.md)에 정리했다.
 
 Windows PowerShell 7.5 이상에서 [도구 준비](../../BUILD.md)를 마치고 프로젝트 루트에서 재현할 수 있다. QEMU 실행 파일 경로는 로컬 설치에 맞춰 지정한다. 첫 명령은 새 출력 폴더가 필요하다.
 

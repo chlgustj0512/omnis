@@ -4,7 +4,7 @@
 #define OM_VALUE_INPUTS 1
 static int om_inputs_active;
 static unsigned long om_inputs_count;
-static uint16_t om_input_masks[MAX_NODES];
+static uint16_t *om_input_masks;
 _Static_assert(MAX_PARAMS<=16,"input slot mask");
 
 static int om_input_shape(Type t) {
@@ -15,7 +15,8 @@ static int om_input_shape(Type t) {
 /* Inspect every load, even those in branches not taken by a particular test.
    No whole-record read may escape through a return, store or nested call. */
 static void om_input_prepare(void) {
-    core_require(loaded_obc && function_count<=MAX_NODES);
+    core_require(loaded_obc);
+    om_input_masks=om_alloc((size_t)function_count*sizeof(*om_input_masks));
     for(int fn=0;fn<function_count;++fn) {
         const CoreFunction *f=&core_functions[fn];
         unsigned candidates=0,seen=0;

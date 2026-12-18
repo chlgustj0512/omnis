@@ -31,7 +31,7 @@ $pairs=foreach ($key in $keys) { $key+'='+$meta.verified[$key] }
 $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
 $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 # A prepared host also supplies the source reader, OBC contracts and task
-# tracing implementation. Pre-expansion caches cannot address later rows.
+# tracing implementation. Older profiles reject larger function tables.
 # All approved manifests share the imported inputs. The host and its
 # bootstrap-only rewrites may differ. Verify both generated rules below.
 # The approval list belongs to this checkout, never to the supplied cache.

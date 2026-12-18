@@ -62,7 +62,8 @@ int om_type_chunk(OmTypeTable *t,const unsigned char *bytes,int n) {
     contract_require(reply.tag==V_OK || reply.tag==V_ERR);
     if(reply.tag==V_OK) {
         Value *r=unwrap(reply).storage->items;
-        t->phase=bounded(r[0],OM_TYPE_END);t->total=bounded(r[1],MAX_NODES);t->index=bounded(r[2],MAX_NODES);
+        int limit=t->headers?t->origins:MAX_NODES;
+        t->phase=bounded(r[0],OM_TYPE_END);t->total=bounded(r[1],limit);t->index=bounded(r[2],limit);
         if(t->headers) t->params=bounded(r[3],MAX_PARAMS);
         else { t->family=bounded(r[3],F_ARRAY);t->first=bounded(r[4],MAX_NODES); }
         int k=t->headers?4:5;

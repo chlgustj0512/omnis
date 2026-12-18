@@ -55,27 +55,35 @@ static int resolve_root(const RootIndex *map,const char *name,const char *id,con
        Keeping them off the stack also bounds nested expression checking. */
     static OmRootName rows[MAX_NODES];
     static int positions[MAX_NODES];
-    int count=0;
-    for(int k=head;k;k=map->next[k-1]) {
-        positions[count]=(k-1)/ROOT_KEYS;
-        Node *n=root_node(map,positions[count]);
-        rows[count++]=(OmRootName){n->name,n->id,n->module,n->alias,n->unit};
-    }
+    const int *links=map->next;
+#ifdef OM_GROW_DOCUMENT
+    if(map->member_links) links=map->member_links;
+#endif
     if(map==&function_roots) ++root_functions; else ++root_records;
-    root_candidates+=(unsigned)count;
-    root_overlaps+=count>1;
     root_pins+=id!=NULL;
-    OmRootName query={name,id,scope,NULL,unit};
-    int hit=om_pick_root(&query,local_only,rows,count);
-    /* A faulty checker must not turn a collision, missing answer, stale
-       label or different module into a usable slot, including when probing
-       for a builtin or a duplicate declaration. Never repair its result. */
-    for(int i=hit>=0?hit:0;i<count;++i) {
-        Node *n=root_node(map,positions[i]);
-        int matches=matches_reference(n,name,id) && (!local_only || n->unit==unit) &&
-                    (id || matches_scope(unit,scope,n));
-        if(matches!=(hit==i)) om_fail("E_BIND_PROFILE","옴니스가 고른 선언이 이름 또는 모듈과 일치하지 않습니다.");
-        if(matches) return positions[i];
+    root_overlaps+=links[head-1]!=0;
+    /* Keep candidate order even when a hash bucket spans several VM calls. */
+    while(head) {
+        int count=0;
+        do {
+            positions[count]=(head-1)/ROOT_KEYS;
+            Node *n=root_node(map,positions[count]);
+            rows[count++]=(OmRootName){n->name,n->id,n->module,n->alias,n->unit};
+            head=links[head-1];
+        } while(head && count<MAX_NODES);
+        root_candidates+=(unsigned)count;
+        OmRootName query={name,id,scope,NULL,unit};
+        int hit=om_pick_root(&query,local_only,rows,count);
+        /* A faulty checker must not turn a collision, missing answer, stale
+           label or different module into a usable slot, including when probing
+           for a builtin or a duplicate declaration. Never repair its result. */
+        for(int i=hit>=0?hit:0;i<count;++i) {
+            Node *n=root_node(map,positions[i]);
+            int matches=matches_reference(n,name,id) && (!local_only || n->unit==unit) &&
+                        (id || matches_scope(unit,scope,n));
+            if(matches!=(hit==i)) om_fail("E_BIND_PROFILE","옴니스가 고른 선언이 이름 또는 모듈과 일치하지 않습니다.");
+            if(matches) return positions[i];
+        }
     }
     return -1;
 }

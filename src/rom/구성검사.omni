@@ -2,8 +2,8 @@
 1-1 출력 목록<목록<글자>>
 1-2 반환 [
     ["generator.obc","생성기","230780","51f6b3c9ae75330865820419ebb007ce72b37f37f789b156372fc2ac815a813a"],
-    ["contracts.obc","검사기","123083","f5fcba5ae2c7ad4f3ce1018705541dd49a762d4aa51f7ed53ac5ed4e9d3d37a2"],
-    ["profile.obc","실행규격","27895","758672b58a7b7754a8c457a8d095c7d7e4b86259ef7e487fc9b188c546ec8482"],
+    ["contracts.obc","검사기","123055","fb27df370e64896df90d71fc3f2a7e1723ae8bf6d5e27a6dd4e486fcd8e52c0a"],
+    ["profile.obc","실행규격","27867","63d2561ee5e7ed456e5526d33a6bc5bc2869ab70751e68cbd0cc9f4450104178"],
     ["spans.obc","원문구간","5266","c53bae32e1bbf7b6c6c40aa5b2ad17790f7d569724e13e9f781ec7fdef78e1fc"],
     ["quantities.obc","수량근거","1988","084ef0c814e878963aea08a7b52d8249cf0acd1dabbc3b24ff359dc1d6092332"],
     ["contrast.obc","구별입력","2009","d0462dbb187b49681dc91bd820b3fdde9f0d7a9a3f4b767885ca443c208b4a85"],

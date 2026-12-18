@@ -70,7 +70,7 @@ int om_layout_starts(const OmEntry *entries,int count,int *order) {
 }
 void om_layout_indices(const int *used,int functions_count,const OmSite *sites,int count,int *calls,int *origins) {
     layout_expect(om_layout_ready() && functions_count>=0 && functions_count<=MAX_NODES &&
-                  count>0 && count<=OM_ORIGIN_LIMIT);
+                  count>=0 && count<=MAX_NODES && (count||functions_count));
     Function *fn=&functions[indices_fn];
     Value args[2]={0};
     GcRoot keep;gc_push(&keep,args,2);

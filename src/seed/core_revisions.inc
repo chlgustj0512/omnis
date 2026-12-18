@@ -10,7 +10,8 @@ typedef struct {
     int in_use;
 } CoreMemo;
 typedef struct {
-    CoreMemo *items[MAX_NODES];
+    CoreMemo **items;
+    int count;
     char *layout; size_t layout_length;
     const char *source;
 #ifdef OM_GROW_DOCUMENT
@@ -26,15 +27,16 @@ static void discard_core_memo(CoreRevisionCache *cache,int j) {
     if(m) { retained_code_bytes-=m->bytes; free(m); cache->items[j]=NULL; }
 }
 static void clear_core_memos(CoreRevisionCache *cache) {
-    for(int j=0;j<MAX_NODES;++j) discard_core_memo(cache,j);
+    for(int j=0;j<cache->count;++j) discard_core_memo(cache,j);
+    free(cache->items); cache->items=NULL; cache->count=0;
     free(cache->layout); cache->layout=NULL; cache->layout_length=retained_code_bytes=0;
 }
 static void discard_idle_code(void) {
     CoreRevisionCache *cache=revision_cache;
     if(!cache) return;
-    for(int j=0;j<MAX_NODES;++j)
+    for(int j=0;j<cache->count;++j)
         if(cache->items[j] && !cache->items[j]->in_use) discard_core_memo(cache,j);
-    if(retained_code_bytes==cache->layout_length) clear_core_memos(cache);
+    if(retained_code_bytes==cache->layout_length+(size_t)cache->count*sizeof(*cache->items)) clear_core_memos(cache);
 }
 static void release_core_memos(void) {
     if(revision_cache) clear_core_memos(revision_cache);
@@ -69,9 +71,19 @@ static void start_core_revision(CoreRevisionCache *cache,const char *source,int 
     }
     if(cache->layout_length!=b.length || !cache->layout || memcmp(cache->layout,b.data,b.length)) {
         clear_core_memos(cache);
-        if(b.length<=CORE_CACHE_LIMIT && b.length<=available_bytes()) cache->layout=malloc(b.length);
-        if(cache->layout) {
-            memcpy(cache->layout,b.data,b.length); cache->layout_length=retained_code_bytes=b.length;
+        /* Both blocks survive arena resets. Failure to retain them only
+           disables reuse, never compilation or validation. */
+        size_t table=(size_t)function_count*sizeof(*cache->items);
+        if(b.length<=CORE_CACHE_LIMIT && table<=CORE_CACHE_LIMIT-b.length &&
+           b.length+table<=available_bytes()) {
+            cache->layout=malloc(b.length);
+            cache->items=calloc((size_t)function_count,sizeof(*cache->items));
+            if(cache->layout && cache->items) {
+                memcpy(cache->layout,b.data,b.length);
+                cache->layout_length=b.length;
+                cache->count=function_count;
+                retained_code_bytes=b.length+table;
+            } else clear_core_memos(cache);
         }
     }
 #ifdef OM_GROW_DOCUMENT
@@ -133,6 +145,7 @@ static void revision_function(CoreRevisionCache *cache,int j) {
         Node *n=nodes[k]; append_bytes(&key,cache->source+n->source_start,n->source_end-n->source_start);
         append_bytes(&key,"",1);
     }
+    if(j>=cache->count) { lower_function(j); verify_core(f); return; }
     CoreMemo *m=cache->items[j];
     if(m && m->key_length==key.length && !memcmp(m->key,key.data,key.length)) {
         m->in_use=1; *f=m->fn; f->source=root;

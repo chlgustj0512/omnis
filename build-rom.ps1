@@ -23,28 +23,7 @@ $rom=Join-Path $source 'rom'
 $states=Join-Path $source 'states'
 $assembly=Join-Path $source 'assembly'
 . (Join-Path $assembly 'inputs.ps1')
-function New-OmnisManifest([string]$Tool,[string]$Work) {
-    $check=Join-Path $Work 'doctor.obc'
-    New-OmnisObject $Tool (Join-Path $rom '구성검사.omni') $check
-    $seal=Get-OmnisDigest $check
-    if ($seal -cne 'dd2fa831c5e55fd6adb32ddb8f77a6ee4d224fa06c683e7d7206efc4b4132f07') { throw 'E_COMPONENT_RULE' }
-    $names='generator','contracts','profile','spans','quantities','contrast','logic','relocation','doctor'
-    $entries='om_builtin_generator','om_builtin_contracts','om_builtin_profile','om_span_code','om_quantity_code','om_contrast_code','om_logic_code','om_address_data','om_doctor_data'
-    $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate
-    if ($rows.Count -ne 8) { throw 'E_COMPONENT_COUNT' }
-    $rows+=,@('doctor.obc','구성검사','1462',$seal)
-    $lines=for ($i=0; $i -lt $rows.Count; $i++) {
-        $row=$rows[$i]
-        $file=$names[$i]+'.obc'
-        $path=Join-Path $Work $file
-        if ($row.Count -ne 4 -or $row[0] -cne $file -or $row[1] -cnotmatch '^[가-힣]+\z' -or
-            $row[2] -cne [string](Get-Item -LiteralPath $path).Length -or $row[3] -cne (Get-OmnisDigest $path)) {
-            throw "E_COMPONENT_SOURCE $file"
-        }
-        '{L"'+$file+'","'+$file+'","'+$row[1]+'",'+$row[2]+',"'+$row[3]+'",'+$entries[$i]+'},'
-    }
-    [IO.File]::WriteAllText((Join-Path $Work 'component_ids.h'),($lines -join [char]10)+[char]10,$utf8)
-}
+. (Join-Path $rom 'manifest.ps1')
 
 function Get-OmnisDigest([string]$File) {
     (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash.ToLowerInvariant()

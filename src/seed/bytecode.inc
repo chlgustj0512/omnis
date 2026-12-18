@@ -542,7 +542,24 @@ static void obc_functions(ObcStream *s) {
     int keep_masks=s->cursor&&s->channels&&channel_needs_liveness();
     headers_begin(s);
     table_role(s,FH_COUNT);
+#ifdef OM_GROW_DOCUMENT
+    /* A header owns at least one remaining origin. Its name length,
+       origin, result, arity, locals, iterators and body each need a word. */
+    function_count=obc_uint(s,function_count,s->origin_count-s->declarations);
+    if(s->cursor) {
+        obc_expect(function_count<=(s->end-s->cursor)/7);
+        functions=om_alloc((size_t)function_count*sizeof(*functions));
+    }
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+    int *names=s->cursor?om_alloc(2u*(size_t)function_count*sizeof(*names)):NULL;
+#endif
+#if defined(OM_PROFILE_CLIENT) || defined(OM_WIRE_HOST)
+    if(function_count>MAX_NODES && type_source(s) && type_source(s)->trace)
+        header_trace.offsets=om_alloc(((size_t)function_count+1)*sizeof(int));
+#endif
+#else
     function_count=obc_uint(s,function_count,MAX_NODES);
+#endif
     if(s->cursor) core_functions=om_alloc((size_t)function_count*sizeof(*core_functions));
     for(int j=0;j<function_count;++j) {
         CoreFunction *f=&core_functions[j]; Function *decl=&functions[j];
@@ -558,7 +575,19 @@ static void obc_functions(ObcStream *s) {
         if(s->cursor) {
             attach_import(decl->node);
             obc_expect(!find_record(name,NULL,decl->node->module,decl->node->unit));
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_BOOTSTRAP_NATIVE)
+            /* The hash narrows candidates only. Aliases and equal local names
+               from other units must not shadow an exact duplicate. */
+            unsigned h=plan_hash((unsigned)decl->node->unit,name,strlen(name)+1);
+            const char *module=decl->node->module;
+            if(module) h=plan_hash(h,module,strlen(module));
+            int bucket=(int)(h%(unsigned)function_count);
+            int *links=names+function_count;
+            links[j]=names[bucket]; names[bucket]=j+1;
+            for(int k=links[j]-1;k>=0;k=links[k]-1)
+#else
             for(int k=0;k<j;++k)
+#endif
                 obc_expect(functions[k].node->unit!=decl->node->unit ||
                            !same_module(functions[k].node->module,decl->node->module)||!equal(functions[k].name,name));
         }

@@ -72,7 +72,7 @@ static int run_revisions(int argc,char **argv,int reuse) {
         append(&row,",\"value\":"); json_string(&row,value.data);
         int hits=revision_cache?revision_cache->hits:0;
         printf("%s,\"lowered\":%d,\"reused\":%d}\n",row.data,core_function_count-hits,hits);
-        if(revision_cache) for(int j=0;j<function_count;++j) {
+        if(revision_cache) for(int j=0;j<revision_cache->count;++j) {
             CoreMemo *memo=revision_cache->items[j];
             if(memo) memo->in_use=0;
         }

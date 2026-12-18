@@ -42,7 +42,8 @@ static Node **nodes,*roots;
 static int node_count,node_capacity;
 #include "document.inc"
 typedef struct { Node *node; const char *name; int params,slots,flow_slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
-static Function functions[MAX_NODES]; static int function_count;
+static Function *functions;
+static int function_count;
 static void location(Node *n) {
     source_name=located_file=n->filename; current_line=n->line; current_path=located_path=n->path_text;
     located_id=n->id;

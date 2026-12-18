@@ -106,6 +106,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf(",\"fileIn\":{\"slot\":%d,\"format\":\"omfile/1\",\"base\":%u,\"limitBytes\":%u,"
                "\"chunkBytes\":%d,\"lengthBits\":%d}",
                v->file_in,VF_BASE,VF_LIMIT,FILE_CHUNK_LIMIT,VF_LENGTH);
+    target_reader_leases(v,1);
     if(v->uart_in)
         printf(",\"uartIn\":{\"slot\":%d,\"channel\":0,\"irq\":%d,\"width\":8,\"mode\":\"direct\"}",
                v->uart_in,VU_IRQ);

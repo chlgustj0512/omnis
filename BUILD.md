@@ -162,6 +162,8 @@ $file = '.\build\first\구간.obc'
 
 [파일을 조각으로 건네기](docs/implementation/VIRT-FILE.md)에서 일반 실행기의 `--read-file`과 기기의 `--file-in`을 같은 원문으로 비교한다. 입력은 실행 파일과 별도로 준비한다. 기기에는 최대 16 MiB의 원본 전체를 한 번 올린다. `tests/check_virt_file.py`는 읽기 구역과 취소, 다른 작업의 동시 입력, 잘린 파일을 검사한다.
 
+[읽기표 인계](docs/implementation/VIRT-HANDOFF.md)는 `--file-in`과 `--disk-in`에서 모두 지원한다. `tests/check_reader_handoff.py`는 표를 넘기는 시점과 취소의 순서를 구별한다. 인계를 쓰는 기기 프로그램은 `check-target --json`과 `build --stats`의 `readerLeases`에 표의 개수와 관리 영역 크기를 표시한다.
+
 ### 1-16. 메모리보다 큰 파일 읽기
 
 [디스크 연결과 실행](docs/implementation/VIRT-DISK.md)에서는 `--disk-in 주함수`로 읽기 전용 파일 하나를 가상 기기에 연결한다. `--file-in`과 함께 쓸 수 없다. `tests/check_virt_disk.py`는 장치 응답과 손상, 조각 전달, 읽기 중 취소를 검사한다. QEMU를 지정하면 기기 메모리보다 큰 파일을 읽고 장치 요청 위치를 대조한다. 추가 검사 `--stress`에서는 완료 번호가 한 바퀴 돈 뒤까지 확인한다.

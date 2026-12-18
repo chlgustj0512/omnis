@@ -59,10 +59,94 @@ static void vf_error(RvEmit *e,int code) {
 
 #include "targets/virt/disk.inc"
 
-/* A read-only snapshot has no cursor, close failure or OS handle. Its
-   reader lives for the issuing scope. The non-reused serial, not the
-   physical context number, identifies that lifetime to descendants. */
+/* Only images with an explicit move need distinct leases for two opens
+   by the same scope. Keep this private table below the serial log. The
+   guest receives the versioned slot number, never the owner address. */
+enum { VF_SLOTS=64, VF_STRIDE=32, VF_KEY=0, VF_OWNER, VF_SERIAL };
+#define VF_LEASES (VU_LOG-VF_SLOTS*VF_STRIDE)
+_Static_assert(VF_SLOTS==64 && VF_STRIDE==32 &&
+               VI_END+VC_CAP*8*(2*VR_EXTRA+1)<=VF_LEASES,"reader table overlaps records");
+
+static void vf_init_leases(RvEmit *e) {
+    rv_li(e,VC_CELL,VF_LEASES);
+    rv_li(e,T1,VU_LOG);
+    rv_addi(e,T0,0,0);
+    int loop=e->pc;
+    vc_sd(e,T0,VC_CELL,VF_KEY);
+    vc_sd(e,0,VC_CELL,VF_OWNER);
+    rv_addi(e,T0,T0,1);
+    rv_addi(e,VC_CELL,VC_CELL,VF_STRIDE);
+    RV_OVER(RV_SAME,VC_CELL,T1,rv_j(e,0,loop));
+}
+
+/* Return the owner's context in x17 or zero. Completed owners release
+   their immutable snapshot slots lazily. A recycled context must also
+   match its issuing serial, even if it is active again. */
+static void vf_live_owner(RvEmit *e) {
+    vc_ld(e,17,VC_CELL,VF_OWNER);
+    RvLocal unused=rv_when(e,RV_SAME,17,0);
+    vc_ld(e,T0,VC_CELL,VF_SERIAL);
+    vc_ld(e,T1,17,VC_SERIAL);
+    RvLocal reused=rv_when(e,RV_DIFFERENT,T0,T1);
+    vc_ld(e,T0,17,VT_DONE);
+    RvLocal live=rv_when(e,RV_SAME,T0,0);
+    rv_addi(e,T1,0,VC_SLEEP);
+    RvLocal sleeping=rv_when(e,RV_SAME,T0,T1);
+    rv_addi(e,T1,0,VS_DRAIN);
+    RvLocal draining=rv_when(e,RV_SAME,T0,T1);
+    rv_here(e,&reused);
+    rv_addi(e,17,0,0);
+    rv_here(e,&draining);
+    rv_here(e,&sleeping);
+    rv_here(e,&live);
+    rv_here(e,&unused);
+}
+
+/* The single-hart monitor cannot be interrupted during commit. Check
+   for exhaustion before the first store. No allocation or I/O on move. */
+static void vf_issue(RvEmit *e) {
+    vc_ld(e,16,VC_CELL,VF_KEY);
+    rv_addi(e,18,16,VF_SLOTS);
+    rv_r(e,3,0,T0,18,16); /* unsigned carry */
+    RV_OVER(RV_SAME,T0,0,vf_error(e,FILE_NO_ROOM));
+    vc_ld(e,T0,VC_OWNER,VC_SERIAL);
+    vc_sd(e,T0,VC_CELL,VF_SERIAL);
+    vc_sd(e,VC_OWNER,VC_CELL,VF_OWNER);
+    vc_sd(e,18,VC_CELL,VF_KEY);
+    vc_result(e,18,0);
+}
+
+static void vf_open_slot(RvEmit *e) {
+    rv_li(e,VC_CELL,VF_LEASES);
+    rv_li(e,19,VU_LOG);
+    int loop=e->pc;
+    vf_live_owner(e);
+    RvLocal available=rv_when(e,RV_SAME,17,0);
+    rv_addi(e,VC_CELL,VC_CELL,VF_STRIDE);
+    RV_OVER(RV_SAME,VC_CELL,19,rv_j(e,0,loop));
+    vf_error(e,FILE_NO_ROOM);
+    rv_here(e,&available);
+    vf_issue(e);
+}
+
+/* A valid lease names a live owner in this file root. Programs with
+   no move instruction keep the original scope-serial representation. */
 static void vf_reader(RvEmit *e) {
+    if(e->boot->tasks->io->moves) {
+        rv_ld(e,16,A0);
+        rv_i(e,19,VC_CELL,7,16,VF_SLOTS-1);
+        rv_i(e,19,VC_CELL,1,VC_CELL,5);
+        rv_li(e,T0,VF_LEASES);
+        rv_r(e,0,0,VC_CELL,VC_CELL,T0);
+        vc_ld(e,T0,VC_CELL,VF_KEY);
+        RV_OVER(RV_SAME,T0,16,vf_error(e,FILE_EXPIRED));
+        vf_live_owner(e);
+        RV_OVER(RV_DIFFERENT,17,0,vf_error(e,FILE_EXPIRED));
+        vc_ld(e,T0,17,VC_ROOT);
+        rv_ld(e,T1,VC_ROOT);
+        RV_OVER(RV_SAME,T0,T1,vf_error(e,FILE_EXPIRED));
+        return;
+    }
     rv_ld(e,16,A0);
     rv_li(e,17,VT_CONTEXT);
     rv_li(e,18,VC_GLOBAL);
@@ -86,6 +170,36 @@ static void vf_reader(RvEmit *e) {
     RV_OVER(RV_SAME,T0,T1,vf_error(e,FILE_EXPIRED));
     rv_here(e,&waiting);
     rv_here(e,&live);
+}
+
+/* The same rules as file_can_handoff: allow an active scope, including
+   one blocked on a child. Neither cleanup nor cancellation can acquire
+   a new obligation. VS_EXIT is set while draining existing obligations. */
+static void vf_can_handoff(RvEmit *e,int error) {
+    RV_OVER(RV_DIFFERENT,VC_OWNER,0,vf_error(e,error));
+    vc_ld(e,T0,VC_OWNER,VS_KIND);
+    rv_addi(e,T1,0,VS_SCOPE);
+    RV_OVER(RV_SAME,T0,T1,vf_error(e,error));
+    vc_ld(e,T0,VC_OWNER,VS_EXIT);
+    RV_OVER(RV_SAME,T0,0,vf_error(e,error));
+    vc_ld(e,T0,VC_OWNER,VW_CANCEL);
+    RV_OVER(RV_SAME,T0,0,vf_error(e,error));
+}
+
+static void vf_move(RvEmit *e) {
+    /* Error order matters. Failure must leave the old key valid. */
+    vf_reader(e);
+    vs_owner(e,VC_OWNER);
+    RV_OVER(RV_SAME,VC_OWNER,17,vf_error(e,FILE_NOT_OWNER));
+    vf_can_handoff(e,FILE_NOT_OWNER);
+    rv_ld(e,16,A1);
+    int parent=e->pc;
+    vc_ld(e,VC_OWNER,VC_OWNER,VS_OWNER);
+    RV_OVER(RV_DIFFERENT,VC_OWNER,0,vf_error(e,FILE_NO_RECEIVER));
+    vc_ld(e,T0,VC_OWNER,VC_SERIAL);
+    RV_OVER(RV_SAME,T0,16,rv_j(e,0,parent));
+    vf_can_handoff(e,FILE_NO_RECEIVER);
+    vf_issue(e);
 }
 
 static void vf_read(RvEmit *e,int chunk) {
@@ -165,8 +279,18 @@ static void vf_request(RvEmit *e,CoreInst *i) {
         RV_OVER(RV_SAME,T0,T1,rv_j(e,0,v->io->deny));
         vs_owner(e,VC_OWNER);
         RV_OVER(RV_DIFFERENT,VC_OWNER,0,vf_error(e,FILE_NO_SCOPE));
+        if(v->io->moves) vf_open_slot(e);
+        else {
+            vc_ld(e,T0,VC_OWNER,VC_SERIAL);
+            vc_result(e,T0,0);
+        }
+    } else if(i->op==IR_FILE_RECEIVE) {
+        vs_owner(e,VC_OWNER);
+        vf_can_handoff(e,FILE_NO_SCOPE);
         vc_ld(e,T0,VC_OWNER,VC_SERIAL);
         vc_result(e,T0,0);
+    } else if(i->op==IR_FILE_MOVE) {
+        rv_j(e,0,v->io->move);
     } else if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK) {
         vf_read(e,i->op==IR_FILE_CHUNK);
     } else {

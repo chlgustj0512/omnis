@@ -272,10 +272,17 @@ def check_targets(exe, previous, work, qemu):
 def reject_exports(exe, work):
     # A waiter's private grant must never be printed as a root result,
     # even when outer success wrappers hide the reader.
-    reply = "result<file.reader,file.error>"
-    direct = fn(1, "main", ARG, reply, ["return " + OPEN])
-    nested = fn(1, "body", ARG, reply, ["return " + OPEN]) + entry(READER, "file.error")
-    for name, body, path in [("direct", direct, "1-2"), ("nested", nested, "9-2")]:
+    cases = []
+    for typ, expr in [(READER, OPEN), ("file.receiver", "file.receive_here()")]:
+        reply = f"result<{typ},file.error>"
+        direct = fn(1, "main", ARG, reply, ["return " + expr])
+        nested = fn(1, "body", ARG, reply, ["return " + expr]) + entry(typ, "file.error")
+        cases.extend([(typ + "-direct", direct, "1-2"), (typ + "-nested", nested, "9-2")])
+        for wrap, value in [("list", "[q,q]"), ("option", "[q,q][1]")]:
+            body = fn(1, "main", ARG, f"result<{wrap}<{typ}>,file.error>",
+                      [f"const q value:propagate({expr})", f"return ok({value})"])
+            cases.append((typ + "-" + wrap, body, "1-2"))
+    for name, body, path in cases:
         src = work / f"reject-{name}.omni"
         src.write_bytes(pin(body, name, 1, True).encode())
         for target in (FILE, DISK):
@@ -285,13 +292,6 @@ def reject_exports(exe, work):
             out = work / f"reject-{name}{target}.elf"
             run(exe, "build", src, out, *flags, error="E_VIRT_FILE")
             assert not out.exists()
-    # Transferring ownership to an ancestor requires a separate protocol.
-    src = ROOT / "examples/files/읽기인계.omni"
-    flags = (TARGET, FILE, "주함수", TRACE)
-    assert preview(exe, src, *flags, error="E_VIRT_CHANNEL")["error"]["path"] == "1-2"
-    out = work / "unsupported.elf"
-    run(exe, "build", src, out, *flags, error="E_VIRT_CHANNEL")
-    assert not out.exists()
 
 
 def main():

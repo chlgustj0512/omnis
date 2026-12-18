@@ -3,14 +3,15 @@
    for a fixed-size channel or a packed record. */
 enum { VL_COUNT=13, VL_MAX=4096, VL_TAG=17 };
 static int vl_list(Type t) {
-    return types[t].family==F_LIST && (types[t].first==TY_INTEGER||channel_scalar(types[t].first));
+    return types[t].family==F_LIST && (types[t].first==TY_INTEGER||channel_scalar(types[t].first)||
+                                      vf_capability(types[t].first));
 }
 static int vl_result(Type t) {
     while(types[t].family==F_RESULT) t=types[t].first;
     return vl_list(t);
 }
 static int vl_width(Type item) {
-    int n=item==TY_INTEGER?64:truth_type(item)?2:bit_width(item)?bit_width(item):abs(fixed_bits[item]);
+    int n=(item==TY_INTEGER||vf_capability(item))?64:truth_type(item)?2:bit_width(item)?bit_width(item):abs(fixed_bits[item]);
     core_require(n>=1&&n<=64);
     return n<=8?0:n<=16?1:n<=32?2:3;
 }

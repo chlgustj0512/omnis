@@ -30,7 +30,7 @@ typedef struct VirtIO {
     VcText *text;
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
     int list_peers,list_lend,list_back,list_refresh,list_admit;
-    int tickets,reserve,wait,extended,cancels,cancel,files,disk;
+    int tickets,reserve,wait,extended,cancels,cancel,files,disk,moves,move;
     int state_roots,state_workers,channel_choices;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
@@ -42,6 +42,17 @@ enum { VF_OFFSET=24, VF_LENGTH=13, VF_BITS=VF_OFFSET+VF_LENGTH };
 #define VF_LIMIT (1u<<VF_OFFSET)
 _Static_assert(FILE_CHUNK_LIMIT==(1<<(VF_LENGTH-1)),"file slice encoding");
 #include "targets/virt/records.inc"
+static int vf_capability(Type t) {
+    return types[t].family==F_FILE_READER||types[t].family==F_FILE_RECEIVER;
+}
+/* A list or choice is still private if it contains a file grant.
+   Error arms and channel payloads have their own closed type sets. */
+static int vf_private(Type t) {
+    while(types[t].family==F_RESULT||types[t].family==F_TASK||
+          types[t].family==F_OPTION||types[t].family==F_OBSERVATION||
+          types[t].family==F_LIST) t=types[t].first;
+    return vf_capability(t);
+}
 #include "targets/virt/list_ir.inc"
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
@@ -67,6 +78,8 @@ static const char *vi_inspect(CoreInst *i) {
 static const char *vf_site(CoreInst *i) {
     switch(i->op) {
         case IR_FILE_OPEN: return "file.open_read";
+        case IR_FILE_RECEIVE: return "file.receive_here";
+        case IR_FILE_MOVE: return "file.move_read";
         case IR_FILE_BYTE: return "file.byte_at";
         case IR_FILE_CHUNK: return "file.read_chunk";
         case IR_CHUNK_AT: return "file.chunk_at";
@@ -187,11 +200,10 @@ static int vc_argument_data(Type t) {
     }
 }
 static int vc_returnable(Type t) { return vc_word(t)||vc_state_value(t); }
-/* A child may return an existing reader serial to its waiter. The
-   monitor checks the issuing scope on every use. Never expose this
-   private word as a root result, a scalar, or a channel payload. */
+/* A child may return a checked capability to its waiter. Never expose
+   its private word as a root result, scalar, or channel payload. */
 static int vc_worker_value(Type t) {
-    return vc_returnable(t)||types[t].family==F_FILE_READER;
+    return vc_returnable(t)||vf_capability(t);
 }
 static int vc_wait_result(Type t) {
     return types[t].family==F_RESULT && vc_worker_value(types[t].first) &&
@@ -199,10 +211,10 @@ static int vc_wait_result(Type t) {
 }
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
-    if(!io->files&&(kind==F_TASK||kind==F_RESULT)&&types[types[t].first].family==F_FILE_READER)
+    if(!io->files&&vf_private(t))
         vc_reject();
     if(io->files) {
-        if(kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK) return;
+        if(kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK) return;
         if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
            types[types[t].first].family==F_OPTION) {
             vc_type(io,types[t].first);
@@ -222,7 +234,7 @@ static void vc_type(VirtIO *io,Type t) {
     if(kind==F_OBSERVATION && vc_observed_scalar(t)) return;
     if(kind==F_OPTION) {
         Type inner=types[t].first,leaf=vc_option_leaf(t);
-        if(vl_list(inner)||leaf==TY_INTEGER||
+        if(vl_list(inner)||vf_capability(inner)||leaf==TY_INTEGER||
            (types[leaf].family==F_OBSERVATION&&vc_observed_scalar(leaf))) return;
         if(vi_list(inner)||types[inner].family==F_ISSUE||
            (types[inner].family==F_TASK_REASON&&vc_failure_type(inner))) return;
@@ -343,7 +355,7 @@ static int vc_tag(Type t) {
     if(shape==VC_PLAIN) return rv_type(t);
     Type inner=types[t].first;
     while(types[inner].family==F_RESULT) inner=types[inner].first;
-    if(types[inner].family==F_FILE_READER) return VC_READER_TAG;
+    if(vf_capability(inner)) return VC_READER_TAG;
     if(inner==TY_TEXT) return ST_TEXT;
     if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type(inner);
     if(bit_width(inner)) return 127+bit_width(inner);
@@ -384,7 +396,7 @@ static int vc_reference(Type t) {
 }
 static int vc_arguments(CoreInst *i) {
     if(vl_site(i)) return vl_arguments(i);
-    if(vf_site(i)) return i->op==IR_FILE_OPEN?1:2;
+    if(vf_site(i)) return i->op==IR_FILE_RECEIVE?0:i->op==IR_FILE_OPEN?1:2;
     if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
     if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
     if(i->op==IR_CALL) return i->b;
@@ -469,8 +481,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     for(int j=0;j<f->count;j++) if(l->depth[j]>=0 && f->code[j].type) {
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
-        if(io->files && (i->op==IR_FILE_RECEIVE||i->op==IR_FILE_MOVE))
-            om_fail("E_VIRT_FILE","이 기기는 읽기표의 소유 구역 이전을 지원하지 않습니다.");
+        if(i->op==IR_FILE_MOVE) io->moves=1;
         vc_type(io,i->type);
         if(i->op==IR_CHANNEL && i->c<=CH_DIRECT) {
             int *max=i->c==CH_DIRECT?&io->direct_extra:&io->channel_extra;
@@ -493,14 +504,21 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(vf_site(i)) {
             if(!io->files) om_fail("E_VIRT_FILE","파일 입력에는 --file-in 시작함수가 필요합니다.");
-            if(i->op==IR_FILE_OPEN) (void)vc_symbol(io,file_error_code(FILE_NO_SCOPE),1);
+            if(i->op==IR_FILE_OPEN||i->op==IR_FILE_RECEIVE)
+                (void)vc_symbol(io,file_error_code(FILE_NO_SCOPE),1);
+            if(i->op==IR_FILE_MOVE) {
+                (void)vc_symbol(io,file_error_code(FILE_EXPIRED),1);
+                (void)vc_symbol(io,file_error_code(FILE_NOT_OWNER),1);
+                (void)vc_symbol(io,file_error_code(FILE_NO_RECEIVER),1);
+                (void)vc_symbol(io,file_error_code(FILE_NO_ROOM),1);
+            }
             if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK) {
                 (void)vc_symbol(io,file_error_code(FILE_EXPIRED),1);
                 (void)vc_symbol(io,file_error_code(FILE_BAD_OFFSET),1);
             }
         }
-        if(i->op==IR_BINARY && types[i->a].family==F_FILE_READER)
-            om_fail("E_VIRT_FILE","기기에서는 읽기표 자체를 비교할 수 없습니다.");
+        if(i->op==IR_BINARY && i->c!=EX_AT && vf_private(i->a))
+            om_fail("E_VIRT_FILE","기기에서는 읽기표나 인수권 자체를 비교할 수 없습니다.");
         if(i->op==IR_CONST&&i->type==TY_TEXT) (void)vc_symbol(io,i->literal->text,1);
         if(vc_spawn_op(i->op)) {
             CoreFunction *child=core_functions+i->a;
@@ -511,7 +529,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
             for(int n=0;n<i->b;n++) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
-                if(io->files && (kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK)) continue;
+                if(io->files && (kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK)) continue;
                 if(rv_checked(t)&&vc_argument_data(t)) continue;
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기의 자식 작업에 %s 형식을 그대로 전달할 수 없습니다. 상태 안의 자원이나 묶음은 먼저 대조해 꺼내세요.",type_name(t));

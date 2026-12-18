@@ -355,6 +355,10 @@ static void vc_serve(RvEmit *e) {
     rv_addi(e,T0,0,VT_TRAP); rv_sd(e,T0,VT_DONE);
     rv_j(e,0,io->finish);
 
+    if(io->moves) {
+        virt_label(e,&io->move);
+        vf_move(e);
+    }
     virt_label(e,&io->operation[CH_OPEN]);
     vc_open(e);
     virt_label(e,&io->operation[CH_RECEIVE]);

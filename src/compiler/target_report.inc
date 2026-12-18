@@ -42,6 +42,17 @@ static void target_fault_request(const char *key,const char *line) {
     f->offset=address-VIRT_BASE;
     f->expected=key;
 }
+/* One description for check-target and build --stats. The table is
+   emitted only for images containing a reachable handoff. */
+static void target_reader_leases(const VirtTasks *v,int json) {
+    if(!v||!v->io||!v->io->moves) return;
+    if(json)
+        printf(",\"readerLeases\":{\"capacity\":%d,\"base\":%u,\"bytes\":%d}",
+               VF_SLOTS,VF_LEASES,VF_SLOTS*VF_STRIDE);
+    else
+        printf("읽기표 인계에 %d칸을 사용합니다. 관리 영역은 %d바이트이며, 빈칸이 없으면 추가 열기가 실패합니다.\n",
+               VF_SLOTS,VF_SLOTS*VF_STRIDE);
+}
 static void target_heading(int success) {
     printf("{\"format\":\"omnis-check-target/1\",\"buildable\":%s,\"executed\":false,\"published\":false",
            success?"true":"false");
@@ -54,6 +65,7 @@ static void target_heading(int success) {
     if(limited) fputs(",\"integerMin\":\"-9223372036854775808\",\"integerMax\":\"9223372036854775807\"",stdout);
     if(target_view.rv64==5)
         printf(",\"taskSlots\":%d,\"listSlots\":%d",VT_MAX_TASKS,VT_LIST_CAP);
+    if(success&&target_view.rv64==5) target_reader_leases(target_view.tasks,1);
 }
 static const char *target_guidance(const ReviewFailure *failure) {
     const char *code=failure->code;
@@ -206,6 +218,7 @@ static int target_ready(size_t bytes,const char *sha) {
         target_states(0);
         if(target_view.rv64==5)
             printf("가상 기기 작업 %d칸, 목록 %d칸입니다.\n",VT_MAX_TASKS,VT_LIST_CAP);
+        if(target_view.rv64==5) target_reader_leases(target_view.tasks,0);
     }
     for(TargetSite *s=target_view.first;s;s=s->next) {
         if(json&&s!=target_view.first) putchar(',');

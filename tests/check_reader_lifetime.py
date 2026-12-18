@@ -343,20 +343,14 @@ def example(exe, work):
     assert rows[0]["format"] == "omnis-file-reads/1" and rows[0]["artifactSha256"] == digest(bytecode)
     assert rows[-1]["fileObservations"] == 1 and rows[-1]["value"] == '성공(성공("expired"))'
     assert [row["event"] for row in rows if row["event"].startswith("file-")] == ["file-read"]
-    # General file access exists on the guest. The handoff receiver
-    # in this program is a separate target capability.
+    # Both the list and the handoff must now be supported. The guest
+    # results for all three indices are checked in check_reader_handoff.
     flags = [TARGET, "--file-in", "주함수"]
-    preview = subprocess.run([exe, "check-target", sample, *flags, "--json"], capture_output=True, timeout=60)
-    assert preview.returncode in (0, 2) and not preview.stderr
+    preview = json.loads(run(exe, "check-target", sample, *flags, "--json"))
+    assert preview["buildable"] and not preview["executed"] and not preview["published"]
     image = work / "guest.elf"
-    if preview.returncode:
-        fault = json.loads(preview.stdout)["error"]
-        assert fault["declaredType"] == "file.receiver" and fault["path"] == "1-2"
-        run(exe, "build", sample, image, *flags, error=fault["code"])
-        assert not image.exists()
-    else:
-        run(exe, "build", sample, image, *flags)
-        assert digest(image) == json.loads(preview.stdout)["sha256"]
+    run(exe, "build", sample, image, *flags)
+    assert digest(image) == preview["sha256"]
     assert sample.read_bytes() == original
 
 

@@ -51,6 +51,8 @@ PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는
 
 [자동 검사](.github/workflows/windows.yml)는 커밋을 확인하고 Zig 압축 파일과 실행 파일의 SHA-256(내용 지문)을 각각 대조한다. [검사 스크립트](build-check.ps1)가 기존 제작 절차를 호출해 두 세대와 최종 실행기의 실제 지문을 제작 기록과 대조한다. 공통으로 물려받은 오류까지 검출할 수 있는 검사는 아니다. 마지막에 4번의 기본 검사와 [파일 정산 검사](tests/check_settlement.py)를 실행하고, 별도 저장 도구를 빌드해 [저장 복구 검사](tests/check_storage.py), [저장된 표의 구조 이전 검사](tests/check_migration.py), [코드 구조 변경 검사](tests/check_refactor.py), [여러 앱의 연결 검사](tests/check_consumers.py), [작업 폴더 검사](tests/check_workspace.py), [입력 선택 검사](tests/check_fields.py), [매개변수 변경 검사](tests/check_signature.py), [함수 합치기 검사](tests/check_inline.py), [값 자료형 검사](tests/check_value_types.py), [실행 비용 검사](tests/check_usage.py), [정수 입력 전달 검사](tests/check_unbox_inputs.py), [빌드와 실행의 메모리 한도 검사](tests/check_memory_budget.py), [계산 구간의 사전 예약과 강제 실패 검사](tests/check_regions.py), [결과 목록의 상한과 값 보존 검사](tests/check_outputs.py), [문장 분리 검사](tests/check_block.py), [구간 탐색 검사](tests/check_explore.py), [사용자 지정 이름과 분리 제안 검사](tests/check_bound_refactor.py), [분리 요청 대조](tests/check_refactor_intent.py)와 [실험 검산](tests/trial_refactor_intent.py), [계산 출처](tests/check_value_sources.py)와 [출처 실험 검산](tests/trial_refactor_sources.py), [선택형 편집 검사](tests/check_refactor_guide.py), [복제와 서비스 간 거래 검사](tests/check_replica.py)를 실행한다. [읽기표 인계와 수명](tests/check_reader_lifetime.py), [구역 종료](tests/check_reader_scopes.py), [인계와 중단](tests/check_reader_stops.py), [읽기와 인계의 순서](docs/implementation/READER-OVERLAP.md), [반복마다 달라지는 읽기표](docs/implementation/READER-CARRY.md), [함수와 패키지에 넘긴 읽기표](tests/check_reader_arguments.py), [함께 정한 표와 따로 고른 표](tests/check_reader_choices.py), [두 문장이 공유한 조건과 기기의 읽기표 수명](tests/check_reader_decisions.py), [초기 조립의 새 줄 번호 의존성](docs/implementation/LINK-INPUTS.md), [한영 혼용과 패키지 분리 전후의 값·오류 위치](tests/check_contract_sites.py), [센서 상태와 글자 변경](tests/check_board_inputs.py), [이동 명령과 기기 진단](tests/check_address_inputs.py), [원문 위치·검산과 낱말 복원](tests/check_portable_inputs.py), [녹음·지형 앱과 기기의 바이트 읽기](docs/implementation/BINARY-STREAM.md), [연산 결과와 조각별 실행 비용](docs/implementation/EXECUTION-COST.md), [패키지 본문 재사용](tests/check_linked_units.py), [대형 문서](tests/check_document_scale.py), [대상별 사전 검사](tests/check_target.py)와 [공통 의미 대조](tests/check_common_semantics.py)도 포함한다. 과거의 모든 실험, 응답 재생, 모델 호출은 자동 검사에 포함되지 않는다.
 
+[검사 기록 차이 읽기](docs/implementation/FOUNDATION-CHECK.md)　구조 이전·구조 변경·복제 검사에서 새로 얻은 기록은 빌드 폴더의 `records`에 보관한다. 실행기 지문만 달라진 경우와 결과·원문·생성 파일까지 달라진 경우를 구분한다. 차이가 있으면 중단하며 기준 기록을 덮어쓰지 않는다.
+
 ### 1-2. 주문 파일을 계산하고 다시 쓸 수 있는 결과 남기기
 
 PowerShell 7.5 이상을 사용한다. 1번의 실행기가 기본값이다. 실행기 위치가 다르면 `-실행기 .\build\check\omnis.exe`를 추가한다. 아래 명령은 프로젝트 루트에서 실행한다.
@@ -362,6 +364,12 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 
 ```powershell
 .\refactor.ps1 examples/tasks/게임입력전달.omni extract 입력보내기 시작점 초기위치 --task-case 주함수 --usage
+```
+
+[파일을 읽는 동시 작업](docs/implementation/TASK-FILE-REFACTOR.md)은 파일 이름을 정하고 해당 인자에 연결한다. 두 번 연 같은 파일에서 다른 읽기표를 넘기거나 같은 값이 있는 다른 위치를 읽으면 결과가 같아도 중단한다.
+
+```powershell
+.\refactor.ps1 examples/files/계산한표식위치.omni extract 표식읽기 보정 위치보정 --task-case 주함수 file:원본 --task-file 원본 examples/files/인사.txt --usage
 ```
 
 이름이 같은 계산이 여러 곳에 있다면 [선택형 함수 분리](docs/implementation/REFACTOR.md)의 `guide`로 앞뒤 문장까지 보고 고른다. 번호를 입력하면 변경과 실행 결과를 보여 준다. 아래 명령은 마지막에 `저장`을 입력할 때만 새 폴더를 만든다. Enter로 취소할 수 있다.

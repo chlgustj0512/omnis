@@ -86,15 +86,38 @@ static void review_type(Buffer *out,Type t) {
 }
 static void review_link(Value v) {
     Family family=types[v.type].family;
-    if(!channel_end(family)&&family!=F_TASK&&family!=F_ISSUE)
-        om_fail("E_TASK_REVIEW","작업 비교에서 파일 권한을 대조할 수 없습니다.");
-    core_require(v.payload!=NULL);
+    const char *kind;
+    unsigned serial;
+    if(channel_end(family)) {
+        core_require(v.payload!=NULL);
+        kind="channel"; serial=((Channel *)v.payload)->serial;
+    } else if(family==F_TASK||family==F_ISSUE) {
+        core_require(v.payload!=NULL);
+        kind="ticket"; serial=((TaskReceipt *)v.payload)->serial;
+    } else {
+        if(!file_effect_trace || (family!=F_FILE_SOURCE&&family!=F_FILE_READER&&family!=F_FILE_RECEIVER))
+            om_fail("E_TASK_REVIEW","파일 권한은 파일 입력을 지정한 작업 비교에서 대조할 수 있습니다.");
+        kind=family==F_FILE_SOURCE?"grant":family==F_FILE_READER?"reader":"receiver";
+        serial=(unsigned)v.boolean;
+    }
     review_count();
-    int channel=channel_end(family);
-    unsigned serial=channel?((Channel *)v.payload)->serial:((TaskReceipt *)v.payload)->serial;
     char ref[48];
-    snprintf(ref,sizeof(ref),"%s[\"%s\",%u]",review_links->length?",":"",channel?"channel":"ticket",serial);
+    snprintf(ref,sizeof(ref),"%s[\"%s\",%u]",review_links->length?",":"",kind,serial);
     append(review_links,ref);
+}
+/* Only a successful byte or chunk read reaches this hook. Match the
+   exact slice to the pinned input, even when the app discards the data. */
+static void review_file_data(Value option,int chunk) {
+    jmp_buf *trap=task_resource_trap;
+    task_resource_trap=NULL;
+    Allocation *base=allocations;
+    size_t used=allocated;
+    unsigned char byte=0;
+    if(!chunk) byte=(unsigned char)option.number.n;
+    const char *data=chunk?option.text:(const char *)&byte;
+    printf(",\"readSha256\":\"%s\"",revision_hash(data,chunk?option.length:1));
+    release_since(base,used);
+    task_resource_trap=trap;
 }
 static void review_value(Value v) {
     /* A failed observation must stop the command, not turn into guest
@@ -175,12 +198,21 @@ static void review_request(const char *entry,char **argv,const int *inputs,int c
     size_t used=allocated;
     Buffer request={0};
     append_bytes(&request,entry,strlen(entry)+1);
+    /* Paths never enter the trace. The editor holds the exact input
+       files open and binds their contents to these one-based positions. */
+    int grants=0;
     for(int k=0;k<count;++k) {
-        const char *item=argv[inputs[k]+1];
+        int file=equal(argv[inputs[k]],"--read-file");
+        const char *item=file?"":argv[inputs[k]+1];
+        if(file) {
+            printf("%s%d",grants?",":",\"filePositions\":[",k+1);
+            ++grants;
+        }
         append_bytes(&request,item,strlen(item)+1);
     }
-    printf(",\"review\":\"omnis-task-review/2\",\"quantum\":%u,\"requestSha256\":\"%s\"",
-           task_quantum,revision_hash(request.data,request.length));
+    if(grants) putchar(']');
+    printf(",\"review\":\"%s\",\"quantum\":%u,\"requestSha256\":\"%s\"",
+           grants?"omnis-task-files/1":"omnis-task-review/2",task_quantum,revision_hash(request.data,request.length));
     release_since(base,used);
 }
 static uint64_t review_begin_ticks,review_ticks;

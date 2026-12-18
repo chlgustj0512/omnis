@@ -48,9 +48,11 @@ try {
     }
     python -B -X utf8 -u tests/check_storage.py --exe $runner --bin $storage
     if ($LASTEXITCODE) { throw 'E_STORAGE_TEST' }
-    python -B -X utf8 -u tests/check_migration.py --exe $runner --bin $storage
+    $records=Join-Path $dest 'records'
+    $null=New-Item -ItemType Directory -Path $records
+    python -B -X utf8 -u tests/check_migration.py --exe $runner --bin $storage --record (Join-Path $records 'MIGRATIONS-CHECK.json')
     if ($LASTEXITCODE) { throw 'E_MIGRATION_TEST' }
-    python -B -X utf8 -u tests/check_refactor.py --exe $runner
+    python -B -X utf8 -u tests/check_refactor.py --exe $runner --record (Join-Path $records 'REFACTOR-CHECK.json')
     if ($LASTEXITCODE) { throw 'E_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_fold_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_FOLD_REFACTOR_TEST' }
@@ -58,6 +60,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_ROWS_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_task_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TASK_REFACTOR_TEST' }
+    python -B -X utf8 -u tests/check_task_file_refactor.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_TASK_FILE_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_consumers.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
     python -B -X utf8 -u tests/check_workspace.py --exe $runner
@@ -106,8 +110,12 @@ try {
     if ($LASTEXITCODE) { throw 'E_GUIDE_TEST' }
     $replicas=Join-Path $dest 'replica'
     & ./build-replica.ps1 -ZigPath $zig -Runner $runner -Destination $replicas -FaultTests
-    python -B -X utf8 -u tests/check_replica.py --exe $runner --bin $replicas
+    python -B -X utf8 -u tests/check_replica.py --exe $runner --bin $replicas --record (Join-Path $records 'REPLICATION-CHECK.json')
     if ($LASTEXITCODE) { throw 'E_REPLICA_TEST' }
+    python -B -X utf8 -u tests/test_build_records.py
+    if ($LASTEXITCODE) { throw 'E_RECORD_TEST' }
+    python -B -X utf8 -u tests/check_build_records.py $records --exe $runner
+    if ($LASTEXITCODE) { throw 'E_BUILD_RECORDS' }
     $virtArgs=@()
     if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
     python -B -X utf8 -u tests/test_reader_review.py $runner --standalone

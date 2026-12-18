@@ -114,6 +114,23 @@ python -B -X utf8 tests/probe_bootstrap_views.py ./build/first
 
 이 수치는 7개 컴파일 단위의 전처리를 같은 옵션으로 다시 수행해 확인했다. 운영체제 헤더, 제작 도구 자체, 초기 제작기의 모든 선행 단계, 연결 과정 전체는 집계에서 제외했다. 여전히 실행기 제작에 외부 도구가 필요하다. 임시 사본에서 내장 자료와 파일 누적 원문을 각각 목록에서 빼거나 저장된 지문을 바꾸면 검사가 실패했다. 기존 목록은 덮어쓰지 않는다.
 
+## 10-3-4-5-1-2 · 빌드한 실행기와 그 실행기로 얻은 결과를 구별하기
+
+2026-12-18 · [345f181](https://github.com/chlgustj0512/omnis/commit/345f181706c85dcfd32ef0b44a4db59e391b32ca)까지 복제 검사 기록을 수정한 최근 10개 커밋을 각 첫 번째 부모와 대조했다. 세 기록 모두 실행기 지문만 바뀐 경우가 10개였다. 조사한 판본은 `345f181 e41c8e6 33d3e9b c086617 003d365 c0b0976 1e0442a e9bc437 b92e4c9 548e8b3`이다. 프로젝트 전체의 변경 빈도를 나타내는 표본은 아니다.
+
+이전 절차에서는 첫 기록의 지문만 바뀌어도 다음 두 기록을 확인할 수 없었다. [기본 검사](../../build-check.ps1)는 같은 검사들의 기존 `--record` 옵션으로 빌드 폴더의 `records` 아래에 실제 측정본을 만든다. 각 검사 내부의 실패는 즉시 중단한다. 세 측정본이 모이면 [공통 대조](../../tests/check_build_records.py)가 아래 항목을 함께 보고한다. 원래 개별 검사의 기본 사용법과 기준 파일 형식은 유지한다.
+
+| 분류 | 무엇을 확인하나 |
+|---|---|
+| `E_RECORD_CAPTURE` | 측정에 사용했다고 기록된 실행기가 이번에 만든 실제 실행기와 같은가 |
+| `E_RECORD_RUNNER` | 실행기 지문이 검토한 기준판과 같은가 |
+| `E_RECORD_SOURCE` · `E_RECORD_BINARY` | 기록된 원문과 보조 도구·생성 파일 중 무엇이 바뀌었나 |
+| `E_RECORD_RESULT` | 결과, 거절 사유, 횟수 등 나머지 항목 중 무엇이 달라졌나 |
+
+[이전](MIGRATIONS-CHECK.json)·[편집](REFACTOR-CHECK.json)·[복제](REPLICATION-CHECK.json)의 새 실측본을 345f181과 비교했을 때 세 건 모두 `E_RECORD_RUNNER`만 나왔다. [변조 시험](../../tests/test_build_records.py)에서는 지문이 바뀐 상태에서 결과 배열의 정수 1을 논리 참으로 바꾸고 원문을 빼고 생성 파일을 추가했다. 세 변경의 위치와 지문 차이가 동시에 보고됐다. 중복 키, 누락한 기록과 다른 실행기도 거절한다.
+
+어떤 차이도 자동 승인하지 않는다. 세 기준 기록은 독립 검토 뒤에만 갱신한다. 이 절차가 없앤 것은 차이의 종류를 알려고 별도 측정을 반복해야 했던 부담이다. 검사 자체가 빨라졌다는 근거는 없다. 기준판과의 차이는 세 측정본을 모은 뒤에 확인하므로 첫 차이를 알게 되는 시점은 늦어진다.
+
 ## 10-3-4-5-2 · 파일 위치의 경계
 
 `M = 2⁶³−1`로 두고 같은 일반 파일을 사용했다. 문법상 위치가 유효해도 시작 위치에 요청 길이를 더하면 끝 다음 위치를 표현하지 못할 수 있다. 이전 Windows 실행기의 한 바이트 읽기에서는 M에서, 조각 읽기에서는 M, M−1, M−2, M−4095에서 실패를 재현했다. M−4096의 조각은 이미 파일 끝이었다. 이것은 관찰한 경계다. Windows 내부에서 오류를 결정한 코드까지 확인한 것은 아니다.
@@ -133,6 +150,8 @@ Microsoft의 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/file
 
 [공통 검사](../../tests/check_common_semantics.py)의 기본 기기 부팅 44건은 파일 22건, 숫자·상태 4건, 입력에 따라 산술 결과가 달라지는 6건과 [작업에서 첫 바이트의 존재까지 보존하는 12건](TASK-STATES.md)이다.
 
+**2026-12-18 확대 검사**　같은 명령에 `--all-first-bytes`를 추가해 실행했다. 작업 실패 사유가 글자인 프로그램과 파일 오류인 프로그램에 각각 빈 파일과 첫 바이트 0~255를 제공했다. Windows 원문·저장본·중간 명령의 값과 가상 기기 메모리·디스크의 상태 표시와 수를 미리 정한 답에 맞춰 확인했다. 두 프로그램 각각 257개 입력 × 기기 2경로로 514회씩, 파일 경계·수치 등 32회를 포함해 총 1,060회 가상 부팅했다. 실제 읽기 오류와 파일 길이 조회 실패는 Windows의 별도 오류 주입판에서 확인했다. 모든 파일 크기와 하드웨어를 시험한 결과는 아니다.
+
 **파일을 바꾸고 같은 실행 파일을 다시 썼을 때**　첫 바이트가 있으면 M에 더한다. 없으면 예제에서 정한 값 −10을 돌려준다. Windows의 세 경로와 기기의 메모리·디스크 경로를 대조했다.
 
 | 입력 | Windows | 가상 기기 두 경로 |
@@ -145,9 +164,17 @@ Microsoft의 [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/file
 
  [오류 주입 부품](../../tests/region-faults/file_read_probe.inc)은 별도 검사판에서만 사용한다. [기존 파일 검사](../../tests/check_virt_file.py)에서도 최대 위치의 두 답을 허용하던 예외를 제거했다. [디스크 검사](../../tests/check_virt_disk.py)의 손상 입력과 실제 기기 오류 검사는 유지한다. 🟢T1 Yang 외, [PLDI 2011 컴파일러 대조 시험](https://www.flux.utah.edu/paper/yang-pldi11)은 의미가 정해진 프로그램의 실행 결과를 비교하는 방법의 참고 자료다. 이 프로젝트에서는 정해 둔 기대값도 개별적으로 대조한다.
 
-## 10-3-4-5-3 · 실행기만으로 확인한 규모 한계
+## 10-3-4-5-3 · 문장 수, 함수 수, 입력 수를 따로 바꿨을 때
 
-[실험 원문 생성](../../tests/probe_language_limits.py)은 같은 구조에서 함수 입력을 16개에서 17개로 늘리거나 함수 1,365개 중 시작 함수에 문장만 추가한다. 앞의 경우 결과 0에서 `E_RESOURCE`로 바뀌었다. 뒤의 경우 4,095문장(74,741바이트)과 4,096문장(74,761바이트)은 결과 1, 4,097문장(74,781바이트)은 `E_RESOURCE`였다. 한도 상향 시 올바른 결과로 성공하는 경우도 허용한다. 호출 깊이, 전체 작업 공간의 크기나 여러 패키지의 총량을 측정한 결과는 아니다.
+2026-12-18 · [검사 원문 생성](../../tests/probe_language_limits.py)의 `--functions`를 포함한 Windows x64 결과다. 한도를 늘릴 때는 더 큰 쪽도 정답을 반환하면 허용한다.
+
+| 같은 파일에서 바꾼 것 | 확인한 결과 |
+|---|---|
+| 두 함수 중 하나의 입력 16 → 17개 | 첫 번째 인자를 반환했다. 16개일 때 0, 17개일 때 `E_RESOURCE`였다. |
+| 함수 1,365개를 유지한 채 4,095 → 4,096 → 4,097문장 | 세 경우 모두 1이었다. 초기 기준판에서는 마지막 사례가 실패했다. [문서 한도 개선](DOCUMENT-SCALE.md) 이후의 동작이다. |
+| 함수마다 세 문장씩 적고 총 4,095 → 4,096 → 4,097함수 | 첫 두 경우는 원문 실행과 빌드한 파일 실행 모두 각각 4,095와 4,096이었다. 마지막 파일은 244,391바이트였다. 원문 실행과 빌드 모두 `[4097] E_RESOURCE`로 멈췄고 중간 명령 파일을 남기지 않았다. |
+
+마지막 시험은 시작 함수에서 첫 번째와 마지막 보조 함수를 호출해 두 값을 합산한다. 모든 함수를 호출하거나 재귀 깊이를 시험한 결과는 아니다. [함수 개수 검사](../../src/compiler/front/check_body.inc)와 [함수 보관 배열](../../src/compiler/front/statements.inc)이 같은 상수를 쓴다. 이 상수는 [자료형](../../src/compiler/front/host.inc)과 [패키지 검사](../../src/compiler/front/linked_units.inc)에도 연결된다. 한도 상향은 함수 저장 공간, 참조와 오류 위치, 메모리 예산을 함께 검증하는 별도 변경으로 다룬다.
 
 Windows PowerShell 7.5 이상에서 [도구 준비](../../BUILD.md)를 마치고 프로젝트 루트에서 재현할 수 있다. QEMU 실행 파일 경로는 로컬 설치에 맞춰 지정한다. 첫 명령은 새 출력 폴더가 필요하다.
 
@@ -155,5 +182,5 @@ Windows PowerShell 7.5 이상에서 [도구 준비](../../BUILD.md)를 마치고
 .\build-check.ps1 -Destination .\build\foundation -QemuPath .\.tools\virt-check\xpack-qemu-riscv-9.2.4-1\bin\qemu-system-riscv64.exe
 python -B -X utf8 tests/check_build_inputs.py build/foundation --zig .tools/zig-x86_64-windows-0.17.0/zig.exe
 python -B -X utf8 tests/check_common_semantics.py --exe build/foundation/omnis.exe --fault-exe build/foundation/region-faults.exe --qemu .tools/virt-check/xpack-qemu-riscv-9.2.4-1/bin/qemu-system-riscv64.exe
-python -B -X utf8 tests/probe_language_limits.py --exe build/foundation/omnis.exe
+python -B -X utf8 tests/probe_language_limits.py --exe build/foundation/omnis.exe --functions
 ```

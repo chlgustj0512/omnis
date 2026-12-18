@@ -18,6 +18,7 @@ from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_tasks
+import refactor_task_files
 import refactor_value
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
@@ -66,6 +67,8 @@ def cli():
                    help="동시 작업의 전달값과 완료·취소를 대조할 함수와 인자. 예시마다 반복")
     p.add_argument("--app-task-case", action="append", nargs="+", default=[], metavar="앱과작업예시",
                    help="연결 앱 경로, 작업을 실행할 함수 이름과 인자")
+    p.add_argument("--task-file", action="append", nargs=2, default=[], metavar=("이름", "파일"),
+                   help="작업 예시의 file:이름 인자에 읽기 전용 파일을 연결합니다. 이름별로 반복")
     p.add_argument("--task-quantum", type=int, action="append", help="기본 32 외에 비교할 차례당 명령 수. 생략 시 1도 검사")
     p.add_argument("--channel-bytes", type=int, help="작업 예시에서 연결의 보관 공간에 쓸 바이트 한도")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
@@ -161,6 +164,8 @@ def cli():
             a.channel_bytes = 134217728
         if not all(1 <= n <= 16000000 for n in a.task_quantum) or not 0 <= a.channel_bytes <= 134217728:
             p.error("E_CASE 한 차례의 명령 수는 1~16000000, 연결 예산은 0~134217728바이트입니다.")
+    elif a.task_file:
+        p.error("E_CASE --task-file에는 --task-case 또는 --app-task-case가 필요합니다.")
     elif a.task_quantum or a.channel_bytes is not None:
         p.error("E_CASE 차례 간격과 연결 예산에는 작업 예시가 필요합니다.")
     a.task_key = refactor_tasks.key(a)
@@ -281,7 +286,7 @@ class Project:
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
                  Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
-                 Path(__file__).with_name("refactor_tasks.py"))
+                 Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -588,11 +593,23 @@ class Project:
         file, doc, path, fn = self.subject()
         # Only pure calculations can leave a task body. Never move
         # a wait, send, spawn, cancellation or indirectly effectful call.
-        guarded = a.action in ("extract", "block") and self.app in self.tasks and not self.lock
+        guarded = a.action in ("extract", "block") and self.app in self.tasks
         if guarded:
             effects = self.effects(path, fn["id"])
-            require(all(e["operation"].startswith(("task.", "channel.")) for e in effects),
-                    "E_EFFECT 파일을 함께 쓰는 작업을 분리할 수 없습니다.")
+            # Editing a library also affects consumers of this revision.
+            # Keep the pure-function rule unless every such app has a
+            # corresponding task comparison, including its file inputs.
+            checked_apps = [self.app]
+            if effects and self.lock:
+                for app, (_, links) in self.consumers.items():
+                    if any(self.libs[identity(link)] == file for link in links.values()):
+                        require(app in self.tasks, f"E_EFFECT {app}에도 --app-task-case로 작업 예시를 지정하세요.")
+                        checked_apps.append(app)
+            file_cases = all(refactor_task_files.inputs(a, args)
+                             for app in checked_apps for _, args in self.tasks[app])
+            allowed = ("task.", "channel.", "file.") if file_cases else ("task.", "channel.")
+            require(all(e["operation"].startswith(allowed) for e in effects),
+                    "E_EFFECT 파일을 읽는 작업은 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
         else:
             self.pure(path, fn["id"])
         edit = Edit(doc, fn)
@@ -752,6 +769,7 @@ class Project:
     def publish(self, report):
         dest = self.a.out
         refactor_fold.check_inputs(self.folds)
+        refactor_task_files.check_inputs(self.a)
         self.freshness()
         if dest:
             require(os.name == "nt", "E_PLATFORM 사본 폴더 확정은 Windows에서 지원합니다.")
@@ -773,7 +791,9 @@ def compare_cases(project, app, before, after):
                          "tasks.historySha256": "작업 선언·입력·연결 또는 완료 순서",
                          "value": "최종 반환값"}.get(field, "작업 결과")
                 pair = [project.task_images[d][app] for d in (project.base, project.after)]
-                detail = refactor_tasks.explain(project.run, pair, old, new)
+                if field.startswith("tasks.files"):
+                    label = "파일 권한·읽기·인계·닫기"
+                detail = refactor_tasks.explain(project.run, pair, old, new, project.a)
                 raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령)에서 '
                               f'{label} 차이를 확인했습니다 ({field}).{detail}')
         elif "callbacks" in old:
@@ -972,6 +992,10 @@ def display_report(report):
                 print(f'{app} 작업 예시 {i}  ·  한 차례 {case["quantum"]}명령  ·  '
                       f'시작 {trace["workers"]}건 · 연결 {trace["channels"]}개 · '
                       f'송신 {trace["sent"]}건 · 수신과 회수 {trace["delivered"]}건  ·  작업 기록 일치')
+                if "files" in trace:
+                    f = trace["files"]
+                    print(f'  파일 {len(f["inputs"])}개 · 열고 닫은 표 {f["opens"]}개 · 읽기 시도 {f["reads"]}회 · '
+                          f'인계 성공 {f["moves"]}회 · 파일 동작 실패 {f["failures"]}회 · 권한과 이력 일치')
             if "callbacks" in case:
                 record = case["result"]
                 status = "성공" if record["root"]["tag"] == "ok" else "실패"
@@ -994,6 +1018,7 @@ def display_report(report):
 def main(a):
     with ExitStack() as stack:
         refactor_fold.pin_cases(a, stack)
+        refactor_task_files.pin(a, stack)
         return dispatch(a)
 
 

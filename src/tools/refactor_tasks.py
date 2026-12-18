@@ -7,6 +7,7 @@ from unicodedata import normalize
 from uuid import UUID
 
 from refactor_fold import read_only, visible_fields
+import refactor_task_files as files
 from refactor_ops import Refusal, encode, require
 from refactor_scope import absolute
 
@@ -49,7 +50,8 @@ class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
     """
-    def __init__(self, fixed_app):
+    def __init__(self, fixed_app, pins=None):
+        self.files = files.Files(pins) if pins else None
         self.fixed_app = fixed_app
         self.sites = {}
         self.workers = {0: "root"}
@@ -85,8 +87,13 @@ class History:
         valid(fingerprint(row["dataSha256"]) and isinstance(row["links"], list))
         refs = []
         for kind, serial in row["links"]:
-            valid(kind in ("channel", "ticket") and type(serial) is int and serial > 0)
-            refs.append((kind, (self.cells if kind == "channel" else self.workers)[serial]))
+            valid(type(serial) is int and serial > 0)
+            if kind in ("channel", "ticket"):
+                link = (self.cells if kind == "channel" else self.workers)[serial]
+            else:
+                valid(self.files is not None)
+                link = self.files.link(kind, serial, self.workers)
+            refs.append((kind, link))
         self.refs += len(refs)
         return [row["dataSha256"], refs]
 
@@ -135,6 +142,9 @@ class History:
             uid = self.identity(r.get("id"), r["unit"], r["path"])
             valid(self.sites.setdefault(r["site"], uid) == uid)
             return
+        if self.files and event in ("file-open", "file-read", "file-move", "file-receiver", "file-close"):
+            self.files.add(self, r)
+            return
         self.counts[event] += 1
         if event in ("finish", "returned"):
             ticket = r["ticket"]
@@ -167,14 +177,19 @@ class History:
             return
         if event in ("admit", "deny"):
             operation = r["operation"]
-            valid(operation in ("task.start", "task.scope", "task.cleanup"))
+            closer = operation == "file.close"
+            valid(operation in ("task.start", "task.scope", "task.cleanup")
+                  or (closer and self.files and event == "admit"))
             if event == "admit":
                 ticket = r["ticket"]
-                valid(ticket == len(self.workers) and type(r["frameLimit"]) is int and 1 <= r["frameLimit"] <= 64)
+                valid(type(ticket) is int and ticket == len(self.workers))
+                valid(closer or (type(r["frameLimit"]) is int and 1 <= r["frameLimit"] <= 64))
                 child = self.workers[ticket] = self.born("task", actor, site)
+                if self.files:
+                    self.files.admit(r)
             else:
                 child = r["reason"]
-            item = [self.workers[r["owner"]], operation, self.sites[r["target"]], child]
+            item = [self.workers[r["owner"]], operation, None if closer else self.sites[r["target"]], child]
         elif event == "input":
             item = [self.workers[r["ticket"]] if r["ticket"] else None, r["parameter"], self.value(r)]
         elif event in ("read", "park", "request"):
@@ -197,13 +212,18 @@ class History:
         require(not end["recordPaths"] or self.fixed_app,
                 "E_TASK_ID 변경하는 작업에서 사용하는 묶음 선언에 고정 ID가 필요합니다.")
         valid(0 in self.returned and len(self.workers)-1 == len(self.finished) == end["started"])
-        valid(end["reviewEvents"] == sum(c[k] for k in ("admit", "deny", "finish", "read", "request",
+        extra = {}
+        file_calls = 0
+        if self.files:
+            extra["files"] = self.files.summary(end, self.finished)
+            file_calls = self.files.total
+        valid(end["reviewEvents"] == file_calls + sum(c[k] for k in ("admit", "deny", "finish", "read", "request",
                                                         "park", "input", "connection", "seal")) + self.refs)
         for k, label in (("deny", "denied"), ("read", "reads"), ("request", "requests"), ("park", "parks")):
             valid(c[k] == end[label])
         valid(c["sent"] == c["delivered"] + len(self.pending))
         # The scheduler may interleave independent histories differently.
-        return dict(entryId=self.identity(head.get("entryId"), head["entryUnit"], head["entryPath"]),
+        return dict(**extra, entryId=self.identity(head.get("entryId"), head["entryUnit"], head["entryPath"]),
                     argumentsSha256=head.get("entryDataSha256"), root=self.returned[0],
                     workers=end["started"], channels=len(self.cells), sent=c["sent"], delivered=c["delivered"],
                     denied=end["denied"], outcomes=end["outcomes"], unreadFailures=end["unreadFailures"],
@@ -211,21 +231,26 @@ class History:
                     historySha256=digest(sorted(self.records.items())))
 
 
-def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None):
+def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None):
     try:
         rows = [json.loads(line, object_pairs_hook=visible_fields) for line in raw.splitlines() if line]
         valid(all(isinstance(row, dict) for row in rows))
         head, *events, end = rows
-        request = sha256(b"".join(s.encode()+b"\0" for s in (entry, *args))).hexdigest()
+        pins = pins or {}
+        literals = ["" if i in pins else s for i, s in enumerate(args, 1)]
+        request = sha256(b"".join(s.encode()+b"\0" for s in (entry, *literals))).hexdigest()
+        valid(head.get("filePositions", []) == list(pins) and all(
+            type(i) is int and 1 <= i <= len(args) for i in head.get("filePositions", [])))
         require(head.get("review") != "omnis-task-review/1",
                 "E_TASK_RESULT 이전 작업 기록은 묶음 선언을 구별하지 못합니다. 실행기를 다시 빌드하세요.")
         valid(head["event"] == "capture" and end["event"] == "result"
-              and head["format"] == "omnis-task-audit/1" and head["review"] == "omnis-task-review/2"
-              and head["artifactSha256"] == image_hash and head["fileGrants"] is False
+              and head["format"] == "omnis-task-audit/1"
+              and head["review"] == ("omnis-task-files/1" if pins else "omnis-task-review/2")
+              and head["artifactSha256"] == image_hash and head["fileGrants"] is bool(pins)
               and head["quantum"] == quantum and head["channelLimitBytes"] == budget
-              and head["requestSha256"] == request and bool(args) == ("entryDataSha256" in head)
-              and (not args or fingerprint(head["entryDataSha256"])))
-        history = History(fixed_app)
+              and head["requestSha256"] == request and (len(args) > len(pins)) == ("entryDataSha256" in head)
+              and (len(args) == len(pins) or fingerprint(head["entryDataSha256"])))
+        history = History(fixed_app, pins)
         for row in events:
             history.add(row)
         summary = history.summary(head, end)
@@ -238,7 +263,7 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
         raise Refusal("E_TASK_RESULT 작업 비교 기록을 해석할 수 없습니다.") from None
 
 
-def explain(run, images, old, new):
+def explain(run, images, old, new, options=None):
     """Re-read only a failing pair. A digest alone cannot locate the changed statement."""
     checks = []
     for (image, expected, fixed_app), result in zip(images, (old, new), strict=True):
@@ -247,12 +272,18 @@ def explain(run, images, old, new):
                     "E_STALE 차이를 찾는 중 검증한 실행 파일이 바뀌었습니다.")
             entry, args = result["entry"], result["args"]
             quantum, budget = result["quantum"], result["channelBytes"]
-            raw = run("audit-tasks", image, "--review", *arguments(entry, args, quantum, budget))
-            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=checks)
+            pins = files.inputs(options, args)
+            raw = run("audit-tasks", image, "--review-files" if pins else "--review",
+                      *arguments(entry, args, quantum, budget, pins))
+            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=checks, pins=pins)
             valid(end["value"] == result["value"] and summary == result["tasks"])
             stream.seek(0)
             valid(file_digest(stream, "sha256").hexdigest() == expected)
     first, second = checks
+    if first.files and second.files:
+        detail = files.explain(first.files, second.files)
+        if detail:
+            return detail
     # Ordering is local to a connection. Do not impose a global event
     # order on unrelated workers. UUIDs are safe to show; message data,
     # machine-dependent sequence numbers and user strings are not.
@@ -284,10 +315,14 @@ def explain(run, images, old, new):
     return ""
 
 
-def arguments(entry, values, quantum, budget):
+def arguments(entry, values, quantum, budget, pins=None):
     tail = [entry, "--task-quantum", str(quantum), "--channel-bytes", str(budget)]
-    for literal in values:
-        tail += ["--arg", literal]
+    for i, literal in enumerate(values, 1):
+        if pins and i in pins:
+            pins[i].check()
+            tail += ["--read-file", pins[i].path]
+        else:
+            tail += ["--arg", literal]
     return tail
 
 
@@ -296,18 +331,22 @@ def execute(run, image, cases, options, fixed_app, original=None):
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
         for entry, values in cases:
+            pins = files.inputs(options, values)
             for quantum in options.task_quantum:
-                tail = arguments(entry, values, quantum, options.channel_bytes)
+                tail = arguments(entry, values, quantum, options.channel_bytes, pins)
                 regular = run("run", image, *tail)
                 if original:
                     valid(regular == run("run", original, *tail))
-                end, summary = review(run("audit-tasks", image, "--review", *tail),
-                                      image_hash, entry, values, quantum, options.channel_bytes, fixed_app)
+                end, summary = review(run("audit-tasks", image, "--review-files" if pins else "--review", *tail),
+                                      image_hash, entry, values, quantum, options.channel_bytes, fixed_app, pins=pins)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if options.usage:
-                    sample = json.loads(run("audit-tasks", image, "--usage", *tail), object_pairs_hook=visible_fields)
+                    measure = "--usage-files" if pins else "--usage"
+                    sample = json.loads(run("audit-tasks", image, measure, *tail), object_pairs_hook=visible_fields)
+                    trace_only = {"reviewEvents", "recordPaths", "fileEffects", "fileObservations"}
                     valid(sample["artifactSha256"] == image_hash and sample["quantum"] == quantum
-                          and all(sample[k] == v for k, v in end.items() if k not in ("reviewEvents", "recordPaths")))
+                          and sample["fileGrants"] is bool(pins)
+                          and all(sample[k] == v for k, v in end.items() if k not in trace_only))
                     usage = sample["usage"]
                     hz = usage.pop("ticksPerSecond")
                     valid(frequency is None or frequency == hz)

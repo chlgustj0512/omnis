@@ -115,12 +115,15 @@ int wmain(int argc,wchar_t **wargv) {
     if(argc<3||(!equal(argv[1],"run")&&!project_result&&!result_tree&&!use_core&&!dump&&!check)||((check||dump)&&argc!=3)) { usage(); return 2; }
     int at=3;
     if(task_trace) at=task_trace_options(argc,wargv);
-    int comparing_tasks=0;
+    int comparing_tasks=0,comparing_files=0;
 #ifdef OMNIS_TASK_REVIEW
-    if(task_audit&&at<argc&&(equal(argv[at],"--review")||equal(argv[at],"--usage"))) {
+    comparing_files=task_audit&&at<argc&&(equal(argv[at],"--review-files")||equal(argv[at],"--usage-files"));
+    if(task_audit&&at<argc&&(comparing_files||equal(argv[at],"--review")||equal(argv[at],"--usage"))) {
         comparing_tasks=1;
-        task_review=audit_events=equal(argv[at++],"--review");
+        task_review=audit_events=equal(argv[at],"--review")||equal(argv[at],"--review-files");
+        ++at;
         task_measuring=!task_review;
+        if(comparing_files&&task_review) file_trace=file_effect_trace=1;
         if(at==argc||!strncmp(argv[at],"--",2)) om_fail("E_ARGUMENT","작업 비교에는 함수 이름이 필요합니다.");
     }
 #endif
@@ -165,8 +168,10 @@ int wmain(int argc,wchar_t **wargv) {
             om_fail("E_ARGUMENT","지원하는 실행 옵션과 중복 여부를 확인하세요.");
         at+=2;
     }
-    if(comparing_tasks&&(has_grant||chunk_pool.enabled))
-        om_fail("E_ARGUMENT","작업 비교는 자료 인자와 메모리 안의 작업만 받습니다.");
+    if(comparing_tasks&&has_grant!=comparing_files)
+        om_fail("E_ARGUMENT","파일 입력이 있는 작업 비교에는 --review-files 또는 --usage-files와 --read-file을 함께 지정하세요.");
+    if(comparing_tasks&&chunk_pool.enabled)
+        om_fail("E_ARGUMENT","작업 비교에서는 조각 보관 예산을 따로 지정할 수 없습니다.");
     if(project_result&&!selectors) { usage(); return 2; }
     int is_package=0; tool_document_location(argv[2]);
     size_t bytes; char *data=read_file_bytes(argv[2],ONS_LIMIT,&bytes);
@@ -256,7 +261,7 @@ int wmain(int argc,wchar_t **wargv) {
 #endif
     free(watch_offsets); watch_offsets=NULL;
     DWORD release_error=file_release_grants();
-    if(file_effect_trace) {
+    if(file_effect_trace&&!task_audit) {
         if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
         Buffer tree={0},scalar={0}; result_tree_node(&tree,&scalar,result,is_package,0);
         printf("{\"event\":\"result\",\"fileEffects\":%u,\"fileObservations\":%u,\"root\":%s}\n",
@@ -276,6 +281,7 @@ int wmain(int argc,wchar_t **wargv) {
         if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
 #ifdef OMNIS_TASK_REVIEW
         if(task_measuring) review_usage();
+        if(comparing_files&&task_review) printf(",\"fileEffects\":%u",file_cap_events+file_observations);
         if(task_review) printf(",\"reviewEvents\":%u,\"recordPaths\":%s",
                                review_events,review_record_paths?"true":"false");
 #endif

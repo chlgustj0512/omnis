@@ -229,6 +229,9 @@ static Value file_read_chunk(Type type,Value reader,Number offset,CoreMachine *a
 /* The effect stream interleaves acquisitions, transfers, reads and releases in
    one execution. Generation numbers also identify readers after their expiry. */
 static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int receiver,Value result) {
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     int open=inst->op==IR_FILE_OPEN,move=inst->op==IR_FILE_MOVE;
     int site=trace_site(inst);
     CoreMachine *owner=task_owner(m);
@@ -249,6 +252,9 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
 /* An expired reader can share a recycled slot with a different grant. Only
    a live generation identifies a ticket. Positions outside i64 stay absent. */
 static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number index,Value result) {
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review) review_count();
+#endif
     int site=trace_site(inst),chunk=inst->op==IR_FILE_CHUNK;
     printf("{\"event\":\"file-read\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"operation\":\"%s\"",
            site,pc,m->serial,chunk?"chunk":"byte");
@@ -270,7 +276,12 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
         printf(",\"state\":\"error\",\"code\":\"%s\"",file_error_code(result.boolean));
         if(result.length) printf(",\"osCode\":%u",result.length);
     } else if(result.payload->tag==V_NONE) fputs(",\"state\":\"end\"",stdout);
-    else printf(",\"state\":\"data\",\"bytes\":%u",chunk?result.payload->length:1u);
+    else {
+        printf(",\"state\":\"data\",\"bytes\":%u",chunk?result.payload->length:1u);
+#ifdef OMNIS_TASK_REVIEW
+        if(task_review) review_file_data(*result.payload,chunk);
+#endif
+    }
     puts("}");
     ++file_observations;
 }
@@ -292,6 +303,9 @@ static void file_finish(CoreMachine *m) {
         task_event("file-close-failed",m->serial,m->serial);
     }
     if(file_effect_trace) {
+#ifdef OMNIS_TASK_REVIEW
+        if(task_review) review_count();
+#endif
         printf("{\"event\":\"file-close\",\"ticket\":%u,\"owner\":%u,\"grant\":%d,\"reader\":%d",
                m->serial,m->owner->serial,file_leases[slot].grant,file_leases[slot].generation);
         if(m->result.tag==V_ERR) printf(",\"state\":\"error\",\"code\":\"close_failed\",\"osCode\":%u",m->result.length);

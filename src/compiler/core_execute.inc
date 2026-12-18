@@ -332,6 +332,7 @@ static void review_origins(Node **origins,int count);
 static void review_type(Buffer *out,Type t);
 static void review_link(Value v);
 static void review_value(Value v);
+static void review_file_data(Value option,int chunk);
 static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted);
 static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result);
 #endif

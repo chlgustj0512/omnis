@@ -1,7 +1,7 @@
 """Check real task boundaries without treating dispatch order as program identity."""
 from collections import Counter, defaultdict
 from hashlib import file_digest, sha256
-from itertools import zip_longest
+from itertools import product, zip_longest
 import json
 from unicodedata import normalize
 from uuid import UUID
@@ -15,7 +15,10 @@ from refactor_scope import absolute
 def key(args):
     if not getattr(args, "task_case", []) and not getattr(args, "app_task_case", []):
         return None
-    return [args.task_case, args.app_task_case, args.task_quantum, args.channel_bytes]
+    result = [args.task_case, args.app_task_case, args.task_quantum, args.channel_bytes]
+    if getattr(args, "chunk_bytes", None) is not None:
+        result.append(args.chunk_bytes)
+    return result
 
 
 def bind(args, main, workspace, consumers, folds):
@@ -50,8 +53,8 @@ class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
     """
-    def __init__(self, fixed_app, pins=None):
-        self.files = files.Files(pins) if pins else None
+    def __init__(self, fixed_app, pins=None, chunks=None):
+        self.files = files.Files(pins, chunks) if pins else None
         self.fixed_app = fixed_app
         self.sites = {}
         self.workers = {0: "root"}
@@ -231,7 +234,7 @@ class History:
                     historySha256=digest(sorted(self.records.items())))
 
 
-def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None):
+def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None, chunk_bytes=None):
     try:
         rows = [json.loads(line, object_pairs_hook=visible_fields) for line in raw.splitlines() if line]
         valid(all(isinstance(row, dict) for row in rows))
@@ -243,14 +246,22 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
             type(i) is int and 1 <= i <= len(args) for i in head.get("filePositions", [])))
         require(head.get("review") != "omnis-task-review/1",
                 "E_TASK_RESULT 이전 작업 기록은 묶음 선언을 구별하지 못합니다. 실행기를 다시 빌드하세요.")
+        mode = "omnis-task-files/1" if pins else "omnis-task-review/2"
+        chunks = None
+        if chunk_bytes is not None:
+            valid(bool(pins))
+            mode = "omnis-task-chunks/1"
+            chunks = files.ChunkBudget(head, chunk_bytes)
+        else:
+            valid(not any(k.startswith("chunk") for k in (*head, *end)))
         valid(head["event"] == "capture" and end["event"] == "result"
               and head["format"] == "omnis-task-audit/1"
-              and head["review"] == ("omnis-task-files/1" if pins else "omnis-task-review/2")
+              and head["review"] == mode
               and head["artifactSha256"] == image_hash and head["fileGrants"] is bool(pins)
               and head["quantum"] == quantum and head["channelLimitBytes"] == budget
               and head["requestSha256"] == request and (len(args) > len(pins)) == ("entryDataSha256" in head)
               and (len(args) == len(pins) or fingerprint(head["entryDataSha256"])))
-        history = History(fixed_app, pins)
+        history = History(fixed_app, pins, chunks)
         for row in events:
             history.add(row)
         summary = history.summary(head, end)
@@ -273,9 +284,11 @@ def explain(run, images, old, new, options=None):
             entry, args = result["entry"], result["args"]
             quantum, budget = result["quantum"], result["channelBytes"]
             pins = files.inputs(options, args)
+            chunk_bytes = result.get("chunkBytes")
             raw = run("audit-tasks", image, "--review-files" if pins else "--review",
-                      *arguments(entry, args, quantum, budget, pins))
-            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=checks, pins=pins)
+                      *arguments(entry, args, quantum, budget, pins, chunk_bytes))
+            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=checks,
+                                  pins=pins, chunk_bytes=chunk_bytes)
             valid(end["value"] == result["value"] and summary == result["tasks"])
             stream.seek(0)
             valid(file_digest(stream, "sha256").hexdigest() == expected)
@@ -315,8 +328,11 @@ def explain(run, images, old, new, options=None):
     return ""
 
 
-def arguments(entry, values, quantum, budget, pins=None):
+def arguments(entry, values, quantum, budget, pins=None, chunk_bytes=None):
     tail = [entry, "--task-quantum", str(quantum), "--channel-bytes", str(budget)]
+    if chunk_bytes is not None:
+        valid(bool(pins))
+        tail += ["--chunk-bytes", str(chunk_bytes)]
     for i, literal in enumerate(values, 1):
         if pins and i in pins:
             pins[i].check()
@@ -332,13 +348,16 @@ def execute(run, image, cases, options, fixed_app, original=None):
         image_hash = file_digest(stream, "sha256").hexdigest()
         for entry, values in cases:
             pins = files.inputs(options, values)
-            for quantum in options.task_quantum:
-                tail = arguments(entry, values, quantum, options.channel_bytes, pins)
+            limits = getattr(options, "chunk_bytes", None) if pins else None
+            for chunk_bytes, quantum in product(limits or [None], options.task_quantum):
+                extra = {"chunkBytes": chunk_bytes} if chunk_bytes is not None else {}
+                tail = arguments(entry, values, quantum, options.channel_bytes, pins, chunk_bytes)
                 regular = run("run", image, *tail)
                 if original:
                     valid(regular == run("run", original, *tail))
                 end, summary = review(run("audit-tasks", image, "--review-files" if pins else "--review", *tail),
-                                      image_hash, entry, values, quantum, options.channel_bytes, fixed_app, pins=pins)
+                                      image_hash, entry, values, quantum, options.channel_bytes, fixed_app,
+                                      pins=pins, chunk_bytes=chunk_bytes)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if options.usage:
                     measure = "--usage-files" if pins else "--usage"
@@ -348,11 +367,13 @@ def execute(run, image, cases, options, fixed_app, original=None):
                           and sample["fileGrants"] is bool(pins)
                           and all(sample[k] == v for k, v in end.items() if k not in trace_only))
                     usage = sample["usage"]
+                    if chunk_bytes is not None:
+                        usage["chunkPeakBytes"] = end["chunkPeakBytes"]
                     hz = usage.pop("ticksPerSecond")
                     valid(frequency is None or frequency == hz)
                     frequency = hz
                     samples.append(usage)
-                results.append(dict(entry=entry, args=values, quantum=quantum, channelBytes=options.channel_bytes,
+                results.append(dict(**extra, entry=entry, args=values, quantum=quantum, channelBytes=options.channel_bytes,
                                     value=end["value"], tasks=summary))
         stream.seek(0)
         valid(file_digest(stream, "sha256").hexdigest() == image_hash)

@@ -140,6 +140,11 @@ static void chunk_pressure_event(const char *event,CoreMachine *actor,unsigned t
         printf("{\"event\":\"chunk-%s\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"heldBytes\":%zu,\"limitBytes\":%zu}\n",
                event,actor->serial,ticket,(unsigned long long)offset,chunk_pool.used,chunk_pool.limit);
 }
+#ifdef OMNIS_TASK_REVIEW
+/* The scheduler does not yield between a read and trace_file_read.
+   Record the reservation before EOF or a failed host call releases it. */
+static size_t review_chunk_held,review_chunk_reserved;
+#endif
 static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer,DWORD capacity,CoreMachine *actor) {
     if(!file_live(reader)) return file_error(t,FILE_EXPIRED,0);
     unsigned slot=reader.length-1;
@@ -153,6 +158,12 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
         if(preferred>chunk_pool.limit) preferred=chunk_pool.limit;
         if(chunk_pool.limit-chunk_pool.used<preferred) collect_chunk_space();
         size_t free_bytes=chunk_pool.limit-chunk_pool.used;
+#ifdef OMNIS_TASK_REVIEW
+        if(task_review) {
+            review_chunk_held=chunk_pool.used;
+            review_chunk_reserved=0;
+        }
+#endif
         if(free_bytes<=sizeof(Allocation)) {
             if(actor->chunk_wait!=CHUNK_RETRY&&chunk_pool.limit>sizeof(Allocation)) {
                 actor->chunk_wait=CHUNK_PARKED; ++chunk_pool.parks;
@@ -167,6 +178,9 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             capacity=(DWORD)(usable<FILE_CHUNK_LIMIT?usable:FILE_CHUNK_LIMIT);
             buffer=om_alloc(capacity);
             reservation=allocations; chunk_pool.used+=reservation->bytes;
+#ifdef OMNIS_TASK_REVIEW
+            if(task_review) review_chunk_reserved=reservation->bytes;
+#endif
             if(chunk_pool.used>chunk_pool.peak) chunk_pool.peak=chunk_pool.used;
         }
     }
@@ -271,6 +285,14 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
         release_since(base,used);
     }
     if(file_effect_trace) printf(",\"reader\":%d",reader.boolean);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review&&chunk_pool.enabled&&chunk) {
+        printf(",\"retry\":%s",m->chunk_wait==CHUNK_RETRY?"true":"false");
+        /* Invalid positions and expired readers never reach the pool. */
+        if(file_live(reader)&&num_nonnegative_i64(index,&offset))
+            printf(",\"heldBytes\":%zu,\"reservedBytes\":%zu",review_chunk_held,review_chunk_reserved);
+    }
+#endif
     if(!result.type) fputs(",\"state\":\"park\"",stdout);
     else if(result.tag==V_ERR) {
         printf(",\"state\":\"error\",\"code\":\"%s\"",file_error_code(result.boolean));

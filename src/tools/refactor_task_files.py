@@ -54,14 +54,72 @@ def serial(row, key):
     return value
 
 
+class ChunkBudget:
+    """Replay the Windows file pool at read boundaries. Collection can
+    release earlier buffers, never create additional retained bytes."""
+    def __init__(self, head, limit):
+        valid(type(limit) is int and 0 <= limit <= 134217728)
+        valid(type(head["chunkLimitBytes"]) is int and head["chunkLimitBytes"] == limit)
+        self.limit = limit
+        self.header = serial(head, "chunkHeaderBytes")
+        self.maximum = serial(head, "chunkMaxBytes")
+        valid(self.header == 48 and self.maximum == 4096)  # Windows x64 review v1
+        self.retained = self.peak = self.parks = self.refused = self.retried = 0
+        self.waiting = {}
+
+    def observe(self, row, item, live, size):
+        actor = row["actor"]
+        retry = row["retry"]
+        valid(type(retry) is bool and retry == (actor in self.waiting))
+        key = row["site"], row["reader"], item["offset"]
+        if retry:
+            valid(self.waiting.pop(actor) == key)
+            self.retried += 1
+        item["retry"] = retry
+        if not live or "invalidOffset" in row:
+            valid("heldBytes" not in row and "reservedBytes" not in row)
+            return 0
+        held, reserved = row["heldBytes"], row["reservedBytes"]
+        valid(type(held) is int and type(reserved) is int and 0 <= held <= self.retained
+              and (held == 0 or held > self.header))
+        capacity = min(self.maximum, max(0, self.limit - held - self.header))
+        valid(reserved == (self.header + capacity if capacity else 0))
+        self.peak = max(self.peak, held + reserved)
+        state = row["state"]
+        self.retained = held + (reserved if state == "data" else 0)
+        # A one-byte probe distinguishes EOF from exhaustion only on retry
+        # or if the entire pool can never fit one byte.
+        park = not capacity and not retry and self.limit > self.header
+        valid((state == "park") == park)
+        if park:
+            self.waiting[actor] = key
+            self.parks += 1
+        elif row.get("code") == "chunk_budget":
+            valid(not capacity and item["offset"] < size)
+            self.refused += 1
+        return capacity
+
+    def summary(self, end, finished):
+        for key, value in (("chunkLimitBytes", self.limit), ("chunkPeakBytes", self.peak),
+                           ("chunkParks", self.parks), ("chunkRefusals", self.refused)):
+            valid(type(end[key]) is int and end[key] == value)
+        valid(self.parks == self.retried + len(self.waiting))
+        valid(all(finished[actor] == "cancelled" for actor in self.waiting))
+        # Peak space is a measured cost. It may improve without changing
+        # the observed stream or the order of an actor's operations.
+        return dict(limitBytes=self.limit, parks=self.parks, retries=self.retried,
+                    cancelledWhileParked=len(self.waiting), refusals=self.refused)
+
+
 class Files:
     """Resolve ephemeral generations and cleanup tickets across all actors.
 
     Keep expired readers in the map. A later read or argument can still
     refer to the old generation after the physical slot has been recycled.
     """
-    def __init__(self, pins):
+    def __init__(self, pins, chunks=None):
         self.pins = pins
+        self.chunks = chunks
         self.scopes = {0: 0}
         self.parent = {}
         self.receivers = set()
@@ -110,6 +168,14 @@ class Files:
         valid(("ticket" in r) == ("grant" in r) == live and (err == "expired") == (not live))
         valid(("bytes" in r) == ("readSha256" in r) == (state == "data"))
         item.update(operation=op, offset=offset, bytes=r.get("bytes"), readSha256=r.get("readSha256"))
+        pin = self.pins[grant]
+        managed = self.chunks is not None and op == "chunk"
+        capacity = 1 if op == "byte" else 4096
+        if managed:
+            capacity = self.chunks.observe(r, item, live, pin.size)
+        else:
+            valid("retry" not in r and "heldBytes" not in r and "reservedBytes" not in r
+                  and state != "park" and err != "chunk_budget")
         if not live:
             return
         valid(serial(r, "ticket") == ticket and serial(r, "grant") == grant)
@@ -117,10 +183,11 @@ class Files:
             valid(err == "offset_range" and isinstance(offset, str))
             return
         valid(type(offset) is int and 0 <= offset < 1 << 63)
-        pin = self.pins[grant]
+        if state == "park" or err == "chunk_budget":
+            return  # Accounted for by the pool. No data was delivered.
         if state == "data":
             length = serial(r, "bytes")
-            valid(length == min(1 if op == "byte" else 4096, pin.size - offset))
+            valid(length == min(capacity, pin.size - offset))
             pin.stream.seek(offset)
             data = pin.stream.read(length)
             valid(len(data) == length and sha256(data).hexdigest() == r["readSha256"])
@@ -135,7 +202,7 @@ class Files:
         self.moves += event == "file-move" and state == "ok"
         err = r.get("code")
         valid((state == "error") == ("code" in r) and (not err or isinstance(err, str)))
-        valid(state in (("data", "end", "error") if event == "file-read" else ("ok", "error")))
+        valid(state in (("data", "end", "error", "park") if event == "file-read" else ("ok", "error")))
         if "osCode" in r:
             valid(err in ("open_failed", "read_failed", "close_failed"))
             serial(r, "osCode")
@@ -204,7 +271,8 @@ class Files:
         valid(not self.reserved and not self.live and self.total == end["fileEffects"]
               and self.reads == end["fileObservations"] and len(self.closed) == end["fileClosers"])
         valid(all(finished[ticket] == outcome for ticket, outcome in self.closed.items()))
-        return dict(inputs=[[i, pin.size, pin.fingerprint] for i, pin in self.pins.items()],
+        extra = {"chunks": self.chunks.summary(end, finished)} if self.chunks else {}
+        return dict(**extra, inputs=[[i, pin.size, pin.fingerprint] for i, pin in self.pins.items()],
                     opens=len(self.closed), reads=self.reads, moves=self.moves, failures=self.failures,
                     effects=self.total,
                     historySha256=sha256(encode(sorted(self.events.items()))).hexdigest())
@@ -216,7 +284,7 @@ def explain(before, after):
              "file-receiver": "인수권 발급", "file-close": "닫기"}
     labels = {"event": "동작 종류", "site": "실행 문장", "owner": "담당 구역", "grant": "입력 파일",
               "reader": "읽기표", "destination": "인수 구역", "operation": "읽기 방식", "offset": "읽기 위치",
-              "state": "처리 상태", "code": "실패 사유", "osCode": "장치 오류", "bytes": "읽은 길이",
+              "state": "처리 상태", "retry": "공간 대기 후 재시도", "code": "실패 사유", "osCode": "장치 오류", "bytes": "읽은 길이",
               "readSha256": "읽은 내용", "issued": "발급한 표"}
 
     def describe(row):

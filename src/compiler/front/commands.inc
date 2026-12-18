@@ -170,8 +170,8 @@ int wmain(int argc,wchar_t **wargv) {
     }
     if(comparing_tasks&&has_grant!=comparing_files)
         om_fail("E_ARGUMENT","파일 입력이 있는 작업 비교에는 --review-files 또는 --usage-files와 --read-file을 함께 지정하세요.");
-    if(comparing_tasks&&chunk_pool.enabled)
-        om_fail("E_ARGUMENT","작업 비교에서는 조각 보관 예산을 따로 지정할 수 없습니다.");
+    if(comparing_tasks&&!comparing_files&&chunk_pool.enabled)
+        om_fail("E_ARGUMENT","작업 비교의 조각 보관 예산에는 파일 입력이 필요합니다.");
     if(project_result&&!selectors) { usage(); return 2; }
     int is_package=0; tool_document_location(argv[2]);
     size_t bytes; char *data=read_file_bytes(argv[2],ONS_LIMIT,&bytes);

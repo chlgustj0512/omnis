@@ -205,6 +205,9 @@ def check(dest, zig=None, prepared=None):
     pairs = "\n".join(f"{key}={inputs[key]}" for key in sorted(inputs, key=lambda k: k.encode("utf-16-be")))
     assert hashlib.sha256(pairs.encode("utf8")).hexdigest() == meta["bootstrap"], "wrong bootstrap manifest"
     src = ROOT / "src"
+    approved = (src / "assembly/approved-bases.sha256").read_text(encoding="ascii").splitlines()
+    assert all(re.fullmatch(r"[a-f0-9]{64}", key) for key in approved)
+    assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
     compiler = src / "compiler"
     files = {f.relative_to(src).as_posix() for f in compiler.rglob("*") if f.is_file()}
     files.update({
@@ -212,7 +215,7 @@ def check(dest, zig=None, prepared=None):
         "bootstrap/lower/flow_link.inc", "bootstrap/lower/member_names.inc", "bootstrap/lower/root_names.inc",
         "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc",
         "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
-        "dense/flat_list.inc", "pages/page_tree.inc", "seed/gc.inc", "seed/core_execute.inc",
+        "dense/flat_list.inc", "pages/page_tree.inc", "seed/gc.inc", "seed/core_execute.inc", "seed/core_dump.inc",
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",

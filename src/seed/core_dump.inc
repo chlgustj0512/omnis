@@ -1,7 +1,15 @@
 /* Stream a diagnostic listing. Table indices are local to this listing. */
 static void print_core_string(const char *value) {
-    static Buffer escaped;
-    escaped.length=0; json_string(&escaped,value); fputs(escaped.data,stdout);
+    /* A trace may print on both sides of a collection or arena rollback.
+       Never cache a pointer into that arena across calls. Common type names
+       fit on the stack. Release any overflow storage before returning. */
+    char local[256];
+    Buffer escaped={local,0,sizeof(local)};
+    Allocation *base=allocations;
+    size_t used=allocated;
+    json_string(&escaped,value);
+    fputs(escaped.data,stdout);
+    if(escaped.data!=local) release_since(base,used);
 }
 static void print_origin(Node *n,int line) {
     printf("\"line\":%d,\"path\":",line); print_core_string(n->path_text);

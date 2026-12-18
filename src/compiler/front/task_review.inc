@@ -211,8 +211,14 @@ static void review_request(const char *entry,char **argv,const int *inputs,int c
         append_bytes(&request,item,strlen(item)+1);
     }
     if(grants) putchar(']');
+    const char *format=grants?"omnis-task-files/1":"omnis-task-review/2";
+    if(chunk_pool.enabled) {
+        format="omnis-task-chunks/1";
+        printf(",\"chunkLimitBytes\":%zu,\"chunkHeaderBytes\":%zu,\"chunkMaxBytes\":%u",
+               chunk_pool.limit,sizeof(Allocation),(unsigned)FILE_CHUNK_LIMIT);
+    }
     printf(",\"review\":\"%s\",\"quantum\":%u,\"requestSha256\":\"%s\"",
-           grants?"omnis-task-files/1":"omnis-task-review/2",task_quantum,revision_hash(request.data,request.length));
+           format,task_quantum,revision_hash(request.data,request.length));
     release_since(base,used);
 }
 static uint64_t review_begin_ticks,review_ticks;

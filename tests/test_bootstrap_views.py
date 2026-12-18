@@ -30,6 +30,44 @@ class BootstrapViews(unittest.TestCase):
             self.assertIn(f"-Variant '{variant}'", wrapper)
             self.assertNotRegex(wrapper, r"(?i)readall|[.]replace\(|get-content")
 
+    @unittest.skipUnless(shutil.which("pwsh"), "policy rejection tests require PowerShell")
+    def test_bootstrap_approval(self):
+        # Isolate both the checkout and the cache. No executable is needed
+        # or available. Even an approved manifest must verify actual bytes.
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            script = home / "build-sources.ps1"
+            shutil.copyfile(root / script.name, script)
+            policy = home / "src/assembly/approved-bases.sha256"
+            policy.parent.mkdir(parents=True)
+            cache = home / "cache"
+            (cache / "first").mkdir(parents=True)
+            key = "probe.omni"
+            value = digest(b"expected")
+            approved = digest(f"{key}={value}".encode())
+            doc = dict(format="omnis-source-build/1", generations=2, verified={key: value})
+            (cache / "rebuild.json").write_text(json.dumps(doc), encoding="utf8")
+            (cache / key).write_bytes(b"not a compiler")
+            (cache / "first" / key).write_bytes(b"changed")
+            # A list supplied by the cache itself must never grant approval.
+            (cache / policy.name).write_text(approved, encoding="ascii")
+            for name, lines, error in [
+                    ("unknown", ["0" * 64], "E_BOOTSTRAP_ID"),
+                    ("empty", [], "E_BOOTSTRAP_ID"),
+                    ("duplicate", [approved, approved], "E_BOOTSTRAP_POLICY"),
+                    ("malformed", [approved, "bad"], "E_BOOTSTRAP_POLICY"),
+                    ("tampered", [approved], "E_INPUT")]:
+                with self.subTest(case=name):
+                    policy.write_text("\n".join(lines), encoding="ascii")
+                    out = home / name
+                    result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", script,
+                                             "-Prepared", cache, "-ZigPath", cache / key, "-Destination", out],
+                                            cwd=home, capture_output=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error.encode(), result.stderr)
+                    self.assertFalse((out / "omnis.exe").exists())
+
     def test_source_plan(self):
         files = dict.fromkeys(BASE_FILES | RECEIPTS, "0" * 64)
         files["inputs.obc"] = PLAN_IMAGE

@@ -71,9 +71,11 @@ def cli():
                    help="작업 예시의 file:이름 인자에 읽기 전용 파일을 연결합니다. 이름별로 반복")
     p.add_argument("--task-quantum", type=int, action="append", help="기본 32 외에 비교할 차례당 명령 수. 생략 시 1도 검사")
     p.add_argument("--channel-bytes", type=int, help="작업 예시에서 연결의 보관 공간에 쓸 바이트 한도")
+    p.add_argument("--chunk-bytes", type=int, action="append",
+                   help="파일 작업 예시에서 조각을 보관할 바이트 한도 (0~134217728). 예산마다 반복")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
-    p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
+    p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리·조각 보관 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
     p.add_argument("--seen", help="explore로 살펴본 원문과 직접 연결 패키지의 조회 지문")
@@ -152,6 +154,10 @@ def cli():
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
+    if a.chunk_bytes:
+        if not a.task_file or not all(0 <= n <= 134217728 for n in a.chunk_bytes):
+            p.error("E_CASE --chunk-bytes는 --task-file과 함께 0~134217728바이트로 지정하세요.")
+        a.chunk_bytes = list(dict.fromkeys(a.chunk_bytes))
     if a.task_case or a.app_task_case:
         if a.action in ("explore", "assist") or a.unbox_inputs:
             p.error("E_CASE 작업 예시는 구조 편집과 guide에서 사용하며 --unbox-inputs를 받지 않습니다.")
@@ -794,7 +800,8 @@ def compare_cases(project, app, before, after):
                 if field.startswith("tasks.files"):
                     label = "파일 권한·읽기·인계·닫기"
                 detail = refactor_tasks.explain(project.run, pair, old, new, project.a)
-                raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령)에서 '
+                limit = f', 조각 예산 {old["chunkBytes"]}바이트' if "chunkBytes" in old else ""
+                raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령{limit})에서 '
                               f'{label} 차이를 확인했습니다 ({field}).{detail}')
         elif "callbacks" in old:
             field = refactor_fold.difference(old, new)
@@ -832,17 +839,21 @@ def compare_usage(report, strict=False, show=False):
             print(f'{app}  ·  실행 명령 파일(.obc) {old["imageBytes"]} → {new["imageBytes"]}바이트')
         for i, (x, y) in enumerate(zip(old["samples"], new["samples"]), 1):
             case = f'{app} 예시 {i} {results[i-1]["entry"]}'
+            counters = COUNTERS
+            if "chunkBytes" in results[i-1]:
+                case += f' 조각 예산 {results[i-1]["chunkBytes"]}바이트'
+                counters = dict(COUNTERS, chunkPeakBytes="조각 보관 최고치(바이트)")
             if strict:
                 comparisons = [("", x, y)]
                 if "standard" in new:
                     comparisons.append(("기본 실행 ", old["standard"]["samples"][i-1],
                                         new["standard"]["samples"][i-1]))
                 for mode, start, end in comparisons:
-                    for key, name in COUNTERS.items():
+                    for key, name in counters.items():
                         require(end[key] <= start[key],
                                 f'E_GROWTH {case} · {mode}{name} {start[key]} → {end[key]}')
             if show:
-                stats = " · ".join(f'{label} {x[k]} → {y[k]}' for k, label in COUNTERS.items())
+                stats = " · ".join(f'{label} {x[k]} → {y[k]}' for k, label in counters.items())
                 t0 = x["ticks"] * 1e6 / old["ticksPerSecond"]
                 t1 = y["ticks"] * 1e6 / new["ticksPerSecond"]
                 timing = "단계 시간 합계" if "callbacks" in results[i-1] else "한 번 실행"
@@ -996,6 +1007,11 @@ def display_report(report):
                     f = trace["files"]
                     print(f'  파일 {len(f["inputs"])}개 · 열고 닫은 표 {f["opens"]}개 · 읽기 시도 {f["reads"]}회 · '
                           f'인계 성공 {f["moves"]}회 · 파일 동작 실패 {f["failures"]}회 · 권한과 이력 일치')
+                    if "chunks" in f:
+                        chunks = f["chunks"]
+                        print(f'  조각 보관 {chunks["limitBytes"]}바이트 한도 · 대기 {chunks["parks"]}회 · '
+                              f'재시도 {chunks["retries"]}회 · 대기 중 취소 {chunks["cancelledWhileParked"]}회 · '
+                              f'공간 부족 {chunks["refusals"]}회')
             if "callbacks" in case:
                 record = case["result"]
                 status = "성공" if record["root"]["tag"] == "ok" else "실패"

@@ -124,7 +124,8 @@ def adversarial(suite):
         run(exe, "audit-tasks", image, mode, *opts, error="E_ARGUMENT")
     for mode in ("--review-files", "--usage-files"):
         run(exe, "audit-tasks", image, mode, "main", error="E_ARGUMENT")
-        run(exe, "audit-tasks", image, mode, *opts, "--chunk-bytes", "8", error="E_ARGUMENT")
+        run(exe, "audit-tasks", image, mode, *opts, "--chunk-bytes", "8", "--chunk-bytes", "9",
+            error="E_ARGUMENT")
     data = run(exe, "audit-tasks", image, "--review-files", *opts)
     assert DATA.name not in data
     events = [json.loads(s) for s in data.splitlines() if s]

@@ -94,6 +94,15 @@ def audit(path,data,budget):
     return memory,kernel
 
 
+def counting_stream(source):
+    lines=source.splitlines()
+    pos=next(i for i,s in enumerate(lines) if s.startswith("3-5-1-2-1-2-1 "))
+    end=next(i for i,s in enumerate(lines) if s.startswith("3-6 "))
+    lines[pos:end]=["3-5-1-2-1-2-1 바꾸기 대상:검사값 값:검사값 + 파일.조각길이(조각)"]
+    fast="\n".join(lines).replace("작업.구역(전달(원본:원본))","작업.구역(전달(원본:원본),4000000)")+"\n"
+    return fast
+
+
 def suite(exe,work,out,large):
     source=EXAMPLE.read_text(encoding="utf8")
     forms=artifacts(exe,work,"stream",source)
@@ -203,11 +212,7 @@ def suite(exe,work,out,large):
     if large:
         # The large case measures bounded storage while counting every received
         # byte. Small cases above verify each byte's value and ordering.
-        lines=source.splitlines()
-        pos=next(i for i,s in enumerate(lines) if s.startswith("3-5-1-2-1-2-1 "))
-        end=next(i for i,s in enumerate(lines) if s.startswith("3-6 "))
-        lines[pos:end]=["3-5-1-2-1-2-1 바꾸기 대상:검사값 값:검사값 + 파일.조각길이(조각)"]
-        fast="\n".join(lines).replace("작업.구역(전달(원본:원본))","작업.구역(전달(원본:원본),4000000)")+"\n"
+        fast=counting_stream(source)
         large_forms=artifacts(exe,work,"large",fast)
         size=16*1024*1024+7
         with data.open("wb") as stream:

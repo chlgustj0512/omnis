@@ -386,7 +386,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build check-tasks 실행파일.obc [시작 함수]\n"
              "omnis-build audit-tasks 실행파일.obc [--events] [--responsibility] [--require-read] [함수] [실행 옵션]\n"
              "omnis-build audit-tasks 실행파일.obc (--review | --usage) 함수 [--arg 값 ...] [--task-quantum 수] [--channel-bytes 수]\n"
-             "omnis-build audit-tasks 실행파일.obc (--review-files | --usage-files) 함수 [--arg 값 | --read-file 파일]... [실행 옵션]\n"
+             "omnis-build audit-tasks 실행파일.obc (--review-files | --usage-files) 함수 [--arg 값 | --read-file 파일]... [--chunk-bytes 예산] [실행 옵션]\n"
              "omnis-build review-upgrade 후보.ons [선언ID] --consumer 이름 잠금 원본 라이브러리... [--consumer ...]\n"
              "  build와 check-target에서 --expect-inputs에 해당 앱의 candidateInputKey를 지정하면 원문과 후보 잠금 정보를 확인합니다.\n"
              "omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"

@@ -34,23 +34,16 @@ $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($byte
 # tracing implementation. Pre-expansion caches cannot address later rows.
 # All approved manifests share the imported inputs. The host and its
 # bootstrap-only rewrites may differ. Verify both generated rules below.
-$approvedBases=@(
-    '422e17444c6f1f5647f2b04ceae3d5ad14bf9720d7267ab6d8d9cc84317955be',
-    'd4258cde04ee6522d6394a860e67da3c4e021c3971478b9372cb1673d9f21bcc',
-    '21a95f2935c0fcfbe4436d2d0b89fdbe4055159749d3034e5e80f5ffbb5c5d07',
-    '09a4f613e4cbbcc23ca28c69af870c4bd9cb5af5b17e63abce3c618c9f1527ee',
-    'e8b7c08cc12783e9ebb9bd92a6b4b6a0c7347eb527a80424691331d1058d4846',
-    '628db66c8075823505519a41e479488cdbcb1790648967724cfac55c934a5946',
-    '5fcf457ac6b5945d9f98e760bb91b820c2b90a6b50fae7f01ec51349e54e903d',
-    '4a2513c6c149b19f9174b416b55c616696e78526f73862a953fdc4ffeb702484',
-    '1fc129c567dc089b68570ed7c8ab30c0f130b1f11214d58b1ce9180cd062e943',
-    '60a089d3d57e84f4255ca859515e7c1047c81d9fff2315e1f6bea75497f6abd5',
-    '4ebdb4a3765337112e6f07b8c578b3728a0eb564a747c658461f067cec2c973d',
-    'a6c45115906f0b477750151dbaed393e0b173fbf880f0f8eea506067d6bf4ff1',
-    '226a517d64023cdb5316b91561671b786e4e7ff24a2493b959517ae69d69986a'
-)
-if ($bootstrap -cnotin $approvedBases) {
-    throw 'E_BOOTSTRAP_ID 현재 판독 규칙으로 만든 초기 제작 단계가 필요합니다. -Prepared 없이 새로 빌드하세요.'
+# The approval list belongs to this checkout, never to the supplied cache.
+$policy=Join-Path $source 'assembly/approved-bases.sha256'
+$approvedBases=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach ($id in [IO.File]::ReadAllLines($policy)) {
+    if ($id -cnotmatch '\A[0-9a-f]{64}\z' -or !$approvedBases.Add($id)) {
+        throw 'E_BOOTSTRAP_POLICY 초기 제작 판본 목록에 잘못된 지문 또는 중복이 있습니다.'
+    }
+}
+if (!$approvedBases.Contains($bootstrap)) {
+    throw "E_BOOTSTRAP_ID 등록되지 않은 초기 제작 판본입니다. 지문 $bootstrap. 이전 캐시라면 -Prepared 없이 새로 빌드하세요."
 }
 
 # Explicit import boundary. No -I path into the prepared tree. In particular
@@ -149,7 +142,7 @@ try {
         'targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','states/state_vm.inc','rom/rom_vm.inc',
         'targets/current/rv_board.inc','states/states.inc','states/state_read.inc','targets/profile/origins.inc',
         'rom/rom_image.inc','rom/rom_emit.inc',
-        'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc',
+        'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc','seed/core_dump.inc',
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
         'bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/portable/readback_words.inc','bootstrap/portable/readback_imports.inc',

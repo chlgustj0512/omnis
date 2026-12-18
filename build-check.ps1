@@ -178,6 +178,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_INPUT_KEY' }
     python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
+    python -B -X utf8 -u tests/check_chunk_refactor.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_CHUNK_REFACTOR' }
     python -B -X utf8 -u tests/check_task_states.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TASK_STATES' }
     python -B -X utf8 -u tests/check_task_inputs.py --exe $runner @virtArgs
@@ -218,5 +220,5 @@ try {
     if ($LASTEXITCODE) { throw 'E_VIRT_SCAN_TEST' }
     python -B -X utf8 -u tests/check_virt_reserve.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_RESERVE_TEST' }
-    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 매개변수 변경, 함수 합치기, 값 자료형 변경, 문장 분리, 구간 탐색, 분리 제안, 요청 대조, 계산 출처, 선택형 함수 분리, 복제 검사를 통과했습니다. 모델 실행과 응답 재생은 포함하지 않습니다.'
+    Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 매개변수 변경, 함수 합치기, 값 자료형 변경, 문장 분리, 구간 탐색, 분리 제안, 요청 대조, 계산 출처, 선택형 함수 분리, 복제 검사를 통과했습니다. 저장한 편집 선택을 다시 실행했습니다. 새 모델 호출과 비공개 대화 재생은 포함하지 않습니다.'
 } finally { Pop-Location }

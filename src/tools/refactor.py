@@ -18,6 +18,7 @@ from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_tasks
+from refactor_inputs import InputChange
 import refactor_trace
 import refactor_task_files
 import refactor_value
@@ -70,6 +71,8 @@ def cli():
                    help="연결 앱 경로, 작업을 실행할 함수 이름과 인자")
     p.add_argument("--task-file", action="append", nargs=2, default=[], metavar=("이름", "파일"),
                    help="작업 예시의 file:이름 인자에 읽기 전용 파일을 연결합니다. 이름별로 반복")
+    p.add_argument("--require-virt", action="store_true",
+                   help="작업 예시마다 편집 전후의 RISC-V 가상 기기용 빌드도 요구합니다. 기기 실행은 별도입니다.")
     p.add_argument("--task-quantum", type=int, action="append", help="기본 32 외에 비교할 차례당 명령 수. 생략 시 1도 검사")
     p.add_argument("--channel-bytes", type=int, help="작업 예시에서 연결의 보관 공간에 쓸 바이트 한도")
     p.add_argument("--chunk-bytes", type=int, action="append",
@@ -175,6 +178,8 @@ def cli():
         p.error("E_CASE --task-file에는 --task-case 또는 --app-task-case가 필요합니다.")
     elif a.task_quantum or a.channel_bytes is not None:
         p.error("E_CASE 차례 간격과 연결 예산에는 작업 예시가 필요합니다.")
+    if a.require_virt and not a.task_case:
+        p.error("E_CASE --require-virt에는 --task-case로 시작 함수를 지정하세요.")
     a.task_key = refactor_tasks.key(a)
     if a.row_bytes is not None and (not (a.rows_case or a.app_rows_case) or not 1 <= a.row_bytes <= 1048576):
         p.error("E_CASE --row-bytes는 표 예시와 함께 1~1048576바이트로 지정하세요.")
@@ -285,7 +290,14 @@ class Project:
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
             a, self.app, self.scope, self.consumers, self.folds)
         self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
-        self.task_package = None
+        self.track_inputs = (prior.track_inputs if prior else
+                             any(op in ("signature", "bundle") for op in [a.action, *(s[0] for s in a.then)]))
+        self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
+        self.source_package = None
+        self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
+        if getattr(a, "require_virt", False):
+            require(set(self.tasks) == {self.app, *self.consumers},
+                    "E_CASE --require-virt는 각 앱의 시작 함수를 --task-case, --app-task-case로 지정해야 합니다.")
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
@@ -294,7 +306,7 @@ class Project:
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
                  Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
                  Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
-                 Path(__file__).with_name("refactor_trace.py"))
+                 Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -476,6 +488,10 @@ class Project:
             for pair in dict.fromkeys(identity(r) for r in links):
                 args += ["--library", directory/catalog[pair]]
         self.run("build", directory/app, image, *args)
+        if getattr(self.a, "require_virt", False):
+            phase = "변경 전" if directory == self.base else "변경 후"
+            self.virt[directory][app] = refactor_tasks.virt_builds(
+                self.run, directory/app, args, self.tasks[app], self.a, image, phase)
 
     def run_cases(self, directory, image, app, lock, cases):
         self.build(directory, image, app, lock)
@@ -493,7 +509,9 @@ class Project:
                 require(digest((directory/app).read_bytes()) == self.checked[app],
                         "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
             results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
-                                                    bool(lock), original)
+                                                    bool(lock), original,
+                                                    observed=self.task_sites[directory].setdefault(app, {})
+                                                    if self.track_inputs else None)
             self.task_images[directory][app] = image, usage["imageSha256"], bool(lock)
             if measure:
                 self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
@@ -536,12 +554,11 @@ class Project:
         path = self.base/file
         if path.suffix == ".omni":
             path = self.work/"base.ons"
-            if file in self.tasks and self.task_package is not None:
-                require(self.task_package == digest(path.read_bytes()), "E_STALE 작업 원본의 고정 ID가 달라졌습니다.")
+            if self.source_package is not None:
+                require(self.source_package == digest(path.read_bytes()), "E_STALE 원본의 고정 ID가 달라졌습니다.")
             else:
                 self.run("pack", path, self.base/file)
-                if file in self.tasks:
-                    self.task_package = digest(path.read_bytes())
+                self.source_package = digest(path.read_bytes())
         raw = path.read_bytes()
         doc = json.loads(raw)
         # Confirm byte-for-byte compatibility with this compiler's canonical serializer.
@@ -621,6 +638,8 @@ class Project:
             allowed = ("task.", "channel.", "file.") if file_cases else ("task.", "channel.")
             require(all(e["operation"].startswith(allowed) for e in effects),
                     "E_EFFECT 파일을 읽는 작업은 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
+        elif self.input_change:
+            self.input_change.observe(self, path, fn["id"], index(doc))
         else:
             self.pure(path, fn["id"])
         edit = Edit(doc, fn)
@@ -684,11 +703,15 @@ class Project:
             # ONS packages are closed. In the absence of *any* effect primitive in
             # this package there is no need to launch effects once per caller.
             # When in doubt fall back to the compiler's transitive effect graph.
+            self.input_change.check_shape(edit, info)
             if has_effect_primitive(edit.original):
-                for uid in info["callerIds"]:
+                old = index(edit.original)
+                for uid in dict.fromkeys(info["callerIds"] + info["launchCallerIds"]):
                     if uid != fn["id"]:
-                        self.pure(path, uid)
+                        self.input_change.observe(self, path, uid, old)
         candidate = self.write(file, doc)
+        if self.input_change:
+            self.input_change.written(self, candidate)
         removed = info.get("removedIds", [])
         if guarded:
             if a.action == "block":
@@ -700,7 +723,7 @@ class Project:
             invariant(helper_id in edit.new)
             self.pure(candidate, helper_id)
             require(self.effects(candidate, fn["id"]) == effects, "E_EFFECT 작업 함수의 효과가 달라졌습니다.")
-        else:
+        elif not self.input_change or fn["id"] not in self.input_change.effects:
             self.pure(candidate, info["callerIds"][0] if removed else fn["id"])
         info.update(addedIds=len(edit.new), preservedIds=len(edit.original["nodes"]) - len(removed))
         return info
@@ -733,6 +756,7 @@ class Project:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
             baseline = previous["consumers"]
+        self.input_change = InputChange(self) if self.a.action in ("signature", "bundle") else None
         if self.a.action == "move":
             info = self.move()
         elif self.a.action == "value":
@@ -758,6 +782,8 @@ class Project:
             compare_cases(self, app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
+        if self.input_change:
+            self.input_change.verify(self, info)
         files = manifest(self.after)
         # Equal sample values alone cannot authorize extra edits to a consumer.
         require(files == (self.checked | self.generated), "E_SCOPE 검사한 변경 범위 밖에서 사본이 달라졌습니다.")
@@ -765,6 +791,10 @@ class Project:
                       results=after, views=self.views, compilerCalls=self.commands, target=self.a.target,
                       item=self.a.item, before=self.checked, after=files,
                       changed=sorted(k for k in files if files[k] != self.checked[k]))
+        if self.virt[self.base]:
+            invariant(self.virt[self.base].keys() == self.virt[self.after].keys())
+            report["virtBuilds"] = dict(before=self.virt[self.base], after=self.virt[self.after],
+                                        guestExecuted=False)
         if getattr(self.a, "usage", False):
             initial = previous["usage"]["after"] if previous else self.usage[self.base]
             report["usage"] = dict(before=initial, after=self.usage[self.after])
@@ -872,6 +902,9 @@ def compare_usage(report, strict=False, show=False):
 
 def report_step(report):
     info = report["change"]
+    if "virtBuilds" in report:
+        count = sum(map(len, report["virtBuilds"]["after"].values()))
+        print(f"가상 기기용 빌드 {count}건 변경 전후 통과 · 기기에서의 실행은 별도 검사")
     if report["operation"] == "move":
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
     elif report["operation"] == "block":
@@ -923,8 +956,10 @@ def report_step(report):
         print(f'함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳을 바꾸고 기존 함수의 입구를 유지했습니다.')
         if info.get("separate"):
             print("개별 입력 유지  " + ", ".join(info["separate"]))
+        if "taskChecks" in info:
+            print("작업의 입력과 실행 기록을 대조한 앱  " + ", ".join(info["taskChecks"]["apps"]))
         if info["forwardedSites"]:
-            print(f'계산과 실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
+            print(f'작업의 정체성과 계산·실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
     for file, view in report["views"].items():
         print(f"\n[{file}]")

@@ -63,20 +63,30 @@ def label(node):
     return (a["module"] + "::" if "module" in a else "") + a["name"]
 
 
-def rewrite(value, visit):
+def rewrite(value, visit, *, launch=None, launched=False):
     # ONS expressions, argument lists and bindings are arrays. Do not visit
     # extension objects, untyped strings, declaration attributes or raw UUIDs.
     if not isinstance(value, list):
         return value
-    parts = [rewrite(v, visit) for v in value]
+    if launch is None:
+        parts = [rewrite(v, visit) for v in value]
+    else:
+        # The first operand of a start is a task entry, not an ordinary call.
+        # Its arguments and budget can themselves contain ordinary calls.
+        starts = value and value[0] in ("task.start", "task.scope", "task.cleanup")
+        parts = [rewrite(v, visit, launch=launch, launched=bool(starts and i == 1))
+                 for i, v in enumerate(value)]
+    if launched:
+        invariant(parts and parts[0] == "call")
+        return launch(parts)
     return visit(parts) if parts and isinstance(parts[0], str) else parts
 
 
-def expressions(node, visit):
+def expressions(node, visit, *, launch=None):
     attrs = node["attributes"]
     for key in ("value", "test", "items", "count"):
         if key in attrs:
-            attrs[key] = rewrite(attrs[key], visit)
+            attrs[key] = rewrite(attrs[key], visit, launch=launch)
 
 
 def unused_inputs(nodes, fn):
@@ -315,7 +325,7 @@ class Edit:
                 return ["ref", reverse[expr[1]]]
             return expr
 
-        info = self.adapt(impl, args, list(slots.values()), reads, pack, unpack, unread)
+        info = self.adapt(impl, args, list(slots.values()), reads, pack, unpack, unread, protect_inputs=True)
         invariant(not removed)
         invariant([self.nodes[k]["attributes"] for k in slots.values()]
                   == [by_name[name]["attributes"] for name in order])
@@ -386,11 +396,11 @@ class Edit:
                     original.append([plain[k], value])
             return original
 
-        info = self.adapt(impl, args, signature, reads, pack, unpack, unread)
+        info = self.adapt(impl, args, signature, reads, pack, unpack, unread, protect_inputs=True)
         return dict(info, record=record, fields=[a["attributes"]["name"] for a in selected],
                     separate=[a["attributes"]["name"] for a in args if a["id"] in separate])
 
-    def adapt(self, impl, args, signature, reads, pack, unpack, unread):
+    def adapt(self, impl, args, signature, reads, pack, unpack, unread, *, protect_inputs=False):
         """Share entry, caller migration and inverse check across input changes."""
         original = self.fn["id"]
         parts = children(self.nodes, self.fn)
@@ -415,8 +425,16 @@ class Edit:
             sites.append(node["id"])
             return ["call", core, packed]
 
+        launches = []
+
+        def launch(expr):
+            if expr[:2] == ["call", original]:
+                launches.append(node["id"])
+                forwarded.append(node["id"])
+            return expr
+
         for node in self.original["nodes"]:
-            expressions(self.nodes[node["id"]], retarget)
+            expressions(self.nodes[node["id"]], retarget, launch=launch if protect_inputs else None)
 
         # The entry receives fully evaluated values. It only reads its own inputs.
         passed = pack([[k, ["ref", k]] for k in arg_ids], entry=True)
@@ -445,10 +463,13 @@ class Edit:
         invariant([c["id"] for c in body] == signature + [result] + [c["id"] for c in edges])
         restored[original]["children"] = prefix + edges
         self.conclude(restored)
+        # Bind the inverse proof to the exact document handed to the writer.
+        if protect_inputs:
+            self.input_digest = sha256(serialize(self.doc)).hexdigest()
         # Count every call but list its original enclosing function only once.
         # A single statement can contain several nested calls.
-        changed, kept = set(sites), set(forwarded)
-        callers, unchanged = [], []
+        changed, kept, started = set(sites), set(forwarded), set(launches)
+        callers, unchanged, starters = [], [], []
         for key in self.original["roots"]:
             owner = old[key]
             if owner["kind"] != "function":
@@ -458,7 +479,11 @@ class Edit:
                 callers.append(key)
             if kept.intersection(ids):
                 unchanged.append(label(owner))
-        return dict(function=label(self.fn), helper=label(self.nodes[core]), calls=len(sites),
+            if started.intersection(ids):
+                starters.append(key)
+        extra = dict(functionId=original, helperId=core, launchSites=launches,
+                     launchCallerIds=starters) if protect_inputs else {}
+        return dict(function=label(self.fn), helper=label(self.nodes[core]), calls=len(sites), **extra,
                     callerIds=callers, callers=[label(old[k]) for k in callers], forwardedCallers=unchanged,
                     sites=sites, forwardedSites=forwarded, retainedEntry=True)
 

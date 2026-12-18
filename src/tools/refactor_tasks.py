@@ -21,6 +21,8 @@ def key(args):
     result = [args.task_case, args.app_task_case, args.task_quantum, args.channel_bytes]
     if getattr(args, "chunk_bytes", None) is not None:
         result.append(args.chunk_bytes)
+    if getattr(args, "require_virt", False):
+        result.append("--require-virt")
     return result
 
 
@@ -60,6 +62,8 @@ class History:
         self.files = files.Files(pins, chunks, journal) if pins else None
         self.fixed_app = fixed_app
         self.sites = {}
+        self.units = {}
+        self.reached = None
         self.workers = {0: "root"}
         self.cells = {}
         self.sequence = Counter()
@@ -70,6 +74,8 @@ class History:
         self.finished = {}
         self.pending = {}
         self.closed = {}
+        self.closers = {}
+        self.started_at = {}
         self.opened = {}
         self.direct = set()
         self.refs = 0
@@ -147,7 +153,19 @@ class History:
         if event == "site":
             uid = self.identity(r.get("id"), r["unit"], r["path"])
             valid(self.sites.setdefault(r["site"], uid) == uid)
+            if self.reached is not None:
+                unit = r["unit"]
+                valid(type(unit) is int and unit >= 0 and self.units.setdefault(r["site"], unit) == unit)
             return
+        # A site declaration alone (including a denied task's target) is
+        # not execution. Record only used sites and accepted task entries.
+        if self.reached is not None:
+            if "site" in r:
+                self.reached.add(r["site"])
+            if event == "admit" and r["operation"] != "file.close":
+                self.reached.add(r["target"])
+            if event == "connection" and "receiver" in r:
+                self.reached.add(r["receiveSite"])
         if self.files and event in ("file-open", "file-read", "file-move", "file-receiver", "file-close"):
             self.files.add(self, r)
             return
@@ -176,6 +194,7 @@ class History:
             valid(cell not in self.closed and r["buffered"] is (k in self.pending))
             valid(r["reason"] in ("closed", "peer_failed", "peer_cancelled", "peer_limited"))
             self.closed[cell] = (r["reason"], r["buffered"])
+            self.closers[cell] = actor
             self.records[actor].append(["seal", self.cells[k], r["reason"], r["buffered"]])
             return
         site = self.sites[r["site"]]
@@ -192,6 +211,7 @@ class History:
                 valid(type(ticket) is int and ticket == len(self.workers))
                 valid(closer or (type(r["frameLimit"]) is int and 1 <= r["frameLimit"] <= 64))
                 child = self.workers[ticket] = self.born("task", actor, site)
+                self.started_at[child] = site
                 if self.files:
                     self.files.admit(r)
             else:
@@ -254,7 +274,8 @@ def rows(stream, *, numbered):
         yield row
 
 
-def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None, chunk_bytes=None):
+def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None, chunk_bytes=None,
+           observed=None):
     # The ordinary call owns its scratch space. On a mismatch the caller
     # holds both validated journals until the first difference is described.
     try:
@@ -268,6 +289,8 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
                 valid(head is not None)
                 history = begin(head, image_hash, entry, args, quantum, budget, fixed_app,
                                 pins or {}, chunk_bytes, journal)
+                if observed is not None:
+                    history.reached = set()
                 end = None
                 for row in events:
                     valid(end is None)
@@ -281,6 +304,8 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
             if chunk_bytes is None:
                 valid(not any(k.startswith("chunk") for k in end))
             summary = history.summary(head, end)
+            if observed is not None:
+                observed.update((history.units[k], history.sites[k]) for k in history.reached)
             if details is not None:
                 details[1].append(history)
             return end, summary
@@ -370,6 +395,12 @@ def explain_pair(run, images, old, new, options, stack):
                 return reason + ("(보관 중)" if pending else "(빈 칸)")
             site = first.opened.get(cell) or second.opened[cell]
             return f" 연결 {site}의 닫힘. 변경 전 {describe(a)}, 변경 후 {describe(b)}."
+        if first.closers[cell] != second.closers[cell]:
+            def closer(history):
+                actor = history.closers[cell]
+                return "시작 함수" if actor == "root" else f"문장 {history.started_at[actor]}에서 시작한 작업"
+            return (f" 연결 {first.opened[cell]}을 닫은 작업이 달라졌습니다."
+                    f" 변경 전 {closer(first)}, 변경 후 {closer(second)}.")
     return ""
 
 
@@ -387,7 +418,28 @@ def arguments(entry, values, quantum, budget, pins=None, chunk_bytes=None):
     return tail
 
 
-def execute(run, image, cases, options, fixed_app, original=None):
+def virt_builds(run, source, args, cases, options, image, phase):
+    """Use the same linked inputs. Keep guest images private to this step."""
+    profiles = {}
+    for entry, values in cases:
+        require(not values or (len(values) == 1 and files.inputs(options, values)),
+                "E_CASE 가상 기기 시작 함수는 입력이 없거나 파일 하나를 받아야 합니다.")
+        profiles[entry] = "--file-in" if values else "--task"
+    results = []
+    for i, (entry, mode) in enumerate(profiles.items()):
+        target = image.with_suffix(f".{i}.elf")
+        try:
+            raw = run("build", source, target, "--rv64-virt", mode, entry, "--trace-switches", *args)
+        except Refusal as error:
+            raise Refusal(f"E_VIRT_BUILD {phase} {source.name} · {entry} 기기 변환을 확인하세요. {error}") from None
+        info = json.loads(raw)
+        with target.open("rb") as stream:
+            valid(info["sha256"] == file_digest(stream, "sha256").hexdigest())
+        results.append(dict(entry=entry, mode=mode, sha256=info["sha256"], bytes=target.stat().st_size))
+    return results
+
+
+def execute(run, image, cases, options, fixed_app, original=None, *, observed=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
@@ -402,7 +454,9 @@ def execute(run, image, cases, options, fixed_app, original=None):
                     valid(regular == run("run", original, *tail))
                 end, summary = review(run("audit-tasks", image, "--review-files" if pins else "--review", *tail),
                                       image_hash, entry, values, quantum, options.channel_bytes, fixed_app,
-                                      pins=pins, chunk_bytes=chunk_bytes)
+                                      pins=pins, chunk_bytes=chunk_bytes,
+                                      observed=observed.setdefault((quantum, chunk_bytes), set())
+                                      if observed is not None else None)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if options.usage:
                     measure = "--usage-files" if pins else "--usage"

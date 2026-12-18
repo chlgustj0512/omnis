@@ -267,8 +267,13 @@ def move_body(t):
     old = read(package)
     before = sub(old, named(old, "더하기"))
     body_ids = {n["id"] for statement in before[2:-1] for n in descend(nodes(old), statement)}
-    dest, r = t.edit("내부 함수의 본문 이전", app, "inline", "금액::더하기", "정산",
-                     "--remove-helper", "--lock", lock, "--library", package)
+    removal = [app, "inline", "금액::더하기", "정산", "--remove-helper", "--lock", lock, "--library", package]
+    assert run(t.exe, "run", package, "산술::더하기", "--arg", "[2,3,-1,20]") == "5"
+    preview = run(*(word for word in t.tool if word != "--json"), *removal)
+    assert "패키지를 단독 실행" in preview and "산술::더하기" in preview
+    dest, r = t.edit("내부 함수의 본문 이전", *removal)
+    assert r["change"]["entryContract"]["status"] == "positional"
+    run(t.exe, "run", dest/package.name, "산술::더하기", "--arg", "[2,3,-1,20]", error="E_NAME")
     assert set(r["change"]["reusedIds"]) == body_ids and values(r) == ["5"]
     new = read(dest/package.name)
     assert nodes(old).keys() - nodes(new).keys() == set(r["change"]["removedIds"])

@@ -47,6 +47,7 @@ static void gate_table(void) {
 #include "value_sources.inc"
 #include "memory_cli.inc"
 #include "front/blocks.inc"
+#include "front/entry_contract.inc"
 int wmain(int argc,wchar_t **argv) {
     int checked=om_startup(argc,argv);
     if(checked>=0) return checked;
@@ -54,8 +55,10 @@ int wmain(int argc,wchar_t **argv) {
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
         puts("omnis check-target 원본 --rv64-virt [빌드 옵션] --fault faultKey \"기기 오류 한 줄\" [--json]");
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
+        puts(OM_ENTRY_USAGE);
         puts(OM_BLOCK_USAGE);
     }
+    if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
     if(argc>=3 && !wcscmp(argv[1],L"trace-tasks")) {
         const wchar_t *ext=wcsrchr(argv[2],L'.');
         if(ext&&(!_wcsicmp(ext,L".omni")||!_wcsicmp(ext,L".ons"))) {

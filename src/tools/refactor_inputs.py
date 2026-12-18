@@ -11,21 +11,32 @@ def scope(condition):
     require(condition, "E_SCOPE 요청한 패키지·함수·입력 구성과 실제 변경 대상이 다릅니다.")
 
 
-def internal_only(attrs, args):
-    # Position-based invocation (including run-many) can use data and
-    # file.source, but cannot manufacture a live ticket or receiving grant.
-    if attrs.get("visibility") == "module":
-        return True
-    if "module" in attrs:
-        return False
-    for arg in args:
-        t = arg["type"]
-        if isinstance(t, str) and (t in ("file.reader", "file.receiver") or
-                                  t.startswith(("channel.send_end<", "channel.receive_end<", "task<"))):
-            return True
-        if isinstance(t, list) and t[0] in ("task", "channel.receive_end", "channel.send_end"):
-            return True
-    return False
+def entry_policy(project, path, doc, entry, params=None):
+    # Use the standalone package, even for a library. An alias in a particular
+    # app cannot tell us who else may start this package by position.
+    row = json.loads(project.run("entry-contract", path, "--id", entry["id"], "--json"))
+    attrs = entry["attributes"]
+    if params is None:
+        params = [n for n in children(index(doc), entry) if n["kind"] == "input"]
+    scope(row["format"] == "omnis-entry-contract/1" and identity(row) == identity(doc))
+    scope(row["unit"] == 0 and row["functionId"] == entry["id"] and row["name"] == attrs["name"])
+    scope(row.get("module") == attrs.get("module") and row.get("visibility") == attrs.get("visibility"))
+    scope(len(row["inputs"]) == len(params))
+    for i, (slot, param) in enumerate(zip(row["inputs"], params)):
+        scope(slot["slot"] == i and slot["id"] == param["id"] and slot["name"] == param["attributes"]["name"])
+        scope(slot["mode"] in ("runtime", "read-file", "argument"))
+    scope(type(row["protectPosition"]) is bool and type(row["accessAllowed"]) is bool)
+    scope(type(row["requiresLiveInput"]) is bool)
+    status = row["status"]
+    scope(status in ("positional", "module-only", "runtime-required"))
+    scope((status == "module-only") == (not row["accessAllowed"]))
+    if row["accessAllowed"]:
+        scope((status == "runtime-required") == any(p["mode"] == "runtime" for p in row["inputs"]))
+    if not row["protectPosition"]:
+        scope(status == "module-only" or (status == "runtime-required" and row["requiresLiveInput"]
+                                          and "module" not in attrs))
+    return {"status": status, "protectPosition": row["protectPosition"], "requiresLiveInput": row["requiresLiveInput"],
+            "modes": [slot["mode"] for slot in row["inputs"]]}
 
 
 class InputChange:
@@ -40,7 +51,7 @@ class InputChange:
             link = self.locks[project.lock].get(module)
             require(link, f"E_ALIAS 잠금에 {module} 별명이 없습니다.")
             self.file, module = project.libs[identity(link)], link["module"]
-        doc, _ = project.read(self.file)
+        doc, path = project.read(self.file)
         self.pair = identity(doc)
         if project.lock:
             scope(self.pair == identity(link))
@@ -50,13 +61,15 @@ class InputChange:
         self.bundle = a.action == "bundle"
         self.helper = (a.name or self.attrs["name"]+"구현") if self.bundle else a.item
         self.record = a.item if self.bundle else None
-        self.args = [n["attributes"] for n in children(index(doc), entry) if n["kind"] == "input"]
+        params = [n for n in children(index(doc), entry) if n["kind"] == "input"]
+        self.args = [n["attributes"] for n in params]
+        self.policy = None if self.bundle else entry_policy(project, path, doc, entry, params)
         self.direct = a.action == "reorder"
         self.inspect_launches = self.direct or getattr(a, "usage", False)
         self.layout = None
         if self.direct:
-            require(internal_only(self.attrs, self.args),
-                    "E_ENTRY 기존 입력 순서로 실행할 수 있는 함수입니다. signature로 기존 입구를 유지하세요.")
+            require(not self.policy["protectPosition"],
+                    "E_ENTRY 외부 호출을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
             self.original = doc
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
@@ -98,6 +111,8 @@ class InputChange:
         scope(edit.fn["id"] == self.uid == info["functionId"] and identity(edit.original) == self.pair)
         scope(edit.fn["attributes"] == self.attrs)
         info.update(packageId=self.pair[0], sourceRevision=self.pair[1], sourceFile=self.file)
+        if self.policy:
+            info["entryContract"] = self.policy
         self.launches = set(info["launchSites"])
         # A pure child may have no effect sites. Reaching the caller's
         # start statement does not imply the runtime accepted that child.
@@ -134,7 +149,7 @@ class InputChange:
         self.seal = edit.input_digest
         if not self.bundle:
             info["canReorder"] = (not info["dropped"] and not edit.original["extensions"]
-                                  and internal_only(self.attrs, self.args))
+                                  and not self.policy["protectPosition"])
 
     def observe(self, project, path, uid, original):
         effects = project.effects(path, uid)

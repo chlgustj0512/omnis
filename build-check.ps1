@@ -168,6 +168,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_LINKED_INPUTS' }
     python -B -X utf8 -u tests/check_reorder.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_REORDER' }
+    python -B -X utf8 -u tests/check_entry_contract.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_ENTRY_CONTRACT' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
     python -B -X utf8 -u tests/check_fault_sites.py --exe $runner @virtArgs

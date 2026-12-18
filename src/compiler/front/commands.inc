@@ -194,7 +194,7 @@ int wmain(int argc,wchar_t **wargv) {
     for(int k=0;k<count;++k) {
         Type type=functions[index].inputs[k]->declared;
         if(equal(argv[input_args[k]],"--arg")) literals[k]=entry_data(argv[input_args[k]+1],type);
-        else if(types[type].family!=F_FILE_SOURCE)
+        else if(entry_form(type)!=ENTRY_GRANT)
             om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
     }
 #ifdef OMNIS_TASK_REVIEW

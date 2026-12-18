@@ -445,28 +445,34 @@ static int scoped_reference(Node *node,const char *name,const char *id,const cha
 #endif
     return id || matches_scope(unit,scope,node);
 }
-static void check_access(Node *from,Node *to) {
+enum { ACCESS_OK, ACCESS_DENY_IMPORT, ACCESS_DENY_MODULE };
+static int access_decision(Node *from,Node *to) {
     int unit=from?from->unit:0;
+    int local=ACCESS_OK;
+    if(unit!=to->unit) {
+        if(unit || !to->alias || to->visibility!=S_PUBLIC) local=ACCESS_DENY_IMPORT;
+    } else if(!same_module(from?from->module:NULL,to->module) && to->visibility==S_MODULE)
+        local=ACCESS_DENY_MODULE;
 #ifdef OMNIS_BOOTSTRAP_BIND
     if(call_contracts) {
         ++call_accesses;
         int decision=om_call_access(unit,to->unit,from?from->module:NULL,to->module,to->alias,
                                     visibility_names[to->visibility]);
-        if(decision==OM_ACCESS_IMPORT) om_fail("E_VISIBILITY","가져온 모듈의 공개 선언만 사용할 수 있습니다: %s",to->name);
-        if(decision==OM_ACCESS_MODULE) om_fail("E_VISIBILITY","다른 모듈에서 내부 선언을 사용할 수 없습니다: %s",to->name);
+        if(decision==OM_ACCESS_IMPORT) return ACCESS_DENY_IMPORT;
+        if(decision==OM_ACCESS_MODULE) return ACCESS_DENY_MODULE;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
-        if(indexed_roots && ((unit!=to->unit && (unit || !to->alias || to->visibility!=S_PUBLIC)) ||
-            (unit==to->unit && !same_module(from?from->module:NULL,to->module) && to->visibility==S_MODULE)))
+        if(indexed_roots && local!=ACCESS_OK)
             om_fail("E_BIND_PROFILE","검사기가 허용한 접근과 선언의 공개 범위가 다릅니다.");
 #endif
-        return;
+        return ACCESS_OK;
     }
 #endif
-    if(unit!=to->unit) {
-        if(unit || !to->alias || to->visibility!=S_PUBLIC)
-            om_fail("E_VISIBILITY","가져온 모듈의 공개 선언만 사용할 수 있습니다: %s",to->name);
-        return;
-    }
-    if(!same_module(from?from->module:NULL,to->module) && to->visibility==S_MODULE)
+    return local;
+}
+static void check_access(Node *from,Node *to) {
+    int decision=access_decision(from,to);
+    if(decision==ACCESS_DENY_IMPORT)
+        om_fail("E_VISIBILITY","가져온 모듈의 공개 선언만 사용할 수 있습니다: %s",to->name);
+    if(decision==ACCESS_DENY_MODULE)
         om_fail("E_VISIBILITY","다른 모듈에서 내부 선언을 사용할 수 없습니다: %s",to->name);
 }

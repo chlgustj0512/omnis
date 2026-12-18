@@ -15,6 +15,26 @@ static void require_entry_data(Expr *e,Environment *env,int depth) {
     for(int i=0;i<e->argc;++i) require_entry_data(e->arguments[i].value,env,depth+1);
     for(Expr *v=e->elements;v;v=v->next_element) require_entry_data(v,env,depth+1);
 }
+/* Which constructors can supply this input? A grant may be provided
+   separately at the top level, never by a data expression inside a record. */
+typedef enum { ENTRY_DATA, ENTRY_GRANT, ENTRY_SUPPLIED, ENTRY_LIVE, ENTRY_FIELDS, ENTRY_ELEMENT,
+               ENTRY_BRANCH, ENTRY_UNCLASSIFIED } EntryForm;
+static EntryForm entry_form(Type type) {
+    switch(types[type].family) {
+        case F_PLAIN: case F_OPTION: case F_OBSERVATION: case F_LIST:
+            return ENTRY_DATA; /* atoms, none, unknown_value(text), [] */
+        case F_FILE_SOURCE: return ENTRY_GRANT;
+        case F_RECORD: return ENTRY_FIELDS;
+        case F_ARRAY: return array_lengths[type]?ENTRY_ELEMENT:ENTRY_DATA;
+        case F_RESULT: case F_TASK_REASON: return ENTRY_BRANCH;
+        case F_TASK: case F_FILE_READER: case F_FILE_RECEIVER: case F_CHANNEL_RX: case F_CHANNEL_TX:
+            return ENTRY_LIVE;
+        case F_START_ERROR: case F_STOP_REASON: case F_ISSUE:
+        case F_FILE_ERROR: case F_FILE_CHUNK: case F_CHANNEL_ERROR:
+            return ENTRY_SUPPLIED;
+    }
+    return ENTRY_UNCLASSIFIED;
+}
 static Expr *entry_data(const char *text,Type expected) {
     static Node external;
     Function scope={.node=&external};
@@ -27,6 +47,10 @@ static Expr *entry_data(const char *text,Type expected) {
     if(peek(&p)->kind!=T_END) om_fail("E_ENTRY_DATA","시작 입력 하나에는 값 하나를 지정하세요.");
     require_entry_data(e,&env,0);
     require_type(expected,check_expr_as(e,&env,0,expected));
+    /* The checker above retains its original diagnostics for invalid values. */
+    EntryForm form=entry_form(expected);
+    if(form==ENTRY_GRANT || form==ENTRY_SUPPLIED || form==ENTRY_LIVE)
+        om_fail("E_ENTRY_DATA","이 입력에는 실행 중에 받은 값이나 별도의 권한이 필요합니다.");
     reading_owner=prior; type_uses=prior_uses;
     return e;
 }
@@ -129,21 +153,29 @@ static void render_value(Buffer *out,Value value,int nested) {
     else append(out,nested?quote_name(value.text,'"'):value.text);
 }
 #include "seed/result_at.inc"
+/* The runner never enters a linked library directly. Inspection may also
+   resolve a lock alias, without extending the executable entry namespace. */
+static int entry_by_name(const char *name,int include_imports) {
+    int index=-1;
+    name=identifier(name);
+    const char *sep=strstr(name,"::");
+    const char *scope=sep?om_copy(name,(size_t)(sep-name)):NULL;
+    for(int i=0;i<function_count;++i) {
+        Node *n=functions[i].node;
+        if(n->unit && (!include_imports || !n->alias)) continue;
+        const char *module=n->unit?n->alias:n->module;
+        if(module ? !(sep&&same_module(module,scope)&&equal(n->name,sep+2)) : !equal(n->name,name)) continue;
+        if(index>=0) om_fail("E_ENTRY","시작 이름이 모듈 이름과 겹칩니다.");
+        index=i;
+    }
+    if(index<0) om_fail("E_NAME","선언되지 않은 시작 함수입니다: %s",name);
+    return index;
+}
 static int find_callable(const char *name) {
     int index=-1;
     current_line=1; current_path="-";
     if(name) {
-        name=identifier(name);
-        const char *sep=strstr(name,"::");
-        const char *scope=sep?om_copy(name,(size_t)(sep-name)):NULL;
-        for(int i=0;i<function_count;++i) {
-            Node *n=functions[i].node;
-            if(n->unit) continue;
-            if(n->module ? !(sep&&same_module(n->module,scope)&&equal(n->name,sep+2)) : !equal(n->name,name)) continue;
-            if(index>=0) om_fail("E_ENTRY","시작 이름이 모듈 이름과 겹칩니다.");
-            index=i;
-        }
-        if(index<0) om_fail("E_NAME","선언되지 않은 시작 함수입니다: %s",name);
+        index=entry_by_name(name,0);
         check_access(NULL,functions[index].node);
     }
     else for(int i=0;i<function_count;++i) if(!functions[i].node->unit && !functions[i].node->module && (equal(functions[i].name,"main")||equal(functions[i].name,"주함수"))) {

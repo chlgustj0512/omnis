@@ -18,7 +18,7 @@ from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_tasks
-from refactor_inputs import InputChange
+from refactor_inputs import InputChange, entry_policy
 import refactor_trace
 import refactor_task_files
 import refactor_value
@@ -51,7 +51,7 @@ def cli():
     p.add_argument("--fields", nargs="+", metavar="입력", help="bundle에서 함께 묶을 입력 이름 두 개 이상")
     p.add_argument("--order", action="extend", nargs="+", metavar="입력", help="signature에서 남길 입력 또는 reorder로 직접 재배치할 내부 입력 전체")
     p.add_argument("--drop", action="extend", nargs="+", metavar="입력", help="signature에서 쓰지 않는 입력을 지정해 제외")
-    p.add_argument("--remove-helper", action="store_true", help="inline 후 호출이 남지 않은 비공개 보조 함수 제거")
+    p.add_argument("--remove-helper", action="store_true", help="inline 후 패키지 안에 호출이 남지 않은 보조 함수 제거. 단독 실행 입구가 사라질 수 있음")
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
     p.add_argument("--case", dest="cases", action="append", nargs="+", metavar="함수와인자",
                    help="유지할 실행 예시마다 반복. 기본은 주함수")
@@ -667,6 +667,9 @@ class Project:
             if previous and previous["operation"] == "block" and previous["change"]["mode"] == "tail":
                 tail_origin = previous["change"]["helperId"]
             info = Inline(edit).apply(a.item, a.name, root, a.remove_helper, tail_origin)
+            if a.remove_helper:
+                original = index(edit.original)[fn["id"]]
+                info["entryContract"] = entry_policy(self, path, edit.original, original)
             if has_effect_primitive(edit.original):
                 for uid in info["callerIds"]:
                     self.pure(path, uid)
@@ -968,7 +971,12 @@ def report_step(report):
         if info["retainedEntry"]:
             print(f'기존 함수 유지  ·  같은 패키지에서 남은 호출 {info["remaining"]}곳')
         else:
-            print(f'더 쓰지 않는 내부 함수 제거  ·  본문 ID {len(info["reusedIds"])}개 이전, '
+            contract = info["entryContract"]
+            if contract["status"] == "positional":
+                print(f'주의  패키지를 단독 실행할 때 {info["function"]}을 시작 함수로 지정하던 명령은 새 사본에서 실패합니다.')
+            elif contract["protectPosition"]:
+                print(f'주의  이 패키지 밖에서 {info["function"]}을 쓰는 도구는 별도 확인이 필요합니다.')
+            print(f'패키지 안에 호출이 남지 않은 함수 제거  ·  본문 ID {len(info["reusedIds"])}개 이전, '
                   f'ID {len(info["removedIds"])}개 제거')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')

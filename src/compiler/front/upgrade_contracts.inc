@@ -21,19 +21,24 @@ static ExpectedInputs expected_inputs(const char *s) {
 }
 #undef OM_INPUT_PREFIX
 
+/* Also used for the declaration supplying the other side of a type
+   error. A record is its own root, a local can be nested many levels. */
 static void write_contract_site(Buffer *out,const Node *n) {
-    const Node *owner=n->parent;
+    const Node *root=n;
+    while(root->parent) root=root->parent;
     char line[40]; snprintf(line,sizeof(line),"{\"line\":%d",n->line); append(out,line);
     optional_property(out,"kind",kind_names[n->kind]);
     optional_property(out,"file",n->filename);
     optional_property(out,"path",n->path_text);
     optional_property(out,"id",n->id);
     optional_property(out,"name",n->name);
-    optional_property(out,"declaredType",type_name(n->declared));
-    optional_property(out,"owner",owner->name);
-    optional_property(out,"ownerId",owner->id);
-    optional_property(out,"module",owner->module);
-    optional_property(out,"alias",owner->alias);
+    if(n->declared) optional_property(out,"declaredType",type_name(n->declared));
+    if(root!=n) {
+        optional_property(out,"owner",root->name);
+        optional_property(out,"ownerId",root->id);
+    }
+    optional_property(out,"module",root->module);
+    optional_property(out,"alias",root->alias);
     append(out,"}");
 }
 

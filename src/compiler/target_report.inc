@@ -149,6 +149,7 @@ static int target_refusal(const ReviewFailure *failure) {
         target_field("file",failure->file); target_field("path",failure->path);
         target_field("id",failure->id); target_field("hint",tip);
         target_field("declaredType",subject); target_field("operation",target_view.operation);
+        if(failure->type_problem) printf(",\"typeProblem\":%s",failure->type_problem);
         if(failure->contract) {
             Buffer contract={0}; write_contract_site(&contract,failure->contract);
             printf(",\"contract\":%s",contract.data);

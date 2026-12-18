@@ -1,4 +1,14 @@
 #include "seed/binding_types.inc"
+#ifdef OMNIS_TYPE_ORIGINS
+typedef struct TypeFrame {
+    const struct TypeFrame *outer;
+    const Expr *value;
+    Type expected,actual;
+} TypeFrame;
+static const TypeFrame *active_type_frame;
+#endif
+static void require_value(Type want,Type got,const Expr *value);
+
 /* Bind the additional location to the resolved slot, never the spelling
    or argument order. The primary location stays on the user's expression. */
 static void check_contract(Node *declaration,Expr *value,Environment *env,int depth) {
@@ -7,7 +17,7 @@ static void check_contract(Node *declaration,Expr *value,Environment *env,int de
        names, but no field declaration site. Never invent or follow one. */
     checking_contract=declaration->parent?declaration:NULL;
     Type expected=declaration->declared;
-    require_type(expected,check_expr_as(value,env,depth,expected));
+    require_value(expected,check_expr_as(value,env,depth,expected),value);
     checking_contract=outer;
 }
 #include "seed/expression_types.inc"

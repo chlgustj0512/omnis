@@ -54,13 +54,13 @@ static int check_body(Node *n,Environment *env) {
         switch(n->kind) {
             case K_CONST: case K_VAR: {
                 Type t=check_expr_as(n->expr,env,0,n->declared);
-                if(n->declared) { require_type(n->declared,t); t=n->declared; }
+                if(n->declared) { require_value(n->declared,t,n->expr); t=n->declared; }
                 bind(env,n,t,n->kind==K_VAR); break;
             }
             case K_SET: {
                 Binding *b=lookup(env,n->target,&n->target_site,1);
                 n->slot=b->slot; n->declared=b->type;
-                require_type(b->type,check_expr_as(n->expr,env,0,b->type)); break;
+                require_value(b->type,check_expr_as(n->expr,env,0,b->type),n->expr); break;
             }
             case K_RETURN: check_contract(output_declaration(env->fn),n->expr,env,0); break;
             case K_MATCH: open=!check_match(n,env); break;

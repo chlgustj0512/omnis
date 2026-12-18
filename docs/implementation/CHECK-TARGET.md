@@ -56,6 +56,7 @@ Windows PowerShell에서 프로젝트 폴더를 열고 [빌드 안내](../../BUI
 | `format`, `buildable`, `executed`, `published` | `omnis-check-target/1` 형식. 변환 성공 여부를 확인한다. 실행과 파일 저장은 항상 거짓이다. |
 | `phase`, `error` | 옵션 `arguments`, 원문·연결 `source`, 대상 변환 `target`, 완성 `image`, 변환 후 오류 기록 불일치 `fault`를 구분한다. 거부하면 첫 오류의 코드·설명과 확인 가능한 줄·파일·구조 번호·고정 ID·선언형·연산을 제공한다. |
 | `error.contract` | 입력·출력·묶음 칸을 검사하던 중 자료형이나 범위 오류가 나면 검사 중이던 선언을 함께 제공한다. `error.id`는 오류가 난 문장, `error.contract.id`는 관련 선언을 가리킨다. 둘 다 ID가 있을 때만 제공한다. |
+| `error.typeProblem` | [자료형의 근거](TYPE-ORIGINS.md)가 있으면 비교 양쪽이나 필요한 값과 실제 값의 선언을 구별한다. 자료형 단서가 부족하면 `missing`으로 표시한다. 일부 자료형 오류에서만 제공한다. |
 | `target`, `integer`, `rational`, `stateTypes` | 대상과 수치 지원 범위, 선택된 함수의 도달 가능한 명령에서 확인한 최상위 결과 형식이다. `logic`은 모름, `option`은 없음, `observation`은 미확인, `result`는 실패를 각각 표현한다. 내부에 겹친 모든 형식이나 실제 발생한 상태의 목록으로 해석하지 않는다. |
 | `runtimeChecks`, `limitCheckSites` | 주의 위치별 연산·이유·조건과 이용 가능한 원문 정보를 제공한다. 같은 함수명은 모듈과 고정 ID로 구별한다. 뒤의 숫자는 기계어에 자원 한도 검사가 붙은 중간 명령 수다. 실행 횟수나 필요한 메모리양을 뜻하지 않는다. |
 | `valueChecks` | 일반 시험 보드와 가상 기기에서 수치 주의 지점이 있으면 [확인한 입력과 호출 순서](CALL-VALUES.md)를 추가로 보고한다. `failures[].runtimeIndex`는 이 보고서의 `runtimeChecks`를 0부터 센 위치다. `partial`과 `limited`로 추적이 중단됐는지 확인한다. |

@@ -144,6 +144,7 @@ def include_map(zig, stage, meta):
         assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/entry_contract.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/task_review.inc" in names) == (unit == "compiler/compiler.c"), unit
+        assert ("compiler/front/type_origins.inc" in names) == (unit == "compiler/compiler.c"), unit
     for unit, rows in result.items():
         paths = [key for _, key in rows]
         for files, consumer in ((PROJECT_READERS, "compiler/compiler.c"), (GENERATOR_READERS, ADDRESS_UNIT)):

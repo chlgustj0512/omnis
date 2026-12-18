@@ -17,7 +17,21 @@ static int needs_context(Expr *e,Environment *env,int depth) {
     }
     invalid_context(); return 0;
 }
-static Type common_element(Type prior,Type next) {
+/* Same acceptance rules for bootstrap and user builds. The latter also
+   records the actual child, including deferred or already typed list items. */
+static _Noreturn void value_mismatch(Type want,Type got,const Expr *value) {
+#ifdef OMNIS_TYPE_ORIGINS
+    TypeFrame frame={active_type_frame,value,want,got};
+    active_type_frame=&frame;
+#else
+    (void)value;
+#endif
+    om_fail("E_TYPE","%s 값이 필요한데 %s 값입니다.",type_name(want),type_name(got));
+}
+static void require_value(Type want,Type got,const Expr *value) {
+    if(!source_compatible(want,got)) value_mismatch(want,got,value);
+}
+static Type common_element(Type prior,Type next,const Expr *value) {
 #ifdef OMNIS_BOOTSTRAP_BIND
     if(context_contracts) {
         ++element_joins;
@@ -25,12 +39,12 @@ static Type common_element(Type prior,Type next) {
                                next<FIRST_COMPOUND?types[next].spelling:"")) {
             case OM_NEXT:return next;
             case OM_PRIOR:if(!prior) invalid_context(); return prior;
-            case OM_CONFLICT:om_fail("E_TYPE","%s 값이 필요한데 %s 값입니다.",type_name(prior),type_name(next));
+            case OM_CONFLICT:value_mismatch(prior,next,value);
         }
     }
 #endif
     if(!prior||source_compatible(next,prior)) return next;
-    require_type(prior,next); return prior;
+    require_value(prior,next,value); return prior;
 }
 static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
     enum OmContextSource basis=context_source(e,expected);
@@ -50,20 +64,20 @@ static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
         if(e->length!=array_lengths[e->annotation])
             om_fail("E_ARRAY_SIZE","배열 길이 %u와 적은 원소 수 %u가 다릅니다.",array_lengths[e->annotation],(unsigned)e->length);
         for(Expr *v=e->elements;v;v=v->next_element)
-            require_type(item,check_expr_as(v,env,depth+1,item));
+            require_value(item,check_expr_as(v,env,depth+1,item),v);
         return e->annotation;
     }
     Type element=types[list].family==F_LIST?types[list].first:TY_NONE;
     if(!element) {
         for(Expr *item=e->elements;item;item=item->next_element) if(!needs_context(item,env,depth+1)) {
             Type found=check_expr(item,env,depth+1);
-            element=common_element(element,found);
+            element=common_element(element,found,item);
         }
         if(!element) om_fail("E_TYPE","목록의 항목 종류를 알 수 없습니다. 선언에 목록<정수>처럼 종류를 써 주세요.");
     }
     for(Expr *item=e->elements;item;item=item->next_element) {
         Type found=item->type?item->type:check_expr_as(item,env,depth+1,element);
-        require_type(element,found);
+        require_value(element,found,item);
     }
     return compound_type(F_LIST,element,TY_NONE);
 }
@@ -79,9 +93,12 @@ static int operator_width_hint(Type source,Type target) {
 /* Only complete, independently typed expressions can supply missing
    context to a comparison. This is a static check, never an evaluation
    order. Leave self-typed operands alone (notably numeric promotions). */
+static int peer_comparison(const Expr *e) {
+    return e->kind==EX_STRUCTURE_EQUAL ||
+           (e->kind==EX_BINARY && (equal(e->name,"=")||equal(e->name,"!=")));
+}
 static void check_operands(Expr *e,Environment *env,int depth,Type *a,Type *b) {
-    int comparison=e->kind==EX_STRUCTURE_EQUAL ||
-                   (e->kind==EX_BINARY && (equal(e->name,"=")||equal(e->name,"!=")));
+    int comparison=peer_comparison(e);
     if(comparison && needs_context(e->left,env,depth)) {
         if(needs_context(e->right,env,depth))
             om_fail("E_TYPE","비교할 두 값의 자료형을 알 수 없습니다. 한쪽에 전체 자료형을 적어 주세요.");
@@ -96,7 +113,19 @@ static void check_operands(Expr *e,Environment *env,int depth,Type *a,Type *b) {
         if(operator_width_hint(*b,*a)) *a=check_expr_as(e->left,env,depth,*b);
     }
 }
+#ifdef OMNIS_TYPE_ORIGINS
+static Type check_expr_inner(Expr *e,Environment *env,int depth,Type expected);
 static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
+    TypeFrame frame={active_type_frame,e,expected,TY_NONE};
+    active_type_frame=&frame;
+    Type result=check_expr_inner(e,env,depth,expected);
+    active_type_frame=frame.outer;
+    return result;
+}
+static Type check_expr_inner(Expr *e,Environment *env,int depth,Type expected) {
+#else
+static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
+#endif
     if(depth>128) om_fail("E_RESOURCE","식의 검사 깊이 한도를 넘었습니다.");
     if(e->kind==EX_ARRAY_OP) {
         if(e->slot==ARR_FROM) {
@@ -352,7 +381,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         }
         if(type) {
             Type payload=payload_type(type,e->tag);
-            if(payload) require_type(payload,check_expr_as(e->left,env,depth+1,payload));
+            if(payload) require_value(payload,check_expr_as(e->left,env,depth+1,payload),e->left);
         } else {
             type=compound_type(family,check_expr(e->left,env,depth+1),TY_NONE);
         }

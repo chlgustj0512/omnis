@@ -78,12 +78,18 @@ static jmp_buf *task_resource_trap;
    failures still abort the command. */
 struct Node;
 static const struct Node *checking_contract;
+#ifndef OMNIS_GENERATOR_EXPORT
+#define OMNIS_TYPE_ORIGINS
+typedef struct { const char *text,*json; } TypeDetail;
+static TypeDetail take_type_detail(int explain,int json);
+#endif
 static void print_contract(FILE *stream,const struct Node *n);
 typedef struct {
     jmp_buf jump;
     const char *code,*message,*file,*path,*id;
     int line,keep_contract;
     const struct Node *contract;
+    const char *type_problem;
 } ReviewFailure;
 static ReviewFailure *review_failure;
 _Noreturn void om_fail(const char *code, const char *format, ...) {
@@ -92,13 +98,22 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     const struct Node *contract=checking_contract;
     checking_contract=NULL;
     if(contract && strcmp(code,"E_TYPE") && strcmp(code,"E_RANGE")) contract=NULL;
+    const char *extra="";
+#ifdef OMNIS_TYPE_ORIGINS
+    /* Detach the expression stack before any jump, even for non-type errors. */
+    int keep=review_failure&&review_failure->keep_contract;
+    TypeDetail detail=take_type_detail(!strcmp(code,"E_TYPE")&&(!review_failure||keep),keep);
+    if(detail.text) extra=detail.text;
+    if(keep) review_failure->type_problem=detail.json;
+#endif
     if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
     if(review_failure&&strcmp(code,"E_INTERNAL")) {
         va_list args; va_start(args,format);
         int length=vsnprintf(NULL,0,format,args); va_end(args);
         if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
-        char *message=om_alloc((size_t)length+1);
+        char *message=om_alloc((size_t)length+strlen(extra)+1);
         va_start(args,format); vsnprintf(message,(size_t)length+1,format,args); va_end(args);
+        strcpy(message+length,extra);
         review_failure->code=code; review_failure->message=message;
         /* Capture the location before unwinding the failing document check. */
         review_failure->file=om_copy(source_name,strlen(source_name));
@@ -111,6 +126,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     }
     fprintf(stderr,"%s:%d [%s] %s: ",source_name,current_line,current_path,code);
     va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
+    fputs(extra,stderr);
     if(located_id&&located_file==source_name&&located_path==current_path)
         fprintf(stderr," [id=%s]",located_id);
     fputc('\n',stderr);

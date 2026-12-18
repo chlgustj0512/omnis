@@ -183,6 +183,7 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
         char line[32]; snprintf(line,sizeof(line),",\"line\":%d",row->error.line); append(&out,line);
         optional_property(&out,"id",row->error.id);
 #ifdef OMNIS_UPGRADE_CONTRACTS
+        if(row->error.type_problem) { append(&out,",\"typeProblem\":"); append(&out,row->error.type_problem); }
         if(row->error.contract) write_review_contract(&out,row->baseline,row->error.contract);
 #endif
         append(&out,"}");

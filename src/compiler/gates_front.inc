@@ -24,6 +24,7 @@
 #else
 #include "readback_imports.inc"
 #include "front/upgrade_contracts.inc"
+#include "front/type_origins.inc"
 #endif
 #include "upgrade_review.inc"
 #include "bytecode.inc"

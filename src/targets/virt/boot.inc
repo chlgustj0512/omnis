@@ -11,20 +11,11 @@ _Static_assert(RV_MAX_CODE<=RV_RAM && MAX_DEPTH*2032+16<=RV_RAM_SIZE,
 
 static int virt_byte(Type t) { return rv_unsigned(t) && fixed_bits[t]==8; }
 
+#include "targets/virt/entry_inputs.inc"
+
 static void virt_contract(RvEmit *e,CoreFunction *f) {
     location(f->source);
-    if(e->boot->block) {
-        const char *rule="--uart-block은 무부호정수<8> 한 개 또는 두 개를 받아 무부호정수<8> 한 개를 반환해야 합니다.";
-        if(f->params!=1 && f->params!=2) om_fail("E_VIRT_UART","%s",rule);
-        for(int slot=0;slot<f->params;slot++) if(!virt_byte(f->locals[slot])) {
-            rv_input_location(f,slot);
-            om_fail("E_VIRT_UART","%s",rule);
-        }
-        if(!virt_byte(f->result)) {
-            rv_declaration(rv_output_node(f),f->result);
-            om_fail("E_VIRT_UART","%s",rule);
-        }
-    }
+    if(e->boot->block) vt_check_inputs(f,VT_BLOCK);
     /* Local tag bits use the normal frame. The single-entry output
        protocol only has an E_RANGE failure marker, not an arbitrary
        reason symbol or a nested tag. Never relabel a user error. */

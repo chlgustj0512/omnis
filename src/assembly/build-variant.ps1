@@ -188,7 +188,7 @@ try {
         examples='examples:values/examples.inc'
         roles='roles:values/roles.inc'
         diagnostics='diagnostic:values/diagnostic.inc','state:values/diagnostic_state.h'
-        stream='stream:stream/transform.inc'
+        stream='stream:stream/transform.inc','streamContract:stream/transform_contract.inc'
         side='groupHost:stdlib/groups/side.inc'
         trace='visits:trace/visits.inc','emit:trace/emit_visits.inc'
     }

@@ -33,7 +33,7 @@ Zig가 있는 실제 경로를 지정하고 아래처럼 빌드합니다.
 """
 def source_files():
     members=prior.source_files()
-    for name in ("build-stream.ps1","src/stream/transform.inc","src/stream/글자편집.omni",
+    for name in ("build-stream.ps1","src/stream/transform.inc","src/stream/transform_contract.inc","src/stream/글자편집.omni",
                  "src/stream/줄표시.omni","src/stdlib/text16/UNICODE-LICENSE.txt"):
         members[name]=ROOT/name
     members["구간편집.omni"]=OUT/"구간편집.omni"

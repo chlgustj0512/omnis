@@ -79,15 +79,26 @@ static void entry_report(Function *fn,int packed,int json) {
     Node *n=fn->node;
     int access=access_decision(NULL,n);
     EntryShape *shapes=entry_shapes();
+    Type inputs[MAX_PARAMS];
     int runtime=0,requires_live=0;
     for(int k=0;k<fn->params;++k) {
-        Type t=fn->inputs[k]->declared;
+        Type t=inputs[k]=fn->inputs[k]->declared;
         if(shapes[t].ready!=SHAPE_LITERAL && entry_form(t)!=ENTRY_GRANT) runtime=1;
         if(shapes[t].ready==SHAPE_UNREACHED) requires_live=1;
     }
     /* Imported declarations have a separate standalone entry contract.
        A public/package interface must retain its order even for live inputs. */
-    int protect=n->unit || (access==ACCESS_OK && (n->module || !requires_live));
+    Buffer bindings={0};
+    int device=0;
+    if(access==ACCESS_OK && !n->unit) for(VirtMode mode=VT_SINGLE;mode<VT_MODES;mode++) {
+        if(vt_mismatch(mode,fn->params,inputs,fn->result)!=VT_MATCH) continue;
+        if(device) append(&bindings,json?",":"\n  ");
+        target_binding(&bindings,mode,fn,json);
+        device=1;
+    }
+    /* A device can supply live channel ends by position, even when the
+       ordinary host runner cannot manufacture them from arguments. */
+    int protect=n->unit || (access==ACCESS_OK && (n->module || !requires_live || device));
     const char *status=n->unit?"library":access!=ACCESS_OK?"module-only":
                        runtime?"runtime-required":"positional";
     Buffer out={0};
@@ -108,6 +119,9 @@ static void entry_report(Function *fn,int packed,int json) {
             optional_property(&out,"revision",loaded_revision);
         }
         optional_property(&out,"status",status);
+        append(&out,",\"deviceBindings\":[");
+        if(device) append(&out,bindings.data);
+        append(&out,"]");
         snprintf(number,sizeof(number),",\"unit\":%d,\"accessAllowed\":%s",n->unit,access==ACCESS_OK?"true":"false");
         append(&out,number);
         append(&out,requires_live?",\"requiresLiveInput\":true":",\"requiresLiveInput\":false");
@@ -135,6 +149,7 @@ static void entry_report(Function *fn,int packed,int json) {
                       shapes[t].ready==SHAPE_LITERAL?"--arg":entry_form(t)==ENTRY_GRANT?"--read-file":"실행 중에 전달");
     }
     if(json) { append(&out,"]}"); puts(out.data); }
+    else if(device) printf("가상 기기 입력 후보 (빌드는 check-target으로 확인)\n  %s\n",bindings.data);
 }
 static int om_entry_contract(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);

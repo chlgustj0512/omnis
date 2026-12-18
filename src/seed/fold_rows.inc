@@ -125,6 +125,19 @@ static unsigned row_limit(const char *s) {
     if(!value||value>ROW_MAX_BYTES) om_fail("E_ARGUMENT","기록 크기는 1~1048576바이트로 지정하세요.");
     return value;
 }
+static Type fold_rows_signature(const int *entries,int count) {
+    Function *start=&functions[entries[0]],*step=&functions[entries[1]],*end=&functions[entries[2]];
+    Type state=types[start->result].first;
+    if(start->params!=count) om_fail("E_FOLD_TYPE","시작 함수는 첫 줄과 지정한 인자를 순서대로 받습니다.");
+    Type list=start->inputs[0]->declared;
+    if(types[list].family!=F_LIST||types[list].first!=TY_TEXT||types[start->result].family!=F_RESULT||
+       step->params!=2||step->inputs[0]->declared!=state||step->inputs[1]->declared!=list||
+       step->result!=start->result||end->params!=1||end->inputs[0]->declared!=state||
+       types[end->result].family!=F_RESULT||types[end->result].second!=types[start->result].second)
+        om_fail("E_FOLD_TYPE","시작(열들,...)과 누적(상태,행)은 같은 결과<상태,오류>, 완료(상태)는 결과<값,오류>가 필요합니다.");
+    return list;
+}
+
 static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(argc<8||!equal(argv[6],"--read-file"))
         om_fail("E_ARGUMENT","fold-rows 프로그램 시작 누적 완료 --read-file 표파일 [--arg 값 ...]");
@@ -148,15 +161,8 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(obc_input(argv[2],program,bytes)) load_obc(program,bytes);
     else { check_text_document(source_text(program,bytes),&package);compile_core(-1); }
     int entries[]={find_callable(argv[3]),find_callable(argv[4]),find_callable(argv[5])};
-    Function *start=&functions[entries[0]],*step=&functions[entries[1]],*end=&functions[entries[2]];
-    Type state=types[start->result].first;
-    if(start->params!=count) om_fail("E_FOLD_TYPE","시작 함수는 첫 줄과 지정한 인자를 순서대로 받습니다.");
-    Type list=start->inputs[0]->declared;
-    if(types[list].family!=F_LIST||types[list].first!=TY_TEXT||types[start->result].family!=F_RESULT||
-       step->params!=2||step->inputs[0]->declared!=state||step->inputs[1]->declared!=list||
-       step->result!=start->result||end->params!=1||end->inputs[0]->declared!=state||
-       types[end->result].family!=F_RESULT||types[end->result].second!=types[start->result].second)
-        om_fail("E_FOLD_TYPE","시작(열들,...)과 누적(상태,행)은 같은 결과<상태,오류>, 완료(상태)는 결과<값,오류>가 필요합니다.");
+    Function *start=&functions[entries[0]],*end=&functions[entries[2]];
+    Type list=fold_rows_signature(entries,count);
     fold_require_pure(entries,3);
     Expr *literals[MAX_PARAMS]={0};
     for(int j=1;j<count;++j) {

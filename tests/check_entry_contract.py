@@ -140,7 +140,7 @@ def nested(suite):
     compare(p, dest/p.name, "receive0", ["n", "data"], report["change"])
     assert report["change"]["entryContract"] == {
         "status": "runtime-required", "modes": ["runtime", "argument"],
-        "requiresLiveInput": True, "protectPosition": False}
+        "requiresLiveInput": True, "protectPosition": False, "deviceBindings": []}
     assert [r["value"] for r in report["results"]] == ["성공(성공(108))"]*2
     assert all(r["tasks"]["outcomes"]["done"] == 2 for r in report["results"])
     counters(report, p.name)

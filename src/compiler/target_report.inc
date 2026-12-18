@@ -67,10 +67,59 @@ static void target_heading(int success) {
         printf(",\"taskSlots\":%d,\"listSlots\":%d",VT_MAX_TASKS,VT_LIST_CAP);
     if(success&&target_view.rv64==5) target_reader_leases(target_view.tasks,1);
 }
+/* Keep potential entries (declaration inspection) distinct from actual
+   roots selected and checked by this build. Slots are zero-based. */
+static void target_binding(Buffer *out,VirtMode mode,Function *fn,int json) {
+    static const char *const keys[]={"","file","disk","uart-receive","uart-send","byte","previous-byte"};
+    static const char *const labels[]={"","메모리 파일 읽기 권한","디스크 읽기 권한","직렬 수신끝","직렬 송신끝",
+                                      "이번 바이트","직전 출력 (처음에는 0)"};
+    const VirtBinding *binding=&vt_bindings[mode];
+    if(json) {
+        append(out,"{\"mode\":"); json_string(out,binding->flag);
+        append(out,",\"providers\":[");
+    } else append(out,mode==VT_SINGLE?"단독 시작":binding->flag);
+    for(int k=0;k<fn->params;k++) {
+        VirtProvider source=binding->inputs[k];
+        if(json) {
+            if(k) append(out,",");
+            json_string(out,keys[source]);
+        } else {
+            append(out,k?", ":" · "); append(out,labels[source]);
+            if(fn->inputs[k]->name) { append(out," → "); append(out,fn->inputs[k]->name); }
+        }
+    }
+    if(json) append(out,"]}");
+}
+static void target_entries(int json) {
+    VirtTasks *tasks=target_view.tasks;
+    if(json) fputs(",\"deviceEntries\":[",stdout);
+    int count=tasks?tasks->count:1;
+    for(int k=0;k<count;k++) {
+        int slot=k+1;
+        Function *fn=functions+(tasks?tasks->roots[k]:target_view.entry);
+        VirtMode mode=tasks?vt_mode(tasks,slot):(fn->params?VT_BLOCK:VT_SINGLE);
+        Buffer out={0};
+        target_binding(&out,mode,fn,json);
+        if(json) {
+            printf("%s{\"slot\":%d",k?",":"",slot);
+            target_field("name",fn->node->name);
+            target_field("module",fn->node->module);
+            target_field("functionId",fn->node->id);
+            printf(",\"binding\":%s}",out.data);
+        } else printf("시작 %d · %s · %s\n",slot,fn->name,out.data);
+    }
+    if(json) putchar(']');
+}
 static const char *target_guidance(const ReviewFailure *failure) {
     const char *code=failure->code;
     if(equal(code,"E_INPUT_LOCK")||equal(code,"E_INPUT_SOURCE"))
         return "review-upgrade로 해당 앱을 다시 검토하고 선택한 후보와 잠금 파일을 함께 확인하세요.";
+    if(equal(code,"E_ENTRY") && target_view.rv64==5 && equal(target_view.phase,"target"))
+        return "일반 시작 작업에는 입력을 전달하지 않습니다. entry-contract로 기기의 입력 방식 후보를 확인하세요.";
+    if(equal(code,"E_VIRT_UART"))
+        return "직렬 입출력에서 기기가 넘기는 값의 종류와 순서를 확인하세요.";
+    if(equal(code,"E_VIRT_FILE")&&!strncmp(failure->message,"--",2))
+        return "파일 조각은 읽기 권한을 받은 뒤 프로그램 안에서 읽습니다.";
     if(equal(code,"E_RV_RANGE")) return "이 대상의 정수 범위를 확인하세요. 큰 수가 필요하면 일반 실행기로 검사하세요.";
     if(equal(code,"E_RV_TYPE")||equal(code,"E_VIRT_TYPE")||equal(code,"E_VIRT_CHANNEL"))
         return "현재 대상의 자료형이나 사용 위치를 확인하세요. 일반 실행기와 시험 보드의 정확 계산 모드는 별도 대상입니다.";
@@ -207,6 +256,7 @@ static int target_ready(size_t bytes,const char *sha) {
     if(json) {
         target_heading(1);
         target_field("faultKey",target_view.fault.key);
+        if(target_view.rv64==5) target_entries(1);
         if(!target_view.circuit) target_states(1);
         printf(",\"bytes\":%zu,\"sha256\":\"%s\",\"runtimeChecks\":[",bytes,sha);
     } else {
@@ -218,7 +268,7 @@ static int target_ready(size_t bytes,const char *sha) {
         target_states(0);
         if(target_view.rv64==5)
             printf("가상 기기 작업 %d칸, 목록 %d칸입니다.\n",VT_MAX_TASKS,VT_LIST_CAP);
-        if(target_view.rv64==5) target_reader_leases(target_view.tasks,0);
+        if(target_view.rv64==5) { target_entries(0); target_reader_leases(target_view.tasks,0); }
     }
     for(TargetSite *s=target_view.first;s;s=s->next) {
         if(json&&s!=target_view.first) putchar(',');

@@ -2,7 +2,7 @@
 from hashlib import sha256
 import json
 
-from refactor_ops import children, descend, function, index, require, serialize
+from refactor_ops import Refusal, children, descend, function, index, require, serialize
 from refactor_scope import identity, parse_links
 from refactor_task_files import inputs
 
@@ -32,11 +32,36 @@ def entry_policy(project, path, doc, entry, params=None):
     scope((status == "module-only") == (not row["accessAllowed"]))
     if row["accessAllowed"]:
         scope((status == "runtime-required") == any(p["mode"] == "runtime" for p in row["inputs"]))
+    require("deviceBindings" in row, "E_ENTRY_POLICY 기기 입력 순서를 확인할 수 있는 컴파일러가 필요합니다.")
+    bindings = row["deviceBindings"]
+    scope(isinstance(bindings, list))
+    for binding in bindings:
+        scope(isinstance(binding["mode"], str) and isinstance(binding["providers"], list))
+        scope(len(binding["providers"]) == len(params))
+    scope(not bindings or (row["accessAllowed"] and row["protectPosition"]))
     if not row["protectPosition"]:
         scope(status == "module-only" or (status == "runtime-required" and row["requiresLiveInput"]
                                           and "module" not in attrs))
     return {"status": status, "protectPosition": row["protectPosition"], "requiresLiveInput": row["requiresLiveInput"],
-            "modes": [slot["mode"] for slot in row["inputs"]]}
+            "modes": [slot["mode"] for slot in row["inputs"]], "deviceBindings": bindings}
+
+
+def check_device(project, path, uid, attrs, binding, phase):
+    # An app's test entry can run correctly with a broken device entry.
+    # Pin this separate check to the actual standalone declaration.
+    mode = binding["mode"]
+    name = (attrs["module"] + "::" if "module" in attrs else "") + attrs["name"]
+    try:
+        result = json.loads(project.run("check-target", path, "--rv64-virt", mode, name, "--json"))
+    except Refusal as err:
+        raise Refusal(f"E_VIRT_BUILD {phase} {mode} {name} 기기 입력 확인 중단. {err}") from None
+    scope(result["format"] == "omnis-check-target/1" and result["target"] == "rv64-virt")
+    scope(result["buildable"] is True and result["executed"] is False and result["published"] is False)
+    scope(len(result["deviceEntries"]) == 1)
+    entry = result["deviceEntries"][0]
+    scope(entry["functionId"] == uid and entry["slot"] == 1 and entry["binding"] == binding)
+    scope(entry["name"] == attrs["name"] and entry.get("module") == attrs.get("module"))
+    return {"sha256": result["sha256"], "bytes": result["bytes"]}
 
 
 class InputChange:
@@ -63,13 +88,18 @@ class InputChange:
         self.record = a.item if self.bundle else None
         params = [n for n in children(index(doc), entry) if n["kind"] == "input"]
         self.args = [n["attributes"] for n in params]
-        self.policy = None if self.bundle else entry_policy(project, path, doc, entry, params)
+        self.source = path
+        self.require_virt = getattr(a, "require_virt", False)
+        self.policy = (entry_policy(project, path, doc, entry, params)
+                       if not self.bundle or self.require_virt else None)
         self.direct = a.action == "reorder"
         self.inspect_launches = self.direct or getattr(a, "usage", False)
         self.layout = None
         if self.direct:
+            devices = ", ".join(b["mode"] for b in self.policy["deviceBindings"])
+            detail = f" ({devices})" if devices else ""
             require(not self.policy["protectPosition"],
-                    "E_ENTRY 외부 호출을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
+                    f"E_ENTRY 외부 호출{detail}을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
             self.original = doc
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
@@ -165,12 +195,22 @@ class InputChange:
         self.effects[uid] = effects, {n["id"] for n in descend(original, original[uid])}
 
     def written(self, project, candidate):
+        self.device_checks = []
         scope(project.saved == {self.file} and sha256(candidate.read_bytes()).hexdigest() == self.seal)
+        if self.require_virt:
+            for binding in self.policy["deviceBindings"]:
+                if binding["mode"] not in ("--uart-in", "--uart-out", "--uart-io", "--file-in", "--disk-in"):
+                    continue
+                before = check_device(project, self.source, self.uid, self.attrs, binding, "변경 전")
+                after = check_device(project, candidate, self.uid, self.attrs, binding, "변경 후")
+                self.device_checks.append(dict(binding=binding, before=before, after=after, guestExecuted=False))
         for uid, (effects, _) in self.effects.items():
             require(project.effects(candidate, uid) == effects,
                     "E_EFFECT 입력 변경 후 함수의 외부 동작이 달라졌습니다.")
 
     def verify(self, project, info):
+        if self.device_checks:
+            info["deviceChecks"] = self.device_checks
         # Lock serialization can change. Only the selected revision may advance.
         if self.file.endswith(".ons"):
             scope(project.generated[self.file] == self.seal)

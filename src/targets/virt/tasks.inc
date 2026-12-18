@@ -411,12 +411,7 @@ static void vt_kernel(RvEmit *e) {
     for(int k=0;k<v->count;k++) {
         CoreFunction *f=core_functions+v->roots[k];
         if(v->io) {
-            if(k+1==v->file_in && (f->params!=1 || types[f->locals[0]].family!=F_FILE_SOURCE)) {
-                if(f->params==1) rv_input_location(f,0);
-                else location(f->source);
-                om_fail("E_VIRT_FILE","%s 시작 함수에는 파일.읽기권한 입력 한 개가 필요합니다.",v->disk?"--disk-in":"--file-in");
-            }
-            if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
+            vt_check_inputs(f,vt_mode(v,k+1));
             rv_declaration(rv_output_node(f),f->result);
             if(vf_private(f->result))
                 om_fail("E_VIRT_FILE","시작 작업은 읽기표나 인수권을 외부로 내보낼 수 없습니다. 구역 안에서 읽은 값을 반환하세요.");

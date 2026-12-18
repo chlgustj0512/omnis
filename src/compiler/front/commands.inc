@@ -1,10 +1,16 @@
 #include "turns.inc"
+#ifdef OMNIS_GENERATOR_EXPORT
+#include "driver_contract.inc"
+#endif
 int wmain(int argc,wchar_t **wargv) {
     atexit(cleanup);
     SetConsoleOutputCP(CP_UTF8);
     if(argc<2) { usage(); return 0; }
     char **argv=om_alloc((size_t)argc*sizeof(char*));
     for(int i=0;i<argc;++i) argv[i]=utf8(wargv[i]);
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(equal(argv[1],"check-driver")) return driver_contract(argc,argv,wargv);
+#endif
     if(argc==2 && equal(argv[1],"--version")) { puts("omnis seed 0.23.0-dev"); return 0; }
 #ifdef OMNIS_ROWS_DRIVER
     if(equal(argv[1],"fold-files")) return fold_files(argc,argv,wargv);

@@ -146,7 +146,7 @@ try {
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
         'bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/portable/readback_words.inc','bootstrap/portable/readback_imports.inc',
-        'seed/fold_file.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/upgrade_review.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
+        'seed/fold_file.inc','seed/fold_files.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/upgrade_review.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {
         $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash
@@ -159,6 +159,7 @@ try {
     # Preserve the published per-component hash names for external audits.
     $components=[ordered]@{
         virtBoot='targets/virt/boot.inc'
+        virtEntryInputs='targets/virt/entry_inputs.inc'
         virtBuild='targets/virt/build.inc'
         virtOptions='targets/virt/options.inc'
         virtTasks='targets/virt/tasks.inc'
@@ -195,6 +196,7 @@ try {
         emit='trace/emit_visits.inc'
         groupHost='stdlib/groups/side.inc'
         stream='stream/transform.inc'
+        streamContract='stream/transform_contract.inc'
         diagnostic='values/diagnostic.inc'
         state='values/diagnostic_state.h'
         roles='values/roles.inc'

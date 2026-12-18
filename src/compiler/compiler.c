@@ -56,8 +56,10 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis check-target 원본 --rv64-virt [빌드 옵션] --fault faultKey \"기기 오류 한 줄\" [--json]");
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
         puts(OM_ENTRY_USAGE);
+        puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");
         puts(OM_BLOCK_USAGE);
     }
+    if(argc>=2 && !wcscmp(argv[1],L"check-driver")) return om_run_image(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
     if(argc>=3 && !wcscmp(argv[1],L"trace-tasks")) {
         const wchar_t *ext=wcsrchr(argv[2],L'.');

@@ -170,6 +170,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_REORDER' }
     python -B -X utf8 -u tests/check_entry_contract.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_ENTRY_CONTRACT' }
+    python -B -X utf8 -u tests/check_driver_inputs.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_DRIVER_INPUTS' }
     python -B -X utf8 -u tests/check_target.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CHECK_TARGET' }
     python -B -X utf8 -u tests/check_fault_sites.py --exe $runner @virtArgs

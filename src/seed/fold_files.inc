@@ -1,6 +1,17 @@
 /* A bound list of explicit read grants, one pure reducer, one new UTF-8 file.
    No callback receives a host path or chooses where to publish. Even an empty
    file supplies exactly one final chunk, so boundaries cannot disappear. */
+static void fold_files_signature(const int *entries) {
+    Function *step=&functions[entries[1]],*end=&functions[entries[2]];
+    Type state=functions[entries[0]].result;
+    if(step->params!=4||end->params!=1||step->inputs[0]->declared!=state||end->inputs[0]->declared!=state||
+       types[step->inputs[1]->declared].family!=F_FILE_CHUNK||
+       step->inputs[2]->declared!=TY_INTEGER||step->inputs[3]->declared!=TY_BOOLEAN||
+       types[step->result].family!=F_RESULT||types[step->result].first!=state||types[step->result].second!=TY_TEXT||
+       types[end->result].family!=F_RESULT||types[end->result].first!=TY_TEXT||types[end->result].second!=TY_TEXT)
+        om_fail("E_FOLD_TYPE","누적(상태,파일.바이트조각,정수,판정)은 결과<상태,글자>, 완료(상태)는 결과<글자,글자>여야 합니다.");
+}
+
 static int fold_files(int argc,char **argv,wchar_t **wide_args) {
     if(argc<10||argc%2||!equal(argv[argc-2],"--write-text")||!argv[argc-1][0])
         om_fail("E_ARGUMENT","fold-files 프로그램 시작 누적 완료 --read-file 파일 ... --write-text 새파일");
@@ -15,14 +26,8 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
     if(obc_input(argv[2],program,size)) load_obc(program,size);
     else { check_text_document(source_text(program,size),&package); compile_core(-1); }
     int entries[]={find_entry(argv[3]),find_callable(argv[4]),find_callable(argv[5])};
-    Function *step=&functions[entries[1]],*end=&functions[entries[2]];
-    Type state=functions[entries[0]].result;
-    if(step->params!=4||end->params!=1||step->inputs[0]->declared!=state||end->inputs[0]->declared!=state||
-       types[step->inputs[1]->declared].family!=F_FILE_CHUNK||
-       step->inputs[2]->declared!=TY_INTEGER||step->inputs[3]->declared!=TY_BOOLEAN||
-       types[step->result].family!=F_RESULT||types[step->result].first!=state||types[step->result].second!=TY_TEXT||
-       types[end->result].family!=F_RESULT||types[end->result].first!=TY_TEXT||types[end->result].second!=TY_TEXT)
-        om_fail("E_FOLD_TYPE","누적(상태,파일.바이트조각,정수,판정)은 결과<상태,글자>, 완료(상태)는 결과<글자,글자>여야 합니다.");
+    Function *step=&functions[entries[1]];
+    fold_files_signature(entries);
     fold_require_pure(entries,3);
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
     uint64_t lengths[MAX_FILE_GRANTS],total=0,chunks=0;

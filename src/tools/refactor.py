@@ -72,7 +72,7 @@ def cli():
     p.add_argument("--task-file", action="append", nargs=2, default=[], metavar=("이름", "파일"),
                    help="작업 예시의 file:이름 인자에 읽기 전용 파일을 연결합니다. 이름별로 반복")
     p.add_argument("--require-virt", action="store_true",
-                   help="작업 예시마다 편집 전후의 RISC-V 가상 기기용 빌드도 요구합니다. 기기 실행은 별도입니다.")
+                   help="작업 예시와 입력 변경 대상의 직렬 채널·파일 입구를 편집 전후 가상 기기용으로 빌드합니다. 기기 실행은 별도입니다.")
     p.add_argument("--task-quantum", type=int, action="append", help="기본 32 외에 비교할 차례당 명령 수. 생략 시 1도 검사")
     p.add_argument("--channel-bytes", type=int, help="작업 예시에서 연결의 보관 공간에 쓸 바이트 한도")
     p.add_argument("--chunk-bytes", type=int, action="append",
@@ -480,6 +480,9 @@ class Project:
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
         if proc.returncode or proc.stderr:
             error = proc.stderr.decode("utf8", errors="replace").strip()
+            if args[0] == "check-target" and not error and proc.stdout:
+                issue = json.loads(proc.stdout).get("error", {})
+                error = f'{issue.get("code", "")} {issue.get("message", "")}'
             if "E_BATCH_EFFECT" in error:
                 raise Refusal("E_EFFECT 파일·동시 작업이 포함된 프로그램은 일괄 비교할 수 없습니다.")
             raise Refusal(f"E_CHECK {args[0]} 검사 중단\n{error}")
@@ -928,6 +931,9 @@ def report_step(report):
     info = report["change"]
     if "virtBuilds" in report:
         count = sum(map(len, report["virtBuilds"]["after"].values()))
+        if info.get("deviceChecks"):
+            count += len(info["deviceChecks"])
+            print("직접 검사한 기기 입구  " + ", ".join(c["binding"]["mode"] for c in info["deviceChecks"]))
         print(f"가상 기기용 빌드 {count}건 변경 전후 통과 · 기기에서의 실행은 별도 검사")
     if report["operation"] == "reorder":
         print(f'{info["function"]}의 입력  {", ".join(info["inputs"])} → {", ".join(info["order"])}')

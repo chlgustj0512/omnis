@@ -231,7 +231,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
         if(name||block) om_fail("E_ARGUMENT","작업 목록과 단일 시작 함수 또는 --uart-block을 함께 지정할 수 없습니다.");
         if(!v->slice_us) v->slice_us=1000;
         for(int k=0;k<v->count;k++)
-            v->roots[k]=(k+1==v->uart_in || k+1==v->uart_out || k+1==v->file_in)
+            v->roots[k]=vt_mode(v,k+1)!=VT_TASK
                        ?find_callable(v->names[k]):find_entry(v->names[k]);
         boot.tasks=v;
         entry=v->roots[0];

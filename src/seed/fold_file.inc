@@ -77,6 +77,15 @@ static void fold_usage_emit(int completed) {
 static void fold_observe(FoldPhase phase,uint64_t chunks) { (void)phase; (void)chunks; }
 #endif
 
+static void fold_file_signature(const int *entries) {
+    Function *step=&functions[entries[1]],*end=&functions[entries[2]];
+    Type state=functions[entries[0]].result;
+    if(step->params!=2||end->params!=1||step->inputs[0]->declared!=state||end->inputs[0]->declared!=state||
+       types[step->inputs[1]->declared].family!=F_FILE_CHUNK||types[step->result].family!=F_RESULT||
+       types[step->result].first!=state||types[end->result].family!=F_RESULT||types[end->result].second!=types[step->result].second)
+        om_fail("E_FOLD_TYPE","시작() → 상태, 누적(상태,파일.바이트조각) → 결과<상태,오류>, 완료(상태) → 결과<값,오류>가 필요합니다.");
+}
+
 static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     int package=0;
     tool_document_location(argv[2]);
@@ -85,11 +94,7 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     else { check_text_document(source_text(program,size),&package); compile_core(-1); }
     int entries[]={find_entry(argv[3]),find_callable(argv[4]),find_callable(argv[5])};
     Function *step=&functions[entries[1]],*end=&functions[entries[2]];
-    Type state=functions[entries[0]].result;
-    if(step->params!=2||end->params!=1||step->inputs[0]->declared!=state||end->inputs[0]->declared!=state||
-       types[step->inputs[1]->declared].family!=F_FILE_CHUNK||types[step->result].family!=F_RESULT||
-       types[step->result].first!=state||types[end->result].family!=F_RESULT||types[end->result].second!=types[step->result].second)
-        om_fail("E_FOLD_TYPE","시작() → 상태, 누적(상태,파일.바이트조각) → 결과<상태,오류>, 완료(상태) → 결과<값,오류>가 필요합니다.");
+    fold_file_signature(entries);
     fold_require_pure(entries,3);
     /* Normal file grants permit writers. This operation needs a single stable
        byte sequence and therefore acquires its own read-only share. */

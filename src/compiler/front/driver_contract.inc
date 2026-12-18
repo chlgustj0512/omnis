@@ -1,0 +1,132 @@
+/* Read-only preflight. Share the verified image runtime with fold jobs.
+   There is no data path, output path, or callback execution in this command. */
+#include "stream/transform_contract.inc"
+typedef enum { DRIVER_FILE, DRIVER_FILES, DRIVER_ROWS, DRIVER_STREAM } DriverKind;
+typedef struct {
+    const char *key,*label;
+} DriverInput;
+static DriverInput driver_input(DriverKind kind,int phase,int slot) {
+    if(!phase) {
+        if(kind==DRIVER_ROWS && !slot) return (DriverInput){"header","표 머리글"};
+        return (DriverInput){"argument","--arg"};
+    }
+    if(!slot) return (DriverInput){"state","직전 상태"};
+    if(kind==DRIVER_ROWS) return (DriverInput){"row","표 한 행"};
+    if(slot==1) return (DriverInput){"chunk","파일 조각"};
+    if(kind==DRIVER_FILES && slot==2) return (DriverInput){"file-number","파일 순번 (1부터)"};
+    return (DriverInput){"last","해당 파일의 마지막 조각 여부"};
+}
+static const char *driver_phase;
+static int driver_contract(int argc,char **argv,wchar_t **wide) {
+    static ReviewFailure error;
+    int json=argc>=4 && equal(argv[argc-1],"--json");
+    if(json) --argc;
+    const char *driver=argc>=4?argv[3]:"";
+    driver_phase="arguments";
+    if(setjmp(error.jump)) {
+        review_failure=NULL;
+        if(!json) fprintf(stderr,"%s:%d [%s] %s: %s\n",error.file,error.line,error.path,error.code,error.message);
+        else {
+            Buffer out={0};
+            append(&out,"{\"format\":\"omnis-driver-contract/1\",\"accepted\":false,\"executed\":false,\"dataOpened\":false");
+            optional_property(&out,"driver",driver);
+            optional_property(&out,"phase",driver_phase);
+            append(&out,",\"error\":{\"code\":"); json_string(&out,error.code);
+            optional_property(&out,"message",error.message);
+            optional_property(&out,"file",error.file);
+            optional_property(&out,"path",error.path);
+            optional_property(&out,"id",error.id);
+            append(&out,"}}"); puts(out.data);
+        }
+        return equal(error.code,"E_RESOURCE")?3:2;
+    }
+    review_failure=&error;
+    if(argc<7 || (argc-7)%2) om_fail("E_ARGUMENT","check-driver 프로그램 명령 시작 누적 완료 [--arg 값 ...] [--json]");
+    DriverKind kind;
+    if(equal(driver,"fold-file")) kind=DRIVER_FILE;
+    else if(equal(driver,"fold-files")) kind=DRIVER_FILES;
+    else if(equal(driver,"fold-rows")) kind=DRIVER_ROWS;
+    else if(equal(driver,"plan-stream")||equal(driver,"save-stream")||equal(driver,"verify-stream")) kind=DRIVER_STREAM;
+    else om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
+    int count=(argc-7)/2,first=kind==DRIVER_ROWS;
+    if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && kind!=DRIVER_STREAM))
+        om_fail("E_ARGUMENT","시작 함수에 직접 전달할 입력 수를 확인하세요.");
+    for(int k=0;k<count;k++) if(!equal(argv[7+2*k],"--arg"))
+        om_fail("E_ARGUMENT","직접 전달하는 값마다 --arg를 지정하세요. 데이터 파일은 열지 않습니다.");
+    driver_phase="program";
+    const char *path=argv[2];
+    tool_document_location(path);
+    if(kind==DRIVER_ROWS||kind==DRIVER_FILES) {
+        const wchar_t *ext=wcsrchr(wide[2],L'.');
+        if(!ext||_wcsicmp(ext,L".obc")) om_fail("E_ARGUMENT","실행이나 검사에는 빌드한 .obc 파일을 지정하세요.");
+    }
+    size_t bytes;
+    char *data=read_file_bytes(path,ONS_LIMIT,&bytes);
+    int packed=0;
+    if(obc_input(path,data,bytes)) load_obc(data,bytes);
+    else {
+        if(kind==DRIVER_STREAM) om_fail("E_STREAM_PROGRAM","빌드된 프로그램이 필요합니다.");
+        check_text_document(source_text(data,bytes),&packed);
+        compile_core(-1);
+    }
+    driver_phase="selection";
+    int entries[3];
+    for(int k=0;k<3;k++)
+        entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[4+k]):find_callable(argv[4+k]);
+    driver_phase="signature";
+    switch(kind) {
+        case DRIVER_FILE: fold_file_signature(entries); break;
+        case DRIVER_FILES: fold_files_signature(entries); break;
+        case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
+        case DRIVER_STREAM: stream_signature(entries,count); break;
+    }
+    driver_phase="effects";
+    fold_require_pure(entries,3);
+    driver_phase="arguments";
+    for(int k=0;k<count;k++)
+        (void)entry_data(argv[8+2*k],functions[entries[0]].inputs[k+first]->declared);
+    review_failure=NULL;
+    Buffer out={0};
+    if(json) {
+        append(&out,"{\"format\":\"omnis-driver-contract/1\",\"accepted\":true,\"executed\":false,\"dataOpened\":false,\"phase\":\"ready\"");
+        optional_property(&out,"driver",driver);
+        optional_property(&out,"programSha256",revision_hash(data,bytes));
+        if(packed) {
+            optional_property(&out,"packageId",package_id);
+            optional_property(&out,"revision",loaded_revision);
+        }
+        if(kind!=DRIVER_ROWS) {
+            char buf[48]; snprintf(buf,sizeof(buf),",\"chunkBytes\":%u",FOLD_CHUNK_BYTES); append(&out,buf);
+        }
+        append(&out,",\"entries\":[");
+    } else printf("%s · 호출 형식과 입력 검사 통과 (데이터를 열거나 함수를 실행하지 않음)\n",driver);
+    const char *const roles[]={"start","step","finish"};
+    const char *const labels[]={"시작","처리","완료"};
+    for(int k=0;k<3;k++) {
+        Function *fn=functions+entries[k];
+        if(json) {
+            append(&out,k?",{\"role\":" : "{\"role\":"); json_string(&out,roles[k]);
+            optional_property(&out,"name",fn->node->name);
+            optional_property(&out,"module",fn->node->module);
+            optional_property(&out,"functionId",fn->node->id);
+            optional_property(&out,"result",types[fn->result].spelling);
+            append(&out,",\"inputs\":[");
+        } else printf("%s · %s → %s\n",labels[k],argv[4+k],types[fn->result].spelling);
+        for(int i=0;i<fn->params;i++) {
+            Node *n=fn->inputs[i];
+            DriverInput from=driver_input(kind,k,i);
+            if(json) {
+                char buf[36]; snprintf(buf,sizeof(buf),"%s{\"slot\":%d",i?",":"",i);
+                append(&out,buf);
+                optional_property(&out,"name",n->name);
+                optional_property(&out,"id",n->id);
+                optional_property(&out,"type",types[n->declared].spelling);
+                optional_property(&out,"provider",from.key);
+                append(&out,"}");
+            } else printf("  %d. %s → %s %s\n",i+1,from.label,n->name?n->name:"",types[n->declared].spelling);
+        }
+        if(json) append(&out,"]}");
+    }
+    if(json) { append(&out,"]}"); puts(out.data); }
+    return 0;
+}

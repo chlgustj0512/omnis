@@ -54,6 +54,69 @@ def digest(value):
     return sha256(encode(value)).hexdigest()
 
 
+class InputSlots:
+    """Compare only a verified change of physical slot, never values or order."""
+    def __init__(self, unit, target, slots, sites, checks):
+        self.unit, self.target, self.slots = unit, target, slots
+        self.sites, self.checks = sites, checks
+        self.count = 0
+        self.accepted, self.denied = Counter(), Counter()
+
+    def validate_start(self, history, row):
+        if history.sites[row["target"]] == self.target:
+            # Refuse ambiguous cross-package IDs before reducing the journal
+            # to declaration IDs. Only the chosen function may be projected.
+            site = history.sites[row["site"]]
+            match = (history.units[row["target"]] == self.unit and history.units[row["site"]] == self.unit
+                     and site in self.sites)
+            if self.slots:
+                valid(match)
+            if match:
+                counts = self.accepted if row["event"] == "admit" else self.denied
+                counts[site] += 1
+
+    def project(self, group):
+        # Per-actor journals already preserve evaluation order. The input
+        # records immediately follow their admission (also on rejection).
+        pending = set()
+        site = child = None
+        for line in group.lines():
+            if line.startswith((b'["admit",', b'["deny",')):
+                valid(not pending)
+                event, source, item = json.loads(line)
+                site = child = None
+                if item[2] == self.target:
+                    site = source
+                    child = item[3] if event == "admit" else None
+                    pending = set(range(len(self.slots)))
+            elif site is not None and line.startswith(b'["input",'):
+                row = json.loads(line)
+                ticket, slot, _ = row[2]
+                valid(row[1] == site and ticket == child and type(slot) is int)
+                if slot == -1:  # optional task budget
+                    valid(not pending)
+                    site = None
+                else:
+                    valid(slot in pending)
+                    pending.remove(slot)
+                    row[2][1] = self.slots[slot]
+                    self.count += 1
+                    line = encode(row)
+            else:
+                valid(not pending)
+                site = None
+            yield line + b"\n"
+        valid(not pending)
+
+    def record(self, history, raw):
+        sample = dict(accepted=dict(self.accepted), denied=dict(self.denied))
+        if self.slots:
+            aligned = history.records.digest(project=self.project)
+            valid(self.count == (self.accepted.total() + self.denied.total()) * len(self.slots))
+            sample.update(rawSha256=raw, alignedSha256=aligned, arguments=self.count)
+        self.checks.append(sample)
+
+
 class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
@@ -63,7 +126,7 @@ class History:
         self.fixed_app = fixed_app
         self.sites = {}
         self.units = {}
-        self.reached = None
+        self.reached = self.alignment = None
         self.workers = {0: "root"}
         self.cells = {}
         self.sequence = Counter()
@@ -162,8 +225,11 @@ class History:
         if self.reached is not None:
             if "site" in r:
                 self.reached.add(r["site"])
-            if event == "admit" and r["operation"] != "file.close":
-                self.reached.add(r["target"])
+            if event in ("admit", "deny") and r["operation"] != "file.close":
+                if self.alignment:
+                    self.alignment.validate_start(self, r)
+                if event == "admit":
+                    self.reached.add(r["target"])
             if event == "connection" and "receiver" in r:
                 self.reached.add(r["receiveSite"])
         if self.files and event in ("file-open", "file-read", "file-move", "file-receiver", "file-close"):
@@ -275,7 +341,7 @@ def rows(stream, *, numbered):
 
 
 def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None, chunk_bytes=None,
-           observed=None):
+           observed=None, alignment=None):
     # The ordinary call owns its scratch space. On a mismatch the caller
     # holds both validated journals until the first difference is described.
     try:
@@ -291,6 +357,9 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
                                 pins or {}, chunk_bytes, journal)
                 if observed is not None:
                     history.reached = set()
+                if alignment:
+                    valid(observed is not None)
+                    history.alignment = InputSlots(*alignment)
                 end = None
                 for row in events:
                     valid(end is None)
@@ -304,6 +373,8 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
             if chunk_bytes is None:
                 valid(not any(k.startswith("chunk") for k in end))
             summary = history.summary(head, end)
+            if history.alignment:
+                history.alignment.record(history, summary["historySha256"])
             if observed is not None:
                 observed.update((history.units[k], history.sites[k]) for k in history.reached)
             if details is not None:
@@ -439,7 +510,7 @@ def virt_builds(run, source, args, cases, options, image, phase):
     return results
 
 
-def execute(run, image, cases, options, fixed_app, original=None, *, observed=None):
+def execute(run, image, cases, options, fixed_app, original=None, *, observed=None, alignment=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
@@ -456,7 +527,7 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                                       image_hash, entry, values, quantum, options.channel_bytes, fixed_app,
                                       pins=pins, chunk_bytes=chunk_bytes,
                                       observed=observed.setdefault((quantum, chunk_bytes), set())
-                                      if observed is not None else None)
+                                      if observed is not None else None, alignment=alignment)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if options.usage:
                     measure = "--usage-files" if pins else "--usage"

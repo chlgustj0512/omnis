@@ -179,12 +179,13 @@ class Groups(dict):
         self[key] = group = Group(self.journal)
         return group
 
-    def digest(self):
+    def digest(self, project=None):
         """SHA-256 of encode(sorted(groups.items())), including its exact delimiters."""
         result = sha256(b"[")
         for i, key in enumerate(sorted(self)):
             result.update((b",[" if i else b"[") + encode(key) + b",[")
-            for j, data in enumerate(self[key].pages()):
+            pages = self[key].pages() if project is None else project(self[key])
+            for j, data in enumerate(pages):
                 if j:
                     result.update(b",")
                 result.update(data[:-1].replace(b"\n", b","))

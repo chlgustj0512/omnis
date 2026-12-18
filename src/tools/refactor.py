@@ -35,7 +35,7 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "inline", "value", "move"])
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move"])
     p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장, value의 다음 항목=자료형")
@@ -49,7 +49,7 @@ def cli():
     p.add_argument("--app-case", action="append", nargs="+", default=[], metavar="앱과실행예시",
                    help="추가 앱의 상대 경로, 함수 이름과 인자. 앱마다 반복")
     p.add_argument("--fields", nargs="+", metavar="입력", help="bundle에서 함께 묶을 입력 이름 두 개 이상")
-    p.add_argument("--order", action="extend", nargs="+", metavar="입력", help="signature에서 남길 입력을 새 선언 순서대로 지정")
+    p.add_argument("--order", action="extend", nargs="+", metavar="입력", help="signature에서 남길 입력 또는 reorder로 직접 재배치할 내부 입력 전체")
     p.add_argument("--drop", action="extend", nargs="+", metavar="입력", help="signature에서 쓰지 않는 입력을 지정해 제외")
     p.add_argument("--remove-helper", action="store_true", help="inline 후 호출이 남지 않은 비공개 보조 함수 제거")
     p.add_argument("--library", type=Path, action="append", default=[], help="연결 패키지마다 반복")
@@ -154,7 +154,7 @@ def cli():
             p.error("explore [함수] [--choices]는 저장하거나 실행 예시를 평가하지 않는 조회 명령입니다.")
         if a.choices and not a.target:
             p.error("--choices 앞에 살펴볼 함수 이름을 지정하세요.")
-    elif a.choices or not a.target or not a.item:
+    elif a.choices or not a.target or (not a.item and a.action != "reorder"):
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
@@ -201,20 +201,29 @@ def cli():
     if a.move_to and not a.lock:
         p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
     steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
-    sizes = {"explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,),
+    if a.action == "reorder":
+        if a.item or a.name:
+            p.error("reorder 함수 --order 입력 ... 형식입니다. 새 함수는 만들지 않습니다.")
+        steps[0] = ["reorder", a.target]
+    sizes = {"reorder": (2,), "explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,),
              "bundle": (3, 4), "signature": (3,), "inline": (3, 4), "move": (3,) if a.lock else ()}
     for step in steps:
         if step[0] == "value" and len(step) >= 3:
             continue
         if len(step) not in sizes.get(step[0], ()):
             p.error("extract 함수 값 새함수 | block 함수 시작..끝 새함수 | bundle 함수 묶음 [내부함수] | "
-                    "signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | "
+                    "reorder 함수 --order 입력 ... | signature 함수 새내부함수 [--order 입력 ...] [--drop 입력 ...] | "
                     "inline 합칠함수 호출함수 [문장] | value 함수또는묶음 항목=자료형 ... | "
                     "move 출발별명 도착별명 --lock 잠금")
     if a.remove_helper and sum(step[0] == "inline" for step in steps) != 1:
         p.error("--remove-helper에는 inline 단계 하나가 필요합니다.")
     signatures = sum(step[0] == "signature" for step in steps)
-    if signatures or a.order or a.drop:
+    orders = sum(step[0] == "reorder" for step in steps)
+    if orders:
+        if orders != 1 or signatures or not a.order or a.drop:
+            p.error("reorder 한 단계에만 --order로 기존 입력 전체를 지정하세요. --drop은 signature에서 사용하세요.")
+        a.order = [normalize("NFC", arg) for arg in a.order]
+    elif signatures or a.order or a.drop:
         if signatures != 1 or not (a.order or a.drop):
             p.error("signature 단계 하나에 --order 또는 --drop을 지정하세요.")
         if a.order:
@@ -291,7 +300,7 @@ class Project:
             a, self.app, self.scope, self.consumers, self.folds)
         self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
         self.track_inputs = (prior.track_inputs if prior else
-                             any(op in ("signature", "bundle") for op in [a.action, *(s[0] for s in a.then)]))
+                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.source_package = None
         self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
@@ -508,10 +517,12 @@ class Project:
             if lock:
                 require(digest((directory/app).read_bytes()) == self.checked[app],
                         "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
+            change = self.input_change if directory == self.after else None
             results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
                                                     bool(lock), original,
                                                     observed=self.task_sites[directory].setdefault(app, {})
-                                                    if self.track_inputs else None)
+                                                    if self.track_inputs else None,
+                                                    alignment=change.comparison(app) if change else None)
             self.task_images[directory][app] = image, usage["imageSha256"], bool(lock)
             if measure:
                 self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
@@ -696,7 +707,9 @@ class Project:
             else:
                 info = edit.extract(a.item, a.name, facts)
         else:
-            if a.action == "signature":
+            if a.action == "reorder":
+                info = edit.reorder(a.order)
+            elif a.action == "signature":
                 info = edit.signature(a.item, order=a.order, drop=a.drop)
             else:
                 info = edit.bundle(a.item, a.name or fn["attributes"]["name"] + "구현", getattr(a, "fields", None))
@@ -756,7 +769,7 @@ class Project:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
             baseline = previous["consumers"]
-        self.input_change = InputChange(self) if self.a.action in ("signature", "bundle") else None
+        self.input_change = InputChange(self) if self.a.action in ("signature", "bundle", "reorder") else None
         if self.a.action == "move":
             info = self.move()
         elif self.a.action == "value":
@@ -826,7 +839,15 @@ def compare_cases(project, app, before, after):
     require(len(before) == len(after), f"E_BEHAVIOR {app}의 실행 예시 개수가 바뀌었습니다.")
     for i, (old, new) in enumerate(zip(before, after), 1):
         if "tasks" in old:
-            field = refactor_fold.difference(old, new)
+            compared = new
+            change = project.input_change
+            if change and change.direct and app in change.checks:
+                checks = change.checks[app]
+                invariant(len(checks) == len(after))
+                check = checks[i-1]
+                require(check["rawSha256"] == new["tasks"]["historySha256"], "E_TASK_RESULT 작업 기록이 바뀌었습니다.")
+                compared = dict(new, tasks=dict(new["tasks"], historySha256=check["alignedSha256"]))
+            field = refactor_fold.difference(old, compared)
             if field:
                 label = {"tasks.messagesSha256": "송신·수신 위치 또는 전달값",
                          "tasks.historySha256": "작업 선언·입력·연결 또는 완료 순서",
@@ -905,7 +926,12 @@ def report_step(report):
     if "virtBuilds" in report:
         count = sum(map(len, report["virtBuilds"]["after"].values()))
         print(f"가상 기기용 빌드 {count}건 변경 전후 통과 · 기기에서의 실행은 별도 검사")
-    if report["operation"] == "move":
+    if report["operation"] == "reorder":
+        print(f'{info["function"]}의 입력  {", ".join(info["inputs"])} → {", ".join(info["order"])}')
+        print(f'이름으로 지정한 호출 {len(info["namedSites"])}곳과 작업 시작 {len(info["launchSites"])}곳 유지 · 추가 함수 없음')
+        if info.get("bindingChecks"):
+            print("작업에 전달한 값을 입력 고정 ID로 대조한 앱  " + ", ".join(info["bindingChecks"]))
+    elif report["operation"] == "move":
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
     elif report["operation"] == "block":
         print(f'{info["function"]} → {info["helper"]}  선택 {len(info["selected"])}개 · 하위 포함 {info["statements"]}개')
@@ -949,6 +975,8 @@ def report_step(report):
     else:
         if report["operation"] == "signature":
             print(f'{info["function"]}({", ".join(info["inputs"])}) → {info["helper"]}({", ".join(info["order"])})')
+            if info.get("canReorder"):
+                print("입력 순서만 바꾸려면 reorder를 쓸 수 있습니다. 새 내부 함수로 전달하는 호출이 생기지 않습니다.")
             if info["dropped"]:
                 print("새 함수에서 뺀 입력  " + ", ".join(info["dropped"]))
         else:
@@ -961,6 +989,11 @@ def report_step(report):
         if info["forwardedSites"]:
             print(f'작업의 정체성과 계산·실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
+    for app, samples in info.get("bindingChecks", {}).items():
+        for i, sample in enumerate(samples, 1):
+            accepted = sum(sample["accepted"].values())
+            denied = sum(sample["denied"].values())
+            print(f'{app} 예시 {i} · {info["function"]} 작업 시작 접수 {accepted}건 · 거절 {denied}건')
     for file, view in report["views"].items():
         print(f"\n[{file}]")
         if view["removed"]:
@@ -984,7 +1017,8 @@ def prepare(original):
                     "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
         nxt = copy(a)
         nxt.seen, nxt.pick, nxt.request = None, None, None
-        nxt.action, nxt.target, nxt.item = step[:3]
+        nxt.action, nxt.target = step[:2]
+        nxt.item = step[2] if len(step) >= 3 else ""
         nxt.name = step[3] if len(step) >= 4 else None
         nxt.more = step[4:]
         nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
@@ -1013,7 +1047,12 @@ def prepare(original):
     if getattr(a, "usage", False):
         report["usage"] = dict(before=steps[0]["usage"]["before"], after=steps[-1]["usage"]["after"])
         invariant(set(report["usage"]["before"]) == set(report["consumers"]) | {original.app})
-        compare_usage(report, strict=a.no_growth)
+        try:
+            compare_usage(report, strict=a.no_growth)
+        except Refusal as error:
+            if report.get("change", {}).get("canReorder"):
+                raise Refusal(f"{error}\n입력 순서만 바꾸는 경우 reorder로 새 함수에 전달하는 호출을 피할 수 있습니다.") from None
+            raise
     report["unchecked"] = ["externalConsumers", "stringReferences", "generatedFiles", "otherInputs"]
     return project, report
 

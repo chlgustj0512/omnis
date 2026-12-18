@@ -275,6 +275,44 @@ class Edit:
         return dict(function=label(self.fn), site=site["id"], helper=label(self.nodes[helper]),
                     captured=captures, calls=1)
 
+    def reorder(self, order):
+        """Move only input declaration edges. Calls and reads already use IDs."""
+        args = [n for n in children(self.nodes, self.fn) if n["kind"] == "input"]
+        names = [n["attributes"]["name"] for n in args]
+        require(order and sorted(names) == sorted(order) and names != order,
+                "E_SIGNATURE 기존 입력을 한 번씩 다른 순서로 지정하세요. " + ", ".join(names))
+        require(not self.doc["extensions"], "E_EXTENSION 확장 정보가 입력 순서에 의존하는지 확인할 수 없습니다.")
+        uid = self.fn["id"]
+        sites, launches = [], []
+        callers, starters = [], []
+
+        def note(expr, log):
+            if expr[:2] == ["call", uid]:
+                log.append(node["id"])
+            return expr
+
+        for key in self.original["roots"]:
+            owner = self.nodes[key]
+            if owner["kind"] != "function":
+                continue
+            ordinary, spawned = len(sites), len(launches)
+            for node in descend(self.nodes, owner):
+                expressions(node, lambda expr: note(expr, sites), launch=lambda expr: note(expr, launches))
+            if len(sites) > ordinary:
+                callers.append(key)
+            if len(launches) > spawned:
+                starters.append(key)
+
+        # Keep the position keys (including non-consecutive keys) at their
+        # original positions. No changes to argument evaluation order.
+        ids = [n["id"] for n in args]
+        for i, name in enumerate(order):
+            self.fn["children"][i]["id"] = ids[names.index(name)]
+        return dict(function=label(self.fn), functionId=uid, inputs=names, order=order,
+                    inputIds=ids, orderedIds=[edge["id"] for edge in self.fn["children"][:len(names)]],
+                    calls=0, callerIds=callers, launchCallerIds=starters, launchSites=launches,
+                    namedSites=sites, retainedEntry=True)
+
     def signature(self, impl, order=None, drop=None):
         """Change the implementation's inputs without changing the old entry."""
         args = [n for n in children(self.nodes, self.fn) if n["kind"] == "input"]

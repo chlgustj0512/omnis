@@ -45,11 +45,13 @@ def affected(links, args):
     # shared with the primary app does not make an unrelated app a consumer.
     owners = {alias: identity(r) for alias, r in links.items()}
     touched = set()
-    for op, target, item, *_ in [[args.action, args.target, args.item], *args.then]:
+    for step in [[args.action, args.target, args.item], *args.then]:
+        op, target = step[:2]
         name = target if op == "move" else target.rpartition("::")[0]
         require(name in owners, f"E_ALIAS 잠금에 {name} 별명이 없습니다.")
         touched.add(owners[name])
         if op == "move":
+            item = step[2]
             require(item in owners, f"E_ALIAS 잠금에 {item} 별명이 없습니다.")
             owners[name] = owners[item]
             touched.add(owners[item])

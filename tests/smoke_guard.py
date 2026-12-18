@@ -89,8 +89,14 @@ def check(exe):
         # Both editions are valid separately. Switching from one approved
         # rule image to the other during a call must still abort the edit.
         if pinned == CURRENT_GUARD_SHA:
+            # The editor resolves its inputs. Exercise a second spelling of
+            # the same file on every host, even without short Windows paths.
+            alias = home / "alias"
+            alias.mkdir()
             for path, debit, error in ((image, 4, "E_FILTER_IMAGE"), (guard, 5, "E_KEEP_IMAGE"),
                                        (aim, 17, "E_AIM_IMAGE"), (witness, 43, "E_WITNESS_IMAGE")):
+                path = alias / ".." / path.name
+                assert path != path.resolve(strict=True)
                 current = path.read_bytes()
                 prior = obc_entry(current, 0, debit)
                 try:
@@ -104,7 +110,7 @@ def check(exe):
 
                     def swap(*args):
                         reply = invoke(*args)
-                        if args[0] == "run" and Path(args[1]) == path:
+                        if args[0] == "run" and path.samefile(args[1]):
                             path.write_bytes(prior)
                         return reply
 

@@ -1,6 +1,89 @@
 /* Check an actual OBC execution. Serialize values only at task and channel
    boundaries. Keep execution-local identities separate from the value hash:
    two independent workers may be admitted in a different order. */
+/* Standalone OBC 1/2 stores every origin but only functions have an
+   explicit origin index. parse_document orders top-level paths numerically.
+   prepare_record_types and check_body each retain their subsequence of
+   this order. Decode that partition only for a review; linked OBC 3 has
+   explicit indices and can omit unused functions. */
+typedef struct { int number; Node *origin; } ReviewRoot;
+static int review_order(const void *a,const void *b) {
+    return ((const ReviewRoot *)a)->number-((const ReviewRoot *)b)->number;
+}
+static void review_origins(Node **origins,int count) {
+    int records=0;
+    for(Type t=FIRST_COMPOUND;t<type_count;t++) if(types[t].family==F_RECORD) records++;
+    if(!records) return;
+    Allocation *base=allocations;
+    size_t used=allocated;
+    DocumentIds ids={0};
+    int capacity=records+function_count;
+    ReviewRoot *rows=om_alloc((size_t)capacity*sizeof(*rows));
+    int roots_seen=0;
+    for(int k=0;k<count;k++) {
+        Node *n=origins[k];
+        if(n->id && !document_unique(&ids,count,n->id))
+            om_fail("E_TASK_ID","작업 기록에서 원문의 고정 ID가 중복됩니다.");
+        if(!strchr(n->path_text,'-')) {
+            if(roots_seen==capacity) goto invalid;
+            /* obc_path already bounded every part to 1..1000000. */
+            rows[roots_seen++]=(ReviewRoot){atoi(n->path_text),n};
+        }
+    }
+    qsort(rows,(size_t)roots_seen,sizeof(*rows),review_order);
+    int fn=0;
+    Type next=FIRST_COMPOUND;
+    for(int k=0;k<roots_seen;k++) {
+        Node *n=rows[k].origin;
+        if(k && rows[k-1].number==rows[k].number) goto invalid;
+        if(fn<function_count && functions[fn].node->document_index==n->document_index) {
+            fn++;
+            continue;
+        }
+        while(next<type_count && types[next].family!=F_RECORD) next++;
+        if(next==type_count) goto invalid;
+        Node *record=record_decls[next++];
+        record->id=n->id;
+        record->path_text=n->path_text;
+    }
+    if(fn!=function_count) goto invalid;
+    for(;next<type_count;next++) if(types[next].family==F_RECORD) goto invalid;
+    release_since(base,used);
+    return;
+invalid:
+    om_fail("E_TASK_ID","작업 기록에서 함수와 묶음의 선언 위치를 확인할 수 없습니다.");
+}
+/* Include nominal identity even when no payload is present. Keep the
+   declaration order within the type (e.g. both result arms), never
+   the package slot, pointer or local type number. Stop at each named
+   record. Actual fields are visited by result_tree_node, so recursive
+   schemas cannot cause a recursive walk of the entire definition. */
+static int review_record_paths;
+static void review_declarations(Buffer *out,Type t,int *started) {
+    if(types[t].family==F_PLAIN) return;
+    if(types[t].family!=F_RECORD) {
+        review_declarations(out,types[t].first,started);
+        review_declarations(out,types[t].second,started);
+        return;
+    }
+    Node *n=record_decls[t];
+    append(out,*started?",":",\"recordDeclarations\":[");
+    *started=1;
+    if(n->id) json_string(out,n->id);
+    else {
+        /* Only an unedited, byte-identical application may rely on a
+           local path. The editor verifies that condition separately. */
+        if(n->unit || !n->path_text)
+            om_fail("E_TASK_ID","작업 기록에서 묶음의 선언을 찾지 못했습니다.");
+        review_record_paths=1;
+        append(out,"{\"appPath\":"); json_string(out,n->path_text); append(out,"}");
+    }
+}
+static void review_type(Buffer *out,Type t) {
+    int started=0;
+    review_declarations(out,t,&started);
+    if(started) append(out,"]");
+}
 static void review_link(Value v) {
     Family family=types[v.type].family;
     if(!channel_end(family)&&family!=F_TASK&&family!=F_ISSUE)
@@ -96,7 +179,7 @@ static void review_request(const char *entry,char **argv,const int *inputs,int c
         const char *item=argv[inputs[k]+1];
         append_bytes(&request,item,strlen(item)+1);
     }
-    printf(",\"review\":\"omnis-task-review/1\",\"quantum\":%u,\"requestSha256\":\"%s\"",
+    printf(",\"review\":\"omnis-task-review/2\",\"quantum\":%u,\"requestSha256\":\"%s\"",
            task_quantum,revision_hash(request.data,request.length));
     release_since(base,used);
 }

@@ -244,6 +244,9 @@ class Project:
         self.generated = {}
         self.views = {}
         self.usage = {self.base: {}, self.after: {}}
+        # Keep only the verified image locations for replay on a failed
+        # comparison. Later steps compare with the preceding candidate.
+        self.task_images = {self.base: prior.task_images[prior.after] if prior else {}, self.after: {}}
         self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
         self.declarations = {}  # original source rows, scoped to this immutable input snapshot
@@ -475,6 +478,7 @@ class Project:
                         "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
             results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
                                                     bool(lock), original)
+            self.task_images[directory][app] = image, usage["imageSha256"], bool(lock)
             if measure:
                 self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
             return results
@@ -723,9 +727,9 @@ class Project:
         consumers = self.check_consumers(self.after, "after")
         invariant(baseline.keys() == consumers.keys())
         for app, original in baseline.items():
-            compare_cases(app, original, consumers[app])
+            compare_cases(self, app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
-        compare_cases(self.app, before, after)
+        compare_cases(self, self.app, before, after)
         files = manifest(self.after)
         # Equal sample values alone cannot authorize extra edits to a consumer.
         require(files == (self.checked | self.generated), "E_SCOPE 검사한 변경 범위 밖에서 사본이 달라졌습니다.")
@@ -759,7 +763,7 @@ class Project:
 COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모리 최고치(바이트)", "collections": "회수 횟수"}
 
 
-def compare_cases(app, before, after):
+def compare_cases(project, app, before, after):
     require(len(before) == len(after), f"E_BEHAVIOR {app}의 실행 예시 개수가 바뀌었습니다.")
     for i, (old, new) in enumerate(zip(before, after), 1):
         if "tasks" in old:
@@ -768,8 +772,10 @@ def compare_cases(app, before, after):
                 label = {"tasks.messagesSha256": "송신·수신 위치 또는 전달값",
                          "tasks.historySha256": "작업 선언·입력·연결 또는 완료 순서",
                          "value": "최종 반환값"}.get(field, "작업 결과")
+                pair = [project.task_images[d][app] for d in (project.base, project.after)]
+                detail = refactor_tasks.explain(project.run, pair, old, new)
                 raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령)에서 '
-                              f'{label} 차이를 확인했습니다 ({field}).')
+                              f'{label} 차이를 확인했습니다 ({field}).{detail}')
         elif "callbacks" in old:
             field = refactor_fold.difference(old, new)
             if field and field.startswith("result.review."):

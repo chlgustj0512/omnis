@@ -830,6 +830,9 @@ static void load_obc(const char *data,size_t size) {
         steps=0;
     }
     obc_origins(&s,NULL); obc_types(&s); obc_functions(&s); obc_expect(s.cursor==s.end);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review && s.version<3) review_origins(s.origins,s.origin_count);
+#endif
     ObcFeatures actual=obc_features();
     obc_expect(actual.machine==s.machine && actual.tasks==s.tasks &&
                actual.scope==s.groups+s.cleanups+s.files+s.handoff+s.channels+s.record_channels+s.chunks);

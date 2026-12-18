@@ -172,6 +172,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_TASK_INPUTS' }
     python -B -X utf8 -u tests/check_channel_choices.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_CHANNEL_CHOICES' }
+    python -B -X utf8 -u tests/check_task_identity.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_TASK_IDENTITY' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TYPE_CONTEXT' }
     python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs

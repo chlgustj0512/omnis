@@ -328,6 +328,8 @@ static Buffer *review_links;
 static void review_count(void) {
     if(++review_events>32768) om_fail("E_TASK_REVIEW","작업 비교 기록의 한도를 넘었습니다.");
 }
+static void review_origins(Node **origins,int count);
+static void review_type(Buffer *out,Type t);
 static void review_link(Value v);
 static void review_value(Value v);
 static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted);

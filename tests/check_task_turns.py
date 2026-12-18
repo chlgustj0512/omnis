@@ -24,7 +24,7 @@ TOTAL = N * (N + 1) // 2
 EXPECTED = f"성공(성공({TOTAL + FIRST}))"
 
 
-def transfer(direct):
+def transfer(direct, check_reason=False):
     # One sender and a completely independent computation. A separate
     # rendezvous proves the first message has committed in either mode.
     # There is no permit for the second send, even with a very long turn.
@@ -47,10 +47,14 @@ def transfer(direct):
         "const repeat0 value:stopped0(h:worker)",
         "const a value:read0(h:other)",
         "const b value:read0(h:other)"]
-    verified = choose('channel.error_code(empty0) = "empty" 그리고 cancelled 그리고 stopped '
-                      f"그리고 repeat0 그리고 (a = b) 그리고 (a = {TOTAL})"
-                      f" 그리고 (integer.widen(signal0) = 1) 그리고 (integer.widen(first) = {FIRST})",
-                      "return ok(a+integer.widen(first))", "return ok(-5)")
+    condition = ('channel.error_code(empty0) = "empty" 그리고 cancelled 그리고 stopped '
+                 f"그리고 repeat0 그리고 (a = b) 그리고 (a = {TOTAL})"
+                 f" 그리고 (integer.widen(signal0) = 1) 그리고 (integer.widen(first) = {FIRST})")
+    if check_reason:
+        condition += ' 그리고 (channel.error_code(why0) = "peer_cancelled")'
+    verified = choose(condition, "return ok(a+integer.widen(first))", "return ok(-5)")
+    if check_reason:
+        verified = match("channel.receive(rx)", [verified], ["return ok(-7)"], "late", "why0")
     # Keep the buffered value in its closed cell until the sibling has
     # actually completed. The direct value is kept in a local instead.
     once = match("channel.recover(rx)", [verified], ["return ok(-6)"], "duplicate", "empty0")

@@ -18,6 +18,9 @@ static void result_tree_node(Buffer *out,Buffer *scalar,Value value,int package,
     append(out,"{\"type\":");
     if(package) write_type(out,t);
     else json_string(out,types[t].spelling);
+#ifdef OMNIS_TASK_REVIEW
+    if(task_review && t>=FIRST_COMPOUND) review_type(out,t);
+#endif
     if(sequence_type(t)) {
         append(out,family==F_ARRAY?",\"array\":[":",\"list\":[");
         for(unsigned k=0;k<value.length;++k) {

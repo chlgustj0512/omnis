@@ -276,7 +276,8 @@ int wmain(int argc,wchar_t **wargv) {
         if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
 #ifdef OMNIS_TASK_REVIEW
         if(task_measuring) review_usage();
-        if(task_review) printf(",\"reviewEvents\":%u",review_events);
+        if(task_review) printf(",\"reviewEvents\":%u,\"recordPaths\":%s",
+                               review_events,review_record_paths?"true":"false");
 #endif
         trace_execution_result(out.data,watching);
     } else puts(out.data);

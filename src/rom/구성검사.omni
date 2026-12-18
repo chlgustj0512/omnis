@@ -8,7 +8,7 @@
     ["quantities.obc","수량근거","1988","084ef0c814e878963aea08a7b52d8249cf0acd1dabbc3b24ff359dc1d6092332"],
     ["contrast.obc","구별입력","2009","d0462dbb187b49681dc91bd820b3fdde9f0d7a9a3f4b767885ca443c208b4a85"],
     ["logic.obc","회로출력","12187","9caf279532e137111ac3c6dabbff336677b284f58fdc839f3eb4ab62687a0ac7"],
-    ["relocation.obc","보드규칙","24706","6dc5017af1376e3de87266ec985bef8ed0643a946378f46bd789d81243f26a51"]
+    ["relocation.obc","보드규칙","25212","50ece209a8adb8c7515337a73069e99cc867a3c569a6f67710ad3ee94a082c50"]
 ]
 
 2 함수 상태판정

@@ -230,10 +230,10 @@ def simultaneous():
     return body, names, answers
 
 
-def inspect_layout(info):
+def inspect_layout(info, *, scratch_limit=960):
     meta = info["records"]
     assert meta["format"] == "words/1" and 64 < meta["maxBits"] <= 1024
-    assert 0 <= meta["scratchBytesPerTask"] <= 960
+    assert 0 <= meta["scratchBytesPerTask"] <= scratch_limit <= 1024
     assert info["stackBytes"] >= 64*2032 + meta["scratchBytesPerTask"]
     end = info["channels"]["base"] + info["channels"]["bytes"]
     for name in ("tickets", "issues", "channelWords", "ticketWords"):

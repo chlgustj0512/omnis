@@ -42,7 +42,7 @@
 
 [선언 저장](../../src/compiler/front/check_body.inc)은 필요한 개수만큼 확보한다. [이름 검색](../../src/bootstrap/lower/root_names.inc)과 [위치 재배치](../../src/compiler/document_layout.inc)는 한 번에 최대 4,096개씩 처리한다. [기존 옴니스 배치 규칙](../../src/bootstrap/lower/실행배치.omni)이 돌려준 함수 순번과 남는 문장 위치를 [전체 호출 관계](../../src/bootstrap/portable/layout.inc)와 다시 대조한다. [저장 형식 검사](../../src/seed/bytecode.inc)는 남은 원문 위치 수와 파일 길이로 수를 제한한다. [옴니스로 작성한 검사기](../../src/bootstrap/lower/실행규격.omni)도 선언 수가 원문 위치 수를 넘지 못하게 한다. [판본 재사용](../../src/seed/core_revisions.inc)의 별도 메모리에도 함수표 비용을 포함한다.
 
-**함수 개수와 입력 개수의 차이**　[같은 검사의 입력 경계](../../tests/check_function_scale.py)에서는 첫 번째 인자에 1, 마지막 인자에 입력 개수를 넣고, 이름을 붙여 거꾸로 전달했다. 첫 값에 100을 곱하고 마지막 값을 더하므로 순서가 뒤바뀌면 답이 달라진다.
+**함수 개수와 입력 개수의 차이**　아래 표는 [964b694의 검사](https://github.com/chlgustj0512/omnis/blob/964b6943ce6891af165cdf90f5e666d11180f1c7/tests/check_function_scale.py) 기록이다. 이후 [입력 9~16개를 기기에서도 전달](CALL-INPUTS.md)하도록 확장했다. 당시에는 첫 번째 인자에 1, 마지막 인자에 입력 개수를 넣고, 이름을 붙여 거꾸로 전달했다. 첫 값에 100을 곱하고 마지막 값을 더하므로 순서가 뒤바뀌면 답이 달라진다.
 
 | 입력 개수 | Windows | 가상 기기 경로 | 판정 |
 |---:|---|---|---|

@@ -15,7 +15,7 @@ static void vc_table(RvEmit *e) {
             previous=key;
             rv_word(e,key);
             rv_word(e,k?r->after:r->before);
-            rv_word(e,(unsigned)r->frame|((unsigned)r->count<<16));
+            rv_word(e,(unsigned)r->frame|((unsigned)(k?r->after_count:r->count)<<16));
             rv_word(e,VIRT_BASE+(unsigned)data);
         }
         data+=(r->count+3)&~3;

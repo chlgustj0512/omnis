@@ -5,16 +5,26 @@ int om_frame_plan(int call,const int *scalars,const int *items,int count,int *ou
 static void rv_abi_require(int valid) {
     if(!valid) om_fail("E_RV_ABI","호출하는 함수와 받는 함수의 값 또는 실패 표시가 맞지 않습니다.");
 }
+/* Slots beyond the eight physical pairs have symbolic plan codes.
+   These codes are never passed to the instruction encoder as registers. */
+enum { RV_REG_ARGS=8, RV_PLAN_ARGS=16 };
+_Static_assert(MAX_PARAMS<=RV_PLAN_ARGS,"review the Omnis frame rule for larger signatures");
+static int rv_value_code(int slot) { return (slot<RV_REG_ARGS?A0:32)+slot; }
+static int rv_tag_code(int slot) { return (slot<RV_REG_ARGS?20:48)+slot; }
+static void rv_open_frame(RvEmit *e,const RvLayout *l) {
+    if(e->rx) rx_frame(e,l->frame);
+    else rv_addi(e,SP,SP,-l->frame);
+}
 static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
-    if(f->params>8)
-        om_fail("E_RV_LIMIT","함수당 입력 8개 또는 호출 공간 2032바이트 한도를 넘습니다.");
+    if(f->params>RV_PLAN_ARGS)
+        om_fail("E_RV_LIMIT","기기의 함수 입력 한도를 넘습니다.");
     rv_abi_require(f->params>=0 && f->slots>=f->params && f->iterators>=0 && f->stack_size>=0);
-    int tags[8]={0},inside=0,used=0;
+    int tags[RV_PLAN_ARGS]={0},inside=0,used=0;
     for(int pc=0;pc<f->count;pc++) if(rv_checked(f->code[pc].type)) inside=1;
     for(int j=0;j<f->params;j++) used|=(tags[j]=rv_checked(f->locals[j]));
     int result=rv_checked(f->result);
     int data[]={f->slots,f->iterators,f->stack_size,inside,result};
-    int *plan=l->entry;
+    int *plan=l->entry=om_alloc((size_t)(5+4*f->params)*sizeof(int));
     int length=om_frame_plan(0,data,tags,f->params,plan);
     int cells=1+f->slots+f->iterators+f->stack_size;
     int marked=inside||used||result;
@@ -23,8 +33,8 @@ static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
         !(plan[2]&15) && plan[3]==A0 && plan[4]==12*result);
     for(int j=0;j<f->params;j++) {
         int *r=plan+5+4*j;
-        rv_abi_require(r[0]==j+1 && r[1]==A0+j &&
-            r[2]==tags[j]*(plan[1]+r[0]) && r[3]==tags[j]*(20+j));
+        rv_abi_require(r[0]==j+1 && r[1]==rv_value_code(j) &&
+            r[2]==tags[j]*(plan[1]+r[0]) && r[3]==tags[j]*rv_tag_code(j));
     }
     l->frame=plan[2];
     l->shadow=plan[1];
@@ -34,7 +44,7 @@ static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
    Use its verified receive plan for both the sender and the monitor. */
 typedef struct { int value,tag; } RvArgRegisters;
 static RvArgRegisters rv_arg_registers(const RvLayout *target,int slot) {
-    rv_abi_require(slot>=0 && slot<8);
+    rv_abi_require(slot>=0 && slot<RV_REG_ARGS);
     const int *input=target->entry+5+4*slot;
     return (RvArgRegisters){input[1],input[3]};
 }
@@ -46,28 +56,53 @@ static void rv_emit_argument(RvEmit *e,int pos,RvArgRegisters regs) {
     rv_get(e,regs.value,pos);
 }
 static void rv_frame_inputs(RvEmit *e,int params) {
-    for(int j=0;j<params;j++) {
+    for(int j=0;j<params && j<RV_REG_ARGS;j++) {
         const int *r=e->layout->entry+5+4*j;
         rv_sd(e,r[1],r[0]);
         if(r[3]) rv_sd(e,r[3],r[2]);
     }
 }
 
+/* Reserve once, after checking depth. T2 addresses the caller while SP
+   addresses the fully sized callee, including record and iterator storage.
+   No helper, allocation or user expression can run during the transfer. */
+static void rv_extended_inputs(RvEmit *e,CoreInst *i,const RvLayout *target,const int *moves) {
+    rv_addi(e,T2,SP,0);
+    rv_open_frame(e,target);
+    for(int k=0;k<i->b;k++) {
+        const int *r=moves+3*k;
+        int slot=i->arg_slots[k],pos=r[0],src=e->operands+pos;
+        const int *in=target->entry+5+4*slot;
+        int spilled=slot>=RV_REG_ARGS;
+        if(r[2]) {
+            int tag=spilled?T0:r[2];
+            rv_i(e,3,tag,3,T2,8*(e->layout->shadow+src));
+            if(spilled) rv_sd(e,tag,in[2]);
+        }
+        int value=spilled?T0:r[1];
+        if(!e->rx && pos<4) rv_addi(e,value,VREG+pos,0);
+        else rv_i(e,3,value,3,T2,8*src);
+        if(spilled) rv_sd(e,value,in[0]);
+        if(e->rx) rv_fields(e,FORM_S,0,0,3,T2,0,8*src);
+    }
+}
+
 static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
-    typedef struct { int count,scalars[3],order[8],out[37]; } Recipe;
+    typedef struct { int count,scalars[3],order[RV_PLAN_ARGS],out[9+3*RV_PLAN_ARGS]; } Recipe;
     static Recipe cache[64];
     rv_abi_require(i->a>=0 && i->a<function_count);
     CoreFunction *dest=core_functions+i->a;
     RvLayout *target=e->functions+i->a;
     int n=i->b,flag=e->layout->shadow+e->operands;
-    rv_abi_require(dest->source && n==dest->params && n>=0 && n<=8 && h>=n && h<=253);
+    rv_abi_require(dest->source && n==dest->params && n>=0 && n<=RV_PLAN_ARGS && h>=n && h<=253);
+    int stride=n>RV_REG_ARGS?RV_PLAN_ARGS:RV_REG_ARGS;
     Recipe key={.count=n,.scalars={h,e->rx!=NULL,rv_checked(i->type)}};
     unsigned hash=(unsigned)(h+257*n+31*key.scalars[1]+17*key.scalars[2]),seen=0;
     for(int k=0;k<n;k++) {
         int slot=i->arg_slots[k];
         rv_abi_require(slot>=0 && slot<n && !(seen&(1u<<slot)));
         seen|=1u<<slot;
-        key.order[k]=slot+8*rv_checked(dest->locals[slot]);
+        key.order[k]=slot+stride*rv_checked(dest->locals[slot]);
         hash=hash*33u+(unsigned)key.order[k];
     }
     Recipe *item=cache+(hash%64);
@@ -80,8 +115,8 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
         for(int k=0;k<keep;k++) rv_abi_require(key.out[5+k]==VREG+k);
         for(int k=0;k<n;k++) {
             const int *r=key.out+5+keep+3*k;
-            rv_abi_require(r[0]==h-n+k && r[1]==A0+i->arg_slots[k] &&
-                r[2]==(key.order[k]>=8 ? 20+i->arg_slots[k] : 0));
+            rv_abi_require(r[0]==h-n+k && r[1]==rv_value_code(i->arg_slots[k]) &&
+                r[2]==(key.order[k]>=stride ? rv_tag_code(i->arg_slots[k]) : 0));
         }
         *item=key;
     }
@@ -92,16 +127,21 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
         (!p[2] || e->layout->shadow));
     for(int k=0;k<n;k++) {
         const int *r=p+5+kept+3*k;
-        RvArgRegisters in=rv_arg_registers(target,i->arg_slots[k]);
-        rv_abi_require(r[1]==in.value && r[2]==in.tag && (!r[2] || e->layout->shadow));
+        const int *in=target->entry+5+4*i->arg_slots[k];
+        rv_abi_require(r[1]==in[1] && r[2]==in[3] && (!r[2] || e->layout->shadow));
     }
     for(int k=0;k<kept;k++) rv_sd(e,p[5+k],e->operands+k);
-    for(int k=0;k<n;k++) {
-        const int *r=p+5+kept+3*k;
-        rv_emit_argument(e,r[0],(RvArgRegisters){r[1],r[2]});
-        if(p[3]) rv_set(e,r[0],0);
+    if(n>RV_REG_ARGS) {
+        rv_guard(e,RV_DIFFERENT,DEPTH,0,RV_LIMIT);
+        rv_extended_inputs(e,i,target,p+5+kept);
+    } else {
+        for(int k=0;k<n;k++) {
+            const int *r=p+5+kept+3*k;
+            rv_emit_argument(e,r[0],(RvArgRegisters){r[1],r[2]});
+            if(p[3]) rv_set(e,r[0],0);
+        }
+        rv_guard(e,RV_DIFFERENT,DEPTH,0,RV_LIMIT);
     }
-    rv_guard(e,RV_DIFFERENT,DEPTH,0,RV_LIMIT);
     rv_j(e,RA,target->start); e->resume=e->pc;
     for(int k=0;k<kept;k++) rv_ld(e,p[5+k],e->operands+k);
     rv_set(e,p[0],p[1]);

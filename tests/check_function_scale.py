@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_call_inputs import compare_previous, plans, signatures
 from check_common_semantics import ICOUNT, TARGET, TRACE, guest, ok
 from check_document_scale import low_budget
 from check_linked_units import libraries
@@ -92,35 +93,6 @@ def across(exe, work, qemu):
     print("함수 규모 · 끝부분 변경·같은 판본·축소·재확대 후 값과 재사용 수, 중복 선언의 위치 검사")
 
 
-def signatures(exe, work, qemu):
-    """Separate source limits from the current RV calling convention."""
-    for n in (8, 9, 16, 17):
-        inputs = [(f"p{k}", "integer") for k in range(n)]
-        call = "helper(" + ",".join(f"p{k}:{k+1}" for k in reversed(range(n))) + ")"
-        text = (fn(1, "helper", inputs, "integer", [f"return p0*100+p{n-1}"]) +
-                fn(2, "main", [], "integer", ["return " + call]))
-        raw = work / f"args-{n}.omni"
-        raw.write_bytes(pin(text, "args", n, True).encode())
-        for flags in ([], [TARGET, "--task", "main", TRACE]):
-            image = raw.with_suffix(".elf" if flags else ".obc")
-            reason = "E_RESOURCE" if n > 16 else "E_RV_LIMIT" if flags and n > 8 else None
-            report = inspect(exe, raw, *flags, error=reason)
-            run(exe, "build", raw, image, *flags, error=reason)
-            if reason:
-                phase, path = ("source", "1-17") if n > 16 else ("target", "1")
-                assert not image.exists() and report["phase"] == phase
-                assert report["error"]["path"] == path
-                assert report["error"]["id"] == fixed_id(f"args/{n}/{path}")
-                continue
-            assert digest(image) == report["sha256"]
-            if not flags:
-                assert run(exe, "run", image, "main") == str(100+n)
-            elif qemu:
-                answer, _ = guest(qemu, image, ICOUNT)
-                assert answer == ok(0, 100+n), answer
-    print("함수 입력 · 역순 인자 8·9·16·17개, 공통 값과 대상별 거절 단계·선언 ID 대조")
-
-
 def linked(exe, work):
     # Repeated private and public names in both modules. Only two functions
     # per import should survive. Distinct results expose a wrong alias.
@@ -147,10 +119,16 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--exe", type=Path, required=True)
     cli.add_argument("--qemu", type=Path)
+    cli.add_argument("--plan", type=Path)
+    cli.add_argument("--previous", type=Path, help="optional 964b694 runner for input comparison")
     args = cli.parse_args()
     exe = args.exe.resolve(strict=True)
     with TemporaryDirectory() as folder:
         qemu = args.qemu.resolve(strict=True) if args.qemu else None
+        if args.previous:
+            compare_previous(args.previous.resolve(strict=True), exe, Path(folder))
+        if args.plan:
+            plans(exe, args.plan.resolve(strict=True))
         signatures(exe, Path(folder), qemu)
         across(exe, Path(folder), qemu)
         linked(exe, Path(folder))

@@ -10,7 +10,7 @@
 enum { RV_INT,RV_BOOL,RV_TRUTH,RV_RANGE,RV_DOMAIN,RV_LIMIT,RV_BAD,RV_UINT,RV_RESULT,RV_URESULT,
        RV_ZERO_DIVIDE=10,RV_EXACT=11,RV_POWER_DOMAIN=12 };
 enum { RA=1,SP=2,T0=5,T1=6,T2=7,A0=10,A1=11,BUDGET=18,DEPTH=19,VREG=28 };
-typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int entry[37]; } RvLayout;
+typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int *entry; unsigned char *spawn; } RvLayout;
 typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 #include "targets/virt/options.inc"
@@ -349,8 +349,8 @@ static void rv_pass(RvEmit *e,int entry) {
         RvLayout *l=e->layout=e->functions+k;
         rv_boundary(e,&l->start); e->operands=l->entry[0];
         rv_addi(e,DEPTH,DEPTH,-1);
-        if(e->rx) rx_frame(e,l->frame);
-        else rv_addi(e,SP,SP,-l->frame);
+        /* Extended calls already own their frame on entry. */
+        if(f->params<=RV_REG_ARGS) rv_open_frame(e,l);
         rv_sd(e,RA,0);
         rv_frame_inputs(e,f->params);
         if(vc_active(e)) vr_inputs(e,f);
@@ -451,6 +451,7 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
         rv_ticks(f,l);
         if(!vc_active(&e)) state_collect(&e,f,l);
     }
+    if(vc_active(&e)) vc_plan_inputs(&e);
     if(exact) rx_pool(&e);
     else if(boot) {
         /* The virt image contains no board ROM segment. For local tag

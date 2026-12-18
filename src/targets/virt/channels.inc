@@ -217,6 +217,14 @@ static void vc_send(RvEmit *e) {
     vc_constant(e,1,0);
 }
 
+static void vc_spawn_value(RvEmit *e,CoreFunction *child,int slot) {
+    if(slot<RV_REG_ARGS) rv_ld(e,VC_ID,A0+slot);
+    else {
+        vr_private(e,VR_SRC,SP);
+        vc_ld(e,VC_ID,VR_SRC,vr_spawn_offset(e,child,slot));
+    }
+}
+
 /* Validate every grant before acquiring a new or reclaimed context. */
 static void vc_spawn(RvEmit *e,CoreInst *i) {
     VirtTasks *v=e->boot->tasks;
@@ -239,12 +247,13 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
         Type t=child->locals[j];
         if(types[t].family==F_TASK) {
             core_require(v->io->tickets);
-            vw_right(e,A0+j,t);
+            vc_spawn_value(e,child,j);
+            vw_validate_right(e,t);
             rv_r(e,6,0,13,13,VC_MASK);
             continue;
         }
         if(!channel_end(types[t].family)) continue;
-        rv_ld(e,VC_ID,A0+j);
+        vc_spawn_value(e,child,j);
         vc_right(e,t);
         rv_r(e,6,0,15,15,VC_MASK);
         if(types[t].family==F_CHANNEL_RX) rv_r(e,6,0,14,14,VC_MASK);
@@ -257,7 +266,7 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     vc_sd(e,15,VC_CHILD,VC_TX);
     /* Saved user registers live in the context table. The monitor can
        use the same register numbers for its own pointers and masks. */
-    for(int j=0;j<i->b;j++) {
+    for(int j=0;j<i->b && j<RV_REG_ARGS;j++) {
         RvArgRegisters arg=rv_arg_registers(e->functions+i->a,j);
         rv_ld(e,T0,arg.value); vc_sd(e,T0,VC_CHILD,arg.value);
         if(arg.tag) {
@@ -270,7 +279,23 @@ static void vc_spawn(RvEmit *e,CoreInst *i) {
     rv_li(e,T0,VIRT_STACK+RV_RAM_SIZE);
     rv_i(e,19,T1,1,27,17);
     rv_r(e,0,0,T0,T0,T1);
+    RvLayout *target=e->functions+i->a;
+    if(child->params>RV_REG_ARGS) rv_addi(e,T0,T0,-target->frame);
     vc_sd(e,T0,VC_CHILD,SP);
+    if(child->params>RV_REG_ARGS) {
+        vr_private(e,VR_SRC,SP);
+        vc_ld(e,VR_DST,VC_CHILD,SP);
+        for(int j=RV_REG_ARGS;j<child->params;j++) {
+            const int *in=target->entry+5+4*j;
+            int offset=vr_spawn_offset(e,child,j);
+            vc_ld(e,T0,VR_SRC,offset);
+            vc_sd(e,T0,VR_DST,in[0]);
+            if(in[3]) {
+                vc_ld(e,T0,VR_SRC,offset+1);
+                vc_sd(e,T0,VR_DST,in[2]);
+            }
+        }
+    }
     rv_li(e,T0,(VIRT_STACK>>2)|((RV_RAM_SIZE>>3)-1));
     rv_i(e,19,T1,1,27,15);
     rv_r(e,0,0,T0,T0,T1);

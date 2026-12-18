@@ -1,5 +1,5 @@
-/* Calls between one compiled program and its monitor. The low word and
-   tag travel in registers. Further words use fixed private offsets. The
+/* Calls between one compiled program and its monitor. The first eight
+   value pairs use registers. Further words use fixed private offsets. The
    operation, element type, child PC and input order are fixed by checked IR.
    There is no service selector or guest memory address in the request. */
 typedef struct VcSite {
@@ -15,7 +15,7 @@ typedef struct VcText {
 typedef struct VcRoots {
     CoreInst *op;
     struct VcRoots *next;
-    int pc,frame,count;
+    int pc,frame,count,after_count;
     uint32_t before,after;
     unsigned char slots[];
 } VcRoots;
@@ -426,15 +426,29 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
         if(!call && j<4) regs|=UINT32_C(1)<<(VREG+j);
         else slots[count++]=(unsigned char)(l->entry[0]+j);
     }
-    VcRoots *r=om_alloc(sizeof(*r)+(size_t)count);
-    r->op=i; r->frame=l->frame; r->count=count;
-    memcpy(r->slots,slots,(size_t)count);
-    r->before=r->after=regs;
+    /* While a spawn can still collect, keep additional grants alive in
+       their original operands. Drop those roots once the child owns them. */
+    int kept=count;
+    uint32_t before=regs;
     if(vc_spawn_op(i->op)) {
         CoreFunction *child=core_functions+i->a;
+        for(int j=0;j<i->b;j++) {
+            int slot=i->arg_slots[j];
+            if(!vc_reference(child->locals[slot])) continue;
+            if(slot<RV_REG_ARGS) before|=UINT32_C(1)<<(A0+slot);
+            else if(base+j<4) before|=UINT32_C(1)<<(VREG+base+j);
+            else {
+                core_require(count<254);
+                slots[count++]=(unsigned char)(l->entry[0]+base+j);
+            }
+        }
+    }
+    VcRoots *r=om_alloc(sizeof(*r)+(size_t)count);
+    r->op=i; r->frame=l->frame; r->count=count; r->after_count=kept;
+    memcpy(r->slots,slots,(size_t)count);
+    r->before=before; r->after=regs;
+    if(vc_spawn_op(i->op)) {
         if(io->tickets && i->op!=IR_CLEANUP) r->after|=UINT32_C(1)<<A0;
-        for(int j=0;j<i->b;j++) if(vc_reference(child->locals[j]))
-            r->before|=UINT32_C(1)<<(A0+j);
     } else if(vl_site(i)) {
         if(i->op!=IR_MAKE_LIST) r->before|=UINT32_C(1)<<A0;
         if(i->op==IR_BINARY && vl_list(i->b)) r->before|=UINT32_C(1)<<A1;
@@ -546,6 +560,33 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     }
     discard_between(start,bytes,end,end_bytes);
 }
+/* All record widths are known only after collecting every function.
+   Check the whole transfer at the call site, before emitting the monitor. */
+static void vc_plan_inputs(RvEmit *e) {
+    VirtIO *io=e->boot->tasks->io;
+    for(VcRoots *r=io->roots;r;r=r->next) {
+        CoreInst *i=r->op;
+        int spawn=vc_spawn_op(i->op);
+        if((!spawn && i->op!=IR_CALL) || i->b<=RV_REG_ARGS) continue;
+        CoreFunction *f=core_functions+i->a;
+        RvLayout *target=e->functions+i->a;
+        if(target->spawn) continue; /* checked even with extra task words */
+        int words=vr_arguments(io,f,NULL);
+        if(spawn) {
+            target->spawn=om_alloc((size_t)(f->params-RV_REG_ARGS));
+            for(int j=RV_REG_ARGS;j<f->params;j++) {
+                if(words<VR_ARG_WORDS) target->spawn[j-RV_REG_ARGS]=(unsigned char)words;
+                words+=1+rv_checked(f->locals[j]);
+            }
+        }
+        if(words>VR_ARG_WORDS) {
+            location(i->source); current_line=i->line;
+            om_fail("E_VIRT_RECORD_FRAME","%s 함수의 입력 전달에 %d바이트가 필요합니다. 가상 기기의 한도는 %d바이트입니다.",
+                    f->source->name,8*words,8*(int)VR_ARG_WORDS);
+        }
+        if(words>io->scratch) io->scratch=words;
+    }
+}
 #include "targets/virt/list_code.inc"
 static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     VirtIO *io=e->boot->tasks->io;
@@ -620,10 +661,12 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     if(vc_spawn_op(i->op)) {
         base=h-vc_arguments(i);
         vr_arguments_out(e,i,base);
-        /* Expressions are evaluated in source order. The two registers
-           for each pair belong to its named parameter, not its position. */
-        for(int j=0;j<i->b;j++)
-            rv_emit_argument(e,base+j,rv_arg_registers(e->functions+i->a,i->arg_slots[j]));
+        for(int j=0;j<i->b;j++) {
+            int slot=i->arg_slots[j];
+            if(slot<RV_REG_ARGS)
+                rv_emit_argument(e,base+j,rv_arg_registers(e->functions+i->a,slot));
+            else vr_spawn_input(e,core_functions+i->a,slot,base+j);
+        }
         if(i->c) rv_get(e,VC_OFFER,h-1);
     } else if(i->op==IR_WAIT||i->op==IR_CANCEL) {
         base=h-1;

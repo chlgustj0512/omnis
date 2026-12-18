@@ -6,7 +6,7 @@ enum { TARGET_CALL_DEPTH=12, TARGET_CALL_STEPS=32768 };
 typedef struct { Type type; unsigned tags; int64_t number; } TargetValue;
 typedef struct {
     int function,pc;
-    TargetValue inputs[8];  /* In formal slot order, just like rv_call_rule. */
+    TargetValue inputs[MAX_PARAMS];  /* In formal slot order, just like rv_call_rule. */
 } TargetCall;
 typedef struct {
     int input,opened,read,pc;
@@ -176,14 +176,14 @@ static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue
     return 1;
 }
 
-/* The RV calling convention already checked 8 parameters and 253 live
+/* The RV calling convention already checked the signature and 253 live
    slots plus stack cells. Keep the walk independent of the program heap.
    Return 1 for a normal return, -1 for a proven fault and 0 for a gap. */
 static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) {
     CoreFunction *f=core_functions+index;
     RvLayout *layout=target_view.layouts+index;
     TargetSite *site=v->first[index];
-    if(f->slots+f->stack_size>253||f->params>8) return 0;
+    if(f->slots+f->stack_size>253||f->params>MAX_PARAMS) return 0;
     TargetValue frame[253]={0},*stack=frame+f->slots;
     if(depth) memcpy(frame,v->path[depth-1].inputs,(size_t)f->params*sizeof(*frame));
     for(int pc=0;pc<f->count;) {
@@ -229,7 +229,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
             }
             case IR_CALL: {
                 if(depth==TARGET_CALL_DEPTH) { v->limited=1; return 0; }
-                if(i->b>8) return 0;
+                if(i->b>MAX_PARAMS) return 0;
                 int base=h-i->b;
                 target_arguments(v->path+depth,index,pc,stack,base);
                 ++v->calls;
@@ -249,7 +249,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
             case IR_SCOPE:
                 /* Save the actual invocation for the file root. Never
                    assume that the parent will wait, or that launch succeeds. */
-                if(!v->trial&&i->b<=8&&target_view.tasks&&v->task==target_view.tasks->file_in) {
+                if(!v->trial&&i->b<=MAX_PARAMS&&target_view.tasks&&v->task==target_view.tasks->file_in) {
                     target_arguments(&v->worker,index,pc,stack,h-i->b-i->c);
                     v->scoped=1;
                 }

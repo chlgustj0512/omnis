@@ -61,14 +61,17 @@ static void vr_set(RvEmit *e,int slot,int lane,int reg) {
 /* In user mode SP always lies inside a nonempty frame. Rounding down
    locates this task's private scratch. The monitor derives it separately
    from its own context index, never from a user register. */
+static void vr_scratch_base(RvEmit *e) {
+    rv_i(e,19,T1,5,SP,17);
+    rv_i(e,19,T1,1,T1,17);
+}
 static void vr_exchange(RvEmit *e,Type t,int pos,int offset,int write) {
     int n=vr_extra(e->boot->tasks->io,t);
     if(!n) return;
-    core_require(offset>=0 && offset+n<=8*VR_EXTRA);
+    core_require(offset>=0 && offset+n<=VR_ARG_WORDS);
     VirtIO *io=e->boot->tasks->io;
     if(offset+n>io->scratch) io->scratch=offset+n;
-    rv_i(e,19,T1,5,SP,17);
-    rv_i(e,19,T1,1,T1,17);
+    vr_scratch_base(e);
     for(int j=1;j<=n;j++) {
         int frame=vr_at(e,pos,j),byte=8*(offset+j-1);
         if(write) {
@@ -88,14 +91,32 @@ static int vr_arguments(VirtIO *io,CoreFunction *f,int *offsets) {
     }
     return size;
 }
+/* Extra task values follow all high words in declaration order. The
+   monitor and sender consult the same checked slot map. */
+static int vr_spawn_offset(RvEmit *e,CoreFunction *f,int slot) {
+    unsigned char *offsets=e->functions[f-core_functions].spawn;
+    rv_abi_require(offsets && slot>=RV_REG_ARGS && slot<f->params);
+    return offsets[slot-RV_REG_ARGS];
+}
+static void vr_spawn_input(RvEmit *e,CoreFunction *f,int slot,int pos) {
+    int offset=vr_spawn_offset(e,f,slot);
+    vr_scratch_base(e);
+    rv_get(e,T0,pos);
+    rv_fields(e,FORM_S,0,0,3,T1,T0,8*offset);
+    if(rv_checked(f->locals[slot])) {
+        rv_abi_require(e->layout->shadow!=0);
+        rv_ld(e,T0,e->layout->shadow+e->operands+pos);
+        rv_fields(e,FORM_S,0,0,3,T1,T0,8*(offset+1));
+    }
+}
 static void vr_inputs(RvEmit *e,CoreFunction *f) {
-    int offsets[8];
+    int offsets[MAX_PARAMS];
     if(!vr_arguments(e->boot->tasks->io,f,offsets)) return;
     for(int j=0;j<f->params;j++) vr_exchange(e,f->locals[j],1+j,offsets[j],0);
 }
 static void vr_arguments_out(RvEmit *e,CoreInst *i,int base) {
     CoreFunction *f=core_functions+i->a;
-    int offsets[8];
+    int offsets[MAX_PARAMS];
     if(!vr_arguments(e->boot->tasks->io,f,offsets)) return;
     for(int j=0;j<i->b;j++) {
         int k=i->arg_slots[j];

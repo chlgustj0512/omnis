@@ -1,9 +1,8 @@
 /* A ticket denotes one completion, independent of the producer's reusable
    context. The producer, every parked reader and every live copy keep the
    cell. Only explicit ticket arguments grant the child access to a ticket. */
-static void vw_right(RvEmit *e,int arg,Type type) {
+static void vw_validate_right(RvEmit *e,Type type) {
     int deny=e->boot->tasks->io->deny;
-    rv_ld(e,VC_ID,arg);
     vw_index(e);
     vc_ld(e,T0,VC_CELL,VW_TOKEN);
     RV_OVER(RV_SAME,T0,VC_ID,rv_j(e,0,deny));
@@ -16,6 +15,11 @@ static void vw_right(RvEmit *e,int arg,Type type) {
     vc_ld(e,T0,VC_CELL,VW_TYPE);
     rv_li(e,T1,(unsigned)type);
     RV_OVER(RV_SAME,T0,T1,rv_j(e,0,deny));
+}
+
+static void vw_right(RvEmit *e,int arg,Type type) {
+    rv_ld(e,VC_ID,arg);
+    vw_validate_right(e,type);
 }
 
 /* Reserve before slot acquisition, commit after it succeeds. No operation

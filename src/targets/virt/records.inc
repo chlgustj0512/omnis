@@ -1,9 +1,10 @@
 /* A task has 128 KiB. Even at 64 frames of 2032 bytes each, 1024
    bytes remain below the stack. Reserve that region for transient high
-   words only. A call, spawn, send or return first evaluates all operands.
+   words and additional task inputs. A call, spawn, send or return first evaluates all operands.
    No scratch value must be live across another expression or call. */
 enum { VR_TAG=16, VR_WORDS=16, VR_BITS=64*VR_WORDS, VR_EXTRA=VR_WORDS-1 };
-_Static_assert(MAX_DEPTH*2032+8*VR_EXTRA*8<=RV_RAM_SIZE,"argument area overlaps frames");
+enum { VR_ARG_WORDS=(RV_RAM_SIZE-MAX_DEPTH*2032)/8 };
+_Static_assert(VR_ARG_WORDS>=8*VR_EXTRA && VR_ARG_WORDS<=256,"argument area overlaps frames");
 typedef struct VrWord {
     uint64_t *unknown; /* allocated only for types containing three-valued logic */
     uint16_t *offset;

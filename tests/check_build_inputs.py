@@ -174,6 +174,8 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
+        for shared in ("seed/binding_types.inc", "seed/expression_types.inc"):
+            assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("stream/transform_contract.inc" in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/fold_pace.inc", "compiler/front/row_review.inc", "seed/fold_rows.inc",
@@ -223,6 +225,7 @@ def check(dest, zig=None, prepared=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
+        "seed/binding_types.inc", "seed/expression_types.inc",
         "seed/fold_file.inc", "seed/fold_files.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "trace/memory_budget.inc",
     })
     files.update(CIRCUIT_INPUTS | LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})

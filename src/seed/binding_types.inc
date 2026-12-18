@@ -40,7 +40,7 @@ static int local_index(Environment *env,const char *name,const char *id,int writ
 #endif
 }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
-#include "bootstrap/lower/local_names.inc"
+#include "../bootstrap/lower/local_names.inc"
 #endif
 static Binding *lookup(Environment *env,const char *name,Reference *ref,int writing) {
     int i;
@@ -159,6 +159,7 @@ static void resolve_short_form(Expr *e,Environment *env) {
 static const char *context_form(Expr *e) {
     switch(e->kind) {
         case EX_LIST:return "list"; case EX_VARIANT:return "variant"; case EX_AT:return "at";
+        case EX_PROPAGATE:return "propagate";
         case EX_APPEND:return "append"; case EX_REPLACE:return "replace"; default:return "other";
     }
 }
@@ -179,7 +180,7 @@ static enum OmContextSearch context_search(Expr *e) {
     if(e->annotation) return OM_KNOWN;
     switch(e->kind) {
         case EX_VARIANT: return (e->tag==V_SOME||e->tag==V_CONFIRMED)?OM_LEFT:OM_NEEDS;
-        case EX_AT: return OM_LEFT;
+        case EX_AT: case EX_PROPAGATE: return OM_LEFT;
         case EX_LIST: return OM_ELEMENTS;
         case EX_REPLACE: case EX_APPEND: return OM_PAIR;
         default: return OM_KNOWN;

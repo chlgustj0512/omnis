@@ -47,14 +47,7 @@ static int operator_width(Type source,Type target) {
     ++operator_width_checks;
     return om_operator_width(operator_class(source),operator_class(target));
 }
-static Type checked_operator(Expr *e,Environment *env,int depth,Type a) {
-    Type b=TY_NONE;
-    if(e->kind!=EX_UNARY) {
-        Type hint=operator_width(a,TY_NONE)?a:TY_NONE;
-        b=check_expr_as(e->right,env,depth+1,hint);
-        current_line=e->line;
-        if(operator_width(b,a)) a=check_expr_as(e->left,env,depth+1,b);
-    }
+static Type checked_operator(Expr *e,Type a,Type b) {
     const char *op=operator_word(e);
     int natural_literal=e->right && e->right->kind==EX_VALUE && b==TY_INTEGER && e->right->value.number.sign>=0;
     ++operator_checks;

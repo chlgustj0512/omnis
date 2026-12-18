@@ -139,6 +139,64 @@ static void rv_ticks(CoreFunction *f,RvLayout *l) {
 #include "virt_frames.inc"
 
 #include "targets/virt/channel_ir.inc"
+/* Options and observations use a separate tag word. A right branch
+   terminates this chain: none has no payload, unconfirmed has an
+   interned reason. Thus the lowest set bit across both tags is the
+   first layer that can decide ordinary equality. */
+static int rv_compare_observed(RvEmit *e,CoreInst *i,int flag,int base) {
+    Type leaf=i->a;
+    uint64_t observations=0;
+    unsigned depth=0;
+    while(types[leaf].family==F_OPTION || types[leaf].family==F_OBSERVATION) {
+        if(depth>=64) return 0;
+        if(types[leaf].family==F_OBSERVATION) observations|=UINT64_C(1)<<depth;
+        ++depth;
+        leaf=types[leaf].first;
+    }
+    if(!observations || !(leaf==TY_INTEGER||truth_type(leaf)||machine_scalar(leaf)||leaf==TY_TEXT)) return 0;
+    int structural=i->c==EX_STRUCTURE_EQUAL;
+    int same=structural||equal(i->primitive,"=");
+    if(!same && !equal(i->primitive,"!=")) return 0;
+    rv_ld(e,T0,flag+base);
+    rv_ld(e,T1,flag+base+1);
+    rv_r(e,4,0,A0,T0,T1); /* Different tags imply different structures. */
+    rv_r(e,6,0,T2,T0,T1);
+    if(structural) {
+        /* Compare the payload only for identical paths with a value
+           or a reason. A stale word behind none has no meaning. */
+        rv_li(e,T0,~observations);
+        rv_r(e,7,0,T0,T0,T2);
+        rv_r(e,6,0,T0,T0,A0);
+        RV_OVER(RV_DIFFERENT,T0,0,
+            rv_get(e,T0,base);
+            rv_get(e,T1,base+1);
+            rv_r(e,4,0,A0,T0,T1));
+        rv_i(e,19,A0,3,A0,1);
+    } else {
+        if(same) rv_i(e,19,A0,3,A0,1);
+        else rv_r(e,3,0,A0,0,A0);
+        rv_r(e,0,32,T0,0,T2);
+        rv_r(e,7,0,T0,T0,T2); /* tags & -tags */
+        rv_li(e,T1,observations);
+        rv_r(e,7,0,T0,T0,T1);
+        RV_OVER(RV_SAME,T0,0,rv_addi(e,A0,0,LOGIC_UNKNOWN));
+        RV_OVER(RV_DIFFERENT,T2,0,
+            rv_get(e,T0,base);
+            rv_get(e,T1,base+1);
+            rv_r(e,4,0,A0,T0,T1);
+            if(same) rv_i(e,19,A0,3,A0,1);
+            else rv_r(e,3,0,A0,0,A0);
+            if(leaf==TY_LOGIC) {
+                rv_r(e,6,0,T0,T0,T1);
+                /* For 0/1/2, either operand is unknown iff bit 1 is
+                   set. SRLI is shared with the small verification board. */
+                rv_i(e,19,T0,5,T0,1);
+                RV_OVER(RV_SAME,T0,0,rv_addi(e,A0,0,LOGIC_UNKNOWN));
+            });
+    }
+    rv_set(e,base,A0);
+    return 1;
+}
 static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     RvLayout *l=e->layout;
     int h=l->depth[pc],top=h-1;
@@ -248,6 +306,8 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 om_fail("E_RV_OP","보드 글자는 같음과 다름만 비교할 수 있습니다.");
             if(e->rx&&numeric(i->a)&&numeric(i->b)) { rx_binary(e,i,top-1); break; }
             if(i->c==EX_FIXED&&bit_arity(i->primitive)) { rv_bitop(e,i,top-1,1); break; }
+            if(!e->rx && (types[i->a].family==F_OBSERVATION||types[i->a].family==F_OPTION)
+               && rv_compare_observed(e,i,flag,top-1)) break;
             if(!e->rx && types[i->a].family==F_OPTION) {
                 Type leaf=vc_option_leaf(i->a);
                 int levels=types[i->a].depth-types[leaf].depth;

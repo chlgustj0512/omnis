@@ -146,6 +146,7 @@ try {
         'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
         'trace/visits.inc','values/compare.inc',
         'bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/portable/readback_words.inc','bootstrap/portable/readback_imports.inc',
+        'seed/binding_types.inc','seed/expression_types.inc',
         'seed/fold_file.inc','seed/fold_files.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/upgrade_review.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
     )
     foreach ($key in $shared) {

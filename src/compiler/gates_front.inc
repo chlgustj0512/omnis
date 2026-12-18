@@ -5,7 +5,6 @@
 #include "front/values.inc"
 #include "front/expressions.inc"
 #include "front/statements.inc"
-#include "front/types.inc"
 #include "front/check_expression.inc"
 #include "front/check_body.inc"
 #define OMNIS_FOLD_BUDGET

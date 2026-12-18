@@ -202,6 +202,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_TASK_IDENTITY' }
     python -B -X utf8 -u tests/check_type_context.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TYPE_CONTEXT' }
+    python -B -X utf8 -u tests/check_peer_types.py --exe $runner --seed (Join-Path $dest 'base/seed.exe') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_PEER_TYPES' }
     python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_STATE_IDENTITY' }
     python -B -X utf8 -u tests/check_virt.py --exe $runner @virtArgs

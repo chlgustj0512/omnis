@@ -2,7 +2,7 @@
 1-1 출력 목록<목록<글자>>
 1-2 반환 [
     ["generator.obc","생성기","230780","51f6b3c9ae75330865820419ebb007ce72b37f37f789b156372fc2ac815a813a"],
-    ["contracts.obc","검사기","123055","fb27df370e64896df90d71fc3f2a7e1723ae8bf6d5e27a6dd4e486fcd8e52c0a"],
+    ["contracts.obc","검사기","123088","89e27a23e6ae5d69436848bde65be199578843984ec1ef9613541a66dc2127e3"],
     ["profile.obc","실행규격","27867","63d2561ee5e7ed456e5526d33a6bc5bc2869ab70751e68cbd0cc9f4450104178"],
     ["spans.obc","원문구간","5266","c53bae32e1bbf7b6c6c40aa5b2ad17790f7d569724e13e9f781ec7fdef78e1fc"],
     ["quantities.obc","수량근거","1988","084ef0c814e878963aea08a7b52d8249cf0acd1dabbc3b24ff359dc1d6092332"],

@@ -178,7 +178,9 @@ try {
     if ($LASTEXITCODE) { throw 'E_INPUT_KEY' }
     python -B -X utf8 -u tests/check_common_semantics.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
     if ($LASTEXITCODE) { throw 'E_COMMON_SEMANTICS' }
-    python -B -X utf8 -u tests/check_chunk_refactor.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
+    python -B -X utf8 -u tests/check_task_stream.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_TASK_STREAM' }
+    python -B -X utf8 -u tests/check_chunk_refactor.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') --scale @virtArgs
     if ($LASTEXITCODE) { throw 'E_CHUNK_REFACTOR' }
     python -B -X utf8 -u tests/check_task_states.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TASK_STATES' }

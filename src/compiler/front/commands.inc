@@ -123,6 +123,10 @@ int wmain(int argc,wchar_t **wargv) {
         task_review=audit_events=equal(argv[at],"--review")||equal(argv[at],"--review-files");
         ++at;
         task_measuring=!task_review;
+        if(task_review&&at<argc&&equal(argv[at],"--stream")) {
+            review_stream=1;
+            ++at;
+        }
         if(comparing_files&&task_review) file_trace=file_effect_trace=1;
         if(at==argc||!strncmp(argv[at],"--",2)) om_fail("E_ARGUMENT","작업 비교에는 함수 이름이 필요합니다.");
     }
@@ -254,7 +258,8 @@ int wmain(int argc,wchar_t **wargv) {
 #ifdef OMNIS_TASK_REVIEW
     if(task_measuring) { review_ticks=fold_elapsed(review_begin_ticks); gc_peak(); }
     if(task_review) {
-        fputs("{\"event\":\"returned\",\"ticket\":0",stdout);
+        audit_row();
+        fputs("\"event\":\"returned\",\"ticket\":0",stdout);
         review_value(result);
         puts("}");
     }
@@ -278,7 +283,10 @@ int wmain(int argc,wchar_t **wargv) {
     Buffer out={0}; render_value(&out,result,0);
     if(tracing) {
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
-        if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
+        if(!task_audit||audit_events) {
+            audit_row();
+            fputs("\"event\":\"result\"",stdout);
+        }
 #ifdef OMNIS_TASK_REVIEW
         if(task_measuring) review_usage();
         if(comparing_files&&task_review) printf(",\"fileEffects\":%u",file_cap_events+file_observations);

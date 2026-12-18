@@ -57,7 +57,8 @@ static void channel_close_cell(Channel *ch,int reason,unsigned actor) {
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) {
         review_count();
-        printf("{\"event\":\"seal\",\"channel\":%u,\"actor\":%u,\"reason\":\"%s\",\"buffered\":%s}\n",
+        audit_row();
+        printf("\"event\":\"seal\",\"channel\":%u,\"actor\":%u,\"reason\":\"%s\",\"buffered\":%s}\n",
                ch->serial,actor,channel_errors[reason],ch->item.type?"true":"false");
     }
 #endif

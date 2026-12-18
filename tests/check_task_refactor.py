@@ -13,6 +13,7 @@ from source_fixture import pin
 from test_channels import TX, call, fn, match
 from test_tasks import COMBINED
 from refactor_tasks import review
+from refactor_trace import capture
 
 
 def two_senders(mode="direct", left=37, right=37, first="left", second="right", target="senderA"):
@@ -323,6 +324,10 @@ def lifetimes(suite):
     assert run(suite.exe, "run", image, "main") == "성공(0)"
     partial = call(suite.exe, "audit-tasks", image, "--review", "main", error="E_TASK_REVIEW")
     assert b'"event":"result"' not in partial
+    # Explicit streaming also covers channel-only programs with many implicit links.
+    stream = capture([suite.exe, "audit-tasks", image, "--review", "--stream", "main"])
+    end, trace = review(stream, digest(image), "main", [], 32, 134217728, False)
+    assert end["reviewEvents"] > 32768 and end["value"] == "성공(0)" and trace["channels"] == 1
 
 
 def main(exe):

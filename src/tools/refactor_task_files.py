@@ -1,11 +1,10 @@
 """File inputs and ownership events in a single reviewed task execution."""
-from collections import defaultdict
 from hashlib import sha256
-from itertools import zip_longest
 from unicodedata import normalize
 
 from refactor_fold import Pinned
-from refactor_ops import encode, require
+from refactor_ops import require
+from refactor_trace import Groups, differences
 from refactor_scope import absolute
 
 
@@ -117,7 +116,7 @@ class Files:
     Keep expired readers in the map. A later read or argument can still
     refer to the old generation after the physical slot has been recycled.
     """
-    def __init__(self, pins, chunks=None):
+    def __init__(self, pins, chunks, journal):
         self.pins = pins
         self.chunks = chunks
         self.scopes = {0: 0}
@@ -127,7 +126,7 @@ class Files:
         self.issued = {}
         self.live = {}
         self.closed = {}
-        self.events = defaultdict(list)
+        self.events = Groups(journal)
         self.reads = self.total = self.moves = self.failures = 0
 
     def admit(self, row):
@@ -275,7 +274,7 @@ class Files:
         return dict(**extra, inputs=[[i, pin.size, pin.fingerprint] for i, pin in self.pins.items()],
                     opens=len(self.closed), reads=self.reads, moves=self.moves, failures=self.failures,
                     effects=self.total,
-                    historySha256=sha256(encode(sorted(self.events.items()))).hexdigest())
+                    historySha256=self.events.digest())
 
 
 def explain(before, after):
@@ -295,10 +294,7 @@ def explain(before, after):
         return names[row["event"]] + location + opened
 
     for actor in sorted(before.events.keys() | after.events.keys()):
-        left, right = before.events.get(actor, []), after.events.get(actor, [])
-        for i, (a, b) in enumerate(zip_longest(left, right), 1):
-            if a == b:
-                continue
+        for i, a, b in differences(before.events.get(actor), after.events.get(actor)):
             changed = "동작 수"
             if a and b:
                 changed = next(label for k, label in labels.items() if a.get(k) != b.get(k))

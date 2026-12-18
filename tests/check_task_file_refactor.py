@@ -14,6 +14,7 @@ from check_refactor import Refusal, Suite, digest, read, refactor, run
 from check_workspace import tree
 from refactor_fold import Pinned
 import refactor_tasks
+from refactor_trace import capture
 from source_fixture import fixed_id, pin
 from test_file_handoff import fn, programs
 from test_file_sites import forms
@@ -35,6 +36,11 @@ def measure(suite, previous=None):
         def invoke(*args):
             return run(exe, *args).encode()
 
+        def streamed(*args):
+            if args[0] == "audit-tasks" and args[2] == "--review-files":
+                return capture([exe, *args[:3], "--stream", *args[3:]])
+            return invoke(*args)
+
         count = 0
         channel = DATA.with_name("조각전달.omni").read_text(encoding="utf8")
         for name, src, expected in [*examples(), ("chunks", channel, "성공(성공(42040))")]:
@@ -49,6 +55,9 @@ def measure(suite, previous=None):
                     [exe, *tail], timeout=90), name
             results, use = refactor_tasks.execute(invoke, image, [(entry, ["file:data"])], options, False)
             assert len(use["samples"]) == 2 and [r["quantum"] for r in results] == QUANTA
+            plain = SimpleNamespace(**{**vars(options), "usage": False})
+            checked, _ = refactor_tasks.execute(streamed, image, [(entry, ["file:data"])], plain, False)
+            assert checked == results, name
             for r in results:
                 # The unsynchronised early cancellation races the move.
                 want = '성공(성공("expired"))' if name == "cancel-early" and r["quantum"] == 1 else expected
@@ -335,7 +344,7 @@ def main():
     if args.previous:
         print("이전판 대조 · 중간 명령 파일 36개, 실행 결과 72건, 파일 이력 36건 일치")
     print("파일과 작업 편집 · 같은 결과의 잘못된 인계와 읽기 위치 거절, 두 앱의 계산 분리와 모듈 이동, "
-          "36개 프로그램 차례당 32·1명령 대조, 잘못된 이력 12건 거절")
+          "36개 프로그램 차례당 32·1명령 일괄·순차 대조, 잘못된 이력 12건 거절")
 
 
 if __name__ == "__main__":

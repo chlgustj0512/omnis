@@ -322,11 +322,15 @@ static Value file_read_chunk(Type type,Value reader,Number offset,CoreMachine *a
 static int task_audit,audit_events,audit_responsibility,audit_require_read,audit_passes;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
 #define OMNIS_TASK_REVIEW
-static int task_review,task_measuring;
+static int task_review,task_measuring,review_stream;
 static unsigned review_events;
 static Buffer *review_links;
 static void review_count(void) {
-    if(++review_events>32768) om_fail("E_TASK_REVIEW","작업 비교 기록의 한도를 넘었습니다.");
+    /* Keep the bounded capture contract for ordinary callers. A streaming
+       reader drains the same records and checks the final count before use. */
+    if(review_events==(review_stream?UINT_MAX:32768u))
+        om_fail("E_TASK_REVIEW","작업 비교 기록의 한도를 넘었습니다.");
+    ++review_events;
 }
 static void review_origins(Node **origins,int count);
 static void review_type(Buffer *out,Type t);

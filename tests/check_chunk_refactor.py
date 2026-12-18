@@ -225,7 +225,8 @@ def edit_cases(suite, data):
         def run(self, *command):
             result = super().run(*command)
             if command[0] == "audit-tasks" and "--review-files" in command:
-                rows = result.splitlines()
+                with result as stream:
+                    rows = [line.rstrip(b"\r\n") for line in stream]
                 final = json.loads(rows[-1])
                 final["value"] += "!"
                 rows[-1] = json.dumps(final).encode()
@@ -392,21 +393,18 @@ def scale(suite):
     before = digest(src)
     args = [src, "extract", "보내기작업", "위치", "처음위치", "--task-case", "주함수", "file:원본",
             "--task-file", "원본", data, "--chunk-bytes", smaller]
-    # A future streaming verifier may lift this limit. Until then, require
-    # the specific failure and make sure it cannot publish a partial result.
     target = home / "large-copy"
     result = subprocess.run([*suite.tool, *map(str, args), "--out", target],
                             capture_output=True, timeout=180)
-    assert digest(src) == before
-    if result.returncode:
-        assert b"E_TASK_REVIEW" in result.stderr and not result.stdout and not target.exists(), result.stderr
-        status = "기록 한도 초과, 저장 거절"
-    else:
-        rows = json.loads(result.stdout)["results"]
-        assert target.is_dir() and [r["quantum"] for r in rows] == QUANTA
-        assert all(r["value"] == wanted and r["tasks"]["files"]["reads"] >= 16386 for r in rows)
-        status = "사본 검증 통과"
-    print(f"큰 파일 {size}바이트 · 조각 예산 4144·8288바이트 검증, 1072바이트 일반 실행 성공, {status}")
+    assert digest(src) == before and result.returncode == 0 and not result.stderr, result.stderr
+    rows = json.loads(result.stdout)["results"]
+    assert target.is_dir() and [r["quantum"] for r in rows] == QUANTA
+    for r in rows:
+        assert r["value"] == wanted and r["tasks"]["files"]["reads"] == 16386
+        assert r["tasks"]["sent"] == r["tasks"]["delivered"] == 16386
+        assert run(exe, "run", target / src.name, "주함수", "--task-quantum", r["quantum"],
+                   "--read-file", data, "--chunk-bytes", smaller) == wanted
+    print(f"큰 파일 {size}바이트 · 조각 예산 4144·8288바이트 검증, 1072바이트로 읽기·송수신 각 16386회, 사본 재실행 일치")
 
 
 def main():

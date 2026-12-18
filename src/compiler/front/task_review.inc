@@ -144,7 +144,8 @@ static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted
         int slot=k<i->b?i->arg_slots[k]:-1;
         /* OBC inputs retain their declared type and binding slot, not a
            second copy of the source node. Never trace a placeholder. */
-        printf("{\"event\":\"input\",\"actor\":%u,\"site\":%d,\"ticket\":%u,\"parameter\":%d",
+        audit_row();
+        printf("\"event\":\"input\",\"actor\":%u,\"site\":%d,\"ticket\":%u,\"parameter\":%d",
                m->serial,site,accepted?task_stats.started:0,slot);
         review_value(args[k]);
         puts("}");
@@ -174,7 +175,8 @@ static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result) 
         delivered=frame->values[core_functions[frame->fn].slots+frame->sp-1];
         core_require(delivered.type==wait->type&&delivered.tag==V_OK);
     }
-    printf("{\"event\":\"connection\",\"actor\":%u,\"site\":%d,\"operation\":\"%s\","
+    audit_row();
+    printf("\"event\":\"connection\",\"actor\":%u,\"site\":%d,\"operation\":\"%s\","
            "\"channel\":%u,\"ok\":%s",m->serial,site,names[i->c],ch?ch->serial:0,success?"true":"false");
     if(rx) printf(",\"receiver\":%u,\"receiveSite\":%d",rx->serial,peer_site);
     review_value(result);

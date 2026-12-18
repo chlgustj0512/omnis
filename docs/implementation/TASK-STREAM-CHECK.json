@@ -1,0 +1,284 @@
+{
+  "format": "omnis-task-stream-check/1",
+  "beforeCommit": "3f8eeb10829887a82c77f77523da731742e441d2",
+  "beforeRunner": "55ce5e05f457032d941b813a10ce43e990bc270bc5dd2847a7f01b3083f7b676",
+  "afterRunner": "e574cfd25f528cab7d0c14c78f65f6b84c8a15fd40b8f456c69cd4720293c03f",
+  "platform": "Windows x64",
+  "python": "3.14.4",
+  "psutil": "7.2.2",
+  "workingSet": "editor process only",
+  "cli": [
+    {
+      "index": 0,
+      "run": "before",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 36302848,
+      "seconds": 1.107,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 0,
+      "run": "after",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 36016128,
+      "seconds": 1.063,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 0,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 68993024,
+      "seconds": 3.903,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 0,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 37175296,
+      "seconds": 3.321,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 0,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 49889280,
+      "seconds": 1.132,
+      "error": "E_TASK_REVIEW"
+    },
+    {
+      "index": 0,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 37191680,
+      "seconds": 5.899,
+      "resultsSha256": "1921032b6d3e79692355c24b19a8e67ac92572524eecad759597b1e97a1441e8",
+      "reads": [
+        16386,
+        16386
+      ]
+    },
+    {
+      "index": 1,
+      "run": "after",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 36401152,
+      "seconds": 1.072,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 1,
+      "run": "before",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 36491264,
+      "seconds": 1.12,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 1,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 37056512,
+      "seconds": 3.286,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 1,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 69476352,
+      "seconds": 3.943,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 1,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 37879808,
+      "seconds": 5.838,
+      "resultsSha256": "1921032b6d3e79692355c24b19a8e67ac92572524eecad759597b1e97a1441e8",
+      "reads": [
+        16386,
+        16386
+      ]
+    },
+    {
+      "index": 1,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 50176000,
+      "seconds": 1.111,
+      "error": "E_TASK_REVIEW"
+    },
+    {
+      "index": 2,
+      "run": "before",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 37097472,
+      "seconds": 1.143,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 2,
+      "run": "after",
+      "bytes": 1048583,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 35749888,
+      "seconds": 1.103,
+      "resultsSha256": "25a377a22f1c8086b5359aca4c8ff354a1319f5e2b7a20dcacd3cd8be2ed3fba",
+      "reads": [
+        258,
+        258
+      ]
+    },
+    {
+      "index": 2,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 69287936,
+      "seconds": 3.981,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 2,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 4144,
+      "editorPeakWorkingBytes": 36540416,
+      "seconds": 3.333,
+      "resultsSha256": "d037c65d68601f6f69b9a9e7ce1bd566e53df6e374531f7e933ded59b49bc085",
+      "reads": [
+        4098,
+        4098
+      ]
+    },
+    {
+      "index": 2,
+      "run": "before",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 50409472,
+      "seconds": 1.137,
+      "error": "E_TASK_REVIEW"
+    },
+    {
+      "index": 2,
+      "run": "after",
+      "bytes": 16777223,
+      "budget": 1072,
+      "editorPeakWorkingBytes": 37347328,
+      "seconds": 5.788,
+      "resultsSha256": "1921032b6d3e79692355c24b19a8e67ac92572524eecad759597b1e97a1441e8",
+      "reads": [
+        16386,
+        16386
+      ]
+    }
+  ],
+  "journal": [
+    {
+      "budget": 4144,
+      "varied": false,
+      "compressed": false,
+      "events": 12316,
+      "diskBytes": 6840931,
+      "cachedBytes": 149896
+    },
+    {
+      "budget": 4144,
+      "varied": false,
+      "compressed": true,
+      "events": 12316,
+      "diskBytes": 166549,
+      "cachedBytes": 149896
+    },
+    {
+      "budget": 1072,
+      "varied": false,
+      "compressed": false,
+      "events": 49180,
+      "diskBytes": 27757481,
+      "cachedBytes": 184218
+    },
+    {
+      "budget": 1072,
+      "varied": false,
+      "compressed": true,
+      "events": 49180,
+      "diskBytes": 653536,
+      "cachedBytes": 184218
+    },
+    {
+      "budget": 1072,
+      "varied": true,
+      "compressed": false,
+      "events": 49180,
+      "diskBytes": 27757481,
+      "cachedBytes": 184218
+    },
+    {
+      "budget": 1072,
+      "varied": true,
+      "compressed": true,
+      "events": 49180,
+      "diskBytes": 5639237,
+      "cachedBytes": 184218
+    }
+  ]
+}

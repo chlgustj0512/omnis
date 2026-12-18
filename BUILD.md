@@ -372,7 +372,7 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 .\refactor.ps1 examples/files/계산한표식위치.omni extract 표식읽기 보정 위치보정 --task-case 주함수 file:원본 --task-file 원본 examples/files/인사.txt --usage
 ```
 
-[조각 보관 예산 비교](docs/implementation/CHUNK-REFACTOR.md)는 `--chunk-bytes`를 반복해 같은 편집을 여러 조건에서 확인한다. 파일에서 읽은 조각을 동시에 보관하는 공간의 한도다. 0을 지정하면 보관할 데이터가 있는 경우와 파일 끝을 구별할 수 있다. 예산을 생략하면 기존 동작을 유지한다.
+[조각 보관 예산 비교](docs/implementation/CHUNK-REFACTOR.md)는 `--chunk-bytes`를 반복해 같은 편집을 여러 조건에서 확인한다. 파일에서 읽은 조각을 동시에 보관하는 공간의 한도다. 0을 지정하면 보관할 데이터가 있는 경우와 파일 끝을 구별할 수 있다. 예산을 생략하면 기존 동작을 유지한다. [작업 기록 순차 검사](docs/implementation/TASK-STREAM.md)는 편집기가 자동으로 사용한다. 임시 저장 공간이 부족하거나 기록이 누락되면 사본을 저장하지 않는다.
 
 ```powershell
 .\refactor.ps1 examples/files/조각전달.omni extract 보내기작업 위치 처음위치 --task-case 주함수 file:원본 --task-file 원본 examples/files/인사.txt --chunk-bytes 49 --chunk-bytes 4144 --usage

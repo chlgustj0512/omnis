@@ -1,13 +1,16 @@
 """Check real task boundaries without treating dispatch order as program identity."""
-from collections import Counter, defaultdict
+from collections import Counter
+from contextlib import ExitStack
+from io import BytesIO
 from hashlib import file_digest, sha256
-from itertools import product, zip_longest
+from itertools import product
 import json
 from unicodedata import normalize
 from uuid import UUID
 
 from refactor_fold import read_only, visible_fields
 import refactor_task_files as files
+from refactor_trace import Groups, Journal, differences
 from refactor_ops import Refusal, encode, require
 from refactor_scope import absolute
 
@@ -53,16 +56,16 @@ class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
     """
-    def __init__(self, fixed_app, pins=None, chunks=None):
-        self.files = files.Files(pins, chunks) if pins else None
+    def __init__(self, fixed_app, pins, chunks, journal):
+        self.files = files.Files(pins, chunks, journal) if pins else None
         self.fixed_app = fixed_app
         self.sites = {}
         self.workers = {0: "root"}
         self.cells = {}
         self.sequence = Counter()
         self.counts = Counter()
-        self.records = defaultdict(list)
-        self.messages = defaultdict(list)
+        self.records = Groups(journal)
+        self.messages = Groups(journal)
         self.returned = {}
         self.finished = {}
         self.pending = {}
@@ -155,8 +158,9 @@ class History:
             valid(ticket not in self.finished)
             if event == "returned":
                 valid(ticket not in self.returned)
-                self.returned[ticket] = self.value(r)
-                self.records[actor].append(["return", self.returned[ticket]])
+                value = self.value(r)
+                self.records[actor].append(["return", value])
+                self.returned[ticket] = value if ticket == 0 else None
             else:
                 outcome = r["outcome"]
                 valid(ticket and outcome in ("done", "failed", "cancelled", "resource", "child-failed"))
@@ -230,52 +234,96 @@ class History:
                     argumentsSha256=head.get("entryDataSha256"), root=self.returned[0],
                     workers=end["started"], channels=len(self.cells), sent=c["sent"], delivered=c["delivered"],
                     denied=end["denied"], outcomes=end["outcomes"], unreadFailures=end["unreadFailures"],
-                    messagesSha256=digest(sorted(self.messages.items())),
-                    historySha256=digest(sorted(self.records.items())))
+                    messagesSha256=self.messages.digest(),
+                    historySha256=self.records.digest())
+
+
+def rows(stream, *, numbered):
+    # The transport sequence detects lost, repeated and permuted rows, even
+    # when the final counts still match. Do not include it in semantic hashes.
+    for position, line in enumerate(stream):
+        row = json.loads(line, object_pairs_hook=visible_fields)
+        valid(isinstance(row, dict))
+        if position == 0:
+            numbered = numbered or "sequence" in row
+        if numbered:
+            sequence = row.pop("sequence")
+            valid(type(sequence) is int and sequence == position)
+        else:
+            valid("sequence" not in row)
+        yield row
 
 
 def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=None, pins=None, chunk_bytes=None):
+    # The ordinary call owns its scratch space. On a mismatch the caller
+    # holds both validated journals until the first difference is described.
     try:
-        rows = [json.loads(line, object_pairs_hook=visible_fields) for line in raw.splitlines() if line]
-        valid(all(isinstance(row, dict) for row in rows))
-        head, *events, end = rows
-        pins = pins or {}
-        literals = ["" if i in pins else s for i, s in enumerate(args, 1)]
-        request = sha256(b"".join(s.encode()+b"\0" for s in (entry, *literals))).hexdigest()
-        valid(head.get("filePositions", []) == list(pins) and all(
-            type(i) is int and 1 <= i <= len(args) for i in head.get("filePositions", [])))
-        require(head.get("review") != "omnis-task-review/1",
-                "E_TASK_RESULT 이전 작업 기록은 묶음 선언을 구별하지 못합니다. 실행기를 다시 빌드하세요.")
-        mode = "omnis-task-files/1" if pins else "omnis-task-review/2"
-        chunks = None
-        if chunk_bytes is not None:
-            valid(bool(pins))
-            mode = "omnis-task-chunks/1"
-            chunks = files.ChunkBudget(head, chunk_bytes)
-        else:
-            valid(not any(k.startswith("chunk") for k in (*head, *end)))
-        valid(head["event"] == "capture" and end["event"] == "result"
-              and head["format"] == "omnis-task-audit/1"
-              and head["review"] == mode
-              and head["artifactSha256"] == image_hash and head["fileGrants"] is bool(pins)
-              and head["quantum"] == quantum and head["channelLimitBytes"] == budget
-              and head["requestSha256"] == request and (len(args) > len(pins)) == ("entryDataSha256" in head)
-              and (len(args) == len(pins) or fingerprint(head["entryDataSha256"])))
-        history = History(fixed_app, pins, chunks)
-        for row in events:
-            history.add(row)
-        summary = history.summary(head, end)
-        if details is not None:
-            details.append(history)
-        return end, summary
+        with ExitStack() as local:
+            journal = Journal(local if details is None else details[0])
+            if isinstance(raw, str):
+                raw = raw.encode("utf8")
+            with (BytesIO(raw) if isinstance(raw, bytes) else raw) as stream:
+                events = rows(stream, numbered=not isinstance(raw, bytes))
+                head = next(events, None)
+                valid(head is not None)
+                history = begin(head, image_hash, entry, args, quantum, budget, fixed_app,
+                                pins or {}, chunk_bytes, journal)
+                end = None
+                for row in events:
+                    valid(end is None)
+                    if row["event"] == "result":
+                        end = row
+                    else:
+                        history.add(row)
+            # Require EOF, subprocess success, the final counts and every
+            # history checksum before allowing the caller to use a result.
+            valid(end is not None)
+            if chunk_bytes is None:
+                valid(not any(k.startswith("chunk") for k in end))
+            summary = history.summary(head, end)
+            if details is not None:
+                details[1].append(history)
+            return end, summary
     except Refusal:
         raise
+    except OSError as error:
+        raise Refusal(f"E_TASK_IO 작업 기록을 읽거나 임시 저장하지 못했습니다 (오류 {error.errno}).") from error
     except (KeyError, TypeError, ValueError, IndexError):
         raise Refusal("E_TASK_RESULT 작업 비교 기록을 해석할 수 없습니다.") from None
 
 
+def begin(head, image_hash, entry, args, quantum, budget, fixed_app, pins, chunk_bytes, journal):
+    literals = ["" if i in pins else s for i, s in enumerate(args, 1)]
+    request = sha256(b"".join(s.encode()+b"\0" for s in (entry, *literals))).hexdigest()
+    valid(head.get("filePositions", []) == list(pins) and all(
+        type(i) is int and 1 <= i <= len(args) for i in head.get("filePositions", [])))
+    require(head.get("review") != "omnis-task-review/1",
+            "E_TASK_RESULT 이전 작업 기록은 묶음 선언을 구별하지 못합니다. 실행기를 다시 빌드하세요.")
+    mode = "omnis-task-files/1" if pins else "omnis-task-review/2"
+    chunks = None
+    if chunk_bytes is not None:
+        valid(bool(pins))
+        mode = "omnis-task-chunks/1"
+        chunks = files.ChunkBudget(head, chunk_bytes)
+    else:
+        valid(not any(k.startswith("chunk") for k in head))
+    valid(head["event"] == "capture"
+          and head["format"] == "omnis-task-audit/1"
+          and head["review"] == mode
+          and head["artifactSha256"] == image_hash and head["fileGrants"] is bool(pins)
+          and head["quantum"] == quantum and head["channelLimitBytes"] == budget
+          and head["requestSha256"] == request and (len(args) > len(pins)) == ("entryDataSha256" in head)
+          and (len(args) == len(pins) or fingerprint(head["entryDataSha256"])))
+    return History(fixed_app, pins, chunks, journal)
+
+
 def explain(run, images, old, new, options=None):
     """Re-read only a failing pair. A digest alone cannot locate the changed statement."""
+    with ExitStack() as stack:
+        return explain_pair(run, images, old, new, options, stack)
+
+
+def explain_pair(run, images, old, new, options, stack):
     checks = []
     for (image, expected, fixed_app), result in zip(images, (old, new), strict=True):
         with read_only(absolute(image)) as stream:
@@ -287,7 +335,7 @@ def explain(run, images, old, new, options=None):
             chunk_bytes = result.get("chunkBytes")
             raw = run("audit-tasks", image, "--review-files" if pins else "--review",
                       *arguments(entry, args, quantum, budget, pins, chunk_bytes))
-            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=checks,
+            end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=(stack, checks),
                                   pins=pins, chunk_bytes=chunk_bytes)
             valid(end["value"] == result["value"] and summary == result["tasks"])
             stream.seek(0)
@@ -301,20 +349,17 @@ def explain(run, images, old, new, options=None):
     # order on unrelated workers. UUIDs are safe to show; message data,
     # machine-dependent sequence numbers and user strings are not.
     for cell in sorted(first.messages.keys() | second.messages.keys()):
-        left = first.messages.get(cell, ())
-        right = second.messages.get(cell, ())
-        for i, (a, b) in enumerate(zip_longest(left, right), 1):
-            if a != b:
-                def sites(row):
-                    if row is None:
-                        return "전달 없음"
-                    action = "회수" if row[5] == "recover" else "수신"
-                    return f"송신 {row[1]} → {action} {row[3]}"
-                site = first.opened.get(cell) or second.opened[cell]
-                prefix = f" 연결 {site}의 {i}번째 전달"
-                if a and b and a[:4] == b[:4] and a[5] == b[5]:
-                    return f"{prefix}에서 자료형·값 또는 참조가 달라졌습니다. {sites(a)}."
-                return f"{prefix}. 변경 전 {sites(a)}, 변경 후 {sites(b)}."
+        for i, a, b in differences(first.messages.get(cell), second.messages.get(cell)):
+            def sites(row):
+                if row is None:
+                    return "전달 없음"
+                action = "회수" if row[5] == "recover" else "수신"
+                return f"송신 {row[1]} → {action} {row[3]}"
+            site = first.opened.get(cell) or second.opened[cell]
+            prefix = f" 연결 {site}의 {i}번째 전달"
+            if a and b and a[:4] == b[:4] and a[5] == b[5]:
+                return f"{prefix}에서 자료형·값 또는 참조가 달라졌습니다. {sites(a)}."
+            return f"{prefix}. 변경 전 {sites(a)}, 변경 후 {sites(b)}."
     for cell in sorted(first.closed.keys() | second.closed.keys()):
         a, b = first.closed.get(cell), second.closed.get(cell)
         if a != b:

@@ -249,7 +249,8 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
     int open=inst->op==IR_FILE_OPEN,move=inst->op==IR_FILE_MOVE;
     int site=trace_site(inst);
     CoreMachine *owner=task_owner(m);
-    printf("{\"event\":\"%s\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"owner\":%u",
+    audit_row();
+    printf("\"event\":\"%s\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"owner\":%u",
            open?"file-open":move?"file-move":"file-receiver",site,pc,m->serial,owner?owner->serial:0);
     if(open) printf(",\"grant\":%d",input);
     if(move) printf(",\"reader\":%d,\"to\":%d",input,receiver);
@@ -270,7 +271,8 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     if(task_review) review_count();
 #endif
     int site=trace_site(inst),chunk=inst->op==IR_FILE_CHUNK;
-    printf("{\"event\":\"file-read\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"operation\":\"%s\"",
+    audit_row();
+    printf("\"event\":\"file-read\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"operation\":\"%s\"",
            site,pc,m->serial,chunk?"chunk":"byte");
     if(watch_function>=0||operand_trace) printf(",\"depth\":%d",m->depth);
     if(file_live(reader)) {
@@ -328,7 +330,8 @@ static void file_finish(CoreMachine *m) {
 #ifdef OMNIS_TASK_REVIEW
         if(task_review) review_count();
 #endif
-        printf("{\"event\":\"file-close\",\"ticket\":%u,\"owner\":%u,\"grant\":%d,\"reader\":%d",
+        audit_row();
+        printf("\"event\":\"file-close\",\"ticket\":%u,\"owner\":%u,\"grant\":%d,\"reader\":%d",
                m->serial,m->owner->serial,file_leases[slot].grant,file_leases[slot].generation);
         if(m->result.tag==V_ERR) printf(",\"state\":\"error\",\"code\":\"close_failed\",\"osCode\":%u",m->result.length);
         else fputs(",\"state\":\"ok\"",stdout);

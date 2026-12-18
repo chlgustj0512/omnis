@@ -18,6 +18,7 @@ from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_tasks
+import refactor_trace
 import refactor_task_files
 import refactor_value
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
@@ -292,7 +293,8 @@ class Project:
                  Path(__file__).with_name("refactor_assist.py"), Path(__file__).with_name("refactor_sources.py"),
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
                  Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
-                 Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"))
+                 Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
+                 Path(__file__).with_name("refactor_trace.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -451,6 +453,9 @@ class Project:
     def run(self, *args):
         self.commands += 1
         cmd = [str(self.exe), *map(str, args)]
+        if args[0] == "audit-tasks" and len(args) >= 3 and args[2] in ("--review", "--review-files"):
+            cmd.insert(4, "--stream")
+            return refactor_trace.capture(cmd)
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
         if proc.returncode or proc.stderr:
             error = proc.stderr.decode("utf8", errors="replace").strip()

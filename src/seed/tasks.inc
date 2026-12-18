@@ -10,6 +10,19 @@ static void (*task_stall)(void);
 #define TASK_DEFAULT_FUEL 250000u
 static unsigned task_count,task_actor;
 static int task_trace,wait_trace;
+/* Sequence numbers belong to this transport, never to program identity.
+   Count every JSON row, including sites, returns and the final result. */
+static void audit_row(void) {
+#ifdef OMNIS_TASK_REVIEW
+    if(review_stream) {
+        static unsigned sequence;
+        if(sequence==UINT_MAX) om_fail("E_TASK_REVIEW","작업 기록의 순번 범위를 넘었습니다.");
+        printf("{\"sequence\":%u,",sequence++);
+        return;
+    }
+#endif
+    putchar('{');
+}
 #include "channels.inc"
 static int trace_node(Node *n) {
     int site=n->document_index;
@@ -22,7 +35,8 @@ static int trace_node(Node *n) {
         reported_sites[site]=1;
 #endif
         /* Source and OBC validation precede navigation by path or UUID. */
-        printf("{\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
+        audit_row();
+        printf("\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
                site,n->unit,n->path_text,n->line);
         if(n->id) printf(",\"id\":\"%s\"",n->id);
         puts("}");

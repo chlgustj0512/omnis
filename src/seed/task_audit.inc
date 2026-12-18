@@ -42,7 +42,8 @@ static void audit_offer(CoreMachine *actor,CoreInst *inst,int pc,Value offer) {
     static const char *const reasons[]={"capacity","budget","no-scope"};
     int site=trace_site(inst),target=trace_node(functions[inst->a].node);
     CoreMachine *owner=task_owner(actor);
-    printf("{\"event\":\"%s\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"target\":%d,\"operation\":\"%s\"",
+    audit_row();
+    printf("\"event\":\"%s\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"target\":%d,\"operation\":\"%s\"",
            accepted?"admit":"deny",actor->serial,owner?owner->serial:0,site,pc,target,
            group?"task.scope":cleanup?"task.cleanup":"task.start");
     /* task_start has just committed exactly one serial. Cleanup returns a
@@ -61,7 +62,8 @@ static void audit_file(CoreMachine *actor,CoreInst *inst,int pc) {
     if(task_review) review_count();
 #endif
     int site=trace_site(inst);
-    printf("{\"event\":\"admit\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"operation\":\"file.close\",\"ticket\":%u}\n",
+    audit_row();
+    printf("\"event\":\"admit\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"operation\":\"file.close\",\"ticket\":%u}\n",
            actor->serial,task_owner(actor)->serial,site,pc,task_stats.started);
 }
 static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,int accepted) {
@@ -72,7 +74,8 @@ static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,i
     if(task_review) review_count();
 #endif
     int site=trace_site(inst);
-    printf("{\"event\":\"request\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d,\"accepted\":%s}\n",
+    audit_row();
+    printf("\"event\":\"request\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d,\"accepted\":%s}\n",
            actor->serial,((TaskReceipt *)handle.payload)->serial,site,pc,accepted?"true":"false");
 }
 static void audit_finish(CoreMachine *m,const char *event) {
@@ -94,14 +97,17 @@ static void audit_finish(CoreMachine *m,const char *event) {
     if(task_review) {
         review_count();
         if(equal(event,"done")||equal(event,"failed")) {
-            printf("{\"event\":\"returned\",\"ticket\":%u",m->serial);
+            audit_row();
+            printf("\"event\":\"returned\",\"ticket\":%u",m->serial);
             review_value(m->result);
             puts("}");
         }
     }
 #endif
-    if(audit_events)
-        printf("{\"event\":\"finish\",\"ticket\":%u,\"outcome\":\"%s\"}\n",m->serial,event);
+    if(audit_events) {
+        audit_row();
+        printf("\"event\":\"finish\",\"ticket\":%u,\"outcome\":\"%s\"}\n",m->serial,event);
+    }
 }
 static void audit_wait(CoreMachine *m,TaskReceipt *receipt,CoreInst *inst,int pc,int ready,int member) {
     int error=ready && receipt->result.tag==V_ERR;
@@ -129,7 +135,8 @@ static void audit_wait(CoreMachine *m,TaskReceipt *receipt,CoreInst *inst,int pc
     if(task_review) review_count();
 #endif
     int site=trace_site(inst);
-    printf("{\"event\":\"%s\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d",
+    audit_row();
+    printf("\"event\":\"%s\",\"actor\":%u,\"ticket\":%u,\"site\":%d,\"pc\":%d",
            ready?"read":"park",m->serial,receipt->serial,site,pc);
     if(ready)
         printf(",\"outcome\":\"%s\",\"first\":%s,\"settled\":%s",wait_outcome(&receipt->result),
@@ -156,7 +163,8 @@ static void audit_counts(void) {
 }
 
 static void audit_header(Node *fn,const char *hash,const char *revision,const char *inputs,int grants) {
-    printf("{\"event\":\"%s\",\"format\":\"omnis-task-audit/%d\",\"artifactSha256\":\"%s\",\"entryUnit\":%d,\"entryPath\":\"%s\",\"channelLimitBytes\":%zu,\"fileGrants\":%s",
+    audit_row();
+    printf("\"event\":\"%s\",\"format\":\"omnis-task-audit/%d\",\"artifactSha256\":\"%s\",\"entryUnit\":%d,\"entryPath\":\"%s\",\"channelLimitBytes\":%zu,\"fileGrants\":%s",
            audit_events?"capture":"result",audit_responsibility?2:1,hash,fn->unit,fn->path_text,channel_budget,grants?"true":"false");
     if(fn->id) printf(",\"entryId\":\"%s\"",fn->id);
     if(revision) printf(",\"packageRevision\":\"%s\"",revision);

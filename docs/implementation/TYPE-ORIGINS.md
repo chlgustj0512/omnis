@@ -25,6 +25,8 @@ A::read0() = B::read0()
 
 ## 2 · 편집기에서 위치를 찾는 순서
 
+[후속 진단](TYPE-WITNESSES.md)에서는 목록의 자료형을 결정한 항목과 실패를 전파하는 함수의 출력도 확인한다. 패키지를 교체하면서 문제가 생겼다면 바뀐 출력과 그 함수를 쓰던 호출을 함께 볼 수 있다.
+
 [대상 검사](CHECK-TARGET.md)의 `check-target --json`은 `error`에, [판본 비교](UPGRADE-CONTRACTS.md)의 `review-upgrade`는 앱별 `diagnostic`에 선택 항목 `typeProblem`을 제공한다. 기존 오류 코드와 원문의 위치, 검사 중이던 선언 `contract`는 유지한다. 설명 문장 전체를 문자열로 비교해서 오류를 분류하지 않는다.
 
 | 항목 | 뜻 |

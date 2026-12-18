@@ -21,7 +21,7 @@ static int needs_context(Expr *e,Environment *env,int depth) {
    records the actual child, including deferred or already typed list items. */
 static _Noreturn void value_mismatch(Type want,Type got,const Expr *value) {
 #ifdef OMNIS_TYPE_ORIGINS
-    TypeFrame frame={active_type_frame,value,want,got};
+    TypeFrame frame={.outer=active_type_frame,.value=value,.expected=want,.actual=got};
     active_type_frame=&frame;
 #else
     (void)value;
@@ -71,7 +71,13 @@ static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
     if(!element) {
         for(Expr *item=e->elements;item;item=item->next_element) if(!needs_context(item,env,depth+1)) {
             Type found=check_expr(item,env,depth+1);
-            element=common_element(element,found,item);
+            Type joined=common_element(element,found,item);
+#ifdef OMNIS_TYPE_ORIGINS
+            /* Keep the first item that establishes the current type.
+               A widening replaces it. Deferred items never establish it. */
+            if(joined!=element) active_type_frame->sibling=item;
+#endif
+            element=joined;
         }
         if(!element) om_fail("E_TYPE","목록의 항목 종류를 알 수 없습니다. 선언에 목록<정수>처럼 종류를 써 주세요.");
     }
@@ -116,7 +122,7 @@ static void check_operands(Expr *e,Environment *env,int depth,Type *a,Type *b) {
 #ifdef OMNIS_TYPE_ORIGINS
 static Type check_expr_inner(Expr *e,Environment *env,int depth,Type expected);
 static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
-    TypeFrame frame={active_type_frame,e,expected,TY_NONE};
+    TypeFrame frame={.outer=active_type_frame,.value=e,.expected=expected};
     active_type_frame=&frame;
     Type result=check_expr_inner(e,env,depth,expected);
     active_type_frame=frame.outer;
@@ -356,11 +362,11 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(e->kind==EX_LENGTH) return e->type=TY_INTEGER;
         Type element=types[list].first;
         if(e->kind==EX_AT) {
-            require_type(TY_INTEGER,check_expr(e->right,env,depth+1));
+            require_value(TY_INTEGER,check_expr(e->right,env,depth+1),e->right);
             return e->type=compound_type(F_OPTION,element,TY_NONE);
         }
-        if(e->kind==EX_REPLACE) require_type(TY_INTEGER,check_expr(e->right,env,depth+1));
-        require_type(element,item->type?item->type:check_expr_as(item,env,depth+1,element));
+        if(e->kind==EX_REPLACE) require_value(TY_INTEGER,check_expr(e->right,env,depth+1),e->right);
+        require_value(element,item->type?item->type:check_expr_as(item,env,depth+1,element),item);
         return e->type=e->kind==EX_REPLACE?compound_type(F_OPTION,list,TY_NONE):list;
     }
     if(e->kind==EX_VARIANT) {
@@ -390,11 +396,18 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     if(e->kind==EX_REF) { Binding *b=lookup(env,e->name,&e->ref,0); e->slot=b->slot; return e->type=b->type; }
     if(e->kind==EX_PROPAGATE) {
         Type enclosing=env->fn->result;
-        if(types[enclosing].family!=F_RESULT) om_fail("E_TYPE","전파를 사용하는 함수는 결과를 반환해야 합니다.");
+#ifdef OMNIS_TYPE_ORIGINS
+        active_type_frame->propagation_owner=env->fn;
+#endif
+        if(types[enclosing].family!=F_RESULT) {
+            om_fail("E_TYPE","전파를 사용하는 함수는 결과를 반환해야 합니다.");
+        }
         Type hint=expected?compound_type(F_RESULT,expected,types[enclosing].second):TY_NONE;
         Type operand=check_expr_as(e->left,env,depth+1,hint);
-        if(types[operand].family!=F_RESULT||types[operand].second!=types[enclosing].second)
+        if(types[operand].family!=F_RESULT||types[operand].second!=types[enclosing].second) {
+            if(types[operand].family!=F_RESULT) om_fail("E_TYPE","전파에는 성공과 실패를 담은 결과 값이 필요합니다.");
             om_fail("E_TYPE","전파할 결과의 실패 종류가 함수의 실패 종류와 일치해야 합니다.");
+        }
         return e->type=types[operand].first;
     }
     if(e->kind==EX_CALL) {

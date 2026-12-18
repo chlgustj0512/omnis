@@ -7,6 +7,8 @@ typedef struct {
     Buffer changes,effects;
 #ifdef OMNIS_UPGRADE_CONTRACTS
     UpgradeSurface baseline;
+    Editor baseline_sites;
+    int candidate_unit;
     Buffer contracts,implementations;
 #endif
 } UpgradeRow;
@@ -104,6 +106,8 @@ static void check_upgrade_row(UpgradeRow *row,const Library *candidate,const cha
     EffectGraph old_effects=effect_graph();
 #ifdef OMNIS_UPGRADE_CONTRACTS
     row->baseline=used_contracts(unit);
+    row->baseline_sites=sites;
+    row->candidate_unit=unit;
 #endif
     reset_document(); active_lock=NULL; tool_document_location(args[2]);
     discard_between(base,bytes,end,used);
@@ -185,6 +189,8 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
 #ifdef OMNIS_UPGRADE_CONTRACTS
         if(row->error.type_problem) { append(&out,",\"typeProblem\":"); append(&out,row->error.type_problem); }
         if(row->error.contract) write_review_contract(&out,row->baseline,row->error.contract);
+        if(row->error.type_problem && equal(row->status,"candidate-error"))
+            write_changed_outputs(&out,row->error.outputs,row->candidate_unit,row->baseline,row->baseline_sites,id);
 #endif
         append(&out,"}");
     }

@@ -206,6 +206,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_PEER_TYPES' }
     python -B -X utf8 -u tests/check_type_origins.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TYPE_ORIGINS' }
+    python -B -X utf8 -u tests/check_type_witnesses.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_TYPE_WITNESSES' }
     python -B -X utf8 -u tests/check_step_budget.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_STEP_BUDGET' }
     python -B -X utf8 -u tests/check_state_identity.py --exe $runner @virtArgs

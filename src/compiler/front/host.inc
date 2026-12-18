@@ -90,6 +90,9 @@ typedef struct {
     int line,keep_contract;
     const struct Node *contract;
     const char *type_problem;
+#ifdef OMNIS_TYPE_ORIGINS
+    struct OutputOrigin *outputs;
+#endif
 } ReviewFailure;
 static ReviewFailure *review_failure;
 _Noreturn void om_fail(const char *code, const char *format, ...) {

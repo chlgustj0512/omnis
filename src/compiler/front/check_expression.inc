@@ -1,11 +1,13 @@
 #include "seed/binding_types.inc"
 #ifdef OMNIS_TYPE_ORIGINS
 typedef struct TypeFrame {
-    const struct TypeFrame *outer;
+    struct TypeFrame *outer;
     const Expr *value;
     Type expected,actual;
+    const Expr *sibling;
+    const Function *propagation_owner;
 } TypeFrame;
-static const TypeFrame *active_type_frame;
+static TypeFrame *active_type_frame;
 #endif
 static void require_value(Type want,Type got,const Expr *value);
 

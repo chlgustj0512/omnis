@@ -140,6 +140,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_ARGUMENTS' }
     python -B -X utf8 -u tests/check_reader_choices.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_READER_CHOICES' }
+    python -B -X utf8 -u tests/check_reader_decisions.py --exe $runner --base (Join-Path $dest 'base') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_READER_DECISIONS' }
     python -B -X utf8 -u tests/check_binary_stream.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_BINARY_STREAM' }
     python -B -X utf8 -u tests/check_pacing.py --exe $runner

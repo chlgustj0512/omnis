@@ -417,6 +417,10 @@ static void vt_kernel(RvEmit *e) {
             }
             if(k+1==v->uart_in || k+1==v->uart_out) vu_contract(f,k+1==v->uart_in,k+1==v->uart_out);
             rv_declaration(rv_output_node(f),f->result);
+            Type payload=f->result;
+            while(types[payload].family==F_RESULT) payload=types[payload].first;
+            if(types[payload].family==F_FILE_READER)
+                om_fail("E_VIRT_FILE","시작 작업은 읽기표를 외부로 내보낼 수 없습니다. 구역 안에서 읽은 값을 반환하세요.");
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;
             if(vc_state_layout(f->result)) v->io->state_roots=1;
             target_view.subject=0;

@@ -67,6 +67,7 @@ static ReaderBound reader_merge_bound(ReaderBound a,ReaderBound b) {
 typedef struct ReaderChoice ReaderChoice;
 typedef struct {
     ReaderBound bound;
+    unsigned decision;
     ReaderChoice *choice;
     unsigned id,consumed;
     ReaderProof *pending,*expired,*possible;
@@ -100,7 +101,12 @@ struct ReaderRecord {
 };
 typedef struct ReaderPair ReaderPair;
 struct ReaderPair { unsigned left,right,id; ReaderPair *next; };
-struct ReaderMerge { ReaderContext left,right; ReaderRecord *pairs; ReaderPair *ids; };
+struct ReaderMerge {
+    ReaderContext left,right;
+    ReaderRecord *pairs;
+    ReaderPair *ids;
+    unsigned decision; /* condition true in the left arm, zero for an unrelated join */
+};
 /* Retain the two already evaluated values in branch order, independently
    of the sorted set of possible counts. This is a join identity, not the
    spelling of the condition or a guess about the next invocation. */
@@ -332,6 +338,7 @@ static ReaderFact reader_merge_fact(ReaderReview *r,ReaderMerge *m,ReaderFact a,
         *choice=(ReaderChoice){.at=m,.arms={a,b}};
     }
     a.choice=choice;
+    if(a.decision!=b.decision) a.decision=0;
     if(a.receiver!=b.receiver) a.receiver=NULL;
     a.on_success=reader_merge_states(a.on_success,b.on_success);
     if(a.reason!=b.reason) a.reason=NULL;
@@ -401,22 +408,25 @@ static ReaderFact reader_choice_value(ReaderFact value,ReaderContext c,int arm) 
     }
     return original;
 }
-static void reader_join(ReaderReview *r,ReaderFrame *into,ReaderFrame *from) {
-    if(!from->live) return;
+/* Only a real two-way join can establish a new condition. A dead arm
+   or an unchanged frame may still carry a split from an earlier test. */
+static ReaderMerge *reader_join(ReaderReview *r,ReaderFrame *into,ReaderFrame *from) {
+    if(!from->live) return NULL;
     if(!into->live) {
         memcpy(into->slots,from->slots,(size_t)r->fn->slots*sizeof(ReaderFact));
-        into->open=from->open; into->live=1; into->context=from->context; into->fuel=from->fuel; return;
+        into->open=from->open; into->live=1; into->context=from->context; into->fuel=from->fuel; return NULL;
     }
     into->open=reader_open_union(into->open,from->open);
     if(from->fuel>into->fuel) into->fuel=from->fuel;
     if(into->context.base==from->context.base&&into->context.split==from->context.split&&
        into->context.pending==from->context.pending&&
        into->context.arms[0]==from->context.arms[0]&&into->context.arms[1]==from->context.arms[1]&&
-       !memcmp(into->slots,from->slots,(size_t)r->fn->slots*sizeof(ReaderFact))) return;
+       !memcmp(into->slots,from->slots,(size_t)r->fn->slots*sizeof(ReaderFact))) return NULL;
     ReaderMerge *m=om_alloc(sizeof(*m)); m->left=into->context; m->right=from->context;
     for(int i=0;i<r->fn->slots;++i) into->slots[i]=reader_merge_fact(r,m,into->slots[i],from->slots[i]);
     into->context=(ReaderContext){.base=reader_merge_states(m->left.base,m->right.base),
                                   .arms={m->left.base,m->right.base},.split=m};
+    return m;
 }
 /* Keep the changes made by a helper separate from its caller's snapshot.
    Unlike a branch join, publishing a success never restores a revoked ID.
@@ -801,12 +811,21 @@ static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
         if(!reader_step(f)) return none; /* load */
         ReaderFact *slot=&f->slots[e->slot];
         *slot=reader_identify(r,e->type,*slot);
+        /* Name one loaded two-valued decision, not its spelling or the
+           expression that produced it. Copies and argument binding preserve
+           the token. An unrelated store drops it. Bit zero denotes negation. */
+        if(e->type==TY_BOOLEAN&&!slot->decision&&r->serial<UINT_MAX/2)
+            slot->decision=(++r->serial)<<1;
         return reader_current(f->context,*slot);
     }
     if(e->kind==EX_START||e->kind==EX_SCOPE||e->kind==EX_CLEANUP||
        (e->kind==EX_CALL&&!r->summaries[e->fn].parameter&&reader_relevant(&functions[e->fn])))
         return reader_invoke(r,f,n,e);
     ReaderFact left=reader_expr(r,f,n,e->left);
+    if(e->kind==EX_UNARY&&e->type==TY_BOOLEAN&&equal(e->name,"not")) {
+        if(left.decision) none.decision=left.decision^1u;
+        return none;
+    }
     if(e->kind==EX_WAIT) {
         reader_resolve(f,left.record,1,0);
         return left;
@@ -940,13 +959,20 @@ static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
             case K_BREAK: case K_CONTINUE: f->live=0; break;
             case K_MATCH: case K_IF: {
                 ReaderFrame *joined=reader_frame(r,NULL); joined->live=0;
+                unsigned test=n->kind==K_IF&&n->expr->type==TY_BOOLEAN?value.decision:0;
                 for(Node *b=n->child;b;b=b->next) {
                     if(n->kind==K_MATCH&&value.known&&value.known!=b->pattern->tag) continue;
                     if(n->kind==K_IF&&n->expr->kind==EX_VALUE) {
-                        int test=n->expr->value.boolean;
-                        if(b->kind!=(test==LOGIC_UNKNOWN?K_UNKNOWN:test?K_THEN:K_ELSE)) continue;
+                        int literal=n->expr->value.boolean;
+                        if(b->kind!=(literal==LOGIC_UNKNOWN?K_UNKNOWN:literal?K_THEN:K_ELSE)) continue;
                     }
                     ReaderFrame *branch=reader_frame(r,f);
+                    /* Project the current frame, never a saved copy of the
+                       old branch. Keep revocations since the first choice.
+                       Leave independent tests and unresolved waits merged. */
+                    ReaderMerge *prior=f->context.split;
+                    if(test&&prior&&!f->context.pending&&(prior->decision>>1)==(test>>1))
+                        reader_choice_frame(r,branch,(test!=prior->decision)^(b->kind==K_ELSE));
                     if(n->kind==K_MATCH) {
                         Type type=n->expr->type;
                         ReaderFact item=value;
@@ -957,7 +983,10 @@ static void reader_body(ReaderReview *r,ReaderFrame *f,Node *list) {
                         }
                         if(branch->live&&b->name) branch->slots[b->slot]=item;
                     }
-                    reader_body(r,branch,b->child); reader_join(r,joined,branch); reader_recycle(r,branch);
+                    reader_body(r,branch,b->child);
+                    ReaderMerge *merge=reader_join(r,joined,branch);
+                    if(merge&&test) merge->decision=test^(n->child->kind==K_ELSE);
+                    reader_recycle(r,branch);
                 }
                 f->live=0; reader_join(r,f,joined); reader_recycle(r,joined); break;
             }

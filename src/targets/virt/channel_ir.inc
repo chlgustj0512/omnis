@@ -187,12 +187,20 @@ static int vc_argument_data(Type t) {
     }
 }
 static int vc_returnable(Type t) { return vc_word(t)||vc_state_value(t); }
+/* A child may return an existing reader serial to its waiter. The
+   monitor checks the issuing scope on every use. Never expose this
+   private word as a root result, a scalar, or a channel payload. */
+static int vc_worker_value(Type t) {
+    return vc_returnable(t)||types[t].family==F_FILE_READER;
+}
 static int vc_wait_result(Type t) {
-    return types[t].family==F_RESULT && vc_returnable(types[t].first) &&
+    return types[t].family==F_RESULT && vc_worker_value(types[t].first) &&
            types[types[t].second].family==F_TASK_REASON && vc_failure_type(types[t].second);
 }
 static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
+    if(!io->files&&(kind==F_TASK||kind==F_RESULT)&&types[types[t].first].family==F_FILE_READER)
+        vc_reject();
     if(io->files) {
         if(kind==F_FILE_SOURCE||kind==F_FILE_READER||kind==F_FILE_CHUNK) return;
         if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
@@ -232,7 +240,7 @@ static void vc_type(VirtIO *io,Type t) {
         vc_type(io,types[t].first);
         return;
     }
-    if(kind==F_TASK && vc_returnable(types[t].first) && vc_failure_type(types[t].second)) return;
+    if(kind==F_TASK && vc_worker_value(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) return;
     if(kind==F_RESULT && vc_state_value(types[t].first) &&
@@ -283,8 +291,8 @@ static int vc_shape(Type t) {
             (void)vc_layers(t);
             return VC_NESTED;
         }
-        if(vc_returnable(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
-        if(vc_returnable(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
+        if(vc_worker_value(first) && (vc_error(second)||second==TY_INTEGER)) return VC_CHECKED;
+        if(vc_worker_value(first)&&types[second].family==F_START_ERROR) return VC_START_RESULT;
     }
     vc_reject_type(t);
     return 0;
@@ -308,7 +316,7 @@ static unsigned vc_levels(Type t) {
 /* VT_TYPE retains its low byte for the serial report. Two private bytes
    delimit the choice bits after all success wrappers. In particular,
    ok(err(...)) and ok(none) cannot be distinguished by the bit alone. */
-enum { VC_STATE_TAG=18 };
+enum { VC_STATE_TAG=18, VC_READER_TAG=19 };
 static int vc_state_layout(Type t) {
     int prefix=0;
     while(types[t].family==F_RESULT) { prefix++; t=types[t].first; }
@@ -335,6 +343,7 @@ static int vc_tag(Type t) {
     if(shape==VC_PLAIN) return rv_type(t);
     Type inner=types[t].first;
     while(types[inner].family==F_RESULT) inner=types[inner].first;
+    if(types[inner].family==F_FILE_READER) return VC_READER_TAG;
     if(inner==TY_TEXT) return ST_TEXT;
     if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type(inner);
     if(bit_width(inner)) return 127+bit_width(inner);

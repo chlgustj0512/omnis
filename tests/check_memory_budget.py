@@ -12,12 +12,12 @@ MIB = 1 << 20
 SOURCE = ROOT / "examples/systems/메모리예산.omni"
 
 
-def large_source():
+def large_source(count=130):
     # Duplicate expressions deliberately exercise the ordinary compiler's
     # plan reuse. All 130 independently callable functions remain in the OBC.
     row = ",".join(["1"] * 1100)
     return "\n".join(f"{i} 함수 함수{i}\n{i}-1 출력 목록<정수>\n{i}-2 반환 [{row}]"
-                     for i in range(1, 131)).encode()
+                     for i in range(1, count + 1)).encode()
 
 
 def trial(w, exe, args, *, fail=False, observe=True):
@@ -54,12 +54,29 @@ def large_cases(w, exe, baseline=None):
             if cmd == stream:
                 assert out.strip() == expected
 
-    _, rows["sharedBuild"] = trial(w, exe, build, fail=True)
-    assert not target.exists() and not rows["sharedBuild"]["managed"]["split"]
-    out, rows["largerBuild"] = trial(w, exe, ["--build-memory", "192MiB", *build])
+    # The original 130-function case now fits the shared budget. Keep the
+    # identical input and move the refusal test to a larger program.
+    out, rows["sharedBuild"] = trial(w, exe, build)
     assert json.loads(out)["bytes"] == target.stat().st_size
-    assert rows["largerBuild"]["managed"]["buildPeakBytes"] > 128 * MIB
-    assert rows["largerBuild"]["managed"]["runsStarted"] == 0
+    shared = rows["sharedBuild"]["managed"]
+    assert not shared["split"] and shared["buildLimitBytes"] == 128 * MIB and not shared["runsStarted"]
+    extra = w / "같은내용.obc"
+    out, rows["largerBuild"] = trial(w, exe, ["--build-memory", "192MiB", *build[:-1], extra.name])
+    assert json.loads(out)["bytes"] == extra.stat().st_size
+    assert not rows["largerBuild"]["managed"]["runsStarted"] and digest(extra) == digest(target)
+    larger, expanded = w / "더넓게.omni", w / "더넓게.obc"
+    larger.write_bytes(large_source(150))
+    original = digest(larger)
+    expand = ["build", larger.name, expanded.name]
+    _, rows["overBudget"] = trial(w, exe, expand, fail=True)
+    limited = rows["overBudget"]["managed"]
+    assert not expanded.exists() and not limited["split"] and limited["buildLimitBytes"] == 128 * MIB
+    assert not limited["runsStarted"] and digest(larger) == original
+    out, rows["expandedBuild"] = trial(w, exe, ["--build-memory", "192MiB", *expand])
+    assert json.loads(out)["bytes"] == expanded.stat().st_size and digest(larger) == original
+    assert rows["expandedBuild"]["managed"]["buildPeakBytes"] > 128 * MIB
+    assert rows["expandedBuild"]["managed"]["runsStarted"] == 0
+    assert json.loads(run(exe, "run", expanded, "함수150")) == [1] * 1100
     for entry in ("함수1", "함수130"):
         values = run(exe, "--build-memory", "64MiB", "--run-memory", "2MiB", "run", target, entry)
         assert json.loads(values) == [1] * 1100
@@ -74,7 +91,8 @@ def large_cases(w, exe, baseline=None):
     return dict(format="omnis-budget-check/1", runner=digest(exe),
                 baseline=digest(baseline) if baseline else None, sample=before[1],
                 source=before[0], sourceBytes=source.stat().st_size,
-                image=digest(target), imageBytes=target.stat().st_size, rows=rows)
+                image=digest(target), imageBytes=target.stat().st_size,
+                expandedSource=original, expandedImage=digest(expanded), rows=rows)
 
 
 def boundaries(w, exe):
@@ -177,4 +195,4 @@ if __name__ == "__main__":
         if args.json:
             print(json.dumps(results, indent=2))
         else:
-            print("빌드·실행 예산 통과 · 130개 함수, 144MiB 보관과 분할, 고갈 후 재실행, 원본 보존")
+            print("빌드·실행 예산 통과 · 130·150개 함수, 144MiB 보관과 분할, 고갈 후 재실행, 원본 보존")

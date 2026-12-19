@@ -52,15 +52,23 @@ static OmScan *statement_scan(WordEntry **cache,const char *s,int bytes) {
 static void require_word(int ok) {
     if(!ok) om_fail("E_LEX_PROFILE","낱말 또는 선언 이름이 원문의 위치와 일치하지 않습니다.");
 }
-static const char *word_text(const OmWord *w) {
+static size_t word_bytes(const OmWord *w) {
     size_t bytes=0;
     for(int i=0;i<w->count;++i) {
         unsigned cp=w->points[i];
         bytes+=cp<0x80?1u:cp<0x800?2u:cp<0x10000?3u:4u;
     }
-    char *result=om_alloc(bytes+1);
+    return bytes+1;
+}
+static size_t write_word(char *result,const OmWord *w) {
     size_t n=0;
     for(int i=0;i<w->count;++i) append_utf8(result,&n,w->points[i]);
+    result[n]=0;
+    return n+1;
+}
+static const char *word_text(const OmWord *w) {
+    char *result=om_alloc(word_bytes(w));
+    write_word(result,w);
     return result;
 }
 static void validate_spelling(const OmWord *w,const char *text,const char *actual) {
@@ -125,7 +133,14 @@ static void parse_native_statement(Node *n,const char *s,int bytes,size_t offset
         return;
     }
     n->scan=scan;
-    Parser p={.t=om_alloc(((size_t)scan->count+1)*sizeof(Token)),.n=scan->count};
+    /* A token and its decoded spelling have the same lifetime. Keep them
+       in this occurrence, outside the cache of reusable relative words.
+       copy_words bounds nonoverlapping spans and code points per span. */
+    size_t table=((size_t)scan->count+1)*sizeof(Token),total=table;
+    for(int i=0;i<scan->count;++i) total+=word_bytes(scan->words+i);
+    Token *tokens=om_alloc(total);
+    Parser p={.t=tokens,.n=scan->count};
+    char *spelling=(char *)tokens+table;
     int cursor=0,line=1;
     static const TokenKind kinds[]={T_END,T_NAME,T_NUMBER,T_STRING,T_QUOTED,T_PUNCT,T_BITS};
     for(int i=0;i<p.n;++i) {
@@ -136,7 +151,8 @@ static void parse_native_statement(Node *n,const char *s,int bytes,size_t offset
         }
         current_line=n->line+line-1;
         require_word(line==w->line && w->kind>=OM_WORD_NAME && w->kind<=OM_WORD_BITS);
-        const char *v=word_text(w);
+        const char *v=spelling;
+        spelling+=write_word(spelling,w);
         validate_spelling(w,s,v);
         p.t[i]=(Token){.kind=kinds[w->kind],.s=v,.line=current_line,.start=offset+w->begin,.end=offset+w->end};
         while(cursor<w->end) if(s[cursor++]=='\n') ++line;

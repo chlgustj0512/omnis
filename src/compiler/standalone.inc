@@ -4,48 +4,23 @@
 
 typedef struct {
     Node *node;
-    Json *expr,*flow,**next_expr,**next_flow;
+    PlanCommand *expr,*flow,*last_expr,*last_flow;
 } GeneratedSite;
 
-static Json *plan_item(char kind,const char *value) {
-    Json *item=om_alloc(sizeof(*item));
-    item->kind=kind;
-    if(value) {
-        item->start=om_copy(value,strlen(value));
-        item->string=item->start;
-    }
-    return item;
-}
 static void take_command(void *context,const char *op,const int *indices,int count,const char *word) {
     GeneratedSite *site=context;
-    Json *row=plan_item('[',NULL),*head=plan_item('"',op),*args=row;
-    row->child=head; row->count=1;
-    Json **tail=&head->next;
-    if(word) {
-        args=plan_item('[',NULL);
-        head->next=args;
-        args->next=plan_item('"',word);
-        row->count=3; tail=&args->child;
-        *site->next_expr=row; site->next_expr=&row->next; ++site->expr->count;
-    } else {
-        *site->next_flow=row; site->next_flow=&row->next; ++site->flow->count;
-    }
-    for(int i=0;i<count;++i) {
-        char number[16]; snprintf(number,sizeof(number),"%d",indices[i]);
-        *tail=plan_item('i',number); tail=&(*tail)->next; ++args->count;
-    }
+    PlanCommand *cmd=plan_command(op,indices,count,word);
+    PlanCommand **last=word?&site->last_expr:&site->last_flow;
+    if(*last) (*last)->next=cmd;
+    else if(word) site->expr=cmd;
+    else site->flow=cmd;
+    *last=cmd;
 }
 static void keep_expression(void *context,const char *op,const int *route,int count,const char *word) {
     OmScan *scan=context;
-    GeneratedSite *site=scan->prepared;
-    if(!site) {
-        site=om_alloc(sizeof(*site));
-        site->expr=plan_item('[',NULL);
-        site->next_expr=&site->expr->child;
-        scan->prepared=site;
-    }
+    if(!scan->prepared) scan->prepared=om_alloc(sizeof(GeneratedSite));
     require_plan(word!=NULL);
-    take_command(site,op,route,count,word);
+    take_command(scan->prepared,op,route,count,word);
 }
 static void take_flow(void *context,const char *op,const int *indices,int count,const char *word) {
     require_plan(word==NULL);
@@ -64,7 +39,7 @@ struct PlanCache {
     const char *text,*form;
     size_t bytes;
     int *shape,count;
-    Json *expr,*flow;
+    PlanCommand *expr,*flow;
     PlanCache *next;
 };
 static PlanCache *plans[MAX_NODES];
@@ -108,8 +83,7 @@ static int generate_site(Node *n,const char *source) {
         OM_PLAN_AT(programs,index)=p->expr; OM_PLAN_AT(flow_programs,index)=p->flow;
         return 0;
     }
-    GeneratedSite s={.node=n,.expr=plan_item('[',NULL),.flow=plan_item('[',NULL)};
-    s.next_expr=&s.expr->child; s.next_flow=&s.flow->child;
+    GeneratedSite s={.node=n};
     location(n);
     if(text && n->scan) {
         require_plan(bytes==(size_t)n->scan->bytes);
@@ -122,7 +96,7 @@ static int generate_site(Node *n,const char *source) {
             om_generate_checked(n->scan,form,shape,count,take_command,generation_error,&s);
         }
     } else om_generate_statement(text,bytes,form,shape,count,take_command,generation_error,&s);
-    require_plan((s.expr->count>0)==(n->expr!=NULL) && (s.flow->count>0)==(*form!=0));
+    require_plan((s.expr!=NULL)==(n->expr!=NULL) && (s.flow!=NULL)==(*form!=0));
     PlanCache *p=om_alloc(sizeof(*p));
     *p=(PlanCache){text,form,bytes,shape,count,s.expr,s.flow,*bucket}; *bucket=p;
     OM_PLAN_AT(programs,index)=s.expr; OM_PLAN_AT(flow_programs,index)=s.flow;

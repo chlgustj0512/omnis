@@ -22,7 +22,7 @@ GENERATOR_INPUTS = {
 
 ADDRESS_UNIT = "targets/current/address_vm.c"
 HOST_LINK_INPUTS = {
-    "bootstrap/lower/statement_words.inc", "bootstrap/portable/readback.inc",
+    "bootstrap/lower/statement_words.inc", "bootstrap/portable/readback.inc", "bootstrap/portable/go.inc",
     "bootstrap/portable/readback_words.inc", "bootstrap/portable/readback_imports.inc",
 }
 LINK_INPUTS = HOST_LINK_INPUTS | {"seed/imports.inc"}

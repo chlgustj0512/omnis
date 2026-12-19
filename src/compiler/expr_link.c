@@ -6,15 +6,25 @@
 #include "bootstrap/portable/gates_seed.h"
 #undef wmain
 
+/* One immutable command per generator event. The generator releases its
+   strings and index array at the end of a call. Own both in the same
+   allocation as the command so a saved scan never borrows VM storage. */
+typedef struct PlanCommand PlanCommand;
+struct PlanCommand {
+    PlanCommand *next;
+    const char *op,*word;
+    int count,indices[];
+};
+
 /* The page directory is cleared at the existing document boundaries.
    Sparse pages belong to the build arena, not to the AST or runtime image. */
 enum { PLAN_PAGE=256, PLAN_PAGES=OM_ORIGIN_LIMIT/PLAN_PAGE };
 _Static_assert(PLAN_PAGES*PLAN_PAGE==OM_ORIGIN_LIMIT,"plan page range");
-static Json **programs[PLAN_PAGES];
-static Json **plan_slot(Json ***pages,int index) {
+static PlanCommand **programs[PLAN_PAGES];
+static PlanCommand **plan_slot(PlanCommand ***pages,int index) {
     if(index<0||index>=node_count||index>=OM_ORIGIN_LIMIT)
         om_fail("E_LOWER_PROFILE","계획의 원문 위치가 문서 범위를 벗어났습니다.");
-    Json **page=pages[index/PLAN_PAGE];
+    PlanCommand **page=pages[index/PLAN_PAGE];
     if(!page) pages[index/PLAN_PAGE]=page=om_alloc(PLAN_PAGE*sizeof(*page));
     return page+index%PLAN_PAGE;
 }
@@ -22,6 +32,20 @@ static Json **plan_slot(Json ***pages,int index) {
 
 static void require_plan(int valid) {
     if(!valid) om_fail("E_LOWER_PROFILE","식 명령과 검사된 원문의 구조가 일치하지 않습니다.");
+}
+
+static PlanCommand *plan_command(const char *op,const int *indices,int count,const char *word) {
+    require_plan(count>=0 && count<=(word?128:3));
+    size_t args=(size_t)count*sizeof(int),name=strlen(op)+1,spelling=word?strlen(word)+1:0;
+    if(name>SIZE_MAX-sizeof(PlanCommand)-args || spelling>SIZE_MAX-sizeof(PlanCommand)-args-name)
+        om_fail("E_RESOURCE","생성 명령의 크기가 한도를 넘습니다.");
+    PlanCommand *cmd=om_alloc(sizeof(*cmd)+args+name+spelling);
+    cmd->count=count;
+    if(count) memcpy(cmd->indices,indices,args);
+    char *text=(char *)(cmd->indices+count);
+    cmd->op=memcpy(text,op,name);
+    if(word) cmd->word=memcpy(text+name,word,spelling);
+    return cmd;
 }
 
 static Expr *operand(Expr *e,int index) {
@@ -49,11 +73,11 @@ static Expr *operand(Expr *e,int index) {
 static int implicit_fixed(Expr *e) {
     return e->kind==EX_FIXED && equal(e->name,"of") && !e->literal_head;
 }
-static Expr *at_route(Expr *root,Json *route) {
-    require_plan(route->kind=='[' && route->count<=128);
-    for(Json *part=route->child;part;part=part->next) {
-        require_plan(part->kind=='i' && *part->start!='-');
-        root=operand(implicit_fixed(root)?root->left:root,atoi(part->start));
+static Expr *at_route(Expr *root,const PlanCommand *cmd) {
+    require_plan(cmd->word && cmd->count<=128);
+    for(int i=0;i<cmd->count;++i) {
+        require_plan(cmd->indices[i]>=0);
+        root=operand(implicit_fixed(root)?root->left:root,cmd->indices[i]);
     }
     return root;
 }
@@ -129,14 +153,13 @@ static void emit_effect(CoreFunction *f,Node *n,Expr *e,const char *family,const
 
 static void lower_expr(CoreFunction *f,Node *n,Expr *root) {
     location(n);
-    Json *schedule=OM_PLAN_AT(programs,n->document_index);
-    require_plan(schedule && schedule->kind=='[' && schedule->count>0);
+    const PlanCommand *schedule=OM_PLAN_AT(programs,n->document_index);
+    require_plan(schedule!=NULL);
     int labels[129],open=0;
     Expr *owners[129];
-    for(Json *row=schedule->child;row;row=row->next) {
-        require_plan(row->kind=='[' && row->count==3);
-        const char *op=string_value(row->child),*word=string_value(row->child->next->next);
-        Expr *bound=at_route(root,row->child->next);
+    for(const PlanCommand *row=schedule;row;row=row->next) {
+        const char *op=row->op,*word=row->word;
+        Expr *bound=at_route(root,row);
         int converted=implicit_fixed(bound);
         Expr *e=converted?bound->left:bound;
         int line=e->line;
@@ -202,48 +225,7 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *root) {
 #include "flow_link.inc"
 #endif
 #ifdef OMNIS_BOOTSTRAP_BIND
-/* Buffer observations until the whole input and, for ONS, the canonical
-   round trip have passed. The source check itself supplies every answer. */
-typedef struct LocalUse LocalUse;
-struct LocalUse {
-    LocalUse *next;
-    const char *site,*site_id;
-    int line,write;
-    Node *decl;
-    size_t begin,end;
-};
-static int observe_locals;
-static LocalUse *local_uses,**local_tail=&local_uses;
-static void report_local_use(Reference *ref,const Binding *binding,int writing) {
-    if(!observe_locals) return;
-    LocalUse *u=om_alloc(sizeof(*u));
-    *u=(LocalUse){.site=current_path,.site_id=located_id,.line=current_line,.write=writing,
-                  .decl=binding->node,.begin=ref->start,.end=ref->suffix_end?ref->suffix_end:ref->end};
-    *local_tail=u; local_tail=&u->next;
-}
 static void nullable_text(const char *s) { if(s) print_core_string(s); else fputs("null",stdout); }
-static int print_local_uses(int packed) {
-    fputs("{\"revision\":",stdout); nullable_text(loaded_revision);
-    fputs(",\"uses\":[",stdout);
-    for(LocalUse *u=local_uses;u;u=u->next) {
-        Node *d=u->decl;
-        if(u!=local_uses) putchar(',');
-        fputs("{\"statement\":",stdout); print_core_string(u->site);
-        fputs(",\"statementId\":",stdout); nullable_text(u->site_id);
-        printf(",\"role\":\"%s\"",u->write?"write":"read");
-        if(!packed) {
-            size_t bom=source_has_bom?3u:0u;
-            printf(",\"line\":%d,\"begin\":%zu,\"end\":%zu",u->line,u->begin+bom,u->end+bom);
-        }
-        fputs(",\"declaration\":",stdout);
-        print_core_string(d->path_text);
-        fputs(",\"id\":",stdout); nullable_text(d->id);
-        fputs(",\"name\":",stdout); print_core_string(d->name);
-        fputs(",\"type\":",stdout); print_core_string(types[d->binding_type].spelling);
-        printf(",\"slot\":%d}",d->slot);
-    }
-    puts("]}"); return fflush(stdout)==EOF;
-}
 typedef struct { Node *statement; int index,emitted; } CallView;
 
 static int identified_type(Type t) {
@@ -257,61 +239,11 @@ static void call_type(Buffer *out,Type t) {
         append(out,",\"canonicalType\":"); write_type(out,t);
     }
 }
-static void print_call(Expr *e,void *context) {
-    CallView *view=context;
-    const char *kind;
-    Node *target=e->ref.declaration;
-    switch(e->kind) {
-        case EX_CALL: kind="call"; break;
-        case EX_RECORD: kind="construct"; break;
-        case EX_COPY: kind="copy"; target=record_decls[e->type]; break;
-        case EX_FIELD: kind="field"; break;
-        default: return;
-    }
-    Allocation *before=allocations; size_t bytes=allocated;
-    Buffer row={0};
-    append(&row,"{\"statement\":"); write_location(&row,view->statement,1);
-    write_flow_index(&row,"index",view->index++);
-    append(&row,",\"kind\":"); json_string(&row,kind);
-    append(&row,",\"target\":"); write_location(&row,target,1);
-    append(&row,",\"type\":"); call_type(&row,e->type);
-    append(&row,",\"arguments\":[");
-    for(int k=0;k<e->argc;++k) {
-        Argument *a=e->arguments+k;
-        if(k) append(&row,",");
-        append(&row,"{\"target\":"); write_location(&row,a->site.declaration,1);
-        write_flow_index(&row,"slot",a->slot);
-        append(&row,",\"type\":"); call_type(&row,a->site.declaration->declared);
-        append(&row,"}");
-    }
-    append(&row,"]}");
-    if(view->emitted++) putchar(',');
-    fputs(row.data,stdout);
-    release_since(before,bytes);
-}
-static void print_context(Expr *e,void *context) {
-    if(!e->context_basis) return;
-    CallView *view=context;
-    Allocation *before=allocations; size_t bytes=allocated;
-    Buffer row={0};
-    append(&row,"{\"statement\":"); write_location(&row,view->statement,1);
-    write_flow_index(&row,"index",view->index++);
-    append(&row,",\"form\":"); json_string(&row,context_form(e));
-    if(e->kind==EX_VARIANT) { append(&row,",\"tag\":"); json_string(&row,context_tag(e)); }
-    append(&row,",\"basis\":"); json_string(&row,e->context_basis);
-    append(&row,",\"type\":"); call_type(&row,e->type);
-    if(e->context_expected) { append(&row,",\"expected\":"); json_string(&row,types[e->context_expected].spelling); }
-    append(&row,"}");
-    if(view->emitted++) putchar(',');
-    fputs(row.data,stdout); release_since(before,bytes);
-}
-static const char *wanted_operator;
 static void print_operator(Expr *e,void *context) {
     if(e->kind!=EX_BINARY && e->kind!=EX_UNARY && e->kind!=EX_STRUCTURE_EQUAL &&
        !(width_contracts && e->kind==EX_FIXED)) return;
     CallView *view=context;
     int index=view->index++;
-    if(wanted_operator && !equal(wanted_operator,operator_word(e))) return;
     Allocation *before=allocations; size_t bytes=allocated;
     Buffer row={0};
     Node *owner=view->statement;
@@ -372,8 +304,9 @@ static Buffer build_output(const char *input,const char *output,int circuit,int 
 #include "standalone.inc"
 #endif
 
+/* The historical JSON linker and --sites driver belong to
+   bootstrap/lower/expr_link.c. This compiler always has a generator. */
 int wmain(int argc,wchar_t **argv) {
-#ifdef OMNIS_BOOTSTRAP_NATIVE
     SetConsoleOutputCP(CP_UTF8);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
         puts("omnis-build build 원본 새파일 [--circuit 함수 | --rv64 [함수] [--exact | --exact-small | --exact-opt]] [--lock 잠금 --library 패키지 [--recheck-libraries] [--expect-inputs candidateInputKey]]\n"
@@ -491,134 +424,4 @@ int wmain(int argc,wchar_t **argv) {
     if(argc==3 && !wcscmp(argv[1],L"run-rv64")) return om_run_image(argc,argv);
     if(argc==4 && !wcscmp(argv[1],L"run-rv64") && !wcscmp(argv[3],L"--stats")) return om_run_image(argc,argv);
     om_fail("E_ARGUMENT","사용 가능한 명령은 omnis-build --help 로 확인하세요.");
-#endif
-#ifdef OMNIS_BOOTSTRAP_BIND
-    if(argc==2 && !wcscmp(argv[1],L"--version")) { puts("omnis-local-contract/1"); return 0; }
-    width_contracts=argc>1 && !wcscmp(argv[1],L"--width-contracts");
-    operator_contracts=width_contracts || (argc>1 && !wcscmp(argv[1],L"--operator-contracts"));
-    context_contracts=operator_contracts || (argc>1 && !wcscmp(argv[1],L"--context-contracts"));
-    call_contracts=context_contracts || (argc>1 && !wcscmp(argv[1],L"--call-contracts"));
-    if(call_contracts) { --argc; ++argv; }
-    const char *lock_path=NULL;
-    char **libraries=NULL;
-    int library_count=0;
-    if(call_contracts && argc>2 && !wcscmp(argv[1],L"--lock")) {
-        lock_path=utf8(argv[2]); argc-=2; argv+=2;
-        libraries=om_alloc((size_t)argc*sizeof(*libraries));
-        while(argc>2 && !wcscmp(argv[1],L"--library")) {
-            libraries[library_count++]=utf8(argv[2]); argc-=2; argv+=2;
-        }
-    }
-    const char *target_entry=NULL;
-    int circuit=0,rv64=0;
-    if(width_contracts && argc==8 && !wcscmp(argv[3],L"--link")) {
-        circuit=!wcscmp(argv[1],L"--circuit"); rv64=!wcscmp(argv[1],L"--rv64");
-        if(circuit||rv64) { target_entry=utf8(argv[2]); argc-=2; argv+=2; }
-    }
-    int call_view=call_contracts && (argc==4||argc==5) && !wcscmp(argv[1],L"--call-view");
-    if(operator_contracts && argc>3 && !wcscmp(argv[1],L"--operator") && !wcscmp(argv[3],L"--operator-view")) {
-        wanted_operator=canonical(utf8(argv[2])); argc-=2; argv+=2;
-        if(!precedence(wanted_operator) && !equal(wanted_operator,"not") && !equal(wanted_operator,"structural_equal") &&
-           !(width_contracts && (bit_arity(wanted_operator)||fixed_arity(wanted_operator))))
-            om_fail("E_VIEW","지원하는 연산 기호나 이름을 지정하세요.");
-    }
-    int context_view=context_contracts && (argc==4||argc==5) && !wcscmp(argv[1],L"--context-view");
-    int operator_view=operator_contracts && (argc==4||argc==5) && !wcscmp(argv[1],L"--operator-view");
-    if(argc!=4 && argc!=6 && !call_view && !context_view && !operator_view) return 2;
-    const char *checker=utf8(argv[--argc]);
-    if(width_contracts) om_width_open(checker);
-    else if(operator_contracts) om_operator_open(checker);
-    else if(context_contracts) om_context_open(checker);
-    else if(call_contracts) om_call_open(checker); else om_local_open(checker);
-#endif
-    int sites=argc==3 && !wcscmp(argv[1],L"--sites");
-#ifdef OMNIS_BOOTSTRAP_BIND
-    observe_locals=argc==3 && !wcscmp(argv[1],L"--local-view");
-    sites=sites || observe_locals || call_view || context_view || operator_view;
-#endif
-#ifdef OMNIS_BOOTSTRAP_FLOW
-    int flow_sites=argc==3 && !wcscmp(argv[1],L"--flow-sites");
-    sites=sites || flow_sites;
-#endif
-    if(!sites && (argc!=5 || wcscmp(argv[1],L"--link"))) return 2;
-    atexit(cleanup);
-    const char *input=utf8(argv[2]);
-    tool_document_location(input);
-    int packed=0;
-    char *source;
-#ifdef OMNIS_BOOTSTRAP_BIND
-    if(lock_path) {
-        ImportLock *lock=read_lock(lock_path);
-        read_libraries(lock,library_count,libraries);
-        tool_document_location(input);
-        source=read_source(input); check_link(lock,source,input);
-    } else
-#endif
-    source=load_checked(input,&packed);
-#ifdef OMNIS_BOOTSTRAP_BIND
-    if(observe_locals) return print_local_uses(packed);
-    if(call_view||context_view||operator_view) {
-        const char *selector=argc==4?utf8(argv[3]):NULL;
-        if(operator_view) return print_checked_view(packed,selector,source,"operators",print_operator);
-        if(context_view) return print_checked_view(packed,selector,source,"contexts",print_context);
-        return print_checked_view(packed,selector,source,"calls",print_call);
-    }
-#endif
-#ifdef OMNIS_BOOTSTRAP_FLOW
-    if(flow_sites) return print_flow_sites();
-#endif
-    if(sites) {
-        for(int k=0;k<node_count;++k) {
-            Node *n=nodes[k];
-            if(!n->expr) continue;
-            size_t start=n->fields.t[0].start;
-            printf("[%d,",n->document_index);
-            print_core_string(n->path_text);
-            printf(",%d,",n->line);
-            const char *unit_source=n->unit?active_lock->libs[n->unit].source:source;
-            print_core_string(om_copy(unit_source+start,n->source_end-start));
-            if(n->unit) { putchar(','); print_core_string(n->filename); }
-            puts("]");
-        }
-        return fflush(stdout)==EOF;
-    }
-    unsigned long source_steps=steps;
-    steps=0;
-    const char *cursor=read_limited(utf8(argv[3]),ONS_LIMIT);
-    Json *all=read_json(&cursor,1);
-    require_plan(!*cursor && all->kind=='[');
-#ifdef OMNIS_BOOTSTRAP_FLOW
-    require_plan(all->count==3 && all->child->kind=='[');
-    read_flow_programs(all->child->next,all->child->next->next);
-    all=all->child;
-#endif
-    for(Json *entry=all->child;entry;entry=entry->next) {
-        require_plan(entry->kind=='[' && entry->count==2 && entry->child->kind=='i');
-        int index=atoi(entry->child->start);
-        require_plan(index>=0 && index<node_count && !OM_PLAN_AT(programs,index));
-        OM_PLAN_AT(programs,index)=entry->child->next;
-    }
-    steps=source_steps;
-    Buffer image;
-#ifdef OMNIS_BOOTSTRAP_BIND
-    Net *net=NULL;
-    image=build_output(input,utf8(argv[4]),circuit,rv64,target_entry,&net);
-#else
-    image=encode_obc(input);
-#endif
-    publish_bytes(utf8(argv[4]),image.data,(DWORD)image.length,0,0);
-#ifdef OMNIS_BOOTSTRAP_BIND
-    printf("{\"lookups\":%u,\"writes\":%u,\"layouts\":%u,\"typeChecks\":%u",
-           local_queries,local_writes,local_layouts,local_types);
-    if(call_contracts) printf(",\"scopedCandidates\":%u,\"accessChecks\":%u,\"memberPositions\":%u",
-                              call_candidates,call_accesses,call_positions);
-    if(context_contracts) printf(",\"contextSearches\":%u,\"contextSources\":%u,\"elementJoins\":%u",
-                                 context_searches,context_sources,element_joins);
-    if(operator_contracts) printf(",\"operatorChecks\":%u,\"operatorWidthChecks\":%u",operator_checks,operator_width_checks);
-    if(width_contracts) printf(",\"bitChecks\":%u,\"conversionChecks\":%u,\"literalChecks\":%u",bit_checks,conversion_checks,literal_checks);
-    if(net) printf(",\"circuit\":{\"gates\":%d,\"depth\":%d}",net->live,net->depth);
-    if(rv64) printf(",\"rv64\":{\"profile\":\"OM-RV1\",\"bytes\":%zu}",image.length);
-    puts("}");
-#endif
-    return 0;
 }

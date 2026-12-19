@@ -128,7 +128,7 @@ try {
     }
     $current=[ordered]@{}
     $shared=@(
-        'bootstrap/portable/board.c','bootstrap/portable/board.inc','bootstrap/portable/gates_seed.h',
+        'bootstrap/portable/board.c','bootstrap/portable/board.inc','bootstrap/portable/go.inc','bootstrap/portable/gates_seed.h',
         'bootstrap/portable/wiring_host.inc','bootstrap/portable/gates.inc','seed/circuit.inc',
         'bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc',
         'bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c',

@@ -12,10 +12,12 @@ struct FlowScope {
     FlowTree tree;
     FlowScope *outer;
 };
-#ifdef OM_GROW_DOCUMENT
-static Json **flow_programs[PLAN_PAGES];
+#ifdef OMNIS_SOURCE_COMPILER
+typedef PlanCommand FlowProgram;
+static FlowProgram **flow_programs[PLAN_PAGES];
 #else
-static Json *flow_programs[MAX_NODES];
+typedef Json FlowProgram;
+static FlowProgram *flow_programs[MAX_NODES];
 #define OM_PLAN_AT(table,index) ((table)[index])
 #endif
 
@@ -54,6 +56,7 @@ static const char *flow_form(Node *n) {
         default: return NULL;
     }
 }
+#ifndef OMNIS_SOURCE_COMPILER
 static int print_flow_sites(void) {
     for(int k=0;k<node_count;++k) {
         Node *n=nodes[k];
@@ -79,10 +82,11 @@ static int flow_index(Json *v,int limit) {
 }
 static void read_flow_programs(Json *templates,Json *bindings) {
     require_plan(templates->kind=='[' && templates->count<=node_count && bindings->kind=='[');
-    Json **by_index=om_alloc((size_t)(1+templates->count)*sizeof(Json*));
+    FlowProgram **by_index=om_alloc((size_t)(1+templates->count)*sizeof(*by_index));
     int i=0;
     for(Json *t=templates->child;t;t=t->next) {
-        require_plan(t->kind=='[' && t->count>0); by_index[i++]=t;
+        require_plan(t->kind=='[' && t->count>0);
+        by_index[i++]=t;
     }
     for(Json *b=bindings->child;b;b=b->next) {
         require_plan(b->kind=='[' && b->count==2);
@@ -91,13 +95,14 @@ static void read_flow_programs(Json *templates,Json *bindings) {
         OM_PLAN_AT(flow_programs,site)=by_index[flow_index(b->child->next,templates->count)];
     }
 }
+#endif
 static int local_label(CoreFunction *f,FlowScope *s,int number) {
     require_plan(number>=0 && number<s->label_count);
     if(s->labels[number]<0) s->labels[number]=core_label(f);
     return s->labels[number];
 }
 static void bind_body(CoreFunction *f,Node *n,FlowScope *outer);
-static void bind_flow(CoreFunction *f,FlowScope *s,const char *op,int *args,int count) {
+static void bind_flow(CoreFunction *f,FlowScope *s,const char *op,const int *args,int count) {
     Node *n=s->node;
     if(equal(op,"tick") && !count) core_emit(f,n,n->line,IR_TICK,0,0,0,0);
     else if(equal(op,"expr") && !count && n->expr) lower_expr(f,n,n->expr);
@@ -145,13 +150,22 @@ static void bind_flow(CoreFunction *f,FlowScope *s,const char *op,int *args,int 
 static void bind_body(CoreFunction *f,Node *n,FlowScope *outer) {
     for(;n;n=n->next) {
         location(n);
-        Json *program=OM_PLAN_AT(flow_programs,n->document_index);
+        FlowProgram *program=OM_PLAN_AT(flow_programs,n->document_index);
         require_plan(program!=NULL);
         FlowScope s={.node=n,.outer=outer,.iterator=-1,.tree=checked_cases(n)};
         s.label_count=s.tree.count?s.tree.count+1:4;
         s.labels=om_alloc((size_t)s.label_count*sizeof(int));
         for(int i=0;i<s.label_count;++i) s.labels[i]=-1;
         if(n->binding_type) f->locals[n->slot]=n->binding_type;
+#ifdef OMNIS_SOURCE_COMPILER
+        for(const PlanCommand *row=program;row;row=row->next) {
+            location(n);
+            require_plan(!row->word && row->count<=3);
+            for(int i=0;i<row->count;++i)
+                require_plan(row->indices[i]>=0 && row->indices[i]<2*MAX_NODES+4);
+            bind_flow(f,&s,row->op,row->indices,row->count);
+        }
+#else
         for(Json *row=program->child;row;row=row->next) {
             location(n);
             require_plan(row->kind=='[' && row->count>=1 && row->count<=4);
@@ -159,6 +173,7 @@ static void bind_body(CoreFunction *f,Node *n,FlowScope *outer) {
             for(Json *v=row->child->next;v;v=v->next) args[count++]=flow_index(v,2*MAX_NODES+4);
             bind_flow(f,&s,string_value(row->child),args,count);
         }
+#endif
     }
 }
 static void lower_omnis_body(CoreFunction *f,Node *n) { bind_body(f,n,NULL); }

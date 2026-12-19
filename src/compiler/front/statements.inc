@@ -386,7 +386,6 @@ static unsigned bit_checks,conversion_checks,literal_checks;
 static unsigned operator_checks,operator_width_checks;
 static unsigned context_searches,context_sources,element_joins;
 static unsigned call_candidates,call_accesses,call_positions;
-static void report_local_use(Reference *ref,const Binding *binding,int writing);
 static int source_compatible(Type want,Type got) {
     ++local_types;
     return om_local_compatible(want==got,want<FIRST_COMPOUND?types[want].spelling:"",

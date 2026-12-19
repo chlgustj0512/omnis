@@ -38,13 +38,34 @@ static int portable_go(int argc,wchar_t **argv) {
     prepare_commands=keep_expression;
     int packed=0,sites=0;
     char *source=standalone_source(path,&packed,lock_path,lib_count,libs);
+#ifdef OMNIS_SOURCE_COMPILER
+    /* Keep checked source, arguments and diagnostic owners below the mark.
+       Only a one-shot run may retire lowering once it owns the OBC bytes. */
+    Allocation *checked=allocations;
+    size_t checked_bytes=allocated;
+#endif
     (void)generate_program(source,&sites);
     Buffer image=encode_obc(path);
 
     /* Type numbers for the source declarations belong to the compiler.
-       Re-enter via the ordinary verifier and its independent proof budget.
-       Leave the compiler arena alive for any borrowed diagnostic strings. */
+       Re-enter via the ordinary verifier and its independent proof budget. */
     reset_document();
+#ifdef OMNIS_SOURCE_COMPILER
+    /* Unlink just the completed output buffer. Its payload can contain
+       embedded zeroes. No second copy or uncharged staging allocation. */
+    tool_document_location(path);
+    memset(programs,0,sizeof(programs));
+    memset(flow_programs,0,sizeof(flow_programs));
+    memset(plans,0,sizeof(plans));
+    core_records=NULL; core_functions=NULL; active_lock=NULL;
+    Allocation **link=&allocations;
+    while(*link!=checked && (void *)(*link+1)!=image.data) link=&(*link)->next;
+    if(*link==checked) om_fail("E_INTERNAL","제작한 실행 파일의 저장 공간을 찾지 못했습니다.");
+    Allocation *output=*link;
+    *link=output->next;
+    release_since(checked,checked_bytes);
+    output->next=allocations; allocations=output; allocated+=output->bytes;
+#endif
     prepare_commands=NULL;
     core_function_count=0;
     obc_proof_work=0;steps=0;

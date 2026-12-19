@@ -67,7 +67,7 @@ static Binding *lookup(Environment *env,const char *name,Reference *ref,int writ
     i=local_index(env,name,ref->id,writing);
     if(i>=0) {
         Binding *b=&env->bindings[i]; ref->declaration=b->node;
-#ifdef OMNIS_BOOTSTRAP_BIND
+#if defined(OMNIS_BOOTSTRAP_BIND) && !defined(OMNIS_SOURCE_COMPILER)
         report_local_use(ref,b,writing);
 #endif
         return b;

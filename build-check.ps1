@@ -70,6 +70,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
     python -B -X utf8 -u tests/check_workspace.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_WORKSPACE_TEST' }
+    python -B -X utf8 -u tests/check_keep_app.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_KEEP_APP_TEST' }
     python -B -X utf8 -u tests/check_fields.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_FIELDS_TEST' }
     python -B -X utf8 -u tests/check_signature.py --exe $runner

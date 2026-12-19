@@ -107,7 +107,7 @@ class InputChange:
         self.effects = {}
         self.apps = {project.app: project.lock}
         for app, (lock, _) in project.consumers.items():
-            if any(identity(row) == self.pair for row in self.locks[lock].values()):
+            if app not in project.kept and any(identity(row) == self.pair for row in self.locks[lock].values()):
                 self.apps[app] = lock
 
     def check_order(self, edit, info):
@@ -218,7 +218,7 @@ class InputChange:
             package, revision = project.versions[self.file]
             scope(package == self.pair[0])
             for lock, links in self.locks.items():
-                expected = {k: dict(r, revision=revision) if identity(r) == self.pair else r
+                expected = {k: dict(r, revision=revision) if lock not in project.kept_locks and identity(r) == self.pair else r
                             for k, r in links.items()}
                 scope(parse_links(lock, (project.after/lock).read_bytes()) == expected)
         if not self.effects:

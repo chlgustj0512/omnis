@@ -58,6 +58,83 @@ def affected(links, args):
     return touched
 
 
+def kept_apps(args, workspace):
+    paths = getattr(args, "keep_app", [])
+    names = {workspace.option(path, ".omni") for path in paths}
+    require(len(names) == len(paths), "E_KEEP 같은 앱을 두 번 지정했습니다.")
+    return names
+
+
+def kept_locks(apps, consumers, primary):
+    missing = apps - consumers.keys()
+    require(not missing, "E_KEEP 유지할 추가 앱을 연결 대상에서 찾지 못했습니다. " + ", ".join(sorted(missing)))
+    locks = {consumers[app][0] for app in apps}
+    require(primary not in locks, "E_KEEP 기준 앱과 잠금을 공유합니다. 먼저 잠금을 분리하세요.")
+    for app, (name, _) in consumers.items():
+        require(name not in locks or app in apps,
+                f"E_KEEP {name}을 함께 쓰는 {app}도 유지하거나 먼저 잠금을 분리하세요.")
+    return locks
+
+
+def app_bindings(project, directory):
+    """Report actual lock bindings, including packages present in more than one revision."""
+    catalog = project.libs if directory == project.base else project.updated
+    locks = {project.app: project.lock, **{app: name for app, (name, _) in project.consumers.items()}}
+    result = {}
+    for app, lock in locks.items():
+        links = parse_links(lock, (directory / lock).read_bytes())
+        result[app] = dict(lock=lock, keep=app in project.kept,
+                           imports=[dict(row, file=catalog[identity(row)]) for row in links.values()])
+    return result
+
+
+def preserve_versions(project):
+    """Retain one byte-exact copy for all kept locks that still need the old revision."""
+    serial = 0
+    for lock in sorted(project.kept_locks):
+        raw = (project.base / lock).read_bytes()
+        (project.after / lock).write_bytes(raw)
+        for row in parse_links(lock, raw).values():
+            pair = identity(row)
+            if pair in project.updated:
+                continue
+            origin = project.libs[pair]
+            data = (project.base / origin).read_bytes()
+            # A prior retained copy may itself be the next edit target. Names
+            # are only paths; a package is selected by ID and revision.
+            while True:
+                serial += 1
+                name = f"omnis-kept-{serial}.ons"
+                dest = project.after / name
+                if not dest.exists() and not (project.scope.root / name).exists():
+                    break
+            with dest.open("xb") as handle:
+                handle.write(data)
+            project.generated[name] = project.checked[origin]
+            project.versions[name] = pair
+            project.updated[pair] = name
+
+
+def verify_kept(project, files):
+    """Check the request independently of lock generation, even when both versions agree."""
+    apps = kept_apps(project.a, project.scope)
+    require(apps == project.kept and kept_locks(apps, project.consumers, project.lock) == project.kept_locks,
+            "E_SCOPE 유지할 앱이나 잠금 선택이 달라졌습니다.")
+    for key in apps | project.kept_locks:
+        require(files.get(key) == project.checked[key], f"E_SCOPE 유지할 파일이 달라졌습니다. {key}")
+    for lock in sorted(project.kept_locks):
+        for row in parse_links(lock, (project.base / lock).read_bytes()).values():
+            pair = identity(row)
+            require(files.get(project.updated[pair]) == project.checked[project.libs[pair]],
+                    f"E_SCOPE 유지할 패키지가 달라졌습니다. {lock} · {row['alias']}")
+    for app in sorted(apps):
+        require(project.kept_images[project.base][app] == project.kept_images[project.after][app],
+                f"E_SCOPE 유지할 앱의 실행 파일이 달라졌습니다. {app}")
+        if project.virt[project.base]:
+            require(project.virt[project.base][app] == project.virt[project.after][app],
+                    f"E_SCOPE 유지할 앱의 가상 기기 파일이 달라졌습니다. {app}")
+
+
 class Workspace:
     def __init__(self, folder, temporary):
         self.root = absolute(folder)

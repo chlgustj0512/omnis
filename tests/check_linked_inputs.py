@@ -46,13 +46,13 @@ def workspace(suite):
     return root
 
 
-def machine(suite, folder, app, expected, memory, qemu, trial):
+def machine(suite, folder, app, expected, memory, qemu, trial, left="left.ons"):
     # Rebuild from the published copy. The preview itself never runs a guest.
     image = suite.home / f"{trial}-{folder.name}-{app}.elf"
     path = folder/app
     info = json.loads(run(suite.exe, "build", path, image, TARGET, FILE, "main", TRACE,
                           "--lock", path.with_suffix(".lock"), "--library", folder/"right.ons",
-                          "--library", folder/"left.ons"))
+                          "--library", folder/left))
     assert expected == [dict(entry="main", mode=FILE, sha256=digest(image), bytes=image.stat().st_size)]
     if qemu:
         answer, _ = guest(qemu, image, options(memory))
@@ -121,6 +121,16 @@ def linked(suite, qemu):
     assert set(sequence["changed"]) == {"left.ons", "main.lock", "second.lock"}
     for name in ("main.omni", "second.omni"):
         machine(suite, dest, name, second["virtBuilds"]["after"][name], memory, qemu, 2)
+
+    # A retained app exercises its original task, never evidence for the new implementation.
+    held, report = suite.edit("held", *reorder, *cases, "--require-virt", "--keep-app", "second.omni")
+    assert report["change"]["taskChecks"] == dict(apps=["main.omni"], functions=[entry])
+    assert report["virtBuilds"]["before"]["second.omni"] == report["virtBuilds"]["after"]["second.omni"]
+    kept = next(link for link in report["appBindings"]["second.omni"]["imports"] if link["alias"] == "C")
+    assert kept["revision"] == original["revision"] and kept["file"] != "left.ons"
+    assert (held / kept["file"]).read_bytes() == (root / "left.ons").read_bytes()
+    for name, file in (("main.omni", "left.ons"), ("second.omni", kept["file"])):
+        machine(suite, held, name, report["virtBuilds"]["after"][name], memory, qemu, 3, file)
 
     # Host support does not imply a portable representation of a file grant.
     grants = [source, "bundle", "A::leaf", "Grants", "--fields", "src", "dst", *cases]
@@ -281,4 +291,4 @@ if __name__ == "__main__":
         tasks(suite, args.qemu)
         linked(suite, args.qemu)
         print("작업 입력 편집 · 동명 패키지·입력·본문·별명 오수정 거절, 앱 2개, 자식 작업과 연결 닫기,",
-              "QEMU 부팅 15건" if args.qemu else "기기 실행 미검증")
+              "판본 유지 포함 QEMU 부팅 17건" if args.qemu else "기기 실행 미검증")

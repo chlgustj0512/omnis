@@ -23,7 +23,8 @@ import refactor_trace
 import refactor_task_files
 import refactor_value
 from refactor_share import Share
-from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
+from refactor_scope import (Workspace, absolute, affected, app_bindings, bind_cases, identity,
+                            kept_apps, kept_locks, manifest, parse_links, preserve_versions, verify_kept)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,6 +50,9 @@ def cli():
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
     p.add_argument("--pair", action="append", nargs=2, default=[], metavar=("잠금", "앱"),
                    help="이름이 다른 추가 앱과 잠금의 짝. 작업 폴더 기준 상대 경로")
+    p.add_argument("--list-apps", action="store_true", help="실행 전에 작업 폴더에서 조사한 앱과 잠금만 표시")
+    p.add_argument("--keep-app", action="append", default=[], metavar="앱",
+                   help="원래 판본으로 함께 검사할 추가 앱의 작업 폴더 기준 상대 경로. 앱마다 반복")
     p.add_argument("--app-case", action="append", nargs="+", default=[], metavar="앱과실행예시",
                    help="추가 앱의 상대 경로, 함수 이름과 인자. 앱마다 반복")
     p.add_argument("--fields", nargs="+", metavar="입력", help="bundle에서 함께 묶을 입력 이름 두 개 이상")
@@ -161,6 +165,12 @@ def cli():
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
+    if (a.keep_app or a.list_apps) and (not a.workspace or a.action in ("guide", "assist", "explore")):
+        p.error("E_KEEP --keep-app과 --list-apps는 --workspace로 구조 변경을 지정할 때 사용합니다.")
+    if a.list_apps and (a.out or a.expect or a.show or a.usage or a.cases or a.app_case
+                        or a.fold_case or a.app_fold_case or a.rows_case or a.app_rows_case
+                        or a.task_case or a.app_task_case or a.require_virt):
+        p.error("E_SCOPE --list-apps는 연결 조회 전용입니다. 실행 예시나 저장 옵션은 빼세요.")
     if a.chunk_bytes:
         if not a.task_file or not all(0 <= n <= 134217728 for n in a.chunk_bytes):
             p.error("E_CASE --chunk-bytes는 --task-file과 함께 0~134217728바이트로 지정하세요.")
@@ -278,6 +288,9 @@ class Project:
         self.inventory_bytes = None
         self.skipped = {}
         self.pinned = {}
+        self.kept = kept_apps(a, self.scope)
+        self.kept_locks = set()
+        self.kept_images = {self.base: prior.kept_images[prior.after] if prior else {}, self.after: {}}
         self.saved = set()
         self.generated = {}
         self.views = {}
@@ -306,6 +319,12 @@ class Project:
                     self.inventory_bytes = self.inventory()
             elif self.scope or getattr(a, "siblings", False):
                 self.find_consumers()
+            self.kept_locks = kept_locks(self.kept, self.consumers, self.lock)
+            if self.kept:
+                for path, _, _ in getattr(a, "also", []):
+                    if path != "@main":
+                        require(self.scope.option(path, ".omni") not in self.kept,
+                                f"E_KEEP 원문을 바꿀 앱을 유지할 수 없습니다. {path}")
             self.load_libraries(prior)
         self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.scope, self.consumers)
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
@@ -346,7 +365,7 @@ class Project:
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
-                                    getattr(a, "also", []),
+                                    getattr(a, "also", []), sorted(self.kept),
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
                                     getattr(a, "order", None), getattr(a, "drop", None),
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
@@ -388,7 +407,8 @@ class Project:
             links = self.imports if name == self.lock else parse_links(name, raw)
             required = {identity(r) for r in links.values()}
             shared = {k for k, _ in required if k in ids}
-            if name != self.lock and required.isdisjoint(target):
+            apps = pairs.get(name, [Path(name).with_suffix(".omni").as_posix()])
+            if name != self.lock and required.isdisjoint(target) and not (shared and self.kept.intersection(apps)):
                 self.skipped[name] = "differentRevision" if shared else "unrelated"
                 continue
             if not self.scope:
@@ -402,7 +422,8 @@ class Project:
             if name != self.lock:
                 self.snapshot(folder/name, raw)
                 self.locks[name] = links
-            for app in pairs.pop(name, [Path(name).with_suffix(".omni").as_posix()]):
+            pairs.pop(name, None)
+            for app in apps:
                 path = folder/app
                 require(not path.is_symlink() and path.is_file(),
                         f"E_CONSUMER {name}에 대응하는 {app} 원문이 필요합니다." +
@@ -445,7 +466,7 @@ class Project:
         # A move may have left an unused package in the preceding candidate.
         if prior:
             current = set(self.libs.values()) | self.copies.keys()
-            invariant(current == (set(prior.libs.values()) | prior.copies.keys()))
+            invariant(current == (prior.versions.keys() | prior.copies.keys()))
         else:
             require(self.libs and {k for k, _ in wanted} == {k for k, _ in self.libs},
                     "E_LIBRARY 잠금과 일치하는 .ons 파일을 --library로 지정하세요.")
@@ -517,6 +538,8 @@ class Project:
             for package in self.libraries(directory, lock):
                 args += ["--library", package]
         self.run("build", directory/app, image, *args)
+        if app in self.kept:
+            self.kept_images[directory][app] = digest(image.read_bytes())
         if getattr(self.a, "require_virt", False):
             phase = "변경 전" if directory == self.base else "변경 후"
             self.virt[directory][app] = refactor_tasks.virt_builds(
@@ -661,7 +684,7 @@ class Project:
             checked_apps = [self.app]
             if effects and self.lock:
                 for app, (_, links) in self.consumers.items():
-                    if any(self.libs[identity(link)] == file for link in links.values()):
+                    if app not in self.kept and any(self.libs[identity(link)] == file for link in links.values()):
                         require(app in self.tasks, f"E_EFFECT {app}에도 --app-task-case로 작업 예시를 지정하세요.")
                         checked_apps.append(app)
             file_cases = all(refactor_task_files.inputs(a, args)
@@ -776,6 +799,8 @@ class Project:
         origin, destination = identity(src), identity(dst)
         module = src["module"]
         for name, links in self.locks.items():
+            if name in self.kept_locks:
+                continue
             for link in links.values():
                 if identity(link) != origin or link["module"] != module:
                     continue
@@ -816,8 +841,10 @@ class Project:
         self.versions = {key: identity(json.loads((self.after/key).read_bytes())) for key in self.libs.values()}
         self.updated = {pair: key for key, pair in self.versions.items()}
         if self.lock:
+            preserve_versions(self)
             for name, links in self.locks.items():
-                self.relock(name, links)
+                if name not in self.kept_locks:
+                    self.relock(name, links)
         consumers = self.check_consumers(self.after, "after")
         invariant(baseline.keys() == consumers.keys())
         for app, original in baseline.items():
@@ -829,12 +856,13 @@ class Project:
         if self.input_change:
             self.input_change.verify(self, info)
         files = manifest(self.after)
+        verify_kept(self, files)
         # Equal sample values alone cannot authorize extra edits to a consumer.
         require(files == (self.checked | self.generated), "E_SCOPE 검사한 변경 범위 밖에서 사본이 달라졌습니다.")
         report = dict(operation=self.a.action, basis=self.basis, change=info, consumers=consumers,
                       results=after, views=self.views, compilerCalls=self.commands, target=self.a.target,
                       item=self.a.item, before=self.checked, after=files,
-                      changed=sorted(k for k in files if files[k] != self.checked[k]))
+                      changed=sorted(k for k in files if files[k] != self.checked.get(k)))
         if self.virt[self.base]:
             invariant(self.virt[self.base].keys() == self.virt[self.after].keys())
             report["virtBuilds"] = dict(before=self.virt[self.base], after=self.virt[self.after],
@@ -1024,7 +1052,10 @@ def report_step(report):
                 print("새 함수에서 뺀 입력  " + ", ".join(info["dropped"]))
         else:
             print(f'{info["function"]} → {info["helper"]}  {report["item"]}({", ".join(info["fields"])})')
-        print(f'함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳을 바꾸고 기존 함수의 입구를 유지했습니다.')
+        if info["calls"]:
+            print(f'함수 {len(info["callers"])}개 안의 호출 {info["calls"]}곳을 바꾸고 기존 함수의 입구를 유지했습니다.')
+        else:
+            print("기존 호출은 그대로 두고 원래 함수가 새 내부 함수에 입력을 전달합니다.")
         if info.get("separate"):
             print("개별 입력 유지  " + ", ".join(info["separate"]))
         if "taskChecks" in info:
@@ -1069,7 +1100,7 @@ def prepare(original):
             nxt.lock = project.after/project.lock
             if project.scope:
                 nxt.workspace = project.after
-            nxt.library = [project.after/n for n in (*project.libs.values(), *project.copies)]
+            nxt.library = [project.after/n for n in (*project.versions, *project.copies)]
         project = Project(nxt, work, project)
         require(project.tools == original.tools,
                 f"E_STALE {i}단계 전에 편집 도구나 실행기가 바뀌었습니다. 처음부터 다시 검토하세요.")
@@ -1082,11 +1113,14 @@ def prepare(original):
         report = dict(operation="sequence", basis=original.basis, steps=steps,
                       consumers=steps[-1]["consumers"], results=steps[-1]["results"], before=original.checked, after=final,
                       compilerCalls=sum(step["compilerCalls"] for step in steps),
-                      changed=sorted(k for k in final if final[k] != original.checked[k]))
+                      changed=sorted(k for k in final if final[k] != original.checked.get(k)))
     report["excludedLocks"] = original.skipped
     report["retainedPins"] = original.pinned
     report["consumerLocks"] = {app: name for app, (name, _) in original.consumers.items()}
     report["packageCopies"] = original.copies
+    if original.kept:
+        report["appBindings"] = app_bindings(project, project.after)
+        report["keptImages"] = project.kept_images[project.after]
     if getattr(a, "usage", False):
         report["usage"] = dict(before=steps[0]["usage"]["before"], after=steps[-1]["usage"]["after"])
         invariant(set(report["usage"]["before"]) == set(report["consumers"]) | {original.app})
@@ -1113,6 +1147,8 @@ def display_report(report):
             print(f"[{i}/{len(steps)}]")
         report_step(step)
     print("변경 파일  " + (", ".join(report["changed"]) or "없음 · 모든 파일이 원본과 같습니다."))
+    if report.get("keptImages"):
+        display_apps(report["appBindings"])
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
     if "usage" in report:
         compare_usage(report, show=True)
@@ -1153,6 +1189,13 @@ def display_report(report):
     print("확인 범위 밖  나머지 앱, 문자열 참조, 생성 파일, 시험하지 않은 입력")
 
 
+def display_apps(bindings):
+    for app, row in bindings.items():
+        print(f'{app} · {row["lock"]} · ' + ("기존 판본 유지" if row["keep"] else "변경 대상"))
+        for entry in row["imports"]:
+            print(f'  {entry["alias"]} · {entry["file"]} · {entry["revision"][:12]}')
+
+
 def main(a):
     with ExitStack() as stack:
         refactor_fold.pin_cases(a, stack)
@@ -1171,6 +1214,18 @@ def dispatch(a):
         require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
     with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
         original = Project(a, Path(tmp))
+        if getattr(a, "list_apps", False):
+            original.freshness()
+            bindings = app_bindings(original, original.base)
+            if a.json:
+                print(json.dumps(dict(apps=bindings, excludedLocks=original.skipped,
+                                      compilerCalls=original.commands, executed=False), ensure_ascii=False))
+            else:
+                print("현재 연결과 변경 예정 범위 · 함수 확인, 빌드와 실행 전")
+                display_apps(bindings)
+                for lock, reason in original.skipped.items():
+                    print(f'제외  {lock} · ' + ("다른 판본" if reason == "differentRevision" else "다른 패키지"))
+            return
         if a.action == "explore":
             return explore(original)
         project, report = prepare(original)

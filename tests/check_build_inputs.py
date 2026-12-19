@@ -202,8 +202,29 @@ def include_map(zig, stage, meta):
             assert names.count(key) == int(expected), (unit, key, names.count(key))
     assert BOOTSTRAP_RV.isdisjoint(reached), BOOTSTRAP_RV & reached
     assert "compiler/rv64.inc" in reached
-    assert set(meta["current"]) <= reached, set(meta["current"]) - reached
-    return result, inventory(stage, meta, result, inputs)
+    report = inventory(stage, meta, result, inputs)
+    verify_sources(meta, report["files"])
+    return result, report
+
+
+def verify_sources(meta, entries):
+    # A complete union alone cannot detect a header reported for the wrong
+    # consumer. Compare the seven sets and hashes to the independent -H / -MMD scan.
+    expected = {unit: [] for unit in meta["units"]}
+    current, staged = {}, {}
+    for key, row in entries.items():
+        target = current if row["origin"] == "source" else staged
+        target[key.removeprefix("stage:")] = row["sha256"]
+        for unit in row["units"]:
+            expected[unit].append(key)
+    for name, want in (("current", current), ("staged", staged)):
+        actual = {key: value.lower() for key, value in meta[name].items()}
+        assert actual.keys() == want.keys(), (name, sorted(actual.keys() ^ want.keys()))
+        for key, value in want.items():
+            assert actual[key] == value, (name, key)
+    assert meta["dependencies"].keys() == expected.keys()
+    for unit, keys in expected.items():
+        assert meta["dependencies"][unit] == sorted(keys, key=lambda key: key.encode("utf-16-be")), unit
 
 
 def check(dest, zig=None, prepared=None):
@@ -218,6 +239,8 @@ def check(dest, zig=None, prepared=None):
     approved = (src / "assembly/approved-bases.sha256").read_text(encoding="ascii").splitlines()
     assert all(re.fullmatch(r"[a-f0-9]{64}", key) for key in approved)
     assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
+    # The paths protected by the old audit remain mandatory, including every
+    # source in the public compiler tree. New shared includes need no manual listing.
     compiler = src / "compiler"
     files = {f.relative_to(src).as_posix() for f in compiler.rglob("*") if f.is_file()}
     files.update({
@@ -234,9 +257,16 @@ def check(dest, zig=None, prepared=None):
         "seed/fold_file.inc", "seed/fold_files.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "trace/memory_budget.inc",
     })
     files.update(CIRCUIT_INPUTS | LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})
-    assert set(meta["current"]) == files
-    for key in files:
-        assert digest(src / key) == meta["current"][key].lower(), key
+    assert files <= meta["current"].keys(), files - meta["current"].keys()
+    assert set(meta["units"]) == meta["dependencies"].keys()
+    reached = set()
+    for unit, keys in meta["dependencies"].items():
+        assert unit in keys and len(keys) == len(set(keys)), unit
+        reached.update(keys)
+    assert reached == meta["current"].keys() | {"stage:" + k for k in meta["staged"]}
+    for key, value in meta["current"].items():
+        path = (src / key).resolve(strict=True)
+        assert path.relative_to(src).as_posix() == key and digest(path) == value.lower(), key
     imports = set(meta["imports"])
     assert len(imports) == len(meta["imports"]) and imports <= inputs.keys()
     assert not imports.intersection({"readback_words.inc", "readback_imports.inc",
@@ -257,11 +287,14 @@ def check(dest, zig=None, prepared=None):
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
                  "embedded.o", "omnis.exe"}
+    assert meta["staged"].keys() == imports | {"groups_data.h", "scope_rules.h"}
     maps = []
     for name in ("first", "second"):
         stage = dest / name
         staged = {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
         assert staged == imports | generated, (name, staged ^ (imports | generated))
+        for key, value in meta["staged"].items():
+            assert digest(stage / key) == value.lower(), (name, key)
         for key in imports:
             assert digest(stage / key) == inputs[key] == digest(base / name / key), (name, key)
         assert digest(stage / "scope.obc") == meta["scope"]

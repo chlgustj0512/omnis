@@ -7,7 +7,6 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=$PSScriptRoot
 $source=Join-Path $root 'src'
-$live=Join-Path $source 'compiler'
 $zig=(Get-Item -LiteralPath $ZigPath).FullName
 if (!$Destination) { $Destination=Join-Path $root ('build/sources/'+[guid]::NewGuid().ToString('N')) }
 $dest=[IO.Path]::GetFullPath($Destination,$PWD.Path)
@@ -54,7 +53,8 @@ $imports=@(
     'logic.obc','relocation.obc','doctor.obc'
 )
 $units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
-         'bootstrap/portable/generator_number.c')
+         'bootstrap/portable/generator_number.c','targets/current/address_vm.c','seed/number.c')
+$dataUnit='assembly/data.c'
 $includes=@('compiler','trace','stdlib/groups','stream','values','pages','dense','rom','states',
             'assembly','targets/current','bootstrap/portable','seed','bootstrap/lower','.')
 $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
@@ -73,7 +73,7 @@ function Write-OmnisRule($Tool,$Stage,$InputPath,$ImageName,$HeaderName,$Symbol,
 }
 
 function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
-    & $zig @flags '-s' '-std=c11' @ExtraIncludes "-I$stage" @headers '-DOMNIS_PORTABLE=1' '-DOMNIS_SOURCE_COMPILER=1' @sources $object -municode -lnormaliz -lbcrypt -o $Output
+    & $zig @runnerFlags '-s' @ExtraIncludes @runnerOptions @sources $object -municode -lnormaliz -lbcrypt -o $Output
     if ($LASTEXITCODE) { throw "E_COMPILE $Output" }
 }
 
@@ -83,6 +83,8 @@ try {
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
     $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
+    $runnerFlags=$flags+@('-std=c11')
+    $sources=foreach ($file in $units) { Join-Path $source $file }
     $results=foreach ($name in 'first','second') {
         $work=Join-Path $base $name
         $stage=Join-Path $dest $name
@@ -101,10 +103,21 @@ try {
         $groups=Write-OmnisRule $tool $stage 'stdlib/groups/모으기.omni' '모으기.obc' 'groups_data.h' 'groups' 'a3b76693558ceef5e6ca6bed53eb123cd3149face3050e0e80a939ec7fadde36'
         $scope=Write-OmnisRule $tool $stage 'values/관찰범위.omni' 'scope.obc' 'scope_rules.h' 'scope' 'cf9af99de711907e511c53d21d3c57d33d343c2c8948bfef2c634e1b396763d4'
         $object=Join-Path $stage 'embedded.o'
-        & $zig @flags '-std=c23' "--embed-dir=$stage" "-I$source" "-I$source/bootstrap/portable" -c (Join-Path $source 'assembly/data.c') -o $object
+        if ($name -eq 'first') { . (Join-Path $source 'assembly/compiler-inputs.ps1') }
+        $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1')
+        $dataOptions=$flags+@('-std=c23',"--embed-dir=$stage","-I$source","-I$source/bootstrap/portable")
+        $plans=@(
+            @{units=$units;options=$runnerFlags+$runnerOptions}
+            @{units=@($dataUnit);options=$dataOptions}
+        )
+        $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($imports+@('groups_data.h','scope_rules.h'))
+        if ($name -eq 'first') { $inputs=$scan }
+        elseif (![StringComparer]::Ordinal.Equals((ConvertTo-Json $scan -Depth 5 -Compress),
+                                                  (ConvertTo-Json $inputs -Depth 5 -Compress))) {
+            throw 'E_INPUT_GENERATION 두 세대의 컴파일 입력이 다릅니다.'
+        }
+        & $zig @dataOptions -c (Join-Path $source $dataUnit) -o $object
         if ($LASTEXITCODE) { throw "E_EMBED $name" }
-        $sources=@(foreach ($file in $units) { Join-Path $source $file })+
-            @((Join-Path $source 'targets/current/address_vm.c'),(Join-Path $source 'seed/number.c'))
         $exe=Join-Path $stage 'omnis.exe'
         Build-OmnisRunner $exe @()
         if ($RegionFaultTests -and $name -eq 'second') {
@@ -121,43 +134,12 @@ try {
         host=$meta.verified['omnis.exe']
         bootstrap=$bootstrap
         imports=$imports
-        units=$units+@('targets/current/address_vm.c','seed/number.c','assembly/data.c')
+        units=$units+@($dataUnit)
         includes=$includes
         groups=$groups
         scope=$scope
     }
-    $current=[ordered]@{}
-    $shared=@(
-        'bootstrap/portable/board.c','bootstrap/portable/board.inc','bootstrap/portable/go.inc','bootstrap/portable/gates_seed.h',
-        'bootstrap/portable/wiring_host.inc','bootstrap/portable/gates.inc','seed/circuit.inc',
-        'bootstrap/portable/renew.inc','bootstrap/portable/project_items.inc','bootstrap/portable/probes.inc',
-        'bootstrap/portable/spans.inc','bootstrap/portable/contrast.inc','bootstrap/portable/wiring_generator.c',
-        'bootstrap/portable/generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc',
-        'bootstrap/bind/layout_vm.inc','bootstrap/bind/local_vm.h','bootstrap/bind/source_vm.inc',
-        'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
-        'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc','seed/obc_flow.inc',
-        'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
-        'seed/result_flow.inc','seed/result_owners.inc','seed/result_rules.inc','seed/record_results.inc',
-        'targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc','targets/current/address_vm.c',
-        'targets/elf/header_vm.inc','targets/frames/frames_vm.inc','targets/profile/origin_vm.inc',
-        'targets/widths/width_vm.inc','targets/blocks/graph_vm.inc','states/state_vm.inc','rom/rom_vm.inc',
-        'targets/current/rv_board.inc','states/states.inc','states/state_read.inc','targets/profile/origins.inc',
-        'rom/rom_image.inc','rom/rom_emit.inc',
-        'dense/flat_list.inc','pages/page_tree.inc','seed/gc.inc','seed/core_execute.inc','seed/core_dump.inc',
-        'seed/tasks.inc','seed/task_audit.inc','seed/task_responsibility.inc','seed/result_at.inc','seed/tree_edit.inc','trace/emit_visits.inc',
-        'trace/visits.inc','values/compare.inc',
-        'bootstrap/lower/statement_words.inc','seed/imports.inc','bootstrap/portable/readback_words.inc','bootstrap/portable/readback_imports.inc',
-        'seed/binding_types.inc','seed/expression_types.inc',
-        'seed/fold_file.inc','seed/fold_files.inc','seed/fold_rows.inc','trace/memory_cli.inc','seed/file_resources.inc','seed/upgrade_review.inc','seed/reader_review.inc','seed/reader_scopes.inc','seed/reader_overlap.inc','seed/reader_loops.inc','bootstrap/portable/readback.inc','trace/memory_budget.inc'
-    )
-    foreach ($key in $shared) {
-        $current[$key]=(Get-FileHash -LiteralPath (Join-Path $source $key)).Hash
-    }
-    foreach ($file in (Get-ChildItem -LiteralPath $live -Recurse -File | Sort-Object FullName)) {
-        $key=[IO.Path]::GetRelativePath($source,$file.FullName).Split([IO.Path]::DirectorySeparatorChar) -join '/'
-        $current[$key]=(Get-FileHash -LiteralPath $file.FullName).Hash
-    }
-    $summary.current=$current
+    foreach ($key in $inputs.Keys) { $summary[$key]=$inputs[$key] }
     # Preserve the published per-component hash names for external audits.
     $components=[ordered]@{
         virtBoot='targets/virt/boot.inc'
@@ -208,7 +190,8 @@ try {
         rule='compiler/scalar.inc'
     }
     foreach ($key in $components.Keys) {
-        $summary[$key]=(Get-FileHash -LiteralPath (Join-Path $source $components[$key])).Hash
+        if (!$inputs.current.Contains($components[$key])) { throw "E_INPUT_COMPONENT $key" }
+        $summary[$key]=$inputs.current[$components[$key]]
     }
     $report=ConvertTo-Json -InputObject $summary -Depth 5
     [IO.File]::WriteAllText((Join-Path $dest 'rebuild.json'),$report)

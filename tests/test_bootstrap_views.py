@@ -6,6 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from check_build_inputs import verify_sources
 from bootstrap_host import BASE_FILES, RECEIPTS, PLAN_IMAGE, digest, plan
 from bootstrap_host import CIRCUIT_IMAGES, LINK_IMAGES, RV_IMAGES, host_outputs, host_view_count
 from probe_bootstrap_views import check_regressions, page_stages
@@ -18,6 +19,25 @@ class BootstrapViews(unittest.TestCase):
         self.current = dict(self.existing, output="used", usage="direct")
         self.baseline = dict(format="omnis-view-probe/1", generations=2,
                              rows=[self.existing, self.current])
+
+    def test_compiler_input_owners(self):
+        entries = {
+            "main.c": dict(origin="source", sha256="ab", units=["main.c"]),
+            "check.c": dict(origin="source", sha256="cd", units=["check.c"]),
+            "common.h": dict(origin="source", sha256="ef", units=["main.c", "check.c"]),
+            "stage:data.h": dict(origin="staged", sha256="01", units=["check.c"]),
+        }
+        meta = dict(units=["main.c", "check.c"], current={"main.c": "AB", "check.c": "CD", "common.h": "EF"},
+                    staged={"data.h": "01"}, dependencies={"main.c": ["common.h", "main.c"],
+                    "check.c": ["check.c", "common.h", "stage:data.h"]})
+        verify_sources(meta, entries)
+        for section, key, value in [
+            ("current", "common.h", "00"), ("staged", "data.h", "02"),
+            ("dependencies", "main.c", ["main.c"]),
+            ("dependencies", "main.c", ["common.h", "main.c", "stage:data.h"]),
+        ]:
+            with self.subTest(key=key, value=value), self.assertRaises(AssertionError):
+                verify_sources(meta | {section: meta[section] | {key: value}}, entries)
 
     def test_static_drivers(self):
         root = Path(__file__).resolve().parents[1]

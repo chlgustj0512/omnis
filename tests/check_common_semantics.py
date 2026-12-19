@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from check_refactor import digest, named, read, run
+from check_refactor import ROOT, digest, named, read, run
 from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
@@ -150,46 +150,134 @@ def runtime_boundary(exe, work, qemu):
     return boots
 
 
-def dynamic_offsets(exe, work, qemu):
-    """The same second read can fail, find data or reach EOF. No recompilation."""
+def dynamic_offsets(exe, work, qemu, exhaustive, links=()):
+    """Distinguish bad file positions from arithmetic faults before any read."""
+    protected = bool(links)
+    mode = "checked" if protected else "plain"
     boots = 0
     for kind, op in [("byte", "byte_at"), ("chunk", "read_chunk")]:
         answer = "return ok(item)"
         if kind == "chunk":
             answer = some("file.chunk_at(item,0)", "return ok(octet)", "octet", "return ok(-20)")
-        offset = f"(first - 1) * {MAX}"
+        offset = (f"propagate(파일위치::계산(기준:0,순번:first-1,간격:{MAX}))" if protected
+                  else f"(first - 1) * {MAX}")
         use = match(f"file.{op}(r,{offset})", ERROR, [some("v", answer)])
         program = with_reader([match("file.byte_at(r,0)", ['return err(file.error_code(problem))'],
                                      [some("head", use, "first", "return ok(-30)")], "head", "problem")])
-        paths = forms(exe, work, "offset-" + kind, program)
+        name = f"offset-{mode}-{kind}"
+        if protected:
+            source = work / (name + ".omni")
+            source.write_bytes(program.encode())
+            paths = [source.with_suffix(".obc")]
+            run(exe, "build", source, paths[0], *links)
+        else:
+            paths = forms(exe, work, name, program)
+            source = paths[1]
         images = {}
         for target in (FILE, DISK):
-            image = work / f"offset-{kind}{target}.elf"
-            flags = TARGET, target, "main", TRACE
-            info = json.loads(run(exe, "build", paths[1], image, *flags, "--stats"))
-            assert info["sha256"] == digest(image) == preview(exe, paths[1], *flags)["sha256"]
-            images[target] = image, info
-        # First byte 0 -> negative position, 1 -> position 0,
-        # 2 -> 2**63-1. Empty input must not reach the second read.
-        for i, (payload, expected) in enumerate([(b"", -30), (b"\0", "offset_range"), (b"\1", 1), (b"\2", -10)]):
-            raw = work / f"offset-{kind}{i}.dat"
+            image = work / f"{name}{target}.elf"
+            flags = TARGET, target, "main", TRACE, *links
+            info = json.loads(run(exe, "build", source, image, *flags, "--stats"))
+            report = preview(exe, source, *flags)
+            assert info["sha256"] == digest(image) == report["sha256"]
+            images[target] = image, info, flags, report
+        # At 0 the requested offset is negative. At 3 it is 2*MAX, beyond
+        # the signed machine integer even before the second read is issued.
+        invalid = "E_RANGE" if protected else "offset_range"
+        cases = [(b"", -30), (b"\0", invalid), (b"\1", 1), (b"\2", -10), (b"\3", invalid)]
+        if exhaustive:
+            cases.extend((bytes([n]), invalid) for n in range(4, 256))
+        for i, (payload, expected) in enumerate(cases):
+            raw = work / f"{name}{i}.dat"
             raw.write_bytes(payload)
-            want = ('성공(실패(실행실패("offset_range")))' if expected == "offset_range"
+            want = (f'성공(실패(실행실패("{expected}")))' if isinstance(expected, str)
                     else f"성공(성공({expected}))")
             for path in paths:
                 assert run(exe, "run", path, "--read-file", raw) == want, (path, payload)
             if qemu:
-                for target, (image, info) in images.items():
-                    blob = work / f"offset-{kind}{i}{target}.bin"
+                for target, (image, info, flags, report) in images.items():
+                    blob = work / f"{name}{i}{target}.bin"
                     assert (pack if target == FILE else pack_disk)(raw, blob) == len(payload)
                     opts = options(blob) if target == FILE else (*ICOUNT, *device(blob.name))
-                    observed, _ = guest(qemu, image, opts)
-                    value = error_result(info, expected) if isinstance(expected, str) else ok(8, expected)
-                    assert observed == value, (image, payload, observed, value)
+                    trap = not protected and bool(payload) and payload[0] >= 3
+                    observed, _ = guest(qemu, image, opts, 6 if trap else 0)
+                    if trap:
+                        assert re.fullmatch(r"ERR 03 [0-9a-f]{16}", observed), observed
+                        found = preview(exe, source, *flags, "--fault", report["faultKey"],
+                                        "OMNIS TASK 01 " + observed)
+                        hazard, = [r for r in report["runtimeChecks"] if r["operation"] == "*"]
+                        assert hazard["condition"] == "value-dependent" and hazard["reason"] == "integer-range"
+                        assert found["fault"]["site"] == hazard
+                    elif expected == "E_RANGE":
+                        assert observed == "FAIL 08 EXEC E_RANGE", observed
+                    else:
+                        value = error_result(info, expected) if isinstance(expected, str) else ok(8, expected)
+                        assert observed == value, (image, payload, observed, value)
                     assert digest(image) == info["sha256"]
                     boots += 1
             assert raw.read_bytes() == payload
-    print(f"실행 중 정한 위치 · 같은 프로그램에서 빈 입력, 음수, 첫 위치, 최대 위치의 바이트·조각 대조, 부팅 {boots}건")
+    print(f"실행 중 정한 위치 · {mode} · 빈 입력, 음수, 첫 위치, 최대 위치, 범위 초과의 바이트·조각 대조, 부팅 {boots}건")
+    return boots
+
+
+def file_positions(exe, work, qemu, exhaustive):
+    """Exercise the shipped module and lock, including checked addition after a valid product."""
+    from check_binary_stream import declarations
+
+    lib = ROOT / "src/stdlib/binary/파일위치.ons"
+    app = ROOT / "examples/files/레코드첫값.omni"
+    lock = app.with_name("파일위치.lock")
+    fresh = work / "position.ons"
+    run(exe, "pack", fresh, lib.with_suffix(".omni"))
+    assert declarations(exe, fresh) == declarations(exe, lib)
+    run(exe, "lock", fresh.with_suffix(".lock"), lib, "파일위치", "파일위치")
+    assert fresh.with_suffix(".lock").read_bytes() == lock.read_bytes()
+    links = "--lock", lock, "--library", lib
+    boots = dynamic_offsets(exe, work, qemu, exhaustive, links)
+    obc = work / "records.obc"
+    run(exe, "build", app, obc, *links)
+    again = work / "rechecked.obc"
+    run(exe, "build", app, again, *links, "--recheck-libraries")
+    assert obc.read_bytes() == again.read_bytes()
+    images = {}
+    for target in (FILE, DISK):
+        image = work / f"records{target}.elf"
+        flags = TARGET, target, "주함수", TRACE, *links
+        run(exe, "build", app, image, *flags)
+        assert preview(exe, app, *flags)["sha256"] == digest(image)
+        images[target] = image
+    for i, (payload, byte_value) in enumerate([(b"", None), (b"\0\0", 0), (b"\1abcd", None),
+                                               (b"\1abcd\xff", 255), (b"\2abcdefghZ", 90)]):
+        raw = work / f"records{i}.dat"
+        raw.write_bytes(payload)
+        label = "없음" if byte_value is None else f"있음({byte_value})"
+        assert run(exe, "run", obc, "--read-file", raw) == f"성공(성공({label}))"
+        if qemu:
+            for target, image in images.items():
+                blob = work / f"records{i}{target}.bin"
+                assert (pack if target == FILE else pack_disk)(raw, blob) == len(payload)
+                opts = options(blob) if target == FILE else (*ICOUNT, *device(blob.name))
+                value, _ = guest(qemu, image, opts)
+                assert value == f"OK 12 {int(byte_value is None):016x} {byte_value or 0:016x}", value
+                boots += 1
+
+    for i, (base, index, stride, expected) in enumerate([
+        (0, 0, 0, 0), (1, 2, MAX // 2, MAX), (1, 1, MAX, "E_RANGE"),
+        (MAX, 0, MAX, MAX), (-1, 1, 1, "E_RANGE"), (0, 0, -1, "E_RANGE"),
+    ]):
+        expr = f"파일위치::계산(기준:{base},순번:{index},간격:{stride})"
+        program = work / f"position{i}.omni"
+        program.write_bytes(fn(1, "main", [], "result<integer,text>", ["return " + expr]).encode())
+        image = program.with_suffix(".obc")
+        run(exe, "build", program, image, *links)
+        label = '실패("E_RANGE")' if expected == "E_RANGE" else f"성공({expected})"
+        assert run(exe, "run", image) == label
+        elf = image.with_suffix(".elf")
+        run(exe, "build", program, elf, TARGET, "--task", "main", TRACE, *links)
+        if qemu:
+            value, _ = guest(qemu, elf, ICOUNT)
+            assert value == ("FAIL 08 E_RANGE" if expected == "E_RANGE" else ok(8, expected)), value
+            boots += 1
     return boots
 
 
@@ -202,7 +290,7 @@ def suite(exe, work, qemu, exhaustive=False):
     # The last two spans straddle the maximum exclusive end of a 4096-byte read.
     cases = [
         ("zero", byte(0), 0), ("last", byte(1), 255), ("end", byte(2), -10),
-        ("short", at(1, 1), -20), ("negative", byte(-1), "offset_range"),
+        ("within", at(0, 1), 255), ("short", at(1, 1), -20), ("negative", byte(-1), "offset_range"),
         ("large", byte(1 << 32), -10), ("max-byte", byte(MAX), -10),
         ("max-chunk", at(MAX, 0), -10), ("one-left", at(MAX-1, 0), -10),
         ("fits", at(MAX-4096, 0), -10), ("crosses", at(MAX-4095, 0), -10),
@@ -222,6 +310,13 @@ def suite(exe, work, qemu, exhaustive=False):
                 if target == DISK and value in (-10, "offset_range"):
                     assert counts(rows)[:2] == [0, 0], (image, counts(rows))
                 boots += 1
+    # Windows x64 explicitly limits retained chunks (48 bytes of metadata).
+    # A short chunk says nothing about whether the *file* has a second byte.
+    for limit, first in [(0, '성공(실패(실행실패("chunk_budget")))'), (49, "성공(성공(-20))"), (50, "성공(성공(255))")]:
+        for name, expect in [("within", first), ("last", "성공(성공(255))"), ("max-chunk", "성공(성공(-10))")]:
+            for suffix in (".omni", ".ons", ".obc"):
+                got = run(exe, "run", work / (name + suffix), "--read-file", raw, "--chunk-bytes", limit)
+                assert got == expect, (limit, name, suffix, got)
     assert [digest(path) for path in (raw, memory, disk)] == original
 
     def scalar(expr, kind="integer"):
@@ -267,7 +362,8 @@ def suite(exe, work, qemu, exhaustive=False):
     sample = Path(__file__).resolve().parents[1] / "examples/rv64/선택반환.omni"
     boots += optional_task_output(exe, work, qemu, "주함수", "file.error", sample.read_text(encoding="utf8"), exhaustive)
     boots += runtime_boundary(exe, work, qemu)
-    boots += dynamic_offsets(exe, work, qemu)
+    boots += dynamic_offsets(exe, work, qemu, exhaustive)
+    boots += file_positions(exe, work, qemu, exhaustive)
     print(f"공통 계약 · 파일 {len(cases)}종, 정수 양끝과 모름, Windows 원문·저장본·바이트코드 대조, "
           f"대상 빌드 거부 {len(rejected)}종, "
           + (f"상수·파일 입력의 산술 범위 대조 포함 QEMU 부팅 {boots}건" if qemu else "기기 실행 미검증"))
@@ -278,7 +374,8 @@ if __name__ == "__main__":
     cli.add_argument("--exe", type=Path, required=True)
     cli.add_argument("--qemu", type=Path)
     cli.add_argument("--fault-exe", type=Path)
-    cli.add_argument("--all-first-bytes", action="store_true")
+    cli.add_argument("--all-first-bytes", action="store_true",
+                     help="선택값 반환과 기존·검사식 위치 계산에 첫 바이트 0~255를 각각 적용합니다.")
     args = cli.parse_args()
     with TemporaryDirectory() as folder:
         qemu = args.qemu.resolve(strict=True) if args.qemu else None

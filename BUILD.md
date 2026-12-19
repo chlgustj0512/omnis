@@ -444,6 +444,8 @@ $p = 'examples/refactor/08-값의종류.omni'
 
 [입력 전달 실험](docs/implementation/INPUTS.md)은 같은 실행 명령 파일을 기본 방식과 포장 생략 방식으로 각각 실행해 대조한다. [녹음과 지형 파일을 검사](docs/implementation/FOLD-INPUTS.md)할 때도 `--fold-case`와 `--app-fold-case`에 `--unbox-inputs`를 추가할 수 있다. 이 옵션은 사본에 저장되지 않는다.
 
+[결과를 그대로 돌려주는 호출](docs/implementation/CALL-STORAGE.md)은 조건이 맞으면 Windows 일반 실행기에서 자동으로 저장 공간을 재사용한다. 위 옵션과 독립적이다. `tests/check_call_storage.py`에서 호출 깊이와 오류 위치를, `tests/check_fold_inputs.py`에서 구조 변경 전후의 실행 한도를 확인한다.
+
 일반·파일 누적 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
 
 ```powershell

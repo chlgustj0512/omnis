@@ -318,13 +318,15 @@ static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_sl
         frame->loops=om_alloc((size_t)f->iterators*sizeof(CoreIterator)); frame->loop_capacity=f->iterators;
     }
     Value *locals=frame->values;
-    /* Never expose a previous invocation's dead slots to the collector. */
-    memset(locals,0,(size_t)frame_width(f)*sizeof(*locals));
+    /* The verified permutation initializes every parameter. A caller whose
+       next instruction is RETURN may lend its storage, with the argument
+       sources above all destination parameters. Clear other cells last. */
     if(f->iterators) memset(frame->loops,0,(size_t)f->iterators*sizeof(*frame->loops));
     frame->active=1; frame->iterators=f->iterators; frame->live=frame_width(f);
     frame->fn=fn; frame->pc=0; frame->sp=0;
     if(f->params && (!args || !arg_slots)) om_fail("E_INTERNAL","함수의 입력 값과 위치가 필요합니다.");
     for(int p=0;p<f->params;++p) locals[arg_slots[p]]=args[p];
+    memset(locals+f->params,0,(size_t)(frame_width(f)-f->params)*sizeof(*locals));
 }
 /* A turn can end between any two verified instructions, including while
    evaluating a named argument or a callee. The live prefix of each frame
@@ -380,6 +382,12 @@ static Value om_region_append(Value list,Value item);
 static int core_turn(CoreMachine *m,unsigned budget) {
     unsigned remaining=budget;
     Value returned;
+    /* Scheduled tasks, debug observers and statically reserved regions keep
+       their own frames. The synchronous machine never parks between calls. */
+    int lend=!budget && m==&main_machine && !operand_trace && !task_audit && watch_function<0;
+#ifdef OM_REGION_CELLS
+    if(om_region_running || om_blocks_active) lend=0;
+#endif
 resume: ;
     CoreFrame *frame=core_frame(m,m->depth);
     CoreFunction *f=&core_functions[frame->fn];
@@ -576,16 +584,30 @@ resume: ;
             case IR_ISSUES: case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID:
                 stack[sp-1]=task_inspect(i,stack[sp-1]); break;
             case IR_CALL: {
+                CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
+                CoreFunction *callee=&core_functions[i->a];
+                /* Keep any cached child cells. Replacing them on alternating
+                   wide and narrow calls would force a new allocation per turn. */
+                int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
+                            pc<f->count && f->code[pc].op==IR_RETURN;
+                int fits=forward && frame->capacity>=core_frame_cells(callee);
                 /* The arguments are still roots, including temporaries
                    produced by the previous instruction. After popping them
                    neither core_enter nor om_alloc can safely collect. */
-                if(core_limited_run() && m->depth<m->frame_limit &&
-                   core_frame_bytes(&core_functions[i->a],core_frame(m,m->depth+1))>available_bytes()) {
-                    frame->live=width+sp;
-                    gc_collect();
+                if(core_limited_run() && next) {
+                    CoreFrame room=*next;
+                    if(fits) { room.values=frame->values; room.capacity=frame->capacity; }
+                    if(core_frame_bytes(callee,&room)>available_bytes()) {
+                        frame->live=width+sp;
+                        gc_collect();
+                    }
                 }
+                if(fits) { next->values=frame->values; next->capacity=frame->capacity; }
                 sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
                 core_enter(m,i->a,stack+sp,i->arg_slots);
+                /* The child now owns the only live copy. If it needed a
+                   larger allocation, the old cells are also collectible. */
+                if(forward) { frame->values=NULL; frame->capacity=frame->live=0; }
                 if(audit_passes) audit_arguments(m,i,origin_pc,stack+sp,0);
                 if(operand_trace) operand_arguments(m,m->depth-1,m,i,sp);
                 if(i->a==watch_function) watch_enter(m,i->source,pc-1,m->serial,m->depth-1);
@@ -706,8 +728,17 @@ finish_frame:
         printf("{\"event\":\"leave\",\"actor\":%u,\"depth\":%d}\n",m->serial,m->depth);
     frame->active=0;
     if(--m->depth==0) { m->result=returned; return 1; }
+    CoreFrame *child=frame;
     frame=core_frame(m,m->depth);
     int dest=frame_width(&core_functions[frame->fn])+frame->sp++;
+    if(!frame->values) {
+        /* Keep the logical caller, including its return site, depth and
+           instruction charge. No retired local can become a GC root. */
+        core_require(lend && child->capacity>dest && core_functions[frame->fn].code[frame->pc].op==IR_RETURN);
+        frame->values=child->values; frame->capacity=child->capacity;
+        child->values=NULL; child->capacity=0;
+        memset(frame->values,0,(size_t)dest*sizeof(*frame->values));
+    }
     frame->values[dest]=returned; frame->live=dest+1;
     goto resume;
 }

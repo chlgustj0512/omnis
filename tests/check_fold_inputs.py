@@ -108,12 +108,21 @@ def media(suite, work, probes, rounds):
         assert first["collections"] and second["collections"]
         assert second["unboxedInputs"] == trial["unboxedInputs"]
         total = bad = 0
+        phases = set()
         for data, expected in cases():
             base, opt = compare(suite, image, data, expected)
             if not opt["unboxedInputs"]:
                 assert base["gcPeakBytes"] == opt["gcPeakBytes"]
+            if isinstance(expected, tuple) and expected[2] not in phases:
+                # An invalid file can fail before the last callback runs.
+                sample = suite.home / "sample.bin"
+                reply = json.loads(run(*command(suite.exe, image, ENTRIES, sample)))
+                assert reply["phase"] == expected[2] and reply["root"]["tag"] == "err"
+                assert limited(suite.exe, image, sample, 16384, reply)
+                phases.add(expected[2])
             total += 1
             bad += isinstance(expected, tuple)
+        assert phases == {"step", "finish"}
         print(app, "· 파일", total, "건 중 실패", bad, "· 강제 회수", first["collections"], second["collections"])
         target = command(suite.exe, image, ENTRIES, suite.home / "sample.bin")[1:]
         run(suite.exe, "--run-memory", "1", *target, FLAG, error="E_RESOURCE")
@@ -163,7 +172,9 @@ def limited(exe, image, data, size, expected, unbox=False):
     assert memory["split"] and memory["runLimitBytes"] == size >= memory["runPeakBytes"]
     body = json.loads(result.stdout)
     usage = body.pop("usage")
-    assert usage["collectionTicks"] <= usage["startTicks"] + usage["stepTicks"] + usage["finishTicks"]
+    finish = usage["finishTicks"]
+    assert (finish is not None) == (body["phase"] == "finish")
+    assert usage["collectionTicks"] <= usage["startTicks"] + usage["stepTicks"] + (finish or 0)
     assert not refactor.refactor_fold.difference(expected, body)
     return True
 
@@ -173,7 +184,7 @@ def sweep(suite, prior):
     # around callback boundaries, not a distribution of user workloads.
     limits = (8192, 9216, 9728, 9984, 10240, 10496, 10672, 11008, 11128, 11264, 11600, 12040,
               12288, 12416, 12672, 12800, 13184, 13440, 13568, 13824, 13952, 14080, 14336, 16384)
-    for app, bound in (("지형", 12288), ("녹음", 13440)):
+    for app, bound in (("지형", 9216), ("녹음", 11600)):
         image, data = suite.home / f"{app}.obc", suite.home / f"{app}.bin"
         expected = json.loads(run(*command(suite.exe, image, ENTRIES, data)))
         for title, exe, opt in (("이전", prior, False), ("기본", suite.exe, False), ("생략", suite.exe, True)):
@@ -183,6 +194,40 @@ def sweep(suite, prior):
             if title != "이전":
                 assert all(k in passed for k in limits if k >= bound), (app, title, passed)
             print(app, title, "· 한도", len(limits), "건 중 완료", len(passed), passed)
+
+
+def compare_files(suite, work, probes, prior):
+    """Count regressions separately. More completions cannot cancel a lost one."""
+    separate = suite.home / "개별"
+    args = [work / LAND, *FORWARD, "--workspace", work, *probes]
+    basis = json.loads(run(*suite.tool, *args))["basis"]
+    run(*suite.tool, *args, "--expect", basis, "--out", separate)
+    data = suite.home / "비교.bin"
+    losses = []
+    for app, cases in ((LAND, maps), (WAVE, audio)):
+        for folder in (work, separate, suite.home / "묶음"):
+            target = suite.home / f"비교-{Path(app).stem}-{folder.name}.obc"
+            image = build(suite.exe, folder / app, target, folder / LIB.name,
+                          (folder / app).with_suffix(".lock"))
+            kept = gained = lost = neither = 0
+            for index, (raw, answer) in enumerate(cases()):
+                # Check both the normal result and structured file errors
+                # against the independent file-format oracle before limiting.
+                expected = json.loads(check_case(prior, image, data, raw, answer)[0])
+                for kib in (8, 10, 12, 16):
+                    old = limited(prior, image, data, kib * 1024, expected)
+                    new = limited(suite.exe, image, data, kib * 1024, expected)
+                    if old and not new:
+                        losses.append((app, folder.name, index, kib))
+                        lost += 1
+                    elif old:
+                        kept += 1
+                    elif new:
+                        gained += 1
+                    else:
+                        neither += 1
+            print(app, folder.name, "· 유지·추가·퇴행·둘 다 한도 초과", kept, gained, lost, neither)
+    assert not losses, losses
 
 
 def budgets(suite, work, probes):
@@ -212,13 +257,15 @@ def budgets(suite, work, probes):
                 assert report["runMemory"] == size
         if kib == 8:
             assert not results[0][0]
-        if kib >= 12:
+        if kib >= 10:
             assert all(map(all, results))
     suite.edit("예산 변경", *args, FLAG, "--run-memory", "32KiB", "--expect", report["basis"], error="E_STALE")
     suite.edit("예산 중복", *args, "--run-memory", "1", "--run-memory", "16KiB", error="E_CASE")
     suite.edit("예산 범위", *args, "--run-memory", "2GiB", error="E_ARGUMENT")
-    suite.edit("연결 앱 예산", source, *GROUP, "--workspace", work, *probes, *KEEP,
-               "--run-memory", "12KiB", error="E_CONSUMER")
+    linked = [source, *GROUP, "--workspace", work, *probes, *KEEP, FLAG, "--run-memory"]
+    reject(suite, refactor.Project, [*linked, "10KiB"], "E_CONSUMER", WAVE, "변경 전", "E_RESOURCE")
+    together = json.loads(run(*suite.tool, *linked, "12KiB"))
+    assert together["runMemory"] == "12KiB" and WAVE in together["keptImages"]
     assert tree(work) == before
     edit = [SOURCE, *TYPED, "--case", *WORLD, FLAG]
     suite.edit("일반 실행 예산", *edit, "--run-memory", "1", error="E_RESOURCE")
@@ -232,15 +279,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--prior-exe", type=Path, help="이전 실행기의 같은 파일·한도 결과도 함께 측정")
+    parser.add_argument("--compare-files", action="store_true", help="두 실행기로 전체 파일과 세 전달 방식을 네 한도에서 대조")
     parser.add_argument("--rounds", type=int, default=1)
     options = parser.parse_args()
     if options.rounds < 1:
         parser.error("--rounds must be positive")
+    if options.compare_files and not options.prior_exe:
+        parser.error("--compare-files requires --prior-exe")
     with TemporaryDirectory(prefix="옴니스 입력 비교 ") as tmp:
         checks = Suite(Path(tmp), options.exe.resolve())
         folder, cases = fixture(checks.home)
         media(checks, folder, cases, options.rounds)
         sweep(checks, options.prior_exe)
+        if options.compare_files:
+            compare_files(checks, folder, cases, options.prior_exe.resolve())
         faults(checks, folder, cases)
         budgets(checks, folder, cases)
         print("파일 입력 묶음 · 기본·생략 대조, 보존 판본, 오류·위치·명령 수·생략 횟수 변조 거절")

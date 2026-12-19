@@ -86,6 +86,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_INPUT_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_fold_inputs.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_FOLD_INPUT_STORAGE_TEST' }
+    python -B -X utf8 -u tests/check_call_storage.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_CALL_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_memory_budget.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_MEMORY_BUDGET_TEST' }
     python -B -X utf8 -u tests/check_regions.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')

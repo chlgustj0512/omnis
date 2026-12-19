@@ -22,6 +22,7 @@ from refactor_inputs import InputChange, entry_policy
 import refactor_trace
 import refactor_task_files
 import refactor_value
+from refactor_share import Share
 from refactor_scope import Workspace, absolute, affected, bind_cases, identity, manifest, parse_links
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,11 +36,13 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move"])
+    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move", "share"])
     p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장, value의 다음 항목=자료형")
     p.add_argument("more", nargs="*", metavar="항목=자료형", help="value에서 함께 지정할 항목들. 기존 묶음은 항목=@이름")
+    p.add_argument("--also", action="append", nargs=3, default=[], metavar=("앱", "함수", "값"),
+                   help="share에서 같은 계산을 공용 함수로 바꿀 곳. 기준 앱은 @main, 다른 앱은 원문 상대 경로")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
@@ -198,6 +201,13 @@ def cli():
         a.lock = a.source.with_suffix(".lock")
         if not a.lock.is_file() or a.lock.is_symlink():
             p.error("같은 이름의 잠금 파일이 없습니다. --lock으로 지정하세요.")
+    if a.action == "share":
+        if not a.lock or not a.name or not a.name.strip() or "::" not in a.target:
+            p.error("share 별명::새함수 앱함수 값이름 또는 반환.칸 --lock 잠금 형식입니다.")
+        a.also = [[path, normalize("NFC", owner), normalize("NFC", selector)]
+                  for path, owner, selector in a.also]
+    elif a.also:
+        p.error("--also는 share 전용입니다.")
     if a.move_to and not a.lock:
         p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
     steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
@@ -208,6 +218,8 @@ def cli():
     sizes = {"reorder": (2,), "explore": (3,) if a.action == "explore" else (), "extract": (4,), "block": (4,),
              "bundle": (3, 4), "signature": (3,), "inline": (3, 4), "move": (3,) if a.lock else ()}
     for step in steps:
+        if step[0] == "share" and step is steps[0]:
+            continue
         if step[0] == "value" and len(step) >= 3:
             continue
         if len(step) not in sizes.get(step[0], ()):
@@ -315,7 +327,8 @@ class Project:
                  Path(__file__).with_name("refactor_guide.py"), Path(__file__).with_name("refactor_inline.py"),
                  Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
                  Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
-                 Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"))
+                 Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
+                 Path(__file__).with_name("refactor_share.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -333,6 +346,7 @@ class Project:
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
+                                    getattr(a, "also", []),
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
                                     getattr(a, "order", None), getattr(a, "drop", None),
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
@@ -491,14 +505,17 @@ class Project:
     def execute(self, directory, image):
         return self.run_cases(directory, image, self.app, self.lock, self.a.cases)
 
+    def libraries(self, directory, lock):
+        links = json.loads((directory / lock).read_bytes())["imports"]
+        catalog = self.libs if directory == self.base else self.updated
+        return [directory / catalog[pair] for pair in dict.fromkeys(identity(r) for r in links)]
+
     def build(self, directory, image, app, lock):
         args = []
         if lock:
             args += ["--lock", directory/lock]
-            links = json.loads((directory/lock).read_bytes())["imports"]
-            catalog = self.libs if directory == self.base else self.updated
-            for pair in dict.fromkeys(identity(r) for r in links):
-                args += ["--library", directory/catalog[pair]]
+            for package in self.libraries(directory, lock):
+                args += ["--library", package]
         self.run("build", directory/app, image, *args)
         if getattr(self.a, "require_virt", False):
             phase = "변경 전" if directory == self.base else "변경 후"
@@ -776,13 +793,19 @@ class Project:
             before = previous["results"]
             baseline = previous["consumers"]
         self.input_change = InputChange(self) if self.a.action in ("signature", "bundle", "reorder") else None
-        if self.a.action == "move":
+        share = Share(self) if self.a.action == "share" else None
+        if share:
+            info = share.apply(self)
+        elif self.a.action == "move":
             info = self.move()
         elif self.a.action == "value":
             info = refactor_value.apply(self)
         else:
             info = self.edit_function(previous)
-        invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
+        if share:
+            invariant(self.saved == {share.file, *share.sites})
+        else:
+            invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         for path, data in self.snapshots.items():
             key = self.keys[path]
             if key not in self.saved and key not in self.locks and key not in self.copies:
@@ -801,6 +824,8 @@ class Project:
             compare_cases(self, app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
+        if share:
+            share.verify(self)
         if self.input_change:
             self.input_change.verify(self, info)
         files = manifest(self.after)
@@ -984,6 +1009,10 @@ def report_step(report):
                 print(f'주의  이 패키지 밖에서 {info["function"]}을 쓰는 도구는 별도 확인이 필요합니다.')
             print(f'패키지 안에 호출이 남지 않은 함수 제거  ·  본문 ID {len(info["reusedIds"])}개 이전, '
                   f'ID {len(info["removedIds"])}개 제거')
+    elif report["operation"] == "share":
+        print(f'공개 함수 {info["helper"]}({", ".join(info["captured"])}) · 호출 {info["calls"]}곳')
+        for site in info["sites"]:
+            print(f'  {site["app"]} · {site["owner"]["name"]} {site["selector"]} [{site["site"]["path"]}]')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
     else:

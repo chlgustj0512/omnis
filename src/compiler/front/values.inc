@@ -147,6 +147,14 @@ static Argument *next_argument(Expr *e) {
     }
     return &e->arguments[e->argc++];
 }
+#ifdef OM_LINKED_VALUE
+typedef struct ValueSpan ValueSpan;
+struct ValueSpan { Expr *arg; size_t start,end; ValueSpan *next; };
+/* Only keep spans owned by the selected consumer. Library parses have
+   their own, shorter allocation lifetimes. */
+static const char *value_span_source;
+static ValueSpan *value_spans;
+#endif
 static void read_arguments(Parser *p,Expr *e,int depth) {
     do {
         Argument *arg=next_argument(e);
@@ -159,7 +167,17 @@ static void read_arguments(Parser *p,Expr *e,int depth) {
                 arg->site=reference(p,name); expect(p,":");
             }
         }
+#ifdef OM_LINKED_VALUE
+        int first=p->pos;
+#endif
         arg->value=expression(p,1,depth+1);
+#ifdef OM_LINKED_VALUE
+        if(value_span_source && source_name==value_span_source) {
+            ValueSpan *span=om_alloc(sizeof(*span));
+            *span=(ValueSpan){arg->value,p->t[first].start,p->t[p->pos-1].end,value_spans};
+            value_spans=span;
+        }
+#endif
     } while(take(p,","));
     expect(p,")");
 }

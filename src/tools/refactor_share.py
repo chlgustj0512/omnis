@@ -1,0 +1,179 @@
+"""Lift explicitly selected, equivalent app calculations into one linked module."""
+from hashlib import sha256
+import json
+import re
+
+from refactor_ops import Edit, children, index, invariant, one, ordinary, require, rewrite, via_inputs
+from refactor_scope import identity
+
+
+def checked(project, directory, app, lock, owner, selector):
+    source = (directory / app).read_bytes()
+    text = source.removeprefix(b"\xef\xbb\xbf")
+    info = json.loads(project.run("value-linked", directory / app, owner, selector, directory / lock,
+                                  *project.libraries(directory, lock)))
+    require(info["format"] == "omnis-linked-value/1" and
+            info["sourceTextSha256"] == sha256(text).hexdigest() and
+            info["lockSha256"] == sha256((directory / lock).read_bytes()).hexdigest(),
+            "E_STALE 계산을 조회한 앱 또는 연결 정보가 달라졌습니다.")
+    fn = info["owner"]
+    selected = fn.get("module", "") + ("::" if "module" in fn else "") + fn["name"]
+    require(selected == owner and info["site"]["path"].startswith(fn["path"] + "-"),
+            "E_SCOPE 선택한 함수 밖의 문장입니다.")
+    start, end = info["startByte"], info["endByte"]
+    invariant(0 <= start < end <= len(text))
+    pos = len(source) - len(text)
+    return info, (pos + start, pos + end)
+
+
+def portable(kind):
+    # Do not copy a nominal type or turn a resource owner into an argument.
+    require(isinstance(kind, str) and not any(k in kind for k in ("channel.", "task", "file.reader", "file.source", "file.receiver")),
+            "E_CAPTURE 앱 전용 묶음이나 자원 권한을 공용 함수의 입력으로 이동할 수 없습니다.")
+    return kind
+
+
+def shape(info):
+    # Canonicalize free variables by declaration and first use. This preserves
+    # repeated reads and operand order even when app-local names differ.
+    captures = {}
+    for row in info["reads"]:
+        key = row["key"]
+        invariant(captures.setdefault(key, row) == row)
+    slots = {k: ["ref", i] for i, k in enumerate(captures)}
+
+    def lift(e):
+        ordinary(e)
+        if e[0] == "ref":
+            return slots[e[1]]
+        supported = e[0] in ("integer", "rational", "boolean", "logic", "text", "bits", "unary",
+                             "length", "file.chunk_length", "file.chunk_at", "text.byte_length")
+        if e[0] == "binary":
+            supported = e[1] in ("+", "-", "*", "=", "!=", "<", ">", "<=", ">=", "and", "or")
+        require(supported, "E_SHARE 호출·전파·실패 위치를 옮길 수 있는 식은 공유하지 않습니다.")
+        return e
+
+    body = rewrite(info["expression"], lift)
+    kinds = [portable(r["type"]) for r in captures.values()]
+    return (body, kinds, portable(info["type"])), list(captures.values())
+
+
+def quote(name):
+    if name.isidentifier():
+        return name
+    return '`' + json.dumps(name, ensure_ascii=False)[1:-1].replace('`', '\\`') + '`'
+
+
+def call_text(alias, name, helper, inputs, captures, pinned, original):
+    # Keep explicit bindings when the edited statement was already pinned.
+    def spelling(label, uid):
+        return quote(label) + (f'@"{uid}"' if pinned else "")
+
+    args = [spelling(label, uid) + ":" + reference(row)
+            for (label, uid), row in zip(inputs, captures)]
+    # Preserve the physical line numbers of statements after a multi-line value.
+    breaks = re.findall(r"\r?\n[ \t]*", original.decode())
+    return f"{quote(alias)}::{spelling(name, helper)}(" + "".join(breaks) + ",".join(args) + ")"
+
+
+def reference(row):
+    suffix = "" if row["key"] == row["path"] else '@"' + row["key"] + '"'
+    return row["display"] + suffix
+
+
+def create_helper(doc, module, name, signature, names):
+    nodes = index(doc)
+    representative = next((nodes[k] for k in doc["roots"] if nodes[k]["attributes"].get("module") == module), None)
+    require(representative, "E_MODULE 공용 모듈을 찾지 못했습니다.")
+    edit = Edit(doc, representative)
+    body, kinds, output = signature
+    require(len(set(names)) == len(names), "E_CAPTURE 같은 이름의 입력을 구별할 수 없습니다.")
+    inputs = [edit.add("input", dict(name=n, type=t)) for n, t in zip(names, kinds)]
+    mapping = {i: ["ref", uid] for i, uid in enumerate(inputs)}
+    out = edit.add("output", dict(type=output))
+    ret = edit.add("return", dict(value=rewrite(body, lambda e: via_inputs(e, mapping))))
+    uid = edit.add("function", dict(name=name), [*inputs, out, ret])
+    edit.nodes[uid]["attributes"]["visibility"] = "public"
+    edit.conclude(edit.nodes)
+    return uid, inputs
+
+
+class Share:
+    def __init__(self, project):
+        a = project.a
+        alias, _, self.name = a.target.rpartition("::")
+        require(alias and self.name and "::" not in alias, "E_ALIAS 공용 함수의 별명::새이름을 지정하세요.")
+        target = project.alias(alias)
+        self.pair = identity(target)
+        self.module = target["module"]
+        self.file = project.libs[self.pair]
+        self.sites = {}
+        self.signature = None
+        self.edits = {}
+        self.select(project, project.app, project.lock, alias, a.item, a.name)
+        for path, owner, selector in a.also:
+            if path == "@main":
+                app, lock, other = project.app, project.lock, alias
+            else:
+                app = project.scope.option(path, ".omni") if project.scope else path
+                require(app in project.consumers, f"E_SCOPE 같은 판본을 쓰는 추가 앱을 지정하세요. {app}")
+                lock, links = project.consumers[app]
+                other = one((k for k, r in links.items()
+                             if identity(r) == self.pair and r["module"] == self.module), self.module)
+            self.select(project, app, lock, other, owner, selector)
+
+    def select(self, project, app, lock, alias, owner, selector):
+        info, span = checked(project, project.base, app, lock, owner, selector)
+        signature, captures = shape(info)
+        if self.signature is None:
+            self.signature = signature
+            self.names = [r["name"] for r in captures]
+        require(signature == self.signature, f"E_DIFFERENT {app}의 계산식 또는 입출력 자료형이 다릅니다.")
+        self.sites.setdefault(app, []).append((span, lock, alias, owner, selector, info, captures))
+
+    def apply(self, project):
+        doc, _ = project.read(self.file)
+        self.helper, self.inputs = create_helper(doc, self.module, self.name, self.signature, self.names)
+        project.write(self.file, doc)
+        self.package = (project.after / self.file).read_bytes()
+        sites = []
+        for app, rows in self.sites.items():
+            source = (project.base / app).read_bytes()
+            bound = len(source)
+            preview = []
+            for (start, end), _, alias, owner, selector, info, captures in sorted(rows, key=lambda r: r[0], reverse=True):
+                require(end <= bound, "E_SCOPE 같은 식을 두 번 또는 겹쳐서 지정했습니다.")
+                bound = start
+                call = call_text(alias, self.name, self.helper, zip(self.names, self.inputs),
+                                 captures, "id" in info["site"], source[start:end])
+                preview.append(f"{owner} {selector} → {call}")
+                source = source[:start] + call.encode() + source[end:]
+                sites.append(dict(app=app, owner=info["owner"], site=info["site"], selector=selector,
+                                  alias=alias, arguments=[r["name"] for r in captures]))
+            (project.after / app).write_bytes(source)
+            self.edits[app] = project.generated[app] = sha256(source).hexdigest()
+            project.saved.add(app)
+            if project.a.show:
+                project.views[app] = dict(removed=[], source="\n".join(reversed(preview)))
+        return dict(helper=project.a.target, helperId=self.helper, captured=self.names, sites=sites,
+                    package=self.file, originalRevision=self.pair[1], calls=len(sites))
+
+    def verify(self, project):
+        # Successful sample runs do not establish the edited location or the
+        # binding. Ask the compiler about the published candidate again.
+        raw = (project.after / self.file).read_bytes()
+        invariant(raw == self.package)
+        nodes = index(json.loads(raw))
+        *params, out, ret = children(nodes, nodes[self.helper])
+        invariant([p["id"] for p in params] == self.inputs and out["attributes"]["type"] == self.signature[2])
+        for app, rows in self.sites.items():
+            require(sha256((project.after / app).read_bytes()).hexdigest() == self.edits[app],
+                    f"E_SCOPE 지정한 계산 밖의 변경입니다. {app}")
+            for _, lock, _, owner, selector, old, captures in rows:
+                info, _ = checked(project, project.after, app, lock, owner, selector)
+                args = [[uid, ["ref", row["key"]]] for uid, row in zip(self.inputs, captures)]
+                invariant(all(info[k] == old[k] for k in ("owner", "site", "type")))
+                invariant(info["expression"] == ["call", self.helper, args] and info["reads"] == captures)
+                bindings = dict(args)
+                restored = rewrite(ret["attributes"]["value"], lambda e: via_inputs(e, bindings))
+                invariant(restored == old["expression"])

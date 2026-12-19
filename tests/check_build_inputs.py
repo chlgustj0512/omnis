@@ -143,6 +143,7 @@ def include_map(zig, stage, meta):
         assert {"seed/file_resources.inc", "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
         assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/entry_contract.inc" in names) == (unit == "compiler/compiler.c"), unit
+        assert ("compiler/front/linked_value.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/task_review.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/type_origins.inc" in names) == (unit == "compiler/compiler.c"), unit
     for unit, rows in result.items():

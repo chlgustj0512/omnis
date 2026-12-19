@@ -62,6 +62,7 @@ typedef struct {
     CoreOp op; Type type; int a,b,c,line; Node *source;
     const char *primitive; const Value *literal; int *arg_slots;
 } CoreInst;
+typedef struct { int width,cells[]; } FramePlan;
 typedef struct {
     CoreInst *code; int count,capacity;
     int *labels,label_count,label_capacity;
@@ -70,7 +71,13 @@ typedef struct {
     int *init_blocks; uint32_t *init_masks;
     uint32_t *needed_slots;
     Node *source;
+    FramePlan *plan;
 } CoreFunction;
+static size_t frame_plan_bytes(const CoreFunction *f) {
+    return sizeof(FramePlan)+3*(size_t)f->slots*sizeof(int);
+}
+static int frame_width(const CoreFunction *f) { return f->plan?f->plan->width:f->slots; }
+static int frame_cell(const CoreFunction *f,int k) { return f->plan?f->plan->cells[k]:k; }
 typedef struct { int count; Type *fields; } CoreRecord;
 static CoreFunction *core_functions;
 static CoreRecord *core_records;

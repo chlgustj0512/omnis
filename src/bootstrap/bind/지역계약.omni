@@ -28,7 +28,7 @@
 2-7-1 참일때
 2-7-1-1 반환 실패("locals")
 2-7-2 거짓일때
-2-8 조건 값:nextFlow+width>limit
+2-8 조건 값:nextFlow+width>limit 또는 nextFlow+width>256
 2-8-1 참일때
 2-8-1-1 반환 실패("flow")
 2-8-2 거짓일때

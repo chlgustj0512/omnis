@@ -15,6 +15,29 @@ static void rv_open_frame(RvEmit *e,const RvLayout *l) {
     if(e->rx) rx_frame(e,l->frame);
     else rv_addi(e,SP,SP,-l->frame);
 }
+/* Only materialize the mapping in the target copy. A cached function's
+   instructions, typed slots and source-level trace IDs remain unchanged. */
+static void rv_pack_frame(CoreFunction *f) {
+    int width=frame_width(f);
+    Type *types_by_cell=om_alloc((size_t)width*sizeof(Type));
+    for(int k=0;k<f->slots;k++) {
+        int h=frame_cell(f,k);
+        rv_abi_require(h>=0 && h<width && (k>=f->params || h==k));
+        rv_abi_require(!types_by_cell[h] || types_by_cell[h]==f->locals[k]);
+        types_by_cell[h]=f->locals[k];
+    }
+    CoreInst *ops=om_alloc((size_t)f->count*sizeof(*ops));
+    memcpy(ops,f->code,(size_t)f->count*sizeof(*ops));
+    for(int pc=0;pc<f->count;pc++) {
+        CoreInst *i=ops+pc;
+        int k=frame_operand(i);
+        if(k<0) continue;
+        if(i->op==IR_ITER_NEXT) i->b=frame_cell(f,k);
+        else i->a=frame_cell(f,k);
+    }
+    f->code=ops; f->capacity=f->count;
+    f->locals=types_by_cell; f->slots=width; f->plan=NULL;
+}
 static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
     if(f->params>RV_PLAN_ARGS)
         om_fail("E_RV_LIMIT","기기의 함수 입력 한도를 넘습니다.");
@@ -23,11 +46,16 @@ static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
     for(int pc=0;pc<f->count;pc++) if(rv_checked(f->code[pc].type)) inside=1;
     for(int j=0;j<f->params;j++) used|=(tags[j]=rv_checked(f->locals[j]));
     int result=rv_checked(f->result);
+    /* Preserve layouts that already fit. The Omnis rule makes the final
+       decision on the compact layout too, including the optional tag area. */
+    int marked=inside||used||result;
+    if(f->plan && (1+f->slots+f->iterators+f->stack_size)*(1+marked)>254) rv_pack_frame(f);
     int data[]={f->slots,f->iterators,f->stack_size,inside,result};
     int *plan=l->entry=om_alloc((size_t)(5+4*f->params)*sizeof(int));
     int length=om_frame_plan(0,data,tags,f->params,plan);
+    if(length<0) om_fail("E_RV_LIMIT","기기 호출 공간 2032바이트를 넘습니다. 지역 값 %d칸, 반복 %d칸, 임시 값 %d칸, 복귀 위치 1칸%s",
+                         f->slots,f->iterators,f->stack_size,marked?"과 같은 크기의 상태 표시가 필요합니다.":"이 필요합니다.");
     int cells=1+f->slots+f->iterators+f->stack_size;
-    int marked=inside||used||result;
     rv_abi_require(length==5+4*f->params && cells<=254 && plan[0]+f->stack_size==cells &&
         plan[1]==(marked?cells:0) && plan[2]>=8*(cells+plan[1]) && plan[2]<8*(cells+plan[1])+16 &&
         !(plan[2]&15) && plan[3]==A0 && plan[4]==12*result);
@@ -109,6 +137,7 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
     if(!item->out[1] || item->count!=n || memcmp(key.scalars,item->scalars,sizeof key.scalars) ||
        memcmp(key.order,item->order,sizeof key.order)) {
         int length=om_frame_plan(1,key.scalars,key.order,n,key.out);
+        if(length<0) om_fail("E_RV_LIMIT","함수 입력 수 또는 호출 공간 2032바이트 한도를 넘습니다.");
         int keep=e->rx?0:(h-n<4?h-n:4);
         rv_abi_require(length==5+keep+3*n && key.out[0]==h-n && key.out[1]==A0 &&
             key.out[2]==12*key.scalars[2] && key.out[3]==key.scalars[1] && key.out[4]==keep);

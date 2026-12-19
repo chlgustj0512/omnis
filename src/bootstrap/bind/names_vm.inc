@@ -51,7 +51,7 @@ static Value name_record(Type type,const OmLocalName *row,int use) {
 }
 
 int om_resolve_name(const OmLocalName *use,const OmLocalName *candidates,int count) {
-    contract_require(name_entry>=0 && count>=0 && count<=MAX_LOCALS);
+    contract_require(name_entry>=0 && count>=0 && count<=OM_ORIGIN_LIMIT);
     Function *fn=&functions[name_entry];
     Value args[2]={{0},{.type=fn->inputs[1]->declared}};
     GcRoot keep;
@@ -62,7 +62,7 @@ int om_resolve_name(const OmLocalName *use,const OmLocalName *candidates,int cou
     Value result=fold_call(name_entry,args);
     Value *fields=result.storage->items;
     const char *state=fields[0].text;
-    int node=bounded(fields[1],MAX_LOCALS),answer=OM_LOCAL_MISSING;
+    int node=bounded(fields[1],OM_ORIGIN_LIMIT),answer=OM_LOCAL_MISSING;
     if(equal(state,"found") || equal(state,"E_IMMUTABLE")) {
         int i=0;
         while(i<count && candidates[i].node!=node) ++i;

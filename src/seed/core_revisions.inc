@@ -110,6 +110,9 @@ static size_t snapshot_function(CoreRevisionCache *cache,int first,CoreFunction 
     CoreInst *ops=snapshot_bytes(&s,f->code,(size_t)f->count*sizeof(*ops));
     CoreOrigin *origins=snapshot_bytes(&s,NULL,(size_t)f->count*sizeof(*origins));
     Type *locals=snapshot_bytes(&s,f->locals,(size_t)f->slots*sizeof(*locals));
+#ifdef OM_WIDE_LOCALS
+    FramePlan *plan=f->plan?snapshot_bytes(&s,f->plan,frame_plan_bytes(f)):NULL;
+#endif
     char *key_data=snapshot_bytes(&s,key.data,key.length);
     for(int pc=0;pc<f->count;++pc) {
         CoreInst *i=&f->code[pc];
@@ -133,6 +136,9 @@ static size_t snapshot_function(CoreRevisionCache *cache,int first,CoreFunction 
     if(m) {
         *m=(CoreMemo){.bytes=s.used,.key_length=key.length,.key=key_data,.origins=origins,.fn=*f};
         m->fn.code=ops; m->fn.locals=locals; m->fn.source=NULL;
+#ifdef OM_WIDE_LOCALS
+        m->fn.plan=plan;
+#endif
         m->fn.labels=NULL; m->fn.label_count=m->fn.label_capacity=0; m->fn.capacity=f->count;
     }
     return s.used;

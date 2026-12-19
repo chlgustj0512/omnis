@@ -26,6 +26,10 @@
 #define MAX_TOKENS 8192
 #define OM_PATH_DEPTH 16
 #define MAX_PARAMS 16
+/* The fixed bitsets describe pending results only. Local declarations and
+   frame storage are sized independently from the actual program. */
+#define OM_WIDE_LOCALS 1
+#define OM_LEGACY_LOCAL_SLOTS 256
 #define MAX_LOCALS 256
 #define MAX_DEPTH 64
 #define MEMORY_LIMIT (128u * 1024u * 1024u)

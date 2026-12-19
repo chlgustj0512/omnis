@@ -100,7 +100,7 @@ void om_layout_declare(int version,const OmDecl *rows,int count,OmFields *out) {
         r[0]=string_arg(d->shape);r[1]=natural(d->family);r[2]=natural(d->first);
         r[3]=natural(d->second);r[4]=natural(d->origin);r[5]=truth(d->scoped);
         r[6]=natural(d->visibility);
-        layout_expect(d->slots>=0 && d->slots<=MAX_LOCALS);
+        layout_expect(d->slots>=0 && d->slots<=OM_ORIGIN_LIMIT);
         r[7]=layout_list(locals,d->slots);
         for(int k=0;k<d->slots;k++) r[7].storage->items[k]=natural(d->locals[k]);
         r[8]=natural(d->iterators);r[9]=natural(d->commands);
@@ -111,7 +111,8 @@ void om_layout_declare(int version,const OmDecl *rows,int count,OmFields *out) {
     layout_expect(table.length==(unsigned)count);
     for(int i=0;i<count;i++) {
         Value fields=table.storage->items[i];
-        layout_expect(fields.length && fields.length<=OM_DECL_WORDS);
+        layout_expect(fields.length && fields.length<=(unsigned)(OM_DECL_PREFIX+rows[i].slots)
+                      && out[i].words && (int)fields.length<=out[i].capacity);
         out[i].count=(int)fields.length;
         for(unsigned k=0;k<fields.length;k++) {
             Value v=fields.storage->items[k];

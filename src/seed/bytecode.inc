@@ -598,7 +598,14 @@ static void obc_functions(ObcStream *s) {
         f->params=decl->params=obc_uint(s,f->params,MAX_PARAMS);
         s->declarations+=1+f->params; obc_expect(s->declarations<=s->origin_count);
         table_role(s,FH_SLOTS);
-        f->slots=obc_uint(s,f->slots,MAX_LOCALS); obc_expect(f->params<=f->slots);
+        /* Preserve the original envelope for older images. Larger tables
+           need at least one source location per logical declaration. */
+#ifdef OM_WIDE_LOCALS
+        int limit=s->origin_count>OM_LEGACY_LOCAL_SLOTS?s->origin_count:OM_LEGACY_LOCAL_SLOTS;
+#else
+        int limit=MAX_LOCALS;
+#endif
+        f->slots=obc_uint(s,f->slots,limit); obc_expect(f->params<=f->slots);
         if(s->cursor) f->locals=om_alloc((size_t)f->slots*sizeof(Type));
         table_role(s,FH_LOCAL);
         for(int k=0;k<f->slots;++k) {

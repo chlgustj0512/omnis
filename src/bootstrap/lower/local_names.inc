@@ -4,7 +4,11 @@
 static unsigned name_reads,name_writes,name_candidates,name_overlaps;
 static void remember_local(Environment *env,Node *n) {
     int at=env->known;
+#ifdef OM_WIDE_LOCALS
+    env->first_possible[at]=0;
+#else
     if(at>=MAX_LOCALS) om_fail("E_BIND_PROFILE","지역 선언 수가 한도를 넘었습니다.");
+#endif
     env->declared[at]=n;
     env->words[at]=at+1;
     for(int i=0;i<at;++i) if(equal(n->name,env->declared[i]->name)) {
@@ -16,7 +20,11 @@ static int resolved_local(Environment *env,const char *name,const char *id,int w
     Node *site=env->site;
     OmLocalName use={.path=site->path,.depth=site->depth,.kind=writing?"write":"read",
                      .identity=id?env->known+1:0};
+#ifdef OM_WIDE_LOCALS
+    OmLocalName *candidates=env->candidates;
+#else
     OmLocalName candidates[MAX_LOCALS];
+#endif
     int count=0;
     ++local_queries; local_writes+=(unsigned)writing;
     for(int i=0;i<env->known;++i) {

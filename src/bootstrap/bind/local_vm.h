@@ -22,8 +22,8 @@ typedef struct {
     const int *locals;
     int slots,iterators,commands;
 } OmDecl;
-enum { OM_DECL_GROUP=64, OM_DECL_WORDS=268 };
-typedef struct { int count,words[OM_DECL_WORDS]; } OmFields;
+enum { OM_DECL_GROUP=64, OM_DECL_PREFIX=12 };
+typedef struct { int count,capacity,*words; } OmFields;
 /* One descriptor per wire opcode. These tags name local operands only. */
 enum OmOperand { OM_A,OM_B,OM_C,OM_CALLEE,OM_ARGS,OM_LITERAL,OM_PRIMITIVE,OM_ITERATOR,OM_OFFSET };
 enum { OM_EDGE_BATCH=64, OM_OPERANDS=3 };

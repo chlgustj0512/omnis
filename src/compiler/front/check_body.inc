@@ -46,7 +46,7 @@ static int check_body(Node *n,Environment *env) {
         if(context_selector&&!n->unit&&(equal(context_selector,n->path_text)||(n->id&&!_stricmp(context_selector,n->id)))) {
             context_count=env->count;
             context_bindings=om_alloc(sizeof(Binding)*(size_t)(context_count+1));
-            memcpy(context_bindings,env->bindings,sizeof(Binding)*(size_t)context_count);
+            if(context_count) memcpy(context_bindings,env->bindings,sizeof(Binding)*(size_t)context_count);
         }
         if(ended) (void)closes_statement(n,1,0);
         int open=0;
@@ -193,6 +193,8 @@ static void check_document(void) {
     begin_record_results();
     begin_stages();
 #endif
+    /* Reuse scratch space, never name resolution, between functions. */
+    Environment env={0};
     for(int i=0;i<function_count;++i) {
 #ifdef OM_REUSE_LIBRARY
         /* Flow analysis charges loop visits to the executable budget and
@@ -203,7 +205,10 @@ static void check_document(void) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
         ++body_checks;
 #endif
-        Function *f=&functions[i]; Environment env={0}; env.fn=f;
+        Function *f=&functions[i]; env.fn=f; env.count=0;
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+        env.known=0; env.site=NULL;
+#endif
         for(int j=0;j<f->params;++j) { location(f->inputs[j]); bind(&env,f->inputs[j],f->inputs[j]->declared,0); }
         if(!check_body(body_start(f),&env)) { location(f->node); om_fail("E_RETURN","모든 경로에서 값을 반환해야 합니다."); }
 #ifdef OM_REUSE_LIBRARY

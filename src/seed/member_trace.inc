@@ -33,6 +33,15 @@ static void member_op(CoreMachine *m,CoreInst *i,int pc,const char *op,int dest,
     puts("]]");
 }
 static int iterator_place(int slot) { return -MAX_LOCALS-1-slot; }
+static int iterator_trace_slot(CoreMachine *m,int slot) {
+#ifdef OM_WIDE_LOCALS
+    int locals=core_functions[core_frame(m,m->depth)->fn].slots;
+    if(locals>OM_LEGACY_LOCAL_SLOTS) return -locals-1-slot;
+#else
+    (void)m;
+#endif
+    return iterator_place(slot);
+}
 static int member_step(CoreMachine *m,CoreInst *i,int pc,int before,int sp,Value *stack) {
     int dest=sp-1;
     switch(i->op) {
@@ -60,7 +69,7 @@ static int member_step(CoreMachine *m,CoreInst *i,int pc,int before,int sp,Value
             return 1;
         case IR_ITER_INIT:
             if(i->type!=TY_INTEGER)
-                operand_define(i,pc,"iterator",operand_place(m,iterator_place(i->a)),operand_place(m,before-1),1,NULL);
+                operand_define(i,pc,"iterator",operand_place(m,iterator_trace_slot(m,i->a)),operand_place(m,before-1),1,NULL);
             return 1;
         default: return 0;
     }

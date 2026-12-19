@@ -164,6 +164,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_DOCUMENT_SCALE' }
     python -B -X utf8 -u tests/check_function_scale.py --exe $runner --plan (Join-Path $dest "base/first/relocation.obc") @virtArgs
     if ($LASTEXITCODE) { throw 'E_FUNCTION_SCALE' }
+    python -B -X utf8 -u tests/check_local_scale.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_LOCAL_SCALE' }
     python -B -X utf8 -u tests/check_linked_inputs.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_LINKED_INPUTS' }
     python -B -X utf8 -u tests/check_reorder.py --exe $runner @virtArgs

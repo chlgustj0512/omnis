@@ -132,9 +132,17 @@ typedef struct {
     OmFields encoded[OM_DECL_GROUP];
     int count;
 } LayoutBatch;
-_Static_assert(OM_DECL_WORDS>=MAX_LOCALS+9,"space for a complete function signature");
 static void layout_emit(ObcStream *s,LayoutBatch *b) {
     if(!b->count) return;
+    /* Retain a reusable buffer per row, sized to its actual local table. */
+    for(int i=0;i<b->count;i++) {
+        OmFields *r=b->encoded+i;
+        int need=OM_DECL_PREFIX+b->facts[i].slots;
+        if(need>r->capacity) {
+            r->capacity=need>2*r->capacity?need:2*r->capacity;
+            r->words=om_alloc((size_t)r->capacity*sizeof(int));
+        }
+    }
     om_layout_declare(s->version,b->facts,b->count,b->encoded);
     for(int i=0;i<b->count;i++) {
         const OmFields *r=b->encoded+i;

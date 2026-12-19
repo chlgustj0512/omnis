@@ -67,7 +67,7 @@ int om_type_chunk(OmTypeTable *t,const unsigned char *bytes,int n) {
         if(t->headers) t->params=bounded(r[3],MAX_PARAMS);
         else { t->family=bounded(r[3],F_ARRAY);t->first=bounded(r[4],MAX_NODES); }
         int k=t->headers?4:5;
-        t->left=bounded(r[k],t->headers?MAX_LOCALS:MAX_NODES);
+        t->left=bounded(r[k],t->headers?OM_ORIGIN_LIMIT:MAX_NODES);
         t->declarations=bounded(r[k+1],t->origins);
         t->used=bounded(r[k+2],1048576+n);
         Value cells=r[k+3];

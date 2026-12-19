@@ -364,11 +364,12 @@ static void parse_document(char *s) {
 
 typedef struct { Node *node; Type type; int slot,mutable; } Binding;
 typedef struct {
-    Binding bindings[MAX_LOCALS]; int count; Function *fn; int data_only;
+    Binding *bindings; int count,capacity; Function *fn; int data_only;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     /* Unlike the active storage slots, this table keeps earlier branches. */
-    Node *declared[MAX_LOCALS],*site;
-    int words[MAX_LOCALS],first_possible[MAX_LOCALS],known;
+    Node **declared,*site;
+    int *words,*first_possible,known;
+    OmLocalName *candidates;
 #endif
 } Environment;
 static int numeric(Type t) { return t==TY_INTEGER||t==TY_RATIONAL; }

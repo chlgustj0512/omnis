@@ -169,6 +169,7 @@ def include_map(zig, stage, meta):
         for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
             assert "seed/" + name + ".inc" in names, (unit, name)
         assert ("seed/core_execute.inc" in names) == (unit == checker)
+        assert ("compiler/frame_plan.inc" in names) == (unit != checker)
         for name in ("dense/flat_list.inc", "pages/page_tree.inc"):
             assert (name in names) == (unit != checker), (unit, name)
     # The public query needs the scope analysis. Neither internal VM

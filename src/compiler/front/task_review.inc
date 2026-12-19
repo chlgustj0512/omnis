@@ -172,7 +172,7 @@ static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result) 
         core_require(wait->op==IR_CHANNEL&&wait->c==CH_RECEIVE);
         peer_site=trace_site(wait);
         core_require(frame->sp>0);
-        delivered=frame->values[core_functions[frame->fn].slots+frame->sp-1];
+        delivered=frame->values[frame_width(&core_functions[frame->fn])+frame->sp-1];
         core_require(delivered.type==wait->type&&delivered.tag==V_OK);
     }
     audit_row();

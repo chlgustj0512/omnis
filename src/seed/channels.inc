@@ -114,10 +114,17 @@ static Value channel_open(Type type,int direct) {
     else channel_event(direct?"open-direct":"open",ch,task_actor);
     return channel_ok(type,(Value){.payload=&ch->item});
 }
+static int channel_stack_base(const CoreFunction *fn) {
+#ifdef OM_WIDE_LOCALS
+    return frame_width(fn);
+#else
+    return fn->slots;
+#endif
+}
 static void operand_channel(CoreMachine *m,CoreInst *i,Value *item,Channel *ch,int sending) {
     CoreFrame *frame=core_frame(m,m->depth);
     CoreFunction *fn=&core_functions[frame->fn];
-    OperandPlace stack=operand_place(m,(int)(item-(frame->values+fn->slots)));
+    OperandPlace stack=operand_place(m,(int)(item-(frame->values+channel_stack_base(fn))));
     OperandPlace cell={ch->serial,0,1};
     operand_define(i,(int)(i-fn->code),sending?"send":"receive",
                    sending?cell:stack,sending?stack:cell,1,NULL);
@@ -166,8 +173,8 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
             CoreFunction *fn=&core_functions[frame->fn];
             CoreInst *wait=&fn->code[frame->pc];
             core_require(wait->op==IR_CHANNEL&&wait->c==CH_RECEIVE&&frame->sp>0);
-            if(operand_trace) operand_channel(rx,wait,frame->values+fn->slots+frame->sp-1,ch,0);
-            frame->values[fn->slots+frame->sp-1]=channel_ok(wait->type,args[1]);
+            if(operand_trace) operand_channel(rx,wait,frame->values+channel_stack_base(fn)+frame->sp-1,ch,0);
+            frame->values[channel_stack_base(fn)+frame->sp-1]=channel_ok(wait->type,args[1]);
             ++frame->pc; rx->channel_wait=NULL;
             channel_event("handoff",ch,m->serial); channel_event("read",ch,rx->serial);
         } else {

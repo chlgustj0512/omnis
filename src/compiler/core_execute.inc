@@ -196,7 +196,8 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
 #ifndef OMNIS_GENERATOR_EXPORT
 static void verify_depths(CoreFunction *f,int *depths) { verify_entries(f,depths,NULL); }
 #endif
-static void verify_core(CoreFunction *f) { verify_depths(f,NULL); }
+#include "frame_plan.inc"
+static void verify_core(CoreFunction *f) { verify_depths(f,NULL); plan_frame(f); }
 typedef struct { Value collection; unsigned index,count; } CoreIterator;
 typedef struct {
     Value *values; int capacity; CoreIterator *loops; int loop_capacity;
@@ -240,6 +241,12 @@ static CoreFrame *core_frame(CoreMachine *m,int depth) {
 /* Only invoked with all PCs and live operand-stack prefixes published.
    Drop local/iterator references after their last possible use. Suspended
    call arguments and the current operation's operands remain stack roots. */
+static void trim_frame(CoreFrame *frame,const CoreFunction *f,const uint32_t *mask) {
+    for(int k=0;k<frame_width(f);++k)
+        if(!frame_keep(f,mask,k)) frame->values[k]=(Value){0};
+    for(int k=f->slots;k<f->slots+f->iterators;++k)
+        if(!(mask[k/32]&(UINT32_C(1)<<(k%32)))) frame->loops[k-f->slots]=(CoreIterator){0};
+}
 static void trim_chunk_machine(CoreMachine *m) {
     for(int d=1;d<=m->depth;++d) {
         CoreFrame *frame=core_frame(m,d);
@@ -248,10 +255,7 @@ static void trim_chunk_machine(CoreMachine *m) {
         int count=f->slots+f->iterators;
         if(!frame->active||!f->needed_slots) continue;
         const uint32_t *needed=f->needed_slots+(size_t)frame->pc*((count+31)/32);
-        for(int k=0;k<count;++k) if(!(needed[k/32]&(UINT32_C(1)<<(k%32)))) {
-            if(k<f->slots) frame->values[k]=(Value){0};
-            else frame->loops[k-f->slots]=(CoreIterator){0};
-        }
+        trim_frame(frame,f,needed);
     }
 }
 static void collect_chunk_space(void) {
@@ -288,16 +292,16 @@ static unsigned long obc_dispatches,task_scope_dispatches;
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
     CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
-    int needed=f->slots+f->stack_size+1;
+    int needed=frame_width(f)+f->stack_size+1;
     if(!frame->values||needed>frame->capacity) { frame->values=om_alloc((size_t)needed*sizeof(Value)); frame->capacity=needed; }
     if(f->iterators>frame->loop_capacity) {
         frame->loops=om_alloc((size_t)f->iterators*sizeof(CoreIterator)); frame->loop_capacity=f->iterators;
     }
     Value *locals=frame->values;
     /* Never expose a previous invocation's dead slots to the collector. */
-    memset(locals,0,(size_t)f->slots*sizeof(*locals));
+    memset(locals,0,(size_t)frame_width(f)*sizeof(*locals));
     if(f->iterators) memset(frame->loops,0,(size_t)f->iterators*sizeof(*frame->loops));
-    frame->active=1; frame->iterators=f->iterators; frame->live=f->slots;
+    frame->active=1; frame->iterators=f->iterators; frame->live=frame_width(f);
     frame->fn=fn; frame->pc=0; frame->sp=0;
     if(f->params && (!args || !arg_slots)) om_fail("E_INTERNAL","함수의 입력 값과 위치가 필요합니다.");
     for(int p=0;p<f->params;++p) locals[arg_slots[p]]=args[p];
@@ -359,7 +363,8 @@ static int core_turn(CoreMachine *m,unsigned budget) {
 resume: ;
     CoreFrame *frame=core_frame(m,m->depth);
     CoreFunction *f=&core_functions[frame->fn];
-    Value *locals=frame->values,*stack=locals+f->slots;
+    int width=frame_width(f);
+    Value *locals=frame->values,*stack=locals+width;
     int pc=frame->pc,sp=frame->sp;
     for(;;) {
         /* At a join the verifier permits reads only of definitely initialized
@@ -367,13 +372,10 @@ resume: ;
         if(f->init_blocks && f->init_blocks[pc]>=0) {
             int total=f->slots+f->iterators;
             const uint32_t *mask=f->init_masks+(size_t)f->init_blocks[pc]*((total+31)/32);
-            for(int k=0;k<total;++k) if(!(mask[k/32]&(UINT32_C(1)<<(k%32)))) {
-                if(k<f->slots) locals[k]=(Value){0};
-                else frame->loops[k-f->slots]=(CoreIterator){0};
-            }
+            trim_frame(frame,f,mask);
         }
         if(budget&&remaining--==0) {
-            frame->pc=pc; frame->sp=sp; frame->live=f->slots+sp;
+            frame->pc=pc; frame->sp=sp; frame->live=width+sp;
             return 0;
         }
         if(budget&&++task_scope_dispatches>TASK_SCOPE_LIMIT) {
@@ -384,7 +386,7 @@ resume: ;
             if(!m->fuel) return CORE_LIMIT;
             --m->fuel;
         }
-        if(gc_due()) { frame->live=f->slots+sp; gc_collect(); }
+        if(gc_due()) { frame->live=width+sp; gc_collect(); }
         int origin_pc=pc,old_sp=sp;
         CoreInst *i=&f->code[pc++]; Type t=i->type;
 #ifndef OMNIS_GENERATOR_EXPORT
@@ -396,11 +398,11 @@ resume: ;
             case IR_TICK: om_tick(); break;
             case IR_CONST: stack[sp++]=*i->literal; break;
             case IR_LOAD:
-                if(loaded_obc) core_require(locals[i->a].type!=TY_NONE);
+                if(loaded_obc) core_require(locals[frame_cell(f,i->a)].type!=TY_NONE);
                 if(frame->fn==watch_function&&i->a==watch_slot) watch_access(m,i,pc-1,"read");
-                stack[sp]=locals[i->a]; stack[sp++].type=t; break;
+                stack[sp]=locals[frame_cell(f,i->a)]; stack[sp++].type=t; break;
             case IR_STORE:
-                locals[i->a]=stack[--sp];
+                locals[frame_cell(f,i->a)]=stack[--sp];
                 if(frame->fn==watch_function&&i->a==watch_slot) watch_access(m,i,pc-1,"write");
                 break;
             case IR_DROP: --sp; break;
@@ -422,7 +424,7 @@ resume: ;
             case IR_LIST_REPLACE: {
                 int base=sp-3;
                 unsigned length=stack[base].length,position=list_position(stack[base],stack[base+1]);
-                frame->live=f->slots+sp;
+                frame->live=width+sp;
                 stack[base]=replace_list(t,stack[base],position,stack[base+2]);
                 sp=base+1;
                 if(member_trace) {
@@ -435,7 +437,7 @@ resume: ;
             case IR_BINARY: {
                 Value right=stack[--sp];
                 unsigned length=member_trace&&i->c==EX_AT?stack[sp-1].length:0;
-                if(i->c==EX_APPEND) frame->live=f->slots+sp;
+                if(i->c==EX_APPEND) frame->live=width+sp;
                 if(loaded_obc&&t==TY_INTEGER&&equal(i->primitive,"^")) core_require(right.number.sign>=0);
 #ifdef OMNIS_GENERATOR_EXPORT
                 stack[sp-1]=binary_value((ExprKind)i->c,i->primitive,t,stack[sp-1],right);
@@ -454,7 +456,7 @@ resume: ;
                 if(stack[sp-1].boolean==i->a) { stack[sp-1].type=t; pc=i->b; } break;
             case IR_CLEANUP: case IR_SCOPE: case IR_START: {
                 int base=sp-i->b-i->c;
-                frame->live=f->slots+sp;
+                frame->live=width+sp;
                 Value offer=task_start(m,i,stack+base);
                 if(task_audit) audit_offer(m,i,origin_pc,offer);
 #ifdef OMNIS_TASK_REVIEW
@@ -466,10 +468,10 @@ resume: ;
             case IR_CHANNEL: {
                 int args=i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
                 /* Admission may collect dead reservations before refusing. */
-                if(i->c<=CH_DIRECT) frame->live=f->slots+sp;
+                if(i->c<=CH_DIRECT) frame->live=width+sp;
                 Value channel_result;
                 if(!channel_execute(m,i,stack+sp-args,&channel_result)) {
-                    frame->pc=pc-1; frame->sp=sp; frame->live=f->slots+sp;
+                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
                     return CORE_CHANNEL_WAIT;
                 }
 #ifdef OMNIS_TASK_REVIEW
@@ -515,7 +517,7 @@ resume: ;
                 Number offset=stack[sp-1].number;
                 unsigned char byte; Value value;
                 if(i->op==IR_FILE_CHUNK) {
-                    frame->pc=pc-1; frame->sp=sp; frame->live=f->slots+sp;
+                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
                     value=chunk_pool.enabled?file_read_at(t,stack[sp-2],offset,&byte,0,m):file_read_chunk(t,stack[sp-2],offset,m);
                 } else value=file_read_at(t,stack[sp-2],offset,&byte,1,NULL);
                 if(operand_trace) printf("{\"event\":\"offset\",\"place\":[%u,%d,%d]}\n",m->serial,m->depth,sp-1);
@@ -532,7 +534,7 @@ resume: ;
                 core_require(handle.payload!=NULL); task_wait_event(m,handle,i,pc-1);
                 if(!handle.payload->type) {
                     m->waiting=handle.payload;
-                    frame->pc=pc-1; frame->sp=sp; frame->live=f->slots+sp;
+                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
                     return CORE_WAITING;
                 }
                 if(operand_trace)
@@ -551,7 +553,7 @@ resume: ;
             case IR_ISSUES: case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID:
                 stack[sp-1]=task_inspect(i,stack[sp-1]); break;
             case IR_CALL: {
-                sp-=i->b; frame->live=f->slots+sp; frame->pc=pc; frame->sp=sp;
+                sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
                 core_enter(m,i->a,stack+sp,i->arg_slots);
                 if(audit_passes) audit_arguments(m,i,origin_pc,stack+sp,0);
                 if(operand_trace) operand_arguments(m,m->depth-1,m,i,sp);
@@ -656,9 +658,9 @@ resume: ;
                 if(it->index==it->count) { it->collection=(Value){.type=t}; pc=i->c; }
                 else {
                     if(i->b>=0) {
-                        locals[i->b]=list_item(it->collection,it->index);
-                        ROW_TOUCH(locals[i->b],'E');
-                        if(member_trace) member_op(m,i,origin_pc,"element",-1-i->b,iterator_place(i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
+                        locals[frame_cell(f,i->b)]=list_item(it->collection,it->index);
+                        ROW_TOUCH(locals[frame_cell(f,i->b)],'E');
+                        if(member_trace) member_op(m,i,origin_pc,"element",-1-i->b,iterator_trace_slot(m,i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
                         else if(operand_trace) operand_define(i,origin_pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
                         if(frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,pc-1,"element");
                     }
@@ -676,7 +678,7 @@ finish_frame:
     frame->active=0;
     if(--m->depth==0) { m->result=returned; return 1; }
     frame=core_frame(m,m->depth);
-    int dest=core_functions[frame->fn].slots+frame->sp++;
+    int dest=frame_width(&core_functions[frame->fn])+frame->sp++;
     frame->values[dest]=returned; frame->live=dest+1;
     goto resume;
 }

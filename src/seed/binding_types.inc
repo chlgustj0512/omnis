@@ -21,6 +21,21 @@ static int has_modules(void) {
 #include "records.inc"
 static int local_index(Environment *env,const char *name,const char *id,int writing) {
 #ifdef OMNIS_BOOTSTRAP_BIND
+#ifdef OM_WIDE_LOCALS
+    /* Shadowing is forbidden. Filter out unrelated spellings before
+       constructing the two argument lists for the Omnis rule. */
+    const char *keys[1]; int writable[1],at=-1;
+    for(int i=env->count;i--;) {
+        Binding *b=env->bindings+i;
+        const char *key=id?b->node->id:b->node->name;
+        if(key && equal(key,id?id:name)) {
+            keys[0]=key; writable[0]=b->mutable; at=i; break;
+        }
+    }
+    ++local_queries; local_writes+=(unsigned)writing;
+    int index=om_local_find(keys,writable,at>=0,id?id:name,writing);
+    if(index==0) return at;
+#else
     const char *keys[MAX_LOCALS]; int writable[MAX_LOCALS];
     for(int i=0;i<env->count;++i) {
         Node *decl=env->bindings[i].node;
@@ -29,6 +44,7 @@ static int local_index(Environment *env,const char *name,const char *id,int writ
     }
     ++local_queries; local_writes+=(unsigned)writing;
     int index=om_local_find(keys,writable,env->count,id?id:name,writing);
+#endif
     if(index==OM_LOCAL_IMMUTABLE) om_fail("E_IMMUTABLE","상수나 입력은 바꿀 수 없습니다: %s",name);
     return index;
 #else
@@ -59,19 +75,59 @@ static Binding *lookup(Environment *env,const char *name,Reference *ref,int writ
     if(ref->id) om_fail("E_ID","이 위치에서 접근할 수 없는 고정 번호입니다: %s",ref->id);
     om_fail("E_NAME","선언되지 않은 이름입니다: %s",name);
 }
+#ifdef OM_WIDE_LOCALS
+static void reserve_binding(Environment *env) {
+    int used=env->fn->slots;
+    if(used<env->capacity) return;
+    if(used>=node_count) om_fail("E_BIND_PROFILE","지역 선언 수가 원문 문장 수보다 많습니다.");
+    int size=used?2*used:16;
+    if(size>node_count) size=node_count;
+    Binding *next=om_alloc((size_t)size*sizeof(*next));
+    if(env->count) memcpy(next,env->bindings,(size_t)env->count*sizeof(*next));
+    env->bindings=next; env->capacity=size;
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+    if(om_names_available()) {
+        Node **decl=om_alloc((size_t)size*sizeof(*decl));
+        int *words=om_alloc(2*(size_t)size*sizeof(int));
+        if(env->known) {
+            memcpy(decl,env->declared,(size_t)env->known*sizeof(*decl));
+            memcpy(words,env->words,(size_t)env->known*sizeof(int));
+            memcpy(words+size,env->first_possible,(size_t)env->known*sizeof(int));
+        }
+        env->declared=decl; env->words=words; env->first_possible=words+size;
+        env->candidates=om_alloc((size_t)size*sizeof(*env->candidates));
+    }
+#endif
+}
+#endif
 static void bind(Environment *env,Node *n,Type type,int mutable) {
     if(local_index(env,n->name,NULL,0)>=0) om_fail("E_NAME","같은 이름을 다시 선언하거나 가릴 수 없습니다: %s",n->name);
 #ifdef OMNIS_BOOTSTRAP_BIND
     OmLocalLayout layout;
     ++local_layouts;
-    int state=om_local_layout(env->count,env->fn->slots,env->fn->flow_slots,traits[type].width,MAX_LOCALS,&layout);
+#ifdef OM_WIDE_LOCALS
+    reserve_binding(env);
+    int limit=node_count>MAX_LOCALS?node_count:MAX_LOCALS;
+#else
+    int limit=MAX_LOCALS;
+#endif
+    int state=om_local_layout(env->count,env->fn->slots,env->fn->flow_slots,traits[type].width,limit,&layout);
     if(state==OM_LAYOUT_LOCALS) om_fail("E_RESOURCE","함수의 지역 이름 한도를 넘었습니다.");
-    if(state==OM_LAYOUT_FLOW) om_fail("E_RESOURCE","함수에서 추적할 결과 칸 수가 한도를 넘습니다.");
+    if(state==OM_LAYOUT_FLOW || layout.next_flow>MAX_LOCALS) om_fail("E_RESOURCE","함수에서 추적할 결과 칸 수가 한도를 넘습니다.");
+#ifdef OM_WIDE_LOCALS
+    if(env->count>=env->capacity || layout.slot!=env->fn->slots || layout.next_slot!=layout.slot+1)
+        om_fail("E_BIND_PROFILE","지역 선언과 저장 칸의 배치가 다릅니다.");
+#else
     if(env->count>=MAX_LOCALS) om_fail("E_BIND_PROFILE","지역 선언 공간의 한도를 넘었습니다.");
+#endif
     n->slot=layout.slot; n->flow_slot=layout.flow;
     env->fn->slots=layout.next_slot; env->fn->flow_slots=layout.next_flow;
 #else
+#ifdef OM_WIDE_LOCALS
+    reserve_binding(env);
+#else
     if(env->count==MAX_LOCALS||env->fn->slots==MAX_LOCALS) om_fail("E_RESOURCE","함수의 지역 이름 한도를 넘었습니다.");
+#endif
     n->slot=env->fn->slots++;
     n->flow_slot=env->fn->flow_slots;
     env->fn->flow_slots+=traits[type].width;

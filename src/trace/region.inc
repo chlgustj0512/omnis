@@ -173,7 +173,11 @@ static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
         int fn=p->order[k];
         const CoreFunction *f=core_functions+fn;
         uint64_t mask=p->nodes[fn].depths;
+#ifdef OM_WIDE_LOCALS
+        int values=frame_width(f)+f->stack_size+1;
+#else
         int values=f->slots+f->stack_size+1;
+#endif
         for(int d=0;d<MAX_DEPTH;++d) if(mask&(UINT64_C(1)<<d)) {
             if(s->depth<d+1) s->depth=d+1;
             if(s->values[d]<values) s->values[d]=values;

@@ -1,17 +1,56 @@
 /* Verify initialization on every path. A join keeps only definitions that
    all predecessors have supplied. Store bitmaps at basic-block entries. */
+/* A word may be omitted at block boundaries only if every read of
+   every bit in it follows an unconditional store in that same block.
+   This is a property of the decoded control flow, never of frame reuse. */
+typedef struct { int block; uint32_t written; } ObcColumn;
+static ObcColumn *obc_columns(const CoreFunction *f,const int *index,int blocks,int words,int *stride) {
+    size_t bytes=(size_t)words*sizeof(ObcColumn);
+    if(words<2 || (size_t)blocks*(words-1)*sizeof(uint32_t)<=bytes+sizeof(Allocation)) return NULL;
+    Allocation *base=allocations; size_t before=allocated;
+    ObcColumn *columns=om_alloc(bytes);
+    int block=0;
+    for(int pc=0;pc<f->count;pc++) {
+        if(index[pc]>=0) block=index[pc]+1;
+        const CoreInst *i=f->code+pc;
+        if(i->op!=IR_LOAD && i->op!=IR_STORE) continue;
+        obc_expect(i->a>=0 && i->a<f->slots);
+        ObcColumn *word=columns+i->a/32;
+        if(word->block<0) continue; /* some read requires an incoming bit */
+        if(word->block!=block) { word->block=block; word->written=0; }
+        uint32_t bit=UINT32_C(1)<<(i->a%32);
+        if(i->op==IR_STORE) word->written|=bit;
+        else if(!(word->written&bit)) word->block=-1;
+    }
+    /* Compact the scratch array in place into the list of retained word
+       indices. Preserve the first word (including parameters) and all
+       iterator words. ITER_NEXT writes its destination on only one edge. */
+    int kept=0;
+    for(int w=0;w<words;w++)
+        if(!w || w*32<f->params || (f->iterators && w>=f->slots/32) || columns[w].block<0)
+            columns[kept++].block=w;
+    if((size_t)blocks*(words-kept)*sizeof(uint32_t)<=bytes+sizeof(Allocation)) {
+        release_since(base,before);
+        return NULL;
+    }
+    *stride=kept;
+    return columns;
+}
 typedef struct {
-    int words,*index,*queue,queued;
+    int words,stride,*index,*queue,queued;
+    const ObcColumn *columns;
     uint32_t *entries;
     unsigned char *seen,*pending;
 } ObcFlow;
 static void obc_merge(ObcFlow *flow,int pc,const uint32_t *state) {
     int b=flow->index[pc];
-    uint32_t *dst=flow->entries+(size_t)b*flow->words;
+    uint32_t *dst=flow->entries+(size_t)b*flow->stride;
     int changed=!flow->seen[b];
+    /* Charge the full logical width even with packed entry rows. */
     obc_meter((unsigned)flow->words);
-    for(int w=0;w<flow->words;++w) {
-        uint32_t bits=flow->seen[b]?dst[w]&state[w]:state[w];
+    for(int w=0;w<flow->stride;++w) {
+        uint32_t incoming=state[flow->columns?flow->columns[w].block:w];
+        uint32_t bits=flow->seen[b]?dst[w]&incoming:incoming;
         changed|=dst[w]!=bits; dst[w]=bits;
     }
     flow->seen[b]=1;
@@ -159,7 +198,11 @@ static void verify_obc_flow(CoreFunction *f,int keep_masks) {
     if(!words) { release_since(base,base_bytes); return; }
     int blocks=0;
     for(int pc=0;pc<f->count;++pc) index[pc]=index[pc]?blocks++:-1;
-    uint32_t *entries=om_alloc((size_t)blocks*words*sizeof(uint32_t));
+    /* Runtime root trimming consumes every logical bit, including those
+       not read by instructions. Such masks must stay complete. */
+    int stride=words;
+    ObcColumn *columns=keep_masks?NULL:obc_columns(f,index,blocks,words,&stride);
+    uint32_t *entries=om_alloc((size_t)blocks*stride*sizeof(uint32_t));
     if(keep_masks && blocks>1) {
         f->init_blocks=index; f->init_masks=entries;
         base=allocations; base_bytes=allocated;
@@ -171,14 +214,21 @@ static void verify_obc_flow(CoreFunction *f,int keep_masks) {
             obc_expect(!iter[i->a]||iter[i->a]==i->type); iter[i->a]=i->type;
         }
     }
-    ObcFlow flow={.words=words,.index=index,.queue=om_alloc((size_t)blocks*sizeof(int)),.entries=entries,
+    ObcFlow flow={.words=words,.stride=stride,.columns=columns,.index=index,
+        .queue=om_alloc((size_t)blocks*sizeof(int)),.entries=entries,
         .seen=om_alloc((size_t)blocks),.pending=om_alloc((size_t)blocks)};
     uint32_t *state=om_alloc((size_t)words*sizeof(*state));
     for(int k=0;k<f->params;++k) state[k/32]|=UINT32_C(1)<<(k%32);
     obc_merge(&flow,0,state);
     while(flow.queued) {
         int pc=flow.queue[--flow.queued],b=index[pc]; flow.pending[b]=0;
-        memcpy(state,flow.entries+(size_t)b*words,(size_t)words*sizeof(*state));
+        const uint32_t *row=flow.entries+(size_t)b*stride;
+        if(columns) {
+            /* Missing bits start uninitialized on every visit. The ordinary
+               per-instruction verifier still checks every LOAD and NEXT. */
+            memset(state,0,(size_t)words*sizeof(*state));
+            for(int w=0;w<stride;w++) state[columns[w].block]=row[w];
+        } else memcpy(state,row,(size_t)words*sizeof(*state));
         for(;;) {
             obc_meter(1);
             CoreInst *i=&f->code[pc]; int bit=i->a;

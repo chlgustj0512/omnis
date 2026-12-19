@@ -273,12 +273,17 @@ def handoff(exe, work):
             assert text == "성공(성공(성공(66308)))", text
 
 
-def handled_program(count, drop_last=False):
+def handled_steps(indices, failure="return 0"):
     steps = ["var acc type:integer value:0"]
-    for k in range(count):
+    for k in indices:
         steps += [f"const r{k} type:result<integer,text> value:ok(1)",
-                  match(f"r{k}", ["return 0"], [f"set target:acc value:acc+v{k}"],
+                  match(f"r{k}", [failure], [f"set target:acc value:acc+v{k}"],
                         ok=f"v{k}", err=f"e{k}")]
+    return steps
+
+
+def handled_program(count, drop_last=False):
+    steps = handled_steps(range(count))
     if drop_last:
         steps.pop()
     return fn(1, "main", [], "integer", steps + ["return acc"])

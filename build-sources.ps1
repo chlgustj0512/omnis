@@ -135,7 +135,7 @@ try {
         'bootstrap/portable/generator.c','bootstrap/lower/generator_vm.c','bootstrap/lower/word_vm.inc',
         'bootstrap/bind/layout_vm.inc','bootstrap/bind/local_vm.h','bootstrap/bind/source_vm.inc',
         'bootstrap/lower/flow_link.inc','bootstrap/lower/member_names.inc','bootstrap/lower/root_names.inc',
-        'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc',
+        'bootstrap/lower/source_rows.inc','bootstrap/portable/layout.inc','seed/bytecode.inc','seed/obc_flow.inc',
         'seed/core_revisions.inc','seed/package.inc','seed/records.inc',
         'seed/result_flow.inc','seed/result_owners.inc','seed/result_rules.inc','seed/record_results.inc',
         'targets/arithmetic/arithmetic_vm.inc','targets/constants/constant_vm.inc','targets/current/conversion_vm.inc','targets/current/address_vm.c',

@@ -222,7 +222,7 @@ def check(dest, zig=None, prepared=None):
     files.update({
         "bootstrap/bind/layout_vm.inc", "bootstrap/bind/local_vm.h", "bootstrap/bind/source_vm.inc",
         "bootstrap/lower/flow_link.inc", "bootstrap/lower/member_names.inc", "bootstrap/lower/root_names.inc",
-        "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc",
+        "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc", "seed/obc_flow.inc",
         "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
         "seed/result_flow.inc", "seed/result_owners.inc", "seed/result_rules.inc", "seed/record_results.inc",
         "dense/flat_list.inc", "pages/page_tree.inc", "seed/gc.inc", "seed/core_execute.inc", "seed/core_dump.inc",

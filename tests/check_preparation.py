@@ -63,8 +63,8 @@ def scale(exe, work, count, previous):
                           load=loaded["buildPeakBytes"], run=direct["runPeakBytes"], process=process))
     if previous:
         assert old_image.read_bytes() == image.read_bytes()
-        for key in ("load", "run"):
-            assert stats[0][key] == stats[1][key], (count, key, stats)
+        assert stats[0]["run"] == stats[1]["run"], (count, stats)
+        assert stats[0]["load"] >= stats[1]["load"], (count, stats)
         for key in ("direct", "build"):
             assert stats[0][key] > stats[1][key], (count, key, stats)
         print(json.dumps(dict(count=count, sourceBytes=src.stat().st_size, imageBytes=size,

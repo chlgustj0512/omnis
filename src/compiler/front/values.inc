@@ -16,13 +16,20 @@ static void row_touch(const Value *v,char op);
 #else
 #define ROW_TOUCH(v,op) ((void)0)
 #endif
+/* A proven field-only input may carry small, pointer-free scalars in the
+   space otherwise used by a Number. Do not grow every stack and heap value. */
+enum { OM_INPUT_WORDS=4 };
+typedef struct { uint64_t words[OM_INPUT_WORDS]; unsigned negative; } OmInputWords;
+_Static_assert(sizeof(OmInputWords)<=sizeof(Number)&&_Alignof(OmInputWords)<=_Alignof(Number),"input layout");
 struct Value {
     Type type,inline_type;
+    union {
+        Number number;
+        OmInputWords input;
 #ifdef OMNIS_ROW_REVIEW
-    union { Number number; RowCell cell; };
-#else
-    Number number;
+        RowCell cell;
 #endif
+    };
     /* Both fields use alignment gaps. On channel receipt the outer
        result wraps an option that may itself hold an inline leaf. */
     int boolean; Type inner_inline;

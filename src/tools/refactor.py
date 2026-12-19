@@ -85,7 +85,9 @@ def cli():
     p.add_argument("--chunk-bytes", type=int, action="append",
                    help="파일 작업 예시에서 조각을 보관할 바이트 한도 (0~134217728). 예산마다 반복")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
-    p.add_argument("--unbox-inputs", action="store_true", help="한 칸짜리 정수 묶음을 별도 할당 없이 전달하는 실험을 기본 실행과 대조")
+    p.add_argument("--run-memory", action="append", metavar="크기",
+                   help="일반·파일 누적 예시를 원본부터 모든 변경 단계까지 같은 실행 한도로 검사 (예: 16KiB)")
+    p.add_argument("--unbox-inputs", action="store_true", help="정수·판정·논리 입력 묶음의 별도 할당을 생략하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리·조각 보관 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
                    help="같은 검사를 거쳐 다음 변경까지 한 사본으로 묶습니다.")
@@ -111,6 +113,13 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    if a.run_memory is not None:
+        if len(a.run_memory) != 1 or not a.run_memory[0]:
+            p.error("E_CASE --run-memory는 한 번만 지정하세요.")
+        if (a.action in ("explore", "assist") or a.list_apps or a.task_case or a.app_task_case
+                or a.rows_case or a.app_rows_case):
+            p.error("E_CASE --run-memory는 일반·파일 누적 예시의 구조 변경 검사에서만 지원합니다.")
+        a.run_memory = a.run_memory[0]
     a.usage = a.usage or a.no_growth or a.unbox_inputs
     if a.usage and a.action in ("explore", "assist"):
         p.error("--usage, --unbox-inputs와 --no-growth는 변경 전후에 실행 예시를 검사할 때만 사용합니다.")
@@ -199,8 +208,10 @@ def cli():
     if a.app_rows_case and not (a.workspace or a.siblings):
         p.error("--app-rows-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.fold_case or a.app_fold_case or a.rows_case or a.app_rows_case:
-        if a.action in ("explore", "assist") or a.unbox_inputs:
-            p.error("파일 예시는 구조 편집과 guide에서 사용합니다. --unbox-inputs와 함께 쓸 수 없습니다.")
+        if a.action in ("explore", "assist"):
+            p.error("파일 예시는 구조 편집과 guide에서 사용합니다.")
+        if a.unbox_inputs and (a.rows_case or a.app_rows_case):
+            p.error("E_CASE 표 예시에는 --unbox-inputs를 사용할 수 없습니다.")
         if (a.fold_case or a.rows_case) and a.cases:
             p.error("E_CASE 같은 앱에는 --case와 파일 예시를 함께 지정할 수 없습니다.")
         if a.app_fold_case and not (a.workspace or a.siblings):
@@ -371,7 +382,7 @@ class Project:
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
                                     getattr(a, "usage", False), getattr(a, "no_growth", False),
                                     getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None),
-                                    getattr(a, "task_key", None)]))
+                                    getattr(a, "task_key", None), getattr(a, "run_memory", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def inventory(self):
@@ -509,6 +520,11 @@ class Project:
     def run(self, *args):
         self.commands += 1
         cmd = [str(self.exe), *map(str, args)]
+        # Let the runner parse and enforce its own size units and bounds.
+        # Leave compiler, lock and inspection commands on their usual budgets.
+        limit = getattr(self.a, "run_memory", None)
+        if limit is not None and args[0] in ("run-many", "fold-file"):
+            cmd[1:1] = ["--run-memory", limit]
         if args[0] == "audit-tasks" and len(args) >= 3 and args[2] in ("--review", "--review-files"):
             cmd.insert(4, "--stream")
             return refactor_trace.capture(cmd)
@@ -547,6 +563,16 @@ class Project:
 
     def run_cases(self, directory, image, app, lock, cases):
         self.build(directory, image, app, lock)
+        try:
+            return self.check_image(directory, image, app, lock, cases)
+        except Refusal as error:
+            limit = getattr(self.a, "run_memory", None)
+            if limit is None or "--run-memory" not in str(error):
+                raise
+            phase = "변경 전" if directory == self.base else "변경 후"
+            raise Refusal(f"{app} · {phase} 실행 한도 {limit} · {error}") from None
+
+    def check_image(self, directory, image, app, lock, cases):
         measure = getattr(self.a, "usage", False)
         if app in self.tasks:
             invariant(not cases)
@@ -574,7 +600,14 @@ class Project:
             invariant(not cases)
             results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure)
             if measure:
-                self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
+                usage = checked_usage({"usage": usage}, len(results))
+                if getattr(self.a, "unbox_inputs", False):
+                    observed, trial = refactor_fold.execute(self.run, image, self.folds[app], True, unbox=True)
+                    require(usage["imageSha256"] == trial["imageSha256"] and
+                            not refactor_fold.difference(results, observed),
+                            "E_UNBOX 파일 누적 기본 실행과 포장 생략 실행의 파일이나 결과가 다릅니다.")
+                    usage = paired_usage(usage, {"usage": trial})
+                self.usage[directory][app] = usage
             return results
         args = ["--usage"] if measure else []
         for name, *values in cases:
@@ -592,11 +625,7 @@ class Project:
                                             "--usage", "--unbox-inputs", *args[1:]))
                 require(trial["imageSha256"] == image_hash and data["results"] == trial["results"],
                         "E_UNBOX 같은 파일의 기본 실행과 포장 생략 실행이 다릅니다.")
-                trial_usage = checked_usage(trial, len(cases), unbox=True)
-                require(all(x["instructions"] == y["instructions"] and y["unboxedInputs"] <= y["instructions"]
-                            for x, y in zip(usage["samples"], trial_usage["samples"])),
-                        "E_UNBOX 실행 명령 수 또는 포장 생략 횟수가 맞지 않습니다.")
-                usage = dict(trial_usage, standard=usage)
+                usage = paired_usage(usage, trial)
             self.usage[directory][app] = dict(usage, imageSha256=image_hash, imageBytes=image.stat().st_size)
         return data["results"]
 
@@ -943,6 +972,15 @@ def checked_usage(data, count, unbox=False):
     return usage
 
 
+def paired_usage(standard, trial):
+    optimized = checked_usage(trial, len(standard["samples"]), unbox=True)
+    require(standard["ticksPerSecond"] == optimized["ticksPerSecond"] and
+            all(x["instructions"] == y["instructions"] and y["unboxedInputs"] <= y["instructions"]
+                for x, y in zip(standard["samples"], optimized["samples"])),
+            "E_UNBOX 시간 단위, 실행 명령 수 또는 포장 생략 횟수가 맞지 않습니다.")
+    return dict(optimized, standard=standard)
+
+
 def compare_usage(report, strict=False, show=False):
     usage = report["usage"]
     invariant(usage["before"].keys() == usage["after"].keys())
@@ -1118,6 +1156,8 @@ def prepare(original):
     report["retainedPins"] = original.pinned
     report["consumerLocks"] = {app: name for app, (name, _) in original.consumers.items()}
     report["packageCopies"] = original.copies
+    if getattr(a, "run_memory", None) is not None:
+        report["runMemory"] = a.run_memory
     if original.kept:
         report["appBindings"] = app_bindings(project, project.after)
         report["keptImages"] = project.kept_images[project.after]
@@ -1150,6 +1190,8 @@ def display_report(report):
     if report.get("keptImages"):
         display_apps(report["appBindings"])
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
+    if "runMemory" in report:
+        print(f'원본과 각 변경 단계의 실행 메모리 한도  {report["runMemory"]}')
     if "usage" in report:
         compare_usage(report, show=True)
     for app, results in report["consumers"].items():

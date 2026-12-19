@@ -161,7 +161,7 @@ static void usage(void) {
          "  omnis fold-files <프로그램> <시작> <누적> <완료> --read-file <파일> ... --write-text <새파일>\n"
          "  omnis fold-rows <프로그램> <시작> <누적> <완료> --read-file <표> [--arg 값 ...] [--tsv] [--row-bytes 수] [--require-ok] [--usage | --review-rows]\n"
 #endif
-         "  omnis fold-file <프로그램> <시작 함수> <누적 함수> <완료 함수> --read-file <파일> [--require-ok]  (실패값이면 선택적으로 종료값 1)\n"
+         "  omnis fold-file <프로그램> <시작 함수> <누적 함수> <완료 함수> --read-file <파일> [--usage] [--unbox-inputs] [--require-ok]  (실패값이면 선택적으로 종료값 1)\n"
          "  omnis build <파일.omni 또는 .ons> <새 파일.obc>  (자체 바이트코드 제작)\n"
          "  omnis run-ir <파일.omni 또는 .ons> [함수 이름]  (공통 중간 명령으로 실행)\n"
          "  omnis run-revisions <함수 이름> <판본 파일> [다음 판본 ...]  (판본별 결과와 함수 재사용 수)\n"

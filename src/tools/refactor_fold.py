@@ -215,7 +215,7 @@ def difference(old, new, path=""):
     return None
 
 
-def execute(run, image, cases, measure):
+def execute(run, image, cases, measure, *, unbox=False):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
@@ -223,6 +223,9 @@ def execute(run, image, cases, measure):
             command = ["fold-rows" if table else "fold-file", image, *entries, "--read-file", pin.path]
             if table:
                 command.extend(table.options())
+            if unbox:
+                require(not table and measure, "E_UNBOX 포장 생략 비교에는 파일 누적 측정이 필요합니다.")
+                command.append("--unbox-inputs")
 
             def invoke(*options):
                 pin.check()

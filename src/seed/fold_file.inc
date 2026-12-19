@@ -33,14 +33,28 @@ static Value fold_call(int entry,const Value *values) {
 
 typedef enum { FOLD_BEGIN, FOLD_START, FOLD_READ, FOLD_STEP, FOLD_FINISH } FoldPhase;
 #ifdef OMNIS_FOLD_BUDGET
+/* The previous callback's frames are dead, but the next entry must allocate
+   its first frame before the interpreter reaches a collection point. Only
+   call here with the carried value rooted and no unrooted chunk or result. */
+static void fold_entry_room(int entry,DWORD chunk) {
+    if(!core_limited_run()) return;
+    size_t bytes=core_frame_bytes(&core_functions[entry],NULL);
+    if(chunk) bytes+=sizeof(Allocation)+chunk;
+    if(bytes>available_bytes()) gc_collect();
+}
 static void fold_observe(FoldPhase phase,uint64_t chunks) {
     if(!fold_usage.enabled) return;
     if(phase==FOLD_BEGIN) {
         fold_usage.begin=fold_clock();
+        fold_usage.prior_collection=fold_usage.collection;
         return;
     }
     uint64_t ticks=fold_elapsed(fold_usage.begin);
     if(phase==FOLD_READ) {
+        /* Pre-entry collection belongs to the callback, not file I/O. */
+        uint64_t preparation=fold_usage.collection-fold_usage.prior_collection;
+        if(preparation>ticks) om_fail("E_CLOCK","조각 준비 시간이 전체 시간을 넘었습니다.");
+        ticks-=preparation;
         fold_usage.read+=ticks;
         fold_usage.last_read=ticks;
         return;
@@ -70,6 +84,9 @@ static void fold_usage_emit(int completed) {
            gc_stats.cycles,fold_usage.collection,fold_usage.longest_collection,
            gc_stats.peak,gc_stats.reclaimed);
     if(loaded_obc) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
+#ifdef OM_VALUE_INPUTS
+    if(om_inputs_active) printf(",\"unboxedInputs\":%llu",om_inputs_count);
+#endif
     if(fold_usage.growth_limit) printf(",\"gcGrowthBytes\":%zu",fold_usage.growth_limit);
     putchar('}');
 }
@@ -96,6 +113,12 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     Function *step=&functions[entries[1]],*end=&functions[entries[2]];
     fold_file_signature(entries);
     fold_require_pure(entries,3);
+#ifdef OM_VALUE_INPUTS
+    if(fold_usage.unbox) {
+        if(!loaded_obc) om_fail("E_ARGUMENT","--unbox-inputs에는 검증할 실행 명령 파일(.obc)이 필요합니다.");
+        om_input_prepare();
+    }
+#endif
     /* Normal file grants permit writers. This operation needs a single stable
        byte sequence and therefore acquires its own read-only share. */
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
@@ -129,6 +152,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
 #endif
         fold_observe(FOLD_BEGIN,chunks);
         DWORD wanted=(DWORD)(total-offset<FOLD_CHUNK_BYTES?total-offset:FOLD_CHUNK_BYTES);
+#ifdef OMNIS_FOLD_BUDGET
+        fold_entry_room(entries[1],wanted);
+#endif
         char *data=om_alloc(wanted);
         DWORD used=0;
 #ifdef OMNIS_FOLD_PACE
@@ -173,6 +199,9 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     int completed=answer.tag!=V_ERR;
     if(completed) {
         fold_observe(FOLD_BEGIN,chunks);
+#ifdef OMNIS_FOLD_BUDGET
+        fold_entry_room(entries[2],0);
+#endif
         answer=fold_call(entries[2],args);
         fold_observe(FOLD_FINISH,chunks);
     }

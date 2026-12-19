@@ -1,10 +1,10 @@
 /* Optional observations for one synchronous file fold. No per-chunk log or
    managed allocations. Collection time is a subset of callback time. */
 static struct {
-    int enabled;
+    int enabled,unbox;
     size_t growth_limit; /* optional upper bound on growth before the next safe point */
     uint64_t frequency, begin, last_read, start, read, step, finish, worst, worst_chunk;
-    uint64_t instructions, collection, longest_collection;
+    uint64_t instructions, collection, longest_collection, prior_collection;
 } fold_usage;
 
 static uint64_t fold_clock(void) {

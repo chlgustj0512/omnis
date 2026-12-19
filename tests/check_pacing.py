@@ -120,9 +120,45 @@ def stereo(exe, home, data):
     assert "pace" not in document and document["usage"]["gcGrowthBytes"] == EARLY
     assert json.loads(p.stderr)["runLimitBytes"] == 1048576
     check_stereo(document, expected(raw))
-    # A bounded run can stop after some updates. Never publish a prefix.
-    q = call(exe, "--run-memory", "8KiB", *args[1:], "--pace-bytes", "100000000", code=3)
+    # The previous callback frame is no longer live at the next entry.
+    # Validate all 125 chunks, not just a successful exit status.
+    p = call(exe, "--run-memory", "8KiB", "--memory-stats", *args[1:], "--pace-bytes", "100000000")
+    stats, document = json.loads(p.stderr), json.loads(p.stdout)
+    assert stats["split"] and 0 < stats["runPeakBytes"] <= stats["runLimitBytes"] == 8192
+    assert document["chunks"] == 125 and document["usage"]["instructions"] == normal["instructions"]
+    check_stereo(document, expected(raw))
+    check_times(document, len(raw), 100_000_000)
+    q = call(exe, "--run-memory", "4KiB", *args[1:], "--pace-bytes", "100000000", code=3)
     assert b"E_RESOURCE" in q.stderr and b"--run-memory" in q.stderr and not q.stdout
+    assert data.read_bytes() == raw
+
+
+def retained(exe, home, data):
+    # At the same 8 KiB, the next callback must keep every prior length.
+    # A short prefix fits. A later resource failure must not publish it.
+    source, image = home / "retained.omni", home / "retained.obc"
+    source.write_bytes(b"""1 function start
+1-1 output list<integer>
+1-2 return []
+2 function add
+2-1 input prev type:list<integer>
+2-2 input part type:file.chunk
+2-3 output result<list<integer>,text>
+2-4 return ok(list.append(prev,file.chunk_length(part)))
+3 function done
+3-1 input prev type:list<integer>
+3-2 output result<integer,text>
+3-3 return ok(list.length(prev))
+""")
+    call(exe, "build", source, image)
+    args = [exe, "--run-memory", "8KiB", *command(exe, image, GENERIC, data)[1:], "--pace-bytes", "100000000"]
+    raw = pcm(125)
+    data.write_bytes(raw[:8*512])
+    short = call(*args)
+    assert not short.stderr and json.loads(short.stdout)["root"]["payload"]["value"] == "8"
+    data.write_bytes(raw)
+    failed = call(*args, code=3)
+    assert not failed.stdout and b"E_RESOURCE" in failed.stderr and b"--run-memory" in failed.stderr
     assert data.read_bytes() == raw
 
 
@@ -208,7 +244,7 @@ def refusals(exe, home, data):
 def main(exe):
     with TemporaryDirectory() as folder:
         home = Path(folder)
-        for test in (stereo, order, refusals):
+        for test in (stereo, retained, order, refusals):
             test(exe, home, home/"주기 입력.raw")
     print("주기 입력 · 스테레오 양쪽과 모노, 조각 누락·중복·순서, 보관값과 메모리 회수, 중단과 예산 확인")
 

@@ -289,10 +289,30 @@ static void gc_core_roots(void) {
 }
 enum { TASK_SCOPE_LIMIT=16000000 };
 static unsigned long obc_dispatches,task_scope_dispatches;
+static int core_frame_cells(CoreFunction *f) {
+    return frame_width(f)+f->stack_size+1;
+}
+/* Match the two allocations in core_enter. Inactive frames may still have
+   reusable storage until the next collection. Never retain those pointers. */
+static size_t core_frame_bytes(CoreFunction *f,const CoreFrame *reuse) {
+    int cells=core_frame_cells(f);
+    size_t bytes=0;
+    if(!reuse || !reuse->values || cells>reuse->capacity)
+        bytes=sizeof(Allocation)+(size_t)cells*sizeof(Value);
+    if(f->iterators && (!reuse || f->iterators>reuse->loop_capacity))
+        bytes+=sizeof(Allocation)+(size_t)f->iterators*sizeof(CoreIterator);
+    return bytes;
+}
+static int core_limited_run(void) {
+#ifdef OM_REGION_CELLS
+    if(om_region_running || om_blocks_active) return 0;
+#endif
+    return om_policy && om_policy->split && om_policy->executing;
+}
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
     CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
-    int needed=frame_width(f)+f->stack_size+1;
+    int needed=core_frame_cells(f);
     if(!frame->values||needed>frame->capacity) { frame->values=om_alloc((size_t)needed*sizeof(Value)); frame->capacity=needed; }
     if(f->iterators>frame->loop_capacity) {
         frame->loops=om_alloc((size_t)f->iterators*sizeof(CoreIterator)); frame->loop_capacity=f->iterators;
@@ -353,8 +373,8 @@ static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,i
 static int task_cancel(Value handle);
 static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc);
 static const char *wait_outcome(const Value *result);
-#ifndef OMNIS_GENERATOR_EXPORT
 #include "value_inputs.inc"
+#ifndef OMNIS_GENERATOR_EXPORT
 static Value om_region_append(Value list,Value item);
 #endif
 static int core_turn(CoreMachine *m,unsigned budget) {
@@ -556,6 +576,14 @@ resume: ;
             case IR_ISSUES: case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID:
                 stack[sp-1]=task_inspect(i,stack[sp-1]); break;
             case IR_CALL: {
+                /* The arguments are still roots, including temporaries
+                   produced by the previous instruction. After popping them
+                   neither core_enter nor om_alloc can safely collect. */
+                if(core_limited_run() && m->depth<m->frame_limit &&
+                   core_frame_bytes(&core_functions[i->a],core_frame(m,m->depth+1))>available_bytes()) {
+                    frame->live=width+sp;
+                    gc_collect();
+                }
                 sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
                 core_enter(m,i->a,stack+sp,i->arg_slots);
                 if(audit_passes) audit_arguments(m,i,origin_pc,stack+sp,0);
@@ -597,9 +625,11 @@ resume: ;
                 stack[sp++]=v; break;
             }
             case IR_MAKE_LIST: case IR_MAKE_RECORD: case IR_MAKE_COPY: {
-#ifndef OMNIS_GENERATOR_EXPORT
-                if(om_inputs_active && i->op==IR_MAKE_RECORD && sp>0 && om_input_pack(f,pc,i,&stack[sp-1])) break;
-#endif
+                if(om_inputs_active && i->op==IR_MAKE_RECORD && i->b>0 && sp>=i->b &&
+                   om_input_pack(f,pc,i,&stack[sp-i->b])) {
+                    sp-=i->b-1;
+                    break;
+                }
                 int list=i->op==IR_MAKE_LIST, count=list?i->a:i->b;
                 unsigned size=(unsigned)(list?count:core_records[t].count);
                 Value v={.type=t,.length=size}; sp-=count;
@@ -640,11 +670,7 @@ resume: ;
                 Value item=stack[--sp]; item.type=t; core_require((unsigned)i->a<stack[sp-1].length);
                 stack[sp-1].storage->items[i->a]=item; break;
             }
-#ifdef OMNIS_GENERATOR_EXPORT
-            case IR_FIELD: stack[sp-1]=stack[sp-1].storage->items[i->b]; break;
-#else
             case IR_FIELD: stack[sp-1]=om_input_field(stack[sp-1],i); break;
-#endif
             case IR_ITER_INIT: {
                 CoreIterator *it=&frame->loops[i->a]; Value header=stack[--sp];
                 it->collection=header; it->index=0;

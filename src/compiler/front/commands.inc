@@ -22,6 +22,9 @@ int wmain(int argc,wchar_t **wargv) {
         for(int k=8;k<argc;++k) {
             if(!require_ok&&equal(argv[k],"--require-ok")) require_ok=1;
             else if(!measure&&equal(argv[k],"--usage")) measure=1;
+#ifdef OM_VALUE_INPUTS
+            else if(!fold_usage.unbox&&equal(argv[k],"--unbox-inputs")) fold_usage.unbox=1;
+#endif
 #ifdef OMNIS_FOLD_PACE
             else if(!fold_share.lower&&equal(argv[k],"--lower-priority")) fold_share.lower=1;
             else if(!fold_share.every&&equal(argv[k],"--yield-every")&&k+1<argc)

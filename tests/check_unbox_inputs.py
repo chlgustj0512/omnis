@@ -105,11 +105,19 @@ def boundaries(t):
 15 함수 뒤쪽
 15-1 출력 정수
 15-2 반환 한쪽(유지:거리(내용:3),직접:거리(내용:10))
+16 함수 읽은제목
+16-1 입력 이름 종류:제목
+16-2 출력 글자
+16-3 반환 이름.내용
+17 함수 글자검사
+17-1 출력 글자
+17-2 반환 읽은제목(이름:제목(내용:"글자"))
 """
-    cases = [["통째", "0"], ["통째", "1"], ["제외"], ["복사검사"], ["앞쪽"], ["뒤쪽"]]
-    answers = [41, 41, "유지", 7, 6, 6]
-    counts = [0, 0, 0, 0, 1, 1]
-    for i, order in enumerate(permutations(("앞:거리(내용:1)", "뒤:거리(내용:2)", "끝수:3")), 16):
+    cases = [["통째", "0"], ["통째", "1"], ["제외"], ["복사검사"], ["앞쪽"], ["뒤쪽"], ["글자검사"]]
+    answers = [41, 41, "유지", 7, 6, 6, "글자"]
+    # 제외 now elides the coordinate (two integers), never the text record.
+    counts = [0, 0, 1, 0, 1, 1, 0]
+    for i, order in enumerate(permutations(("앞:거리(내용:1)", "뒤:거리(내용:2)", "끝수:3")), 18):
         code += f"{i} 함수 순서{i}\n{i}-1 출력 정수\n{i}-2 반환 합치기({','.join(order)})\n"
         cases.append([f"순서{i}"])
         answers.append(123)
@@ -131,6 +139,103 @@ def boundaries(t):
     run(*cmd, "--case", "제외", "--case", "오래검사", error="E_ENTRY")
     run(*cmd[:-1], "--expect", "0"*64, "--unbox-inputs", "--case", "제외", error="E_EXPECT")
     return len(rows)
+
+
+def scalar_records(t):
+    source, image = t.home/"여러칸.omni", t.home/"여러칸.obc"
+    code = """1 묶음 표본
+1-1 칸 왼쪽 종류:정수
+1-2 칸 오른쪽 종류:정수
+1-3 칸 사용 종류:판정
+1-4 칸 신호 종류:논리
+2 함수 판독
+2-1 입력 표 종류:표본
+2-2 출력 정수
+2-3 조건 값:표.사용
+2-3-1 참일때
+2-3-1-1 조건 값:표.신호
+2-3-1-1-1 모름일때
+2-3-1-1-1-1 반환 표.왼쪽*100+표.오른쪽
+2-3-1-1-2 참일때
+2-3-1-1-2-1 반환 1
+2-3-1-1-3 거짓일때
+2-3-1-1-3-1 반환 2
+2-3-2 거짓일때
+2-3-2-1 반환 3
+3 함수 조립
+3-1 입력 첫째 종류:정수
+3-2 입력 둘째 종류:정수
+3-3 출력 정수
+3-4 반환 판독(표:표본(신호:논리.모름,오른쪽:둘째,사용:참,왼쪽:첫째))
+4 함수 그대로
+4-1 입력 표 종류:표본
+4-2 입력 복사 종류:판정
+4-3 출력 표본
+4-4 조건 값:복사
+4-4-1 참일때
+4-4-1-1 반환 표
+4-4-2 거짓일때
+4-4-2-1 반환 표본(오른쪽:0,왼쪽:표.오른쪽,신호:논리.모름,사용:참)
+5 함수 갈림
+5-1 입력 복사 종류:판정
+5-2 출력 정수
+5-3 반환 그대로(표:표본(왼쪽:7,오른쪽:9,사용:거짓,신호:논리.모름),복사:복사).왼쪽
+6 묶음 넓음
+6-1 칸 가 종류:정수
+6-2 칸 나 종류:정수
+6-3 칸 다 종류:정수
+6-4 칸 라 종류:정수
+6-5 칸 마 종류:정수
+7 함수 마지막
+7-1 입력 표 종류:넓음
+7-2 출력 정수
+7-3 반환 표.마
+8 함수 큰묶음
+8-1 출력 정수
+8-2 반환 마지막(표:넓음(가:1,나:2,다:3,라:4,마:5))
+9 함수 둘읽기
+9-1 입력 가 종류:표본
+9-2 입력 나 종류:표본
+9-3 출력 정수
+9-4 반환 가.오른쪽*10+나.왼쪽
+10 함수 바꿔전달
+10-1 출력 정수
+10-2 반환 둘읽기(나:표본(왼쪽:8,오른쪽:2,신호:논리.모름,사용:참),가:표본(왼쪽:5,오른쪽:3,신호:논리.모름,사용:거짓))
+"""
+    cases, answers, counts = [], [], []
+    for n in (0, -1, (1<<63)-1, -(1<<63), (1<<64)-1, -(1<<64)+1, 1<<64, -(1<<127), 3**111):
+        cases.append(["조립", str(n), str(-n)])
+        answers.append(99*n)
+        counts.append(int(abs(n)<1<<64))
+    # Only one operand is too wide. In the first call it is evaluated last.
+    for a, b in ((-(1<<130), 7), (-8, 1<<64)):
+        cases.append(["조립", str(a), str(b)])
+        answers.append(100*a+b)
+        counts.append(0)
+    for args, answer, skipped in [(["갈림", "true"], 7, 0), (["갈림", "false"], 9, 0),
+                                  (["큰묶음"], 5, 0), (["바꿔전달"], 38, 2)]:
+        cases.append(args)
+        answers.append(answer)
+        counts.append(skipped)
+    for i, order in enumerate(permutations(("왼쪽:7","오른쪽:3","사용:참","신호:논리.모름")), 11):
+        code += f"{i} 함수 확인{i}\n{i}-1 출력 정수\n{i}-2 반환 판독(표:표본({','.join(order)}))\n"
+        cases.append([f"확인{i}"])
+        answers.append(703)
+        counts.append(1)
+    for i, (use, state, answer) in enumerate((("참", "참", 1), ("참", "거짓", 2),
+                                              ("거짓", "논리.모름", 3)), 35):
+        code += (f"{i} 함수 분기{i}\n{i}-1 출력 정수\n{i}-2 상수 신호값 종류:논리 값:{state}\n"
+                 f"{i}-3 반환 판독(표:표본(왼쪽:7,오른쪽:3,사용:{use},신호:신호값))\n")
+        cases.append([f"분기{i}"])
+        answers.append(answer)
+        counts.append(1)
+    source.write_bytes(code.encode())
+    run(t.exe, "build", source, image)
+    rows, _, trial = compare(t.exe, image, cases, reverse=True)
+    assert [int(r["value"]) for r in rows] == answers
+    actual = [s["unboxedInputs"] for s in trial["samples"]]
+    assert actual == counts, [(args, a, b) for args, a, b in zip(cases, actual, counts) if a != b]
+    return len(cases)
 
 
 def edits(t):
@@ -194,11 +299,11 @@ if __name__ == "__main__":
     parser.add_argument("--exe", type=Path, default=ROOT/"build/first/omnis.exe")
     with TemporaryDirectory(prefix="포장 생략 ") as folder:
         suite = Suite(Path(folder), parser.parse_args().exe.absolute())
-        count = boundaries(suite)
+        count = boundaries(suite) + scalar_records(suite)
         image = edits(suite)
         # Exercise the standalone Windows measuring path in a clean checkout.
         from profile_usage import stress_processes
         rows, _, _ = compare(suite.exe, image, [["위치합", "32000", "2"]])
         assert len(stress_processes(suite, image, rows, pairs=2)) == 4
         corrupt(suite)
-        print(f"정수 입력 전달 검사 통과 · {count}개 호출, 두 단계 편집과 상태 변조 차단")
+        print(f"묶음 입력 전달 검사 통과 · {count}개 호출, 두 단계 편집과 상태 변조 차단")

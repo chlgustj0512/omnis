@@ -442,7 +442,9 @@ $p = 'examples/refactor/08-값의종류.omni'
 .\refactor.ps1 $p value 주문 단가=원화 수량=개수값 메모=비고 --then value 청구 단가=@원화 수량=@개수값 --case 주함수 --case 청구 300 2 --usage --show
 ```
 
-[정수 입력 전달 실험](docs/implementation/INPUTS.md)은 같은 실행 명령 파일을 기본 방식과 포장 생략 방식으로 각각 실행해 대조한다. 이 옵션은 사본에 저장되지 않는다.
+[입력 전달 실험](docs/implementation/INPUTS.md)은 같은 실행 명령 파일을 기본 방식과 포장 생략 방식으로 각각 실행해 대조한다. [녹음과 지형 파일을 검사](docs/implementation/FOLD-INPUTS.md)할 때도 `--fold-case`와 `--app-fold-case`에 `--unbox-inputs`를 추가할 수 있다. 이 옵션은 사본에 저장되지 않는다.
+
+일반·파일 누적 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
 
 ```powershell
 .\refactor.ps1 examples/refactor/09-주기계산.omni value 이동후 속도=빠르기 --case 위치합 32000 2 --unbox-inputs

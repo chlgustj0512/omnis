@@ -105,7 +105,8 @@ static void emit_effect(CoreFunction *f,Node *n,Expr *e,const char *family,const
         int task=equal(family,"task");
         require_plan(e->kind!=EX_VALUE && e->kind==(task?task_kind(word):file_kind(word)));
         /* Resolve the instruction's canonical spelling in the common IR table. */
-        for(int k=IR_START;k<=IR_CHUNK_AT;++k) {
+        for(size_t k=0;k<sizeof(core_names)/sizeof(*core_names);++k) {
+            if(core_features[k]==IRF_BASE) continue;
             const char *name=core_names[k],*dot=strchr(name,'.');
             if(!dot || (size_t)(dot-name)!=strlen(family) || strncmp(name,family,(size_t)(dot-name)) || !equal(dot+1,word)) continue;
             if(k==IR_START || k==IR_SCOPE || k==IR_CLEANUP) {

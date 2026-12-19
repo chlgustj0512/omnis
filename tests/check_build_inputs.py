@@ -178,8 +178,9 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        for shared in ("seed/binding_types.inc", "seed/expression_types.inc"):
+        for shared in ("seed/binding_types.inc", "seed/expression_types.inc", "ir/operations.inc", "ir/lower.inc"):
             assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
+        assert "ir/instructions.inc" in names, unit
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("stream/transform_contract.inc" in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/fold_pace.inc", "compiler/front/row_review.inc", "seed/fold_rows.inc",

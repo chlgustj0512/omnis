@@ -18,7 +18,7 @@ static void fold_require_pure(const int *entries,int entry_count) {
         for(int pc=0;pc<f->count;++pc) {
             CoreInst *i=&f->code[pc];
             if(i->op==IR_CALL&&!seen[i->a]) { seen[i->a]=1; queue[count++]=i->a; }
-            if(i->op>=IR_START&&i->op!=IR_CHUNK_LENGTH&&i->op!=IR_CHUNK_AT&&
+            if(core_features[i->op]!=IRF_BASE&&i->op!=IR_CHUNK_LENGTH&&i->op!=IR_CHUNK_AT&&
                i->op!=IR_FILE_CODE&&i->op!=IR_FILE_OS_CODE)
                 om_fail("E_FOLD_EFFECT","누적 함수는 전달받은 값과 조각만 처리할 수 있습니다.");
         }

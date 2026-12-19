@@ -94,7 +94,7 @@ static void body_verify_sites(const BodyEvidence *e) {
                 (op==IR_BINARY && i->c==EX_TEXT_AT))) first[OM_REQ_READ]=k+1;
             if(!first[OM_REQ_BUILD] && op==IR_UNARY &&
                (i->b==EX_TEXT_JOIN || i->b==EX_TEXT_DECODE)) first[OM_REQ_BUILD]=k+1;
-            level=op>=IR_FILE_OPEN?3:op>=IR_CLEANUP?2:op>=IR_SCOPE?1:0;
+            level=core_scope_level(op);
         }
         if(level>expected.scope) { expected.scope=level; first[OM_REQ_SCOPE]=k+1; }
     }

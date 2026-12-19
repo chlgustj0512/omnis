@@ -99,9 +99,7 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
             case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
             case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE: {
                 core_require(file_instruction_types(i->op,i->a,t));
-                if(i->op==IR_FILE_CHUNK_MAX) s=core_pop_type(s,TY_INTEGER);
-                if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK||i->op==IR_FILE_CHUNK_MAX||i->op==IR_CHUNK_AT)
-                    s=core_pop_type(s,TY_INTEGER);
+                for(int n=file_input_count(i->op);n>1;--n) s=core_pop_type(s,TY_INTEGER);
                 s=core_push_type(&v,core_pop_type(s,i->a),t); break;
             }
             case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID:
@@ -516,8 +514,8 @@ resume: ;
                 stack[sp-1]=item; break;
             }
             case IR_FILE_BYTE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: {
-                const Number *limit=i->op==IR_FILE_CHUNK_MAX?&stack[sp-1].number:NULL;
-                int base=sp-(limit?3:2);
+                int base=sp-file_input_count(i->op);
+                const Number *limit=i->op==IR_FILE_CHUNK_MAX?&stack[base+2].number:NULL;
                 Number offset=stack[base+1].number;
                 unsigned char byte; Value value;
                 if(i->op!=IR_FILE_BYTE) {

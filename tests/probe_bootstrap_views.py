@@ -182,8 +182,9 @@ def scan_direct(zig, src, stage):
                 assert not path.is_relative_to(ROOT / "src"), path
         assert set(plans).intersection(sources) == required, (unit, required, set(plans).intersection(sources))
         assert all(sources.count(key) == 1 for key in required), unit
-        for shared in ("seed/binding_types.inc", "seed/expression_types.inc"):
+        for shared in ("seed/binding_types.inc", "seed/expression_types.inc", "ir/operations.inc", "ir/lower.inc"):
             assert sources.count(shared) == 1, (unit, shared)
+        assert "ir/instructions.inc" in sources, unit
         code = b"\n".join(line for line in run.stdout.splitlines() if line.strip())
         assert code
         maps[unit] = (sources, hashlib.sha256(code).hexdigest())

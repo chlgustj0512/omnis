@@ -1,0 +1,193 @@
+"""Cross-check the whole OBC1 table before compiling even an unrelated example."""
+import argparse
+from collections import Counter
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from check_refactor import ROOT, read, run
+from decode_instructions import CURRENT_OPS, decode
+from test_package import canonical, revision
+
+SIMPLE = ROOT / "examples/01-혼용-더하기.omni"
+BOUNDED = ROOT / "src/assembly/읽기검사.omni"
+
+
+def instructions(doc):
+    nodes = {n["id"]: n for n in doc["nodes"]}
+    fn, = (n for n in nodes.values() if n["kind"] == "function"
+           and n["attributes"].get("module") == "명령배치" and n["attributes"]["name"] == "기록순서")
+    result, = (nodes[x["id"]] for x in fn["children"] if nodes[x["id"]]["kind"] == "return")
+    form, _, rows = result["attributes"]["value"]
+    assert form == "list"
+    return rows
+
+
+def mutations(rows):
+    # Modify only a temporary package. Never patch the compiler input source.
+    for number, row in enumerate(rows):
+        label, fields = (x[1] for x in row[2])
+        assert label == ["text", CURRENT_OPS[number]] and fields[:2] == ["list", "list<text>"]
+        payload = fields[2]
+        fields[2] = payload[:-1] if payload else [["text", "a"]]
+        yield "count", number
+        fields[2] = payload
+        if len(payload) >= 2:
+            fields[2] = payload[::-1]
+            yield "order", number
+            fields[2] = payload
+    rows[40], rows[45] = rows[45], rows[40]  # Identical payload, distinct stack input count.
+    yield "number", 40
+    rows[40], rows[45] = rows[45], rows[40]
+    last = rows.pop()
+    yield "missing", None
+    rows.append(last)
+
+
+def wire_numbers(seed, checker):
+    """Exercise the Omnis writer's own range check, without reading its source."""
+    def emit(numbers, width, same):
+        flag = "참" if same else "거짓"
+        items = [f"실행기록::기록칸(form:1,value:{n},width:{width},same:{flag})" for n in numbers]
+        return run(seed, "run", checker, "실행기록::직렬화", "--arg", "[" + ",".join(items) + "]")
+
+    for width in (0, 1):
+        for same in (False, True):
+            flags = (0 if width else 64) | (32 if same else 0)
+            expected = []
+            for n in range(len(CURRENT_OPS)):
+                expected.append(min(n, 31) | flags)
+                if n >= 31:
+                    expected.append(n - 31)
+            assert emit(range(len(CURRENT_OPS)), width, same) == f"성공({expected})"
+    for n in (-1, len(CURRENT_OPS)):
+        assert emit([n], 1, False) == '실패("E_WIRE_OPCODE")'
+
+
+def cross_run(exe, previous, work):
+    from check_checkout import PROGRAMS
+    for n, (name, expected, args) in enumerate(PROGRAMS):
+        source = ROOT / "examples" / (name + ".omni")
+        older, newer = work / f"before-{n}.obc", work / f"after-{n}.obc"
+        run(previous, "build", source, older)
+        run(exe, "build", source, newer)
+        assert older.read_bytes() == newer.read_bytes(), name
+        assert run(previous, "run", newer, *args) == run(exe, "run", older, *args) == expected, name
+    print(f"이전판과 예제 {len(PROGRAMS)}개 명령 파일 및 양방향 실행 일치")
+
+
+def reordered_seed(zig, seed, work):
+    """Recompile a private copy after permuting only the internal operation IDs."""
+    import os
+    import shutil
+    from check_checkout import PROGRAMS
+
+    src = work / "src"
+    shutil.copytree(ROOT / "src", src)
+    table = src / "ir/instructions.inc"
+    lines = table.read_bytes().splitlines(keepends=True)
+    slots = [k for k, line in enumerate(lines) if line.startswith((b"OM_CODE(", b"OM_LOCAL("))]
+    assert len(slots) >= len(CURRENT_OPS) and b"IR_TICK," in lines[slots[0]]
+    # Preserve zero initialization. No spelling, wire number or operand changes.
+    reverse = [lines[k] for k in slots[:0:-1]]
+    for k, line in zip(slots[1:], reverse, strict=True):
+        lines[k] = line
+    table.write_bytes(b"".join(lines))
+    probe = work / "reordered.exe"
+    env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
+               ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
+    subprocess.run([zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-std=c11",
+                    "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-g0", "-s",
+                    src / "seed/main.c", src / "seed/number.c", "-municode", "-lnormaliz", "-lbcrypt",
+                    "-o", probe], env=env, check=True, timeout=240)
+    raw = work / "probe.bin"
+    raw.write_bytes(b"ab")
+    cases = [(ROOT / "examples" / (name + ".omni"), args, expected) for name, expected, args in PROGRAMS]
+    cases.append((BOUNDED, ("주함수", "--read-file", raw), "성공(성공(1))"))
+    for n, (path, args, expected) in enumerate(cases):
+        a, b = work / f"standard-{n}.obc", work / f"reordered-{n}.obc"
+        run(seed, "build", path, a)
+        run(probe, "build", path, b)
+        assert a.read_bytes() == b.read_bytes(), path
+        assert run(probe, "run", a, *args) == run(seed, "run", b, *args) == expected, path
+    print(f"내부 번호 재배치 · {len(slots)-1}개 역순 배치, {len(cases)}개 명령 파일과 양방향 실행 일치")
+
+
+def check(exe, base, work, previous=None):
+    assert previous != exe, "choose a different comparison runner"
+    runners = (exe, previous) if previous else (exe,)
+    seed = base / "seed.exe"
+    src = base / "first/contracts.omni"
+    path = work / "contracts.ons"
+    run(seed, "pack", path, src)
+    original = path.read_bytes()
+    doc = read(path)
+    rows = instructions(doc)
+    assert len(rows) == len(CURRENT_OPS)
+    data = work / "data.bin"
+    data.write_bytes(b"ab")
+    good = work / "control.obc"
+    run(seed, "build", path, good)
+    wire_numbers(seed, good)
+    for source, args, expected in ((SIMPLE, (), "5"), (BOUNDED, ("주함수", "--read-file", data), "성공(성공(1))")):
+        fresh = work / (source.stem + ".obc")
+        run(exe, "build", source, fresh, "--checker", good)
+        if source == BOUNDED:
+            assert decode(fresh.read_bytes())["counts"]["file.read_chunk_max"] == 1
+        for index, runner in enumerate(runners):
+            baseline = work / f"control-{index}-{source.stem}.obc"
+            run(runner, "build", source, baseline)
+            assert fresh.read_bytes() == baseline.read_bytes()
+            assert run(runner, "run", fresh, *args) == expected
+    faults, accepted = Counter(), Counter()
+    bad = work / "invalid.ons"
+    for i, (kind, number) in enumerate(mutations(rows)):
+        doc["revision"] = revision(doc)
+        bad.write_bytes(canonical(doc))
+        checker = work / f"invalid-{i}.obc"
+        run(seed, "build", bad, checker)
+        for index, runner in enumerate(runners):
+            out = work / f"candidate-{i}-{index}.obc"
+            r = subprocess.run([runner, "build", SIMPLE, out, "--checker", checker],
+                               capture_output=True, timeout=60)
+            error = r.stderr.decode()
+            if runner == previous and not r.returncode:
+                assert out.is_file() and not error
+                accepted[kind] += 1
+                continue
+            assert r.returncode == 2 and not r.stdout and not out.exists(), (kind, number, r)
+            assert not list(work.glob("*.omnis-*")), error
+            if runner == previous:
+                # Earlier builds sometimes caught the error only when writing the specific operation.
+                assert any(code in error for code in ("E_INSTRUCTION", "E_LAYOUT", "E_OBC")), error
+            else:
+                assert "E_INSTRUCTION" in error, error
+                assert "명령표" in error and SIMPLE.name not in error, error
+                if number is not None:
+                    assert f"{number}번" in error and CURRENT_OPS[number] in error, error
+                faults[kind] += 1
+    doc["revision"] = revision(doc)
+    assert original == canonical(doc) == path.read_bytes()
+    assert faults["count"] == len(CURRENT_OPS) and faults["order"] == 14
+    assert faults["number"] == faults["missing"] == 1
+    print(f"명령표 · 저장 번호 {len(rows)}개, 항목 수 {faults['count']}건, 순서 {faults['order']}건, "
+          "같은 형식의 번호 교환과 누락 거절, 정상 검사기와 기본 실행 파일 일치")
+    if previous:
+        cross_run(exe, previous, work)
+        print(f"이전판 비교 · 거절해야 할 {faults.total()}건 중 빌드 허용 {accepted.total()} → 0, {dict(accepted)}")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("assertions required")
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--exe", type=Path, required=True)
+    cli.add_argument("--base", type=Path, required=True)
+    cli.add_argument("--previous", type=Path)
+    cli.add_argument("--zig", type=Path, help="compile a private seed with reordered instructions")
+    args = cli.parse_args()
+    with TemporaryDirectory() as tmp:
+        check(args.exe.resolve(strict=True), args.base.resolve(strict=True), Path(tmp),
+              args.previous and args.previous.resolve(strict=True))
+        if args.zig:
+            reordered_seed(args.zig.resolve(strict=True), args.base.resolve(strict=True) / "seed.exe", Path(tmp))

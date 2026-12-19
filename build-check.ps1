@@ -34,6 +34,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_VIEWS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
+    python -B -X utf8 -u tests/check_instruction_table.py --exe $runner --base (Join-Path $dest 'base') --zig $zig
+    if ($LASTEXITCODE) { throw 'E_INSTRUCTION_TABLE' }
     python -B -X utf8 -u tests/check_checkout.py $runner
     if ($LASTEXITCODE) { throw 'E_CHECKOUT' }
     python -B -X utf8 -u tests/check_settlement.py $runner

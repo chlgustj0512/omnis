@@ -10,6 +10,8 @@ task.start task.wait task.cancel task.cancelled task.scope task.issues task.reas
 task.child_failed task.cleanup task.is_cleanup file.open_read file.byte_at file.error_code
 file.os_code file.receive_here file.move_read channel file.read_chunk file.chunk_length
 file.chunk_at list.replace array""".split()
+# Keep OPS fixed for archived coverage reports about the 45-command corpus.
+CURRENT_OPS=OPS+['file.read_chunk_max']
 NO_ARGS={0,4,9,13,17,37,43}
 ONE={2,3,10,15,18,21,23,24,25,27,28,29,30,32,33,34,35,36,40,41,42}
 TWO={5,7,12,14,38,39}
@@ -122,7 +124,8 @@ def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=
             tag=u();assert tag<128
             op=tag&31
             if op==31:op+=u()
-            counts[OPS[op]]+=1
+            assert op<len(CURRENT_OPS),op
+            counts[CURRENT_OPS[op]]+=1
             if tag&32:
                 assert pc>1
                 same_count+=1
@@ -130,7 +133,7 @@ def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=
             t=0 if tag&64 else u()
             symbol=None
             if op in NO_ARGS:pass
-            elif op in ONE:u()
+            elif op in ONE or op==45:u()
             elif op in (5,6):
                 symbol=SYMBOLS[u()]
                 inputs=[u()for _ in range(op-4)]
@@ -154,7 +157,7 @@ def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=
                 if op in CALLS:
                     target=u()+1
                     assert 1<=target<=len(functions)
-                    links.append(dict(slot=slot,target=target,site=dict(instruction=pc,operation=OPS[op],
+                    links.append(dict(slot=slot,target=target,site=dict(instruction=pc,operation=CURRENT_OPS[op],
                                                                         **origin,instructionLine=line)))
                 for _ in range(u()):u()
                 if op in (22,26,31):assert u()in (0,1)
@@ -163,7 +166,7 @@ def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=
                 if u()==0:u()
             else:raise AssertionError(op)
             if body_trace is not None:
-                body_trace['commands'].append((slot,pc,OPS[op],symbol,line,origin))
+                body_trace['commands'].append((slot,pc,CURRENT_OPS[op],symbol,line,origin))
         assert op==17
     assert stream.tell()==len(body)
     return dict(headerBytes=header,source=source,declarationBytes=offset-header,instructionBytes=len(body)-offset,

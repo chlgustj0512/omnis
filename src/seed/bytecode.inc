@@ -1,10 +1,29 @@
 /* OBC1 seed profile. The opcode table, UTF-8 and unsigned varints are the
    wire format. No host addresses, native structs or source text are dumped. */
 static const char obc_magic[]="OBC1\r\n\032\n";
-static const CoreOp obc_ops[]={
-    IR_TICK,IR_CONST,IR_LOAD,IR_STORE,IR_DROP,IR_UNARY,IR_BINARY,IR_SHORT,
-    IR_CALL,IR_RETURN,IR_JUMP,IR_BRANCH,IR_TAG_BRANCH,IR_PROPAGATE,IR_FIELD,
-    IR_ITER_INIT,IR_ITER_NEXT,IR_END,IR_MAKE_LIST,IR_MAKE_RECORD,IR_MAKE_COPY,IR_MAKE_VARIANT,IR_START,IR_WAIT,IR_CANCEL,IR_CANCELLED,IR_SCOPE,IR_ISSUES,IR_REASON,IR_ISSUE_ID,IR_CHILD_FAILED,IR_CLEANUP,IR_IS_CLEANUP,IR_FILE_OPEN,IR_FILE_BYTE,IR_FILE_CODE,IR_FILE_OS_CODE,IR_FILE_RECEIVE,IR_FILE_MOVE,IR_CHANNEL,IR_FILE_CHUNK,IR_CHUNK_LENGTH,IR_CHUNK_AT,IR_LIST_REPLACE,IR_ARRAY_OP,IR_FILE_CHUNK_MAX
+/* Duplicate numeric keys redeclare an enumerator. The bounded forward
+   array rejects gaps or out-of-range numbers at compile time. */
+enum {
+#define OM_CODE(op, id, name, feature, fields) OBC_PRESENT_##id,
+#define OM_LOCAL(op, name)
+#include "../ir/instructions.inc"
+#undef OM_LOCAL
+#undef OM_CODE
+    OBC_STORED_COUNT
+};
+static const CoreOp obc_ops[OBC_STORED_COUNT]={
+#define OM_CODE(op, id, name, feature, fields) [id]=op,
+#define OM_LOCAL(op, name)
+#include "../ir/instructions.inc"
+#undef OM_LOCAL
+#undef OM_CODE
+};
+static const int obc_numbers[]={
+#define OM_CODE(op, id, name, feature, fields) [op]=id,
+#define OM_LOCAL(op, name) [op]=-1,
+#include "../ir/instructions.inc"
+#undef OM_LOCAL
+#undef OM_CODE
 };
 static const char *const obc_primitives[]={
     "+","-","*","/","%","^","=","!=","<",">","<=",">=","and","or","not",
@@ -425,8 +444,9 @@ static int obc_target(ObcStream *s,int to,CoreFunction *f) { return bounded_inde
 static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
     int same=0,untyped=0,opcode=0;
     if(!s->cursor) {
-        while(opcode<OBC_COUNT(obc_ops)&&obc_ops[opcode]!=i->op) ++opcode;
-        obc_expect(opcode<OBC_COUNT(obc_ops));
+        obc_expect((unsigned)i->op<OBC_COUNT(obc_numbers));
+        opcode=obc_numbers[i->op];
+        obc_expect(opcode>=0 && opcode<OBC_COUNT(obc_ops) && obc_ops[opcode]==i->op);
         same=i!=f->code&&i->source==i[-1].source&&i->line==i[-1].line;
         untyped=!i->type;
     }
@@ -448,12 +468,18 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
         same=tag&OBC_SAME_LOCATION;
         untyped=tag&OBC_UNTYPED;
     }
-    i->op=obc_ops[opcode]; obc_expect(s->tasks||i->op<IR_START);
-    obc_expect(s->groups||i->op<IR_SCOPE);
-    obc_expect(s->files||i->op<IR_FILE_OPEN);
-    obc_expect(s->handoff||i->op<IR_FILE_RECEIVE);
-    obc_expect(s->channels||i->op<IR_CHANNEL);
-    obc_expect(s->chunks||i->op<IR_FILE_CHUNK);
+    i->op=obc_ops[opcode];
+    switch(core_features[i->op]) {
+        case IRF_BASE: break;
+        case IRF_TASK: obc_expect(s->tasks); break;
+        case IRF_SCOPE: obc_expect(s->groups); break;
+        case IRF_CLEANUP: obc_expect(s->cleanups); break;
+        case IRF_FILE: obc_expect(s->files); break;
+        case IRF_HANDOFF: obc_expect(s->handoff); break;
+        case IRF_CHANNEL: obc_expect(s->channels); break;
+        case IRF_CHUNK: obc_expect(s->chunks); break;
+        default: obc_expect(0);
+    }
     if(same) {
         obc_expect(i!=f->code);
         i->source=i[-1].source; i->line=i[-1].line;
@@ -697,10 +723,9 @@ static int scope_features_present(void) {
     }
     for(int j=0;j<function_count;++j)
         for(int pc=0;pc<core_functions[j].count;++pc) {
-            CoreOp op=core_functions[j].code[pc].op;
-            if(op>=IR_FILE_OPEN) return 3;
-            if(op>=IR_CLEANUP) groups=2;
-            else if(op>=IR_SCOPE&&!groups) groups=1;
+            int level=core_scope_level(core_functions[j].code[pc].op);
+            if(level==3) return level;
+            if(level>groups) groups=level;
         }
     return groups;
 }

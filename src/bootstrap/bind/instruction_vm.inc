@@ -23,23 +23,43 @@ static void prepare_instructions(void) {
     operations_fn=a;follow_fn=b;
 }
 int om_instructions_ready(void) { return operations_fn>=0; }
+/* Check every recipe before following roots, including operations this
+   program never emits. The byte reader still validates the actual payload. */
+static const OmOperation instruction_fields[OBC_STORED_COUNT]={
+#define NO_FIELDS {0}
+#define FIELDS(...) { .count=sizeof((enum OmOperand[]){__VA_ARGS__})/sizeof(enum OmOperand), .operands={__VA_ARGS__} }
+#define OM_CODE(op, id, name, feature, fields) [id]=fields,
+#define OM_LOCAL(op, name)
+#include "../../ir/instructions.inc"
+#undef OM_LOCAL
+#undef OM_CODE
+#undef FIELDS
+#undef NO_FIELDS
+};
 void om_instructions(const char *const *names,int count,OmOperation *out) {
     static const char *const words[]={"a","b","c","function","args","literal","primitive","iterator","offset"};
     _Static_assert(sizeof(words)/sizeof(*words)==OM_OFFSET+1,"operand names");
-    instruction_expect(om_instructions_ready() && count>0);
+    instruction_expect(om_instructions_ready() && count==OBC_STORED_COUNT);
     Value operations=fold_call(operations_fn,NULL);
-    instruction_expect(operations.length==(unsigned)count);
+    if(operations.length!=(unsigned)count)
+        om_fail("E_INSTRUCTION","명령표에 %d개가 필요합니다. 받은 수는 %u개입니다.",count,(unsigned)operations.length);
     for(int j=0;j<count;j++) {
         Value *fields=operations.storage->items[j].storage->items;
         Value operands=fields[1];
-        instruction_expect(equal(fields[0].text,names[j]) && operands.length<=OM_OPERANDS);
-        OmOperation row={.opcode=j,.count=(int)operands.length};
+        if(!equal(fields[0].text,names[j]) || !equal(core_names[obc_ops[j]],names[j]))
+            om_fail("E_INSTRUCTION","명령표 %d번은 %s여야 합니다.",j,names[j]);
+        const OmOperation *expected=&instruction_fields[j];
+        if(operands.length!=(unsigned)expected->count)
+            om_fail("E_INSTRUCTION","명령표 %d번 %s의 기록 항목은 %d개여야 합니다. 받은 수는 %u개입니다.",
+                    j,names[j],expected->count,(unsigned)operands.length);
+        OmOperation row={.opcode=j,.count=expected->count};
         for(int k=0;k<row.count;k++) {
-            const char *name=operands.storage->items[k].text;
-            int tag=0;
-            while(tag<=OM_OFFSET && !equal(name,words[tag])) ++tag;
-            instruction_expect(tag<=OM_OFFSET);
-            row.operands[k]=(enum OmOperand)tag;
+            enum OmOperand tag=expected->operands[k];
+            instruction_expect((unsigned)tag<=OM_OFFSET);
+            if(!equal(operands.storage->items[k].text,words[tag]))
+                om_fail("E_INSTRUCTION","명령표 %d번 %s의 %d번째 기록 항목은 %s여야 합니다.",
+                        j,names[j],k+1,words[tag]);
+            row.operands[k]=tag;
         }
         out[j]=row;
     }

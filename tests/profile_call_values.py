@@ -26,7 +26,7 @@ def cases():
     yield "repeat", (code + "2-195 반환 합\n").encode(), []
 
 
-def paired(home, tools, program, flags, count, *, byte_cases=False, truth=False):
+def paired(home, tools, program, flags, count, *, byte_cases=False, truth=False, fixed=False):
     path = home / "sample.omni"
     path.write_bytes(program)
     args = ["check-target", path.name, TARGET, *flags, "--json"]
@@ -44,10 +44,16 @@ def paired(home, tools, program, flags, count, *, byte_cases=False, truth=False)
                 samples[label]["responseBytes"].append(len(out))
     before, after = reports["before"], reports["after"]
     medians = {k: {key: median(v) for key, v in group.items()} for k, group in samples.items()}
-    if truth:
+    if truth or fixed:
         old, new = before.pop("valueChecks"), after.pop("valueChecks")
-        assert before == after and not old["failures"]
-        assert old["incompleteTasks"] == [1, 2, 3, 4] and new["incompleteTasks"] == [3, 4]
+        assert before == after
+        if fixed:
+            assert old["incompleteTasks"] == [3, 4] and new["incompleteTasks"] == []
+            assert old["failures"] == new["failures"] and not new["partial"]
+            assert [r["kind"] for r in new["outcomes"]] == ["fault", "value", "error", "ok"]
+        else:
+            assert not old["failures"]
+            assert old["incompleteTasks"] == [1, 2, 3, 4] and new["incompleteTasks"] == [3, 4]
         hit, = new["failures"]
         assert hit["task"] == 1 and new["passed"] == 1
         return dict(source=digest(path), image=before["sha256"], imageBytes=before["bytes"],
@@ -79,16 +85,18 @@ if __name__ == "__main__":
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--byte-cases", action="store_true")
     mode.add_argument("--truth", action="store_true")
+    mode.add_argument("--fixed", action="store_true")
     args = cli.parse_args()
     assert args.pairs > 0 and not args.pairs % 2
     tools = dict(before=args.previous.resolve(strict=True), after=args.exe.resolve(strict=True))
     output = dict(format="omnis-call-values/1", pairs=args.pairs,
                   binaries={k: dict(sha256=digest(v), bytes=v.stat().st_size) for k, v in tools.items()})
     subjects = cases()
-    if args.truth:
-        output["format"] = "omnis-truth-cost/1"
+    if args.truth or args.fixed:
+        label = "fixed" if args.fixed else "truth"
+        output["format"] = "omnis-" + label + "-cost/1"
         sample = (ROOT / "examples/rv64/미확인집계.omni").read_bytes()
-        subjects = [("truth", sample, request(["미확인", "취소됨", "한도초과", "한도안"]))]
+        subjects = [(label, sample, request(["미확인", "취소됨", "한도초과", "한도안"]))]
     if args.byte_cases:
         from check_virt_file import FILE
         from check_virt_disk import DISK
@@ -98,7 +106,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         for label, program, flags in subjects:
             output[label] = result = paired(Path(tmp), tools, program, flags, args.pairs,
-                                            byte_cases=args.byte_cases, truth=args.truth)
+                                            byte_cases=args.byte_cases, truth=args.truth, fixed=args.fixed)
             print(label, result["medians"])
     if args.record:
         with args.record.open("x", encoding="utf8", newline="\n") as handle:

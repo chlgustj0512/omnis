@@ -3,7 +3,14 @@
    proven path per root. A separate, bounded conditional check can supply
    one concrete byte at a time. Neither walk executes I/O or unrolls loops. */
 enum { TARGET_CALL_DEPTH=12, TARGET_CALL_STEPS=32768 };
-typedef struct { Type type; unsigned tags; int64_t number; } TargetValue;
+typedef struct { int function,pc; } TargetRange; /* one-based function, zero if absent */
+typedef struct {
+    Type type;
+    unsigned tags;
+    union { int64_t number; uint64_t large; };
+    int wide; /* Unsigned values above INT64_MAX never pass through a signed cast. */
+    TargetRange range;
+} TargetValue;
 typedef struct {
     int function,pc;
     TargetValue inputs[MAX_PARAMS];  /* In formal slot order, just like rv_call_rule. */
@@ -21,8 +28,11 @@ typedef struct {
     unsigned partial;
     TargetCall worker;
     TargetByte *trial;
+    TargetSite *trap;
     int scoped;
 } TargetValues;
+
+#include "target_fixed.inc"
 
 static void target_call_print(TargetCall *call) {
     CoreFunction *f=core_functions+call->function;
@@ -41,31 +51,23 @@ static void target_call_print(TargetCall *call) {
         if(callee->module) printf("%s::",callee->module);
         printf("%s",callee->name);
     }
-    int count=0;
-    for(int j=0;j<i->b;j++) if(call->inputs[j].type==TY_INTEGER) {
+    int count[3]={0},shown=0;
+    for(int group=0;group<3;group++) for(int j=0;j<i->b;j++) {
+        TargetValue value=call->inputs[j];
+        Type t=value.type;
+        if(!(group==0?t==TY_INTEGER:group==1?truth_type(t):fixed(t))) continue;
         Node *in=functions[i->a].inputs[j];
-        long long value=(long long)call->inputs[j].number;
         if(json) {
-            if(count) putchar(',');
+            if(count[group]) putchar(',');
+            else if(group) fputs(group==1?"],\"truths\":[":"],\"fixedInputs\":[",stdout);
             fputs("{\"name\":",stdout); print_core_string(in->name);
             target_field("id",in->id);
-            printf(",\"value\":\"%lld\"}",value);
-        } else printf("%s%s=%lld",count?", ":" · ",in->name,value);
-        ++count;
-    }
-    int truths=0;
-    for(int j=0;j<i->b;j++) if(truth_type(call->inputs[j].type)) {
-        Node *in=functions[i->a].inputs[j];
-        int value=(int)call->inputs[j].number;
-        if(json) {
-            fputs(truths?",":"],\"truths\":[",stdout);
-            fputs("{\"name\":",stdout); print_core_string(in->name);
-            target_field("id",in->id);
-            target_field("value",value==LOGIC_UNKNOWN?"unknown":value?"true":"false");
-            putchar('}');
-        } else printf("%s%s=%s",count||truths?", ":" · ",in->name,
-                      value==LOGIC_UNKNOWN?"모름":value?"참":"거짓");
-        ++truths;
+            if(fixed(t)) target_field("type",types[t].spelling);
+            fputs(",\"value\":\"",stdout);
+        } else printf("%s%s=",shown?", ":" · ",in->name);
+        target_scalar(value,t,json);
+        if(json) fputs("\"}",stdout);
+        ++count[group]; ++shown;
     }
     if(json) fputs("]}",stdout);
     else {
@@ -79,7 +81,7 @@ static void target_value_failure(TargetValues *v,int depth,TargetSite *s,TargetV
         printf("{\"runtimeIndex\":%d,\"condition\":\"fails-if-reached\",",s->index);
         if(v->task) printf("\"task\":%d,",v->task);
         if(a.type==TY_INTEGER) printf("\"left\":\"%lld\",",(long long)a.number);
-        printf("\"operand\":\"%lld\",\"calls\":[",(long long)b.number);
+        fputs("\"operand\":\"",stdout); target_decimal(b); fputs("\",\"calls\":[",stdout);
     } else {
         if(v->task) printf("작업 %02x · ",(unsigned)v->task);
         printf("확인한 값으로 이 연산에 도달하면 중단 · 중간 명령 %d\n",s->pc);
@@ -93,8 +95,8 @@ static void target_value_failure(TargetValues *v,int depth,TargetSite *s,TargetV
         CoreInst *i=s->function->code+s->pc;
         printf("  %s:%d [%s] %s · ",i->source->filename,i->line,i->source->path_text,s->function->source->name);
         if(a.type==TY_INTEGER) printf("%lld ",(long long)a.number);
-        printf("%s %lld · %s\n",i->primitive?i->primitive:core_names[i->op],(long long)b.number,
-               target_reason(s->reason,0));
+        printf("%s ",i->primitive?i->primitive:core_names[i->op]); target_decimal(b);
+        printf(" · %s\n",target_reason(s->reason,0));
         if(i->source->id) printf("  고정 ID %s\n",i->source->id);
     }
     ++v->failed;
@@ -110,6 +112,8 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
         *reason=RV_DOMAIN;
         return b.type==TY_INTEGER?(b.number<0?1:-1):0;
     }
+    if(fixed(i->a)||fixed(i->type)||fixed_result(i->type))
+        return target_fixed_op(f,pc,a,b,out);
     if(i->op==IR_UNARY) {
         if(i->b==EX_UNARY&&truth_type(i->a)&&truth_type(b.type)&&equal(i->primitive,"not")) {
             Value arg={.type=b.type,.boolean=(int)b.number};
@@ -210,7 +214,7 @@ static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue
 static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) {
     CoreFunction *f=core_functions+index;
     RvLayout *layout=target_view.layouts+index;
-    TargetSite *site=v->first[index];
+    TargetSite *site=v->first?v->first[index]:NULL;
     if(f->slots+f->stack_size>253||f->params>MAX_PARAMS) return 0;
     TargetValue frame[253]={0},*stack=frame+f->slots;
     if(depth) memcpy(frame,v->path[depth-1].inputs,(size_t)f->params*sizeof(*frame));
@@ -230,7 +234,8 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                     if(n.word&&n.d==1&&n.n<=(uint64_t)INT64_MAX+(n.sign<0)) {
                         val.type=TY_INTEGER;
                         val.number=n.n>INT64_MAX?INT64_MIN:n.sign<0?-(int64_t)n.n:(int64_t)n.n;
-                    }
+                    } else if(n.word&&n.d==1&&n.sign>0&&rv_u64_literal(f,pc))
+                        val=(TargetValue){.type=TY_INTEGER,.large=n.n,.wide=1};
                 } else if(i->type==TY_BOOLEAN||i->type==TY_LOGIC)
                     val=(TargetValue){.type=i->type,.number=i->literal->boolean};
                 stack[h]=val; break;
@@ -251,7 +256,11 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                     else if(status<0) ++v->passed;
                     else ++v->unresolved;
                 }
-                if(status>0) return -1;
+                if(status>0) {
+                    if(!s||s->function!=f||s->pc!=pc) return 0;
+                    if(!v->trial) v->trap=s;
+                    return -1;
+                }
                 if(i->op!=IR_ITER_INIT) stack[h-(i->op==IR_BINARY?2:1)]=out;
                 break;
             }
@@ -266,6 +275,34 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                 break;
             }
             case IR_RETURN: *result=stack[h-1]; return 1;
+            case IR_VARIANT:
+                if(!target_view.fixed_flow||types[i->type].family!=F_RESULT) return 0;
+                stack[h]=(TargetValue){.type=i->type,.tags=(unsigned)i->a};
+                break;
+            case IR_PAYLOAD:
+                if(!target_view.fixed_flow||!target_result_wrap(&stack[h-2],stack[h-1])) return 0;
+                break;
+            case IR_MAKE_VARIANT:
+                if(target_view.fixed_flow&&types[i->type].family==F_RESULT) {
+                    TargetValue box={.type=i->type,.tags=(unsigned)i->a};
+                    if(!target_result_wrap(&box,stack[h-1])) return 0;
+                    stack[h-1]=box;
+                } else if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                break;
+            case IR_TAG_BRANCH: case IR_PROPAGATE: {
+                TargetValue *item=stack+h-1;
+                if(target_view.fixed_flow&&types[i->type].family==F_RESULT&&item->type==i->type) {
+                    Variant tag=(Variant)(item->tags&15);
+                    if(tag!=V_OK&&!(tag==V_ERR&&item->range.function)) return 0;
+                    if(i->op==IR_TAG_BRANCH) next=variants[tag].side?i->b:i->a;
+                    else if(tag==V_ERR) {
+                        *result=*item; result->type=f->result;
+                        return 1;
+                    }
+                    item->type=payload_type(item->type,tag); item->tags>>=4;
+                } else if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                break;
+            }
             case IR_BRANCH: case IR_SHORT: {
                 TargetValue t=stack[h-1];
                 if(t.type!=TY_BOOLEAN&&t.type!=TY_LOGIC) return 0;
@@ -294,9 +331,9 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
 }
 #include "target_bytes.inc"
 static void target_value_checks(void) {
-    if(!target_view.layouts||!target_view.first) return;
+    if(!target_view.layouts||(!target_view.first&&!target_view.fixed_flow)) return;
     TargetValues v={0};
-    v.first=om_alloc((size_t)function_count*sizeof(*v.first));
+    if(target_view.first) v.first=om_alloc((size_t)function_count*sizeof(*v.first));
     for(TargetSite *s=target_view.first;s;s=s->next) {
         int k=(int)(s->function-core_functions);
         if(!v.first[k]) v.first[k]=s;
@@ -304,13 +341,20 @@ static void target_value_checks(void) {
     if(target_view.json) fputs(",\"valueChecks\":{\"failures\":[",stdout);
     VirtTasks *tasks=target_view.tasks;
     int count=tasks?tasks->count:1;
+    TargetOutcome outcomes[VT_MAX_TASKS]={0};
     for(int j=0;j<count;j++) {
         v.task=tasks?j+1:0;
         /* Reserve work for later roots. An expensive first task must not
            silence a simple failure in the next task. Share any unused work. */
         v.until=v.steps+(TARGET_CALL_STEPS-v.steps)/(count-j);
-        TargetValue result;
-        if(!target_walk(&v,tasks?tasks->roots[j]:target_view.entry,0,&result)) v.partial|=1u<<j;
+        v.trap=NULL;
+        TargetOutcome *out=outcomes+j;
+        int unresolved=v.unresolved;
+        int end=target_walk(&v,tasks?tasks->roots[j]:target_view.entry,0,&out->value);
+        /* A later failure is still conditional on the earlier guard. */
+        if(v.unresolved!=unresolved) out->value=(TargetValue){0};
+        else out->trap=v.trap;
+        if(!end||(target_view.fixed_flow&&!target_outcome_kind(out))) v.partial|=1u<<j;
     }
     if(target_view.json) {
         fputs("]",stdout);
@@ -326,6 +370,7 @@ static void target_value_checks(void) {
     } else if(v.partial||v.unresolved)
         puts(v.limited?"값 추적 한도에 도달했습니다. 위의 일반 경고를 함께 확인하세요.":
                        "값 추적은 일부 경로에서 멈춥니다. 위의 일반 경고를 함께 확인하세요.");
+    if(target_view.fixed_flow) target_outcomes(outcomes,count,tasks!=NULL);
     if(v.scoped) target_byte_cases(&v);
     if(target_view.json) putchar('}');
 }

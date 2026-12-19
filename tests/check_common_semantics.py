@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from check_refactor import ROOT, digest, named, read, run
+from check_refactor import ROOT, digest, named, read, run, sub
 from check_target import inspect as preview
 from check_virt import TARGET, boot
 from check_virt_channels import ok
@@ -150,6 +150,26 @@ def runtime_boundary(exe, work, qemu):
     return boots
 
 
+def check_position_ranges(report, lib):
+    # The call to the linked library fails before a second read for all
+    # but two inputs. One-byte analysis must not guess that second read.
+    package = read(lib)
+    function = named(package, "계산")
+    statements = {s["attributes"]["name"]: s for s in sub(package, function) if s["kind"] == "const"}
+    values = report["valueChecks"]
+    assert values["partial"] and not values["failures"]
+    view = values["byteCases"]
+    assert (view["returned"], view["rangeErrors"], view["failed"], view["unknown"]) == (254, 254, 0, 2)
+    negative, unread, product = view["ranges"]
+    assert [(r["first"], r["last"], r["step"]) for r in view["ranges"]] == [(0, 0, 1), (1, 2, 1), (3, 255, 1)]
+    assert unread["outcome"] == "unknown" and "origin" not in unread and "error" not in unread
+    for part, operation, site in [(negative, "checked", "순서칸"), (product, "*", "이동량")]:
+        assert part["outcome"] == "return" and part["error"] == "E_RANGE"
+        origin = part["origin"]
+        assert origin["type"] == "unsigned<63>" and origin["operation"] == operation
+        assert origin["functionId"] == function["id"] and origin["id"] == statements[site]["id"]
+
+
 def dynamic_offsets(exe, work, qemu, exhaustive, links=()):
     """Distinguish bad file positions from arithmetic faults before any read."""
     protected = bool(links)
@@ -180,6 +200,8 @@ def dynamic_offsets(exe, work, qemu, exhaustive, links=()):
             info = json.loads(run(exe, "build", source, image, *flags, "--stats"))
             report = preview(exe, source, *flags)
             assert info["sha256"] == digest(image) == report["sha256"]
+            if protected:
+                check_position_ranges(report, links[links.index("--library")+1])
             images[target] = image, info, flags, report
         # At 0 the requested offset is negative. At 3 it is 2*MAX, beyond
         # the signed machine integer even before the second read is issued.

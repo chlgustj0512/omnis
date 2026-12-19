@@ -26,7 +26,7 @@ typedef struct {
     unsigned guards,states;
     unsigned char **jumps;
     TargetSite *first,*last;
-    int count,limits;
+    int count,limits,fixed_flow;
 } TargetView;
 static TargetView target_view;
 
@@ -120,7 +120,11 @@ static void target_state(Type type) {
     }
 }
 static void target_observe(RvEmit *e,CoreFunction *f,int pc) {
-    target_state(f->code[pc].type);
+    CoreInst *i=f->code+pc;
+    target_state(i->type);
+    /* A checked result can carry E_RANGE without any machine trap. */
+    if((i->op==IR_UNARY||i->op==IR_BINARY) && (fixed(i->a)||fixed(i->type)||fixed_result(i->type)))
+        target_view.fixed_flow=1;
     unsigned guards=target_view.guards;
     if(guards&(1u<<RV_LIMIT)) {
         ++target_view.limits;

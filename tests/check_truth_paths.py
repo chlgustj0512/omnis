@@ -173,7 +173,18 @@ def example(exe, work, qemu, previous):
     report, image, _ = built(exe, doc, flags, previous)
     summary = report["valueChecks"]
     hit, = summary["failures"]
-    assert hit["task"] == 1 and 2 not in summary["incompleteTasks"] and summary["passed"] == 1
+    assert hit["task"] == 1 and not summary["incompleteTasks"] and summary["passed"] == 1
+    assert not summary["partial"]
+    results = summary["outcomes"]
+    assert [row["kind"] for row in results] == ["fault", "value", "error", "ok"]
+    assert results[0]["runtimeIndex"] == hit["runtimeIndex"] and results[1]["value"] == str(MAX)
+    package = read(doc)
+    origin = results[2]["origin"]
+    addition, = [node for node in sub(package, named(package, "한도누적"))
+                 if node["attributes"].get("name") == "다음값"]
+    assert origin["id"] == addition["id"]
+    assert origin["operation"] == "+" and results[2]["code"] == "E_RANGE"
+    assert results[3]["value"] == "42"
     site = report["runtimeChecks"][hit["runtimeIndex"]]
     assert site["function"] == "미확인누적" and site["operation"] == "+"
     if qemu:

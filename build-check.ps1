@@ -198,6 +198,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_CALL_VALUES' }
     python -B -X utf8 -u tests/check_truth_paths.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_TRUTH_PATHS' }
+    python -B -X utf8 -u tests/check_fixed_paths.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_FIXED_PATHS' }
     python -B -X utf8 -u tests/check_byte_cases.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_BYTE_CASES' }
     python -B -X utf8 -u tests/check_contract_sites.py --exe $runner @virtArgs

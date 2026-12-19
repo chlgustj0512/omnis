@@ -52,6 +52,7 @@ $src = 'examples/rv64/바이트분기.omni'
 | `condition`, `rootTask`, `launch` | 구역 작업을 시작하고 열기와 한 바이트 읽기가 성공한 경우다. 시작 작업 번호와 자식 작업을 시작한 호출을 구별한다. |
 | `read` | 읽기 문장과 위치다. 원문에 고정 ID가 있으면 함께 기록한다. 큰 위치를 보존하기 위해 `offset`은 십진 문자열이다. |
 | `returned`, `failed`, `unknown` | 추적한 작업 본문의 반환까지 수치 중단이 없던 입력 수, 중단 입력 수, 미확인 입력 수다. 합계는 256이다. 작업 전체 성공이나 장치 동작은 보장하지 않는다. |
+| `rangeErrors` | 반환 중 [고정 폭 계산에서 시작된 범위 실패](FIXED-PATHS.md)가 있을 때만 그 수를 기록한다. `returned`에 이미 포함된다. 해당 구간은 `outcome`이 `return`이고 `error`가 `E_RANGE`다. 같은 오류라도 `origin`의 연산이 다르면 구간을 분리한다. |
 | `ranges` | 각 묶음의 `first`부터 `last`까지 양 끝을 포함해 `step`만큼 증가시킨 값만 해당한다. 홀수와 짝수 묶음처럼 양 끝의 범위가 겹칠 수 있다. 모든 입력은 한 번씩만 나온다. |
 | `outcome`, `runtimeIndex` | `return`, `fault`, `unknown` 중 하나다. 중단일 때만 같은 보고서의 `runtimeChecks`를 0부터 센 번호가 있다. 한 줄에 연산이 여럿이어도 중간 명령을 구별한다. |
 

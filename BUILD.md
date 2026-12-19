@@ -41,11 +41,14 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [미확인 집계](docs/implementation/TRUTH-PATHS.md)에서는 `모름`인 도착 신호와 취소 여부에 따라 중단되는 호출을 찾는다. `check-target`에 `--json`을 붙이면 확인한 판정과 논리 입력이 호출의 `truths` 목록에 나온다.
 
+같은 예제에서 [프로그램이 처리할 실패와 기기 중단](docs/implementation/FIXED-PATHS.md)을 구별할 수 있다. 고정 폭 계산이 있으면 `valueChecks.outcomes`에서 작업별 결과를 확인한다. `error`는 실패를 돌려준 경우, `fault`는 기기가 계산을 끝내지 못하는 경우다. `unknown`이면 아직 판정하지 못했다.
+
 자료형이나 수의 범위가 맞지 않으면 [값과 관련 선언](docs/implementation/CONTRACT-SITES.md)을 함께 확인할 수 있다. `check-target --json`은 값을 쓴 문장의 `error.id`와 해당 입력·출력·칸의 `error.contract.id`를 구분한다. 기기에서 시작할 함수의 입력 개수가 틀리면 그 함수를, 개수가 맞고 자료형이 틀리면 해당 입력을 가리킨다.
 
 ```powershell
 .\build\first\omnis.exe check-target .\examples\rv64\연속득점.omni --rv64-virt
 .\build\first\omnis.exe check-target .\examples\rv64\호출경계.omni --rv64-virt --task 첫번째 --task 두번째 --task 주함수
+.\build\first\omnis.exe check-target .\examples\rv64\미확인집계.omni --rv64-virt --task 미확인 --task 취소됨 --task 한도초과 --task 한도안
 .\build\first\omnis.exe check-target .\examples\numbers\일곱조각.omni --rv64 --exact-opt --json
 ```
 

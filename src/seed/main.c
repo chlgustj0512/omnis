@@ -25,6 +25,7 @@
 #define OM_PATH_DEPTH 16
 #define MAX_PARAMS 16
 #define MAX_LOCALS 256
+#define OM_RESULT_FIELDS MAX_LOCALS
 #define MAX_DEPTH 64
 #define MEMORY_LIMIT (128u * 1024u * 1024u)
 typedef struct Allocation {

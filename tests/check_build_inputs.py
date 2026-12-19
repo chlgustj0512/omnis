@@ -166,7 +166,8 @@ def include_map(zig, stage, meta):
             assert not names & BOARD_INPUTS, (unit, names & BOARD_INPUTS)
         assert "states/ram_emit.inc" not in names, unit
         assert ("compiler/front/upgrade_contracts.inc" in names) == (unit == "compiler/compiler.c"), unit
-        for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc"):
+        for name in ("tasks", "task_audit", "task_responsibility", "result_at", "gc",
+                     "result_flow", "result_owners", "result_rules", "record_results"):
             assert "seed/" + name + ".inc" in names, (unit, name)
         assert ("seed/core_execute.inc" in names) == (unit == checker)
         assert ("compiler/frame_plan.inc" in names) == (unit != checker)
@@ -223,6 +224,7 @@ def check(dest, zig=None, prepared=None):
         "bootstrap/lower/flow_link.inc", "bootstrap/lower/member_names.inc", "bootstrap/lower/root_names.inc",
         "bootstrap/lower/source_rows.inc", "bootstrap/portable/layout.inc", "seed/bytecode.inc",
         "seed/core_revisions.inc", "seed/package.inc", "seed/records.inc",
+        "seed/result_flow.inc", "seed/result_owners.inc", "seed/result_rules.inc", "seed/record_results.inc",
         "dense/flat_list.inc", "pages/page_tree.inc", "seed/gc.inc", "seed/core_execute.inc", "seed/core_dump.inc",
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",

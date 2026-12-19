@@ -32,15 +32,17 @@ static void member_op(CoreMachine *m,CoreInst *i,int pc,const char *op,int dest,
     for(int j=0;j<nfields;++j) printf(",%d",fields[j]);
     puts("]]");
 }
+#ifndef OM_WIDE_LOCALS
 static int iterator_place(int slot) { return -MAX_LOCALS-1-slot; }
+#endif
 static int iterator_trace_slot(CoreMachine *m,int slot) {
 #ifdef OM_WIDE_LOCALS
     int locals=core_functions[core_frame(m,m->depth)->fn].slots;
-    if(locals>OM_LEGACY_LOCAL_SLOTS) return -locals-1-slot;
+    return -(locals>OM_LEGACY_LOCAL_SLOTS?locals:OM_LEGACY_LOCAL_SLOTS)-1-slot;
 #else
     (void)m;
-#endif
     return iterator_place(slot);
+#endif
 }
 static int member_step(CoreMachine *m,CoreInst *i,int pc,int before,int sp,Value *stack) {
     int dest=sp-1;

@@ -4,7 +4,6 @@
    its original order: remaining elements, staged input, first lost slot. */
 enum { RF_RETURN,RF_PROPAGATE,RF_BREAK,RF_CONTINUE,RF_SCOPE,RF_REPLACE };
 enum { RF_TAIL=65,RF_STAGED,RF_JUMP_TAIL };
-enum { RF_WORDS=(MAX_LOCALS+63)/64 };
 #ifdef OMNIS_BOOTSTRAP_NATIVE
 static int results_enabled;
 static unsigned result_changes,result_merges,result_boundaries,result_words,result_calls,result_reuses;
@@ -42,16 +41,23 @@ static uint64_t change_obligations(uint64_t before,uint64_t mask,int retain) {
 #endif
     return expected;
 }
-static void set_pending(ResultFlow *flow,int slot,int pending) {
-    uint64_t *word=&flow->bits[slot/64];
-    *word=change_obligations(*word,UINT64_C(1)<<(slot%64),pending);
-}
-static void merge_paths(ResultFlow *into,const ResultFlow *other) {
+/* Union the obligations of continuing paths. The return value detects
+   the loop fixed point without comparing pointers or scratch capacity. */
+static int merge_paths(ResultFlow *into,const ResultFlow *other) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(results_enabled) ++result_merges;
 #endif
-    for(int i=0;i<RF_WORDS;++i) if(other->bits[i])
-        into->bits[i]=change_obligations(into->bits[i],other->bits[i],1);
+    int changed=0;
+    const OwnedResult *rows=pending_rows(other);
+    for(int j=0;j<other->count;++j) {
+        ResultFields *target=pending_fields(into,rows[j].owner,1);
+        for(int i=0;i<RF_WORDS;++i) if(rows[j].fields.bits[i]) {
+            uint64_t before=target->bits[i];
+            target->bits[i]=change_obligations(before,rows[j].fields.bits[i],1);
+            changed|=target->bits[i]!=before;
+        }
+    }
+    return changed;
 }
 static int reference_boundary(int action,int tails,int outer,int own,int staged,uint64_t pending,uint64_t leaving) {
     if(action==RF_RETURN || action==RF_PROPAGATE) {
@@ -88,42 +94,38 @@ static int result_boundary(int action,int tails,int outer,int own,int staged,uin
 #endif
     return reference_boundary(action,tails,outer,own,staged,pending,leaving);
 }
-/* Words are visited in increasing declaration order. Even when all words
-   are empty, check the non-slot obligations once (propagation and jumps). */
+/* Select the first departing owner in declaration order. Non-slot
+   obligations (unfinished lists and staged arguments) have priority even
+   on an empty path. A jump can leave several nested scopes at once. */
 static void check_leaving(const ResultFlow *flow,int action,const StageSite *staged,const LoopFlow *to,const Node *binding) {
-    uint64_t masks[RF_WORDS]={0};
+    if(binding && !traits[binding->binding_type].width) return;
+    const OwnedResult *rows=pending_rows(flow),*lost=NULL;
     if(binding) {
-        int width=traits[binding->binding_type].width;
-        if(!width) return;
-        for(int j=0;j<width;++j) {
-            int slot=binding->flow_slot+j;
-            masks[slot/64]|=UINT64_C(1)<<(slot%64);
+        int pos=owner_position(flow,binding);
+        if(pos<flow->count && rows[pos].owner==binding) lost=&rows[pos];
+    } else for(int i=0;i<flow->count;++i) {
+        if(to) {
+            const Node *n=rows[i].owner;
+            while(n && n!=to->node) n=n->parent;
+            if(!n) continue;
         }
-    } else if(to) {
-        for(int i=0;i<MAX_LOCALS;++i) if(pending_slot(flow,i)) {
-            for(Node *n=flow->labels[i];n;n=n->parent) if(n==to->node) {
-                masks[i/64]|=UINT64_C(1)<<(i%64);
-                break;
-            }
-        }
-    } else memset(masks,0xff,sizeof(masks));
+        lost=&rows[i]; break;
+    }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(results_enabled) ++result_boundaries;
 #endif
-    for(int i=0;i<RF_WORDS;++i) {
-        if(i && !flow->bits[i]) continue;
-        int answer=result_boundary(action,flow->pending_tail,to?to->base_tail:0,to?to->own_tail:0,
-                                   staged!=NULL,flow->bits[i],masks[i]);
-        if(answer==RF_TAIL) om_fail("E_UNHANDLED","목록에 아직 처리하지 않은 결과가 남을 수 있습니다.");
+    uint64_t pending=lost?first_result_word(&lost->fields):0;
+    if(lost && !pending) om_fail("E_INTERNAL","처리가 끝난 결과가 남아 있습니다.");
+    int answer=result_boundary(action,flow->pending_tail,to?to->base_tail:0,to?to->own_tail:0,
+                               staged!=NULL,pending,UINT64_MAX);
+    if(answer==RF_TAIL) om_fail("E_UNHANDLED","목록에 아직 처리하지 않은 결과가 남을 수 있습니다.");
 #ifdef OMNIS_BOOTSTRAP_NATIVE
-        if(answer==RF_STAGED) explain_stage(staged);
+    if(answer==RF_STAGED) explain_stage(staged);
 #endif
-        if(answer==RF_STAGED) om_fail("E_UNHANDLED","앞서 계산한 함수 인자를 전달하기 전에 전파가 일어날 수 있습니다. 실패 가능한 계산을 먼저 처리하세요.");
-        if(answer==RF_JUMP_TAIL) om_fail("E_UNHANDLED","반복을 벗어나면 목록의 나머지 결과가 처리되지 않습니다.");
-        if(answer) {
-            Node *owner=flow->labels[i*64+answer-1];
-            if(!owner) om_fail("E_INTERNAL","처리할 결과의 선언을 찾지 못했습니다.");
-            om_fail("E_UNHANDLED","'%s'에 담긴 결과를 처리하거나 넘기기 전에 이 경로가 끝나거나 값이 바뀝니다.",owner->name);
-        }
+    if(answer==RF_STAGED) om_fail("E_UNHANDLED","앞서 계산한 함수 인자를 전달하기 전에 전파가 일어날 수 있습니다. 실패 가능한 계산을 먼저 처리하세요.");
+    if(answer==RF_JUMP_TAIL) om_fail("E_UNHANDLED","반복을 벗어나면 목록의 나머지 결과가 처리되지 않습니다.");
+    if(answer) {
+        if(!lost) om_fail("E_INTERNAL","처리할 결과의 선언을 찾지 못했습니다.");
+        om_fail("E_UNHANDLED","'%s'에 담긴 결과를 처리하거나 넘기기 전에 이 경로가 끝나거나 값이 바뀝니다.",lost->owner->name);
     }
 }

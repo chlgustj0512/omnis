@@ -24,7 +24,7 @@ struct Node {
     Parser fields;
     SourceField *source_fields;
     Type record_type;
-    int flow_slot,field_offset;
+    int field_offset;
     int path[OM_PATH_DEPTH],depth,line; const char *path_text; Kind kind;
     const char *name,*target; Type declared; Expr *expr; int slot;
     const char *module,*alias;
@@ -41,7 +41,7 @@ struct Node {
 static Node **nodes,*roots;
 static int node_count,node_capacity;
 #include "document.inc"
-typedef struct { Node *node; const char *name; int params,slots,flow_slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
+typedef struct { Node *node; const char *name; int params,slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
 static Function *functions;
 static int function_count;
 static void location(Node *n) {

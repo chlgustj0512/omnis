@@ -1,6 +1,4 @@
-/* Only result-bearing leaves have a slot. Fields of expressions start
-   at zero. Slots of locals are relative to the containing function. */
-typedef struct { uint64_t bits[RF_WORDS]; } ResultFields;
+/* Result positions within one value are relative to its first leaf. */
 enum { REC_MOVE=1,REC_PEEK,REC_EXTRACT,REC_OVERWRITE };
 typedef struct { uint64_t passed,kept,lost; } SplitDecision;
 #ifdef OMNIS_BOOTSTRAP_NATIVE
@@ -58,7 +56,7 @@ static void put_result_word(ResultFields *dst,int offset,uint64_t value) {
 /* -1 = lost a result, 0 = no pending result, 1 = passed a result.
    For a temporary even a zero-width read must inspect all other words. */
 static int split_region(unsigned mode,uint64_t *source,int extent,int start,int width,ResultFields *dst) {
-    if(start<0 || width<0 || extent>MAX_LOCALS || start>extent-width)
+    if(start<0 || width<0 || extent>OM_RESULT_FIELDS || start>extent-width)
         om_fail("E_INTERNAL","결과 칸의 범위가 올바르지 않습니다.");
     int pending=0,end=start+width;
     int first=mode==REC_EXTRACT?0:start/64,last=mode==REC_EXTRACT?extent:end;

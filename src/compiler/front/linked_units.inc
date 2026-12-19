@@ -8,7 +8,7 @@ typedef struct {
     Node *record;
     Type linked;
 } UnitType;
-typedef struct { Node *decl; int slots,flow_slots; } UnitFunction;
+typedef struct { Node *decl; int slots; } UnitFunction;
 _Static_assert(OM_STEP_LIMIT<(1u<<20),"statement step counter");
 struct CheckedUnit {
     CheckedUnit *next;
@@ -61,7 +61,7 @@ static void remember_unit(char *source,Allocation *base,size_t bytes,
             t<FIRST_COMPOUND?t:0};
     }
     for(int j=0;j<function_count;j++)
-        u->bodies[j]=(UnitFunction){functions[j].node,functions[j].slots,functions[j].flow_slots};
+        u->bodies[j]=(UnitFunction){functions[j].node,functions[j].slots};
     u->input=input; u->input_bytes=input_bytes;
     u->rows=nodes; u->first=roots; u->uses=type_uses; u->source=source;
     u->count=node_count; u->functions=function_count; u->base=-1;
@@ -219,7 +219,6 @@ static int unit_body(int index) {
     int k=index-u->base;
     unit_require(k>=0 && k<u->functions && u->bodies[k].decl==f->node);
     f->slots=u->bodies[k].slots;
-    f->flow_slots=u->bodies[k].flow_slots;
     ++reused_bodies;
     return 1;
 }

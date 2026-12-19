@@ -1,22 +1,4 @@
-/* Forward dataflow over the checked seed statement tree. A bit
-   means that at least one continuing path still owns an unhandled result.
-   Slot numbers are unique across all scopes of a function. */
-typedef struct LoopFlow LoopFlow;
-typedef struct {
-    uint64_t bits[(MAX_LOCALS+63)/64];
-    Node **labels;
-    int pending_tail;
-    LoopFlow *loop;
-} ResultFlow;
-struct LoopFlow {
-    Node *node; LoopFlow *outer;
-    int base_tail,own_tail,has_break,has_continue;
-    ResultFlow breaks,continues;
-};
-
-static int pending_slot(const ResultFlow *flow,int slot) {
-    return (flow->bits[slot/64] & (UINT64_C(1)<<(slot%64)))!=0;
-}
+#include "result_owners.inc"
 #include "staged_results.inc"
 #include "result_rules.inc"
 #include "record_results.inc"
@@ -134,9 +116,9 @@ static int result_scalar_expression(Expr *e,ResultFlow *flow,int consume,const S
                     int skip=e->left->value.boolean==(equal(e->name,"or")?LOGIC_TRUE:LOGIC_FALSE);
                     if(!skip) result_expression(e->right,flow,0,staged);
                 } else {
-                    ResultFlow evaluated=*flow;
+                    ResultFlow evaluated=fork_results(flow);
                     result_expression(e->right,&evaluated,0,staged);
-                    merge_paths(flow,&evaluated);
+                    merge_paths(flow,&evaluated); recycle_results(&evaluated);
                 }
             } else result_expression(e->right,flow,0,staged);
             return carries_result(e->type);
@@ -146,7 +128,7 @@ static int result_scalar_expression(Expr *e,ResultFlow *flow,int consume,const S
 }
 static int result_value(Expr *e,ResultFlow *flow,int consume,const StageSite *staged,ResultFields *fields) {
     int width=traits[e->type].width;
-    if(width>MAX_LOCALS) om_fail("E_RESOURCE","이 묶음에서 추적할 결과 칸 수가 한도를 넘습니다.");
+    if(width>OM_RESULT_FIELDS) om_fail("E_RESOURCE","이 묶음에서 추적할 결과 칸 수가 한도를 넘습니다.");
     if(fields) memset(fields,0,sizeof(*fields));
     if(e->kind==EX_RECORD||e->kind==EX_COPY) {
         int pending=0;
@@ -180,14 +162,19 @@ static int result_value(Expr *e,ResultFlow *flow,int consume,const StageSite *st
         Node *owner=result_place(e,&offset);
         if(owner) {
             if(!width) return 0;
-            int slot=owner->flow_slot+offset;
+            ResultFields *held=pending_fields(flow,owner,0);
+            if(!held) return 0;
+            int passed;
             if(e->kind==EX_REF && types[e->type].family!=F_RECORD && width==1) {
-                if(!pending_slot(flow,slot)) return 0;
+                passed=1;
                 if(fields) fields->bits[0]=1;
-                if(consume) set_pending(flow,slot,0);
-                return 1;
+                if(consume) held->bits[0]=change_obligations(held->bits[0],1,0);
+            } else {
+                passed=split_region(consume?REC_MOVE:REC_PEEK,held->bits,traits[owner->binding_type].width,
+                                    offset,width,fields);
             }
-            return split_region(consume?REC_MOVE:REC_PEEK,flow->bits,MAX_LOCALS,slot,width,fields);
+            if(consume) forget_handled(flow,owner,held);
+            return passed;
         }
         ResultFields source;
         result_value(e->left,flow,consume,staged,&source);
@@ -204,14 +191,20 @@ static int result_value(Expr *e,ResultFlow *flow,int consume,const StageSite *st
     return pending;
 }
 static void bind_obligation(ResultFlow *flow,Node *declaration,int pending,const ResultFields *fields) {
-    for(int i=0;i<traits[declaration->binding_type].width;++i) {
-        int slot=declaration->flow_slot+i;
-        flow->labels[slot]=declaration; set_pending(flow,slot,fields?(int)((fields->bits[i/64]>>(i%64))&1):pending);
+    int width=traits[declaration->binding_type].width;
+    if(!width || (fields?!first_result_word(fields):!pending)) return;
+    ResultFields *held=pending_fields(flow,declaration,1);
+    if(first_result_word(held)) om_fail("E_INTERNAL","처리하지 않은 결과에 새 결과를 배정했습니다.");
+    for(int i=0;i*64<width;++i) {
+        int left=width-i*64;
+        uint64_t mask=fields?fields->bits[i]:low_bits(left>64?64:(unsigned)left);
+        held->bits[i]=change_obligations(0,mask,1);
     }
 }
 static int result_body(Node *start,ResultFlow *flow);
 static void collect_path(ResultFlow *paths,int *has_path,const ResultFlow *flow) {
-    if(*has_path) merge_paths(paths,flow); else *paths=*flow;
+    if(*has_path) merge_paths(paths,flow);
+    else { recycle_results(paths); *paths=fork_results(flow); }
     *has_path=1;
 }
 static void result_jump(Node *jump,ResultFlow *flow) {
@@ -236,18 +229,18 @@ static int result_loop(Node *n,ResultFlow *flow) {
         if(n->expr->kind==EX_VALUE) num_bounded_unsigned(n->expr->value.number,UINT_MAX,&iterations);
     }
     if(!iterations) return 1;
-    ResultFlow entry=*flow, exits=*flow;
+    ResultFlow entry=fork_results(flow), exits={0};
     LoopFlow loop={.node=n,.outer=flow->loop,.base_tail=flow->pending_tail};
     int has_exit=!guaranteed && n->mode!=LOOP_WHILE;
+    if(has_exit) exits=fork_results(flow);
     for(unsigned pass=0;pass<iterations;++pass) {
         om_tick();
-        ResultFlow body=entry; body.loop=&loop; loop.has_continue=0;
+        ResultFlow body=fork_results(&entry); body.loop=&loop;
         if(n->mode==LOOP_WHILE) {
             result_expression(n->expr,&body,0,0);
             if(!guaranteed) {
-                if(has_exit) merge_paths(&exits,&body); else exits=body;
-                has_exit=1;
-                if(n->expr->kind==EX_VALUE) break;
+                collect_path(&exits,&has_exit,&body);
+                if(n->expr->kind==EX_VALUE) { recycle_results(&body); break; }
             }
         }
         if(n->mode==LOOP_EACH) {
@@ -256,24 +249,31 @@ static int result_loop(Node *n,ResultFlow *flow) {
             bind_obligation(&body,n,elements,NULL);
         }
         int falls_through=result_body(n->child,&body);
-        if(loop.has_continue) collect_path(&body,&falls_through,&loop.continues);
-        if(!falls_through) break;
+        if(loop.has_continue) {
+            collect_path(&body,&falls_through,&loop.continues);
+            recycle_results(&loop.continues); loop.has_continue=0;
+        }
+        if(!falls_through) { recycle_results(&body); break; }
         if(n->mode==LOOP_EACH) {
             location(n); check_leaving(&body,RF_SCOPE,0,NULL,n);
             body.pending_tail=flow->pending_tail;
         }
-        if(n->mode==LOOP_EACH||n->mode==LOOP_TIMES) {
-            if(has_exit) merge_paths(&exits,&body); else exits=body;
-            has_exit=1;
-        }
-        if(pass+1==iterations) break;
-        if(!pass) { entry=body; continue; }
-        ResultFlow before=entry;
-        merge_paths(&entry,&body);
-        if(!memcmp(entry.bits,before.bits,sizeof(entry.bits))) break;
+        if(n->mode==LOOP_EACH||n->mode==LOOP_TIMES) collect_path(&exits,&has_exit,&body);
+        if(pass+1==iterations) { recycle_results(&body); break; }
+        if(!pass) { recycle_results(&entry); entry=body; continue; }
+        int changed=merge_paths(&entry,&body);
+        recycle_results(&body);
+        if(!changed) break;
     }
-    if(loop.has_break) collect_path(&exits,&has_exit,&loop.breaks);
-    if(has_exit) { exits.loop=flow->loop; exits.pending_tail=flow->pending_tail; *flow=exits; }
+    recycle_results(&entry);
+    if(loop.has_break) {
+        collect_path(&exits,&has_exit,&loop.breaks);
+        recycle_results(&loop.breaks);
+    }
+    if(has_exit) {
+        exits.loop=flow->loop; exits.pending_tail=flow->pending_tail;
+        recycle_results(flow); *flow=exits;
+    }
     return has_exit;
 }
 static int result_body(Node *start,ResultFlow *flow) {
@@ -302,22 +302,23 @@ static int result_body(Node *start,ResultFlow *flow) {
             case K_BREAK: case K_CONTINUE: result_jump(n,flow); return 0;
             case K_MATCH: case K_IF: {
                 int subject=result_expression(n->expr,flow,n->kind==K_MATCH,0);
-                ResultFlow joined={.labels=flow->labels,.pending_tail=flow->pending_tail,.loop=flow->loop}; int continues=0;
+                ResultFlow joined={.pool=flow->pool,.pending_tail=flow->pending_tail,.loop=flow->loop}; int continues=0;
                 for(Node *b=n->child;b;b=b->next) {
                     if(n->kind==K_IF && n->expr->kind==EX_VALUE) {
                         int value=n->expr->value.boolean;
                         Kind selected=value==LOGIC_UNKNOWN?K_UNKNOWN:value?K_THEN:K_ELSE;
                         if(b->kind!=selected) continue;
                     }
-                    ResultFlow branch=*flow;
+                    ResultFlow branch=fork_results(flow);
                     if(b->name) bind_obligation(&branch,b,subject&&carries_result(b->binding_type),NULL);
                     if(result_body(b->child,&branch)) {
                         if(b->name) { location(b); check_leaving(&branch,RF_SCOPE,0,NULL,b); }
                         merge_paths(&joined,&branch); continues=1;
                     }
+                    recycle_results(&branch);
                 }
                 if(!continues) return 0;
-                *flow=joined; break;
+                recycle_results(flow); *flow=joined; break;
             }
             default: om_fail("E_INTERNAL","결과 검사에서 본문 종류를 확인할 수 없습니다.");
         }
@@ -328,8 +329,11 @@ static int result_body(Node *start,ResultFlow *flow) {
     return 1;
 }
 static void check_result_flow(Function *f) {
-    Node *labels[MAX_LOCALS]={0}; ResultFlow flow={.labels=labels};
+    Allocation *base=allocations; size_t bytes=allocated;
+    ResultPool pool={0};
+    ResultFlow flow={.pool=&pool};
     for(int i=0;i<f->params;++i)
         bind_obligation(&flow,f->inputs[i],carries_result(f->inputs[i]->declared),NULL);
     result_body(body_start(f),&flow);
+    release_since(base,bytes);
 }

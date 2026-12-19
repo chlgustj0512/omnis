@@ -148,7 +148,7 @@ static void refresh_record_traits(void) {
                     TypeTraits part=traits[f->declared]; next.finite&=part.finite; next.unknown|=part.unknown;
                     f->field_offset=next.width;
                     next.width+=part.width;
-                    if(next.width>MAX_LOCALS) next.width=MAX_LOCALS+1;
+                    if(next.width>OM_RESULT_FIELDS) next.width=OM_RESULT_FIELDS+1;
                 }
             } else if(types[t].family==F_ARRAY) next=array_traits(types[t].first,array_lengths[t]);
             else next=compound_traits(types[t].family,types[t].first,types[t].second);

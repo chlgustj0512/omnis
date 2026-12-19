@@ -273,29 +273,29 @@ def handoff(exe, work):
             assert text == "성공(성공(성공(66308)))", text
 
 
-def pending(exe, work):
-    # Fully handle one result at a time. Dropping just the final match
-    # must report the original name even after hundreds of local bindings.
+def handled_program(count, drop_last=False):
     steps = ["var acc type:integer value:0"]
-    for k in range(257):
+    for k in range(count):
         steps += [f"const r{k} type:result<integer,text> value:ok(1)",
                   match(f"r{k}", ["return 0"], [f"set target:acc value:acc+v{k}"],
                         ok=f"v{k}", err=f"e{k}")]
+    if drop_last:
+        steps.pop()
+    return fn(1, "main", [], "integer", steps + ["return acc"])
 
-    def processed(count, drop_last=False):
-        body = steps[:1 + 2*count - int(drop_last)] + ["return acc"]
-        return source(work, f"handled{len(body)}", fn(1, "main", [], "integer", body))
 
-    assert run(exe, "run", processed(256)) == "256"
-    lost = inspect(exe, processed(256, drop_last=True), error="E_UNHANDLED")["error"]
-    assert "r255" in lost["message"] and lost["path"] == "1-514"
-    # Current analysis allocates by total declarations, even when every
-    # prior result has been handled. Revisit separately from frame layout.
-    refused = inspect(exe, processed(257), error="E_RESOURCE")["error"]
-    assert "결과" in refused["message"] and refused["path"] == "1-515"
+def pending(exe, work):
+    # Fully handle one result at a time. Dropping just the final match
+    # must report the original name even after hundreds of local bindings.
+    for n in (256, 257, 512):
+        good = source(work, f"handled{n}", handled_program(n))
+        bad = source(work, f"lost{n}", handled_program(n, drop_last=True))
+        assert run(exe, "run", good) == str(n)
+        lost = inspect(exe, bad, error="E_UNHANDLED")["error"]
+        assert f"'r{n-1}'" in lost["message"] and lost["path"] == f"1-{2*n+2}"
 
-    # A record of 256 nested result fields still consumes 256 ownership
-    # bits. Neither ordinary integers nor a larger file add more bits.
+    # Each value still has its own bounded mask. An additional input is
+    # independent, and must now be handled before the return.
     fields, kind = [], "result<integer,text>"
     for n in range(1, 9):
         fields.extend([f"{n} record R{n}", f"{n}-1 field a type:{kind}", f"{n}-2 field b type:{kind}"])
@@ -308,10 +308,18 @@ def pending(exe, work):
         src = source(work, "results" + str(int(extra)),
                      records + fn(9, "main", inputs, kind, chain(300) + ["return obj"]))
         if extra:
-            failure = inspect(exe, src, error="E_RESOURCE")
-            assert "결과" in failure["error"]["message"] and failure["error"]["path"] == "9-2"
+            failure = inspect(exe, src, error="E_UNHANDLED")["error"]
+            assert "'extra'" in failure["message"] and failure["path"] == "9-304"
+            handled = fn(9, "main", inputs, kind,
+                         [match("extra", [], []), "return obj"])
+            good = source(work, "separate", records + handled)
+            run(exe, "build", good, good.with_suffix(".obc"))
         else:
             run(exe, "build", src, src.with_suffix(".obc"))
+    huge = records + f"9 record Larger\n9-1 field obj type:{kind}\n9-2 field extra type:result<integer,text>\n"
+    too_big = source(work, "tooBig", huge + fn(10, "main", [("item", "Larger")], "Larger", ["return item"]))
+    refusal = inspect(exe, too_big, error="E_RESOURCE")["error"]
+    assert "결과" in refusal["message"] and refusal["path"] == "10-1"
 
 
 def suite(exe, work, qemu=None, previous=None):

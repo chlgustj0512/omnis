@@ -102,36 +102,44 @@ static void reserve_binding(Environment *env) {
 #endif
 static void bind(Environment *env,Node *n,Type type,int mutable) {
     if(local_index(env,n->name,NULL,0)>=0) om_fail("E_NAME","같은 이름을 다시 선언하거나 가릴 수 없습니다: %s",n->name);
+#ifdef OM_WIDE_LOCALS
+    reserve_binding(env);
+    int width=traits[type].width;
+    if(width>OM_RESULT_FIELDS)
+        om_fail("E_RESOURCE","한 값에서 추적할 결과 칸 수가 한도를 넘습니다.");
+#ifdef OMNIS_BOOTSTRAP_BIND
+    /* The Omnis rule checks one independent field mask starting at zero.
+       The declaration number, not a growing bit offset, identifies it. */
+    OmLocalLayout layout;
+    ++local_layouts;
+    int limit=node_count>OM_RESULT_FIELDS?node_count:OM_RESULT_FIELDS;
+    int state=om_local_layout(env->count,env->fn->slots,0,width,limit,&layout);
+    if(state!=OM_LAYOUT_OK || env->count>=env->capacity ||
+       layout.slot!=env->fn->slots || layout.next_slot!=layout.slot+1 ||
+       layout.flow!=0 || layout.next_flow!=width)
+        om_fail("E_BIND_PROFILE","지역 선언과 결과 칸의 배치가 다릅니다.");
+    n->slot=layout.slot; env->fn->slots=layout.next_slot;
+#else
+    n->slot=env->fn->slots++;
+#endif
+#else
+    /* The initial seed still binds into fixed-size declaration tables. */
 #ifdef OMNIS_BOOTSTRAP_BIND
     OmLocalLayout layout;
     ++local_layouts;
-#ifdef OM_WIDE_LOCALS
-    reserve_binding(env);
-    int limit=node_count>MAX_LOCALS?node_count:MAX_LOCALS;
-#else
-    int limit=MAX_LOCALS;
-#endif
-    int state=om_local_layout(env->count,env->fn->slots,env->fn->flow_slots,traits[type].width,limit,&layout);
+    int state=om_local_layout(env->count,env->fn->slots,env->fn->flow_slots,traits[type].width,MAX_LOCALS,&layout);
     if(state==OM_LAYOUT_LOCALS) om_fail("E_RESOURCE","함수의 지역 이름 한도를 넘었습니다.");
     if(state==OM_LAYOUT_FLOW || layout.next_flow>MAX_LOCALS) om_fail("E_RESOURCE","함수에서 추적할 결과 칸 수가 한도를 넘습니다.");
-#ifdef OM_WIDE_LOCALS
-    if(env->count>=env->capacity || layout.slot!=env->fn->slots || layout.next_slot!=layout.slot+1)
-        om_fail("E_BIND_PROFILE","지역 선언과 저장 칸의 배치가 다릅니다.");
-#else
     if(env->count>=MAX_LOCALS) om_fail("E_BIND_PROFILE","지역 선언 공간의 한도를 넘었습니다.");
-#endif
     n->slot=layout.slot; n->flow_slot=layout.flow;
     env->fn->slots=layout.next_slot; env->fn->flow_slots=layout.next_flow;
 #else
-#ifdef OM_WIDE_LOCALS
-    reserve_binding(env);
-#else
     if(env->count==MAX_LOCALS||env->fn->slots==MAX_LOCALS) om_fail("E_RESOURCE","함수의 지역 이름 한도를 넘었습니다.");
-#endif
     n->slot=env->fn->slots++;
     n->flow_slot=env->fn->flow_slots;
     env->fn->flow_slots+=traits[type].width;
     if(env->fn->flow_slots>MAX_LOCALS) om_fail("E_RESOURCE","함수에서 추적할 결과 칸 수가 한도를 넘습니다.");
+#endif
 #endif
     n->binding_type=type;
 #ifdef OMNIS_BOOTSTRAP_NATIVE

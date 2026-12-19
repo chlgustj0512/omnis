@@ -53,7 +53,7 @@
 600-8-1-1-1 참일때
 600-8-1-1-1-1 반환 "zero"
 600-8-1-1-2 거짓일때
-600-8-1-2 조건 값:member="byte_at" 또는 member="chunk_at" 또는 member="move_read" 또는 member="read_chunk"
+600-8-1-2 조건 값:member="byte_at" 또는 member="chunk_at" 또는 member="move_read"
 600-8-1-2-1 참일때
 600-8-1-2-1-1 반환 "two"
 600-8-1-2-2 거짓일때
@@ -61,6 +61,10 @@
 600-8-1-3-1 참일때
 600-8-1-3-1-1 반환 "one"
 600-8-1-3-2 거짓일때
+600-8-1-4 조건 값:member="read_chunk"
+600-8-1-4-1 참일때
+600-8-1-4-1-1 반환 "two-or-three"
+600-8-1-4-2 거짓일때
 600-8-2 거짓일때
 600-9 조건 값:family="task"
 600-9-1 참일때
@@ -156,4 +160,4 @@
 602-1 입력 form 종류:글자
 602-2 입력 count 종류:정수
 602-3 출력 판정
-602-4 반환 (form="zero" 그리고 count=0) 또는 (form="one" 그리고 count=1) 또는 (form="two" 그리고 count=2) 또는 (form="three" 그리고 count=3) 또는 (form="one-or-two" 그리고 (count=1 또는 count=2)) 또는 (form="copy" 그리고 count>=1) 또는 form="many"
+602-4 반환 (form="zero" 그리고 count=0) 또는 (form="one" 그리고 count=1) 또는 (form="two" 그리고 count=2) 또는 (form="three" 그리고 count=3) 또는 (form="two-or-three" 그리고 (count=2 또는 count=3)) 또는 (form="one-or-two" 그리고 (count=1 또는 count=2)) 또는 (form="copy" 그리고 count>=1) 또는 form="many"

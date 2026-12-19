@@ -17,7 +17,10 @@ static void require_plan(int valid) {
 }
 
 static Expr *operand(Expr *e,int index) {
-    if(e->kind==EX_REPLACE && index==2) return e->elements;
+    if((e->kind==EX_REPLACE || e->kind==EX_FILE_CHUNK) && index==2) {
+        require_plan(e->elements!=NULL);
+        return e->elements;
+    }
     if(e->kind==EX_COPY) {
         if(index==0) return e->left;
         --index;
@@ -110,7 +113,8 @@ static void emit_effect(CoreFunction *f,Node *n,Expr *e,const char *family,const
                 require_plan(call && call->kind==EX_CALL);
                 attach_slots(core_emit(f,n,e->line,(CoreOp)k,e->type,call->fn,call->argc,e->right!=NULL),call);
             } else {
-                core_emit(f,n,e->line,(CoreOp)k,e->type,e->left?e->left->type:0,
+                CoreOp op=k==IR_FILE_CHUNK&&e->elements?IR_FILE_CHUNK_MAX:(CoreOp)k;
+                core_emit(f,n,e->line,op,e->type,e->left?e->left->type:0,
                           k==IR_FILE_MOVE?e->right->type:0,0);
             }
             return;

@@ -71,7 +71,7 @@ static int om_region_operation(const CoreInst *i) {
         case IR_WAIT: return RG_WAIT;
         case IR_CHANNEL: return RG_CHANNEL;
         case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE:
-        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_CHUNK_LENGTH:
+        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH:
         case IR_CHUNK_AT: return RG_IO;
         default: return RG_UNSUPPORTED;
     }

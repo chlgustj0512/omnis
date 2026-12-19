@@ -1,7 +1,7 @@
 /* Host-selected read capabilities. The public value carries no path or
    operating-system handle. Leases expire by generation when their scope closes. */
 enum { FILE_NO_SCOPE=1, FILE_NO_ROOM, FILE_ACQUIRE_FAILED, FILE_EXPIRED,
-       FILE_BAD_OFFSET, FILE_READ_FAILED, FILE_CLOSE_FAILED, FILE_NOT_OWNER, FILE_NO_RECEIVER, FILE_CHUNK_BUDGET };
+       FILE_BAD_OFFSET, FILE_READ_FAILED, FILE_CLOSE_FAILED, FILE_NOT_OWNER, FILE_NO_RECEIVER, FILE_CHUNK_BUDGET, FILE_BAD_LENGTH };
 enum { MAX_FILE_GRANTS=64 };
 _Static_assert(MAX_FILE_GRANTS>=MAX_PARAMS,"file grant capacity");
 static HANDLE file_grants[MAX_FILE_GRANTS];
@@ -10,14 +10,14 @@ static int file_generation;
 
 static const char *file_error_text(int code) {
     static const char *const names[]={"","읽기구역없음","읽기공간부족","읽기열기실패",
-        "읽기표만료","파일위치범위밖","파일읽기실패","파일닫기실패","읽기소유구역아님","파일인수구역없음","조각예산부족"};
-    core_require(code>=FILE_NO_SCOPE&&code<=FILE_CHUNK_BUDGET);
+        "읽기표만료","파일위치범위밖","파일읽기실패","파일닫기실패","읽기소유구역아님","파일인수구역없음","조각예산부족","조각길이범위밖"};
+    core_require(code>=FILE_NO_SCOPE&&code<=FILE_BAD_LENGTH);
     return names[code];
 }
 static const char *file_error_code(int code) {
     static const char *const codes[]={"","scope_required","capacity","open_failed","expired",
-        "offset_range","read_failed","close_failed","not_owner","receiver_unavailable","chunk_budget"};
-    core_require(code>=FILE_NO_SCOPE&&code<=FILE_CHUNK_BUDGET);
+        "offset_range","read_failed","close_failed","not_owner","receiver_unavailable","chunk_budget","length_range"};
+    core_require(code>=FILE_NO_SCOPE&&code<=FILE_BAD_LENGTH);
     return codes[code];
 }
 static Value file_error_detail(CoreInst *i,Value error) {
@@ -150,11 +150,12 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     unsigned slot=reader.length-1;
     uint64_t offset;
     if(!num_nonnegative_i64(index,&offset)) return file_error(t,FILE_BAD_OFFSET,0);
+    if(!capacity) return file_error(t,FILE_BAD_LENGTH,0);
     int managed=actor&&chunk_pool.enabled;
     int probe=0;
     Allocation *reservation=NULL;
     if(managed) {
-        size_t preferred=sizeof(Allocation)+FILE_CHUNK_LIMIT;
+        size_t preferred=sizeof(Allocation)+capacity;
         if(preferred>chunk_pool.limit) preferred=chunk_pool.limit;
         if(chunk_pool.limit-chunk_pool.used<preferred) collect_chunk_space();
         size_t free_bytes=chunk_pool.limit-chunk_pool.used;
@@ -175,7 +176,7 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             capacity=1; probe=1;
         } else {
             size_t usable=free_bytes-sizeof(Allocation);
-            capacity=(DWORD)(usable<FILE_CHUNK_LIMIT?usable:FILE_CHUNK_LIMIT);
+            if(usable<capacity) capacity=(DWORD)usable;
             buffer=om_alloc(capacity);
             reservation=allocations; chunk_pool.used+=reservation->bytes;
 #ifdef OMNIS_TASK_REVIEW
@@ -236,9 +237,20 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     }
     return (Value){.type=t,.tag=V_OK,.payload=option};
 }
-static Value file_read_chunk(Type type,Value reader,Number offset,CoreMachine *actor) {
+static Value file_read_unmanaged(Type type,Value reader,Number offset,unsigned capacity,CoreMachine *actor) {
     unsigned char buffer[FILE_CHUNK_LIMIT];
-    return file_read_at(type,reader,offset,buffer,sizeof(buffer),actor);
+    return file_read_at(type,reader,offset,buffer,capacity,actor);
+}
+static Value file_read_chunk(Type type,Value reader,Number offset,const Number *limit,CoreMachine *actor) {
+    unsigned capacity=FILE_CHUNK_LIMIT;
+    if(limit) {
+        if(limit->sign<=0) capacity=0;
+        else if(!num_bounded_unsigned(*limit,FILE_CHUNK_LIMIT,&capacity)) capacity=FILE_CHUNK_LIMIT;
+    }
+    /* Keep the unpooled 4 KiB scratch buffer off the managed path. */
+    unsigned char probe;
+    return chunk_pool.enabled?file_read_at(type,reader,offset,&probe,capacity,actor)
+                             :file_read_unmanaged(type,reader,offset,capacity,actor);
 }
 /* The effect stream interleaves acquisitions, transfers, reads and releases in
    one execution. Generation numbers also identify readers after their expiry. */
@@ -266,11 +278,11 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
 }
 /* An expired reader can share a recycled slot with a different grant. Only
    a live generation identifies a ticket. Positions outside i64 stay absent. */
-static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number index,Value result) {
+static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number index,const Number *limit,Value result) {
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) review_count();
 #endif
-    int site=trace_site(inst),chunk=inst->op==IR_FILE_CHUNK;
+    int site=trace_site(inst),chunk=inst->op!=IR_FILE_BYTE;
     audit_row();
     printf("\"event\":\"file-read\",\"site\":%d,\"pc\":%d,\"actor\":%u,\"operation\":\"%s\"",
            site,pc,m->serial,chunk?"chunk":"byte");
@@ -286,12 +298,17 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
         printf(",\"invalidOffset\":\"%s\"",num_text(index));
         release_since(base,used);
     }
+    if(limit) {
+        Allocation *base=allocations; size_t used=allocated;
+        printf(",\"maximum\":\"%s\"",num_text(*limit));
+        release_since(base,used);
+    }
     if(file_effect_trace) printf(",\"reader\":%d",reader.boolean);
 #ifdef OMNIS_TASK_REVIEW
     if(task_review&&chunk_pool.enabled&&chunk) {
         printf(",\"retry\":%s",m->chunk_wait==CHUNK_RETRY?"true":"false");
         /* Invalid positions and expired readers never reach the pool. */
-        if(file_live(reader)&&num_nonnegative_i64(index,&offset))
+        if(file_live(reader)&&num_nonnegative_i64(index,&offset)&&(!limit||limit->sign>0))
             printf(",\"heldBytes\":%zu,\"reservedBytes\":%zu",review_chunk_held,review_chunk_reserved);
     }
 #endif

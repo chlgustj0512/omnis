@@ -141,7 +141,7 @@
 953-5-1 참일때
 953-5-1-1 반환 3
 953-5-2 거짓일때
-953-6 조건 값:name="channel" 또는 name="file.read_chunk" 또는 name="file.chunk_length" 또는 name="file.chunk_at"
+953-6 조건 값:name="channel" 또는 name="file.read_chunk" 또는 name="file.read_chunk_max" 또는 name="file.chunk_length" 또는 name="file.chunk_at"
 953-6-1 참일때
 953-6-1-1 반환 3
 953-6-2 거짓일때

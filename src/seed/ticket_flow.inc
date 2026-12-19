@@ -550,7 +550,7 @@ static void tf_step(TfSearch *s,TfState *a) {
         case IR_VARIANT: case IR_PAYLOAD: case IR_LIST: case IR_RECORD: case IR_COPY: case IR_PUT:
             tf_mark(s,TF_REVIEW,"constructor");return;
         case IR_ISSUES:stack[sp-1]=NULL;break;
-        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_CHUNK_LENGTH:
+        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH:
         case IR_CHUNK_AT: case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE:
         case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID: case IR_CHILD_FAILED: case IR_CANCELLED:
         case IR_CHANNEL: case IR_LIST_REPLACE: case IR_ARRAY_OP: case IR_BINARY: case IR_UNARY: {

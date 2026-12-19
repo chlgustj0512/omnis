@@ -218,6 +218,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
             return e->type=compound_type(F_RESULT,compound_type(F_FILE_READER,0,0),err);
         }
         require_type(TY_INTEGER,check_expr_as(e->right,env,depth+1,0));
+        if(e->elements) require_value(TY_INTEGER,check_expr_as(e->elements,env,depth+1,0),e->elements);
         Type item=e->kind==EX_FILE_CHUNK?compound_type(F_FILE_CHUNK,0,0):TY_INTEGER;
         return e->type=compound_type(F_RESULT,compound_type(F_OPTION,item,0),err);
     }

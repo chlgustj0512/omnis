@@ -71,7 +71,7 @@ class Trial:
             assert preview(self.exe, source, *flags)["sha256"] == digest(image) == info["sha256"]
             self.images[target] = image, info
 
-    def test(self, data, expected, *, failure=None, limit=None, host_only=False, runner=None):
+    def test(self, data, expected, *, failure=None, limit=None, host_only=False, runner=None, peak=None):
         self.tested += 1
         raw = self.work / f"data{self.tested}.bin"
         raw.write_bytes(data)
@@ -84,6 +84,8 @@ class Trial:
         assert rows[-1]["value"] == label
         if limit is not None:
             assert rows[-1]["chunkPeakBytes"] <= limit
+            if peak is not None:
+                assert rows[-1]["chunkPeakBytes"] == peak, rows[-1]
         if self.qemu and not host_only:
             assert limit is None and runner is None
             for target, (image, info) in self.images.items():
@@ -107,6 +109,208 @@ class Trial:
         return [(r["offset"], r["bytes"]) for r in rows if r["event"] == "file-read-chunk"]
 
 
+def chunk_request(length, offset=0, *, index=None):
+    result = "return ok(file.chunk_length(item))" if index is None else some(
+        f"file.chunk_at(item,{index})", "return ok(octet)", name="octet", none="return ok(-20)")
+    return with_reader([match(f"file.read_chunk(r,{offset},{length})", ERROR, [some("v", result)])])
+
+
+def chunk_limits(trial, fault):
+    # The maximum is evaluated at run time. The same guest image must honour
+    # different requested sizes and distinguish early EOF from a bad limit.
+    read = match("파일.조각읽기(r,1,n+0)", ERROR, [some("v", "return ok(file.chunk_length(item))")])
+    source = with_reader([match("file.byte_at(r,0)", ERROR, [some("first", read, name="n")], "first")])
+    trial.build("dynamic-bound", "main", source)
+    for n, available in [(0, 0), (0, 10), (1, 0), (1, 2), (3, 2), (3, 6), (255, 9000)]:
+        size = min(n, available)
+        reads = trial.test(bytes([n])+bytes(available), size or -10, failure="length_range" if not n else None)
+        assert reads == ([(1, size)] if n else []), reads
+    for i, (at, length, expected, error) in enumerate([
+        (-1, 0, None, "offset_range"), (MAX, 0, None, "length_range"),
+        (0, -1, None, "length_range"), (MAX, MAX, -10, None),
+        (510, 3, 3, None), (1, 4095, 4095, None), (1, 4096, 4096, None),
+        (1, 4097, 4096, None), (1, MAX, 4096, None),
+    ]):
+        trial.build(f"bound{i}", "main", chunk_request(length, at))
+        reads = trial.test(bytes(5000), expected, failure=error)
+        assert reads == ([(at, max(0, expected))] if not error else []), reads
+
+    for ix, expected in [(0, 0), (1, 255), (2, -20)]:
+        trial.build(f"index{ix}", "main", chunk_request(2, 511, index=ix))
+        assert trial.test(bytes(511)+b"\0\xff\x99", expected) == [(511, 2)]
+    trial.build("budget", "main", chunk_request(3))
+    for limit in (49, 50, 51, 4144):
+        size = min(limit-48, 3)
+        reads = trial.test(bytes(5000), size, limit=limit, host_only=True, peak=size+48)
+        assert reads == [(0, size)], reads
+    trial.test(b"", -10, limit=0, host_only=True, peak=0)
+    trial.test(b"abc", None, failure="chunk_budget", limit=0, host_only=True, peak=0)
+    if fault:
+        trial.test(b"abc", None, failure="read_failed", runner=fault, host_only=True)
+    trial.build("invalid-before-budget", "main", chunk_request(0))
+    assert not trial.test(b"x", None, failure="length_range", limit=0, host_only=True, peak=0)
+
+
+def entry_cost(seed, exe, work):
+    """Separate the historical entry debit from an instruction mismatch."""
+    from entry_budget import obc_entry
+    from test_files import OPEN, entry
+
+    raw = work / "entry.bin"
+    raw.write_bytes(b"ab")
+    for bound, length in (("", 2), (",1", 1)):
+        chunk = some(f"propagate(file.read_chunk(r,0{bound}))",
+                     "return ok(file.chunk_length(item))", none="return ok(0)")
+        body = fn(1, "body", [("inputFile", "file.source")], "result<integer,file.error>", [OPEN, chunk])
+        for n, debit in ((0, 8), (999980, 10)):
+            stem = f"entry-{length}-{n}"
+            src = work / f"{stem}.omni"
+            src.write_bytes((body + entry("integer", extra=[f"loop mode:times count:{n}"])).encode())
+            legacy, current = (work / f"{stem}-{name}.obc" for name in ("seed", "current"))
+            run(seed, "build", src, legacy)
+            run(exe, "build", src, current)
+            assert obc_entry(legacy.read_bytes(), debit) == obc_entry(current.read_bytes(), 0)
+            args = "main", "--read-file", raw
+            expected = f"성공(성공({length}))"
+            for runner in (seed, exe):
+                assert run(runner, "run", current, *args) == expected
+                if n:
+                    run(runner, "run", legacy, *args, error="E_RESOURCE")
+                else:
+                    assert run(runner, "run", legacy, *args) == expected
+            assert run(exe, "run", src, *args) == expected
+    print("조각 읽기 · 두 입력과 세 입력의 준비 비용 및 실행 한도 교차 대조")
+
+
+def watch_position(seed, work):
+    """A third expression must not steal the observed slot from the offset."""
+    from test_file_sites import forms, fixed_id
+
+    raw = work / "where.bin"
+    raw.write_bytes(b"123456")
+    for i, maximum in enumerate(("size0", "size0+1", "size0*2+1")):
+        name = f"watch{i}"
+        source = with_reader(["const where0 value:1", "const size0 value:2",
+                              match(f"file.read_chunk(r,where0,{maximum})", ERROR,
+                                    [some("v", "return ok(file.chunk_length(item))")])])
+        src, pkg, obc = forms(seed, work, name, source)
+        for field in (1, 2):
+            selector = fixed_id(f"{name}/0/2-3-2-{field}")
+            for path in (src, pkg, obc):
+                selection = ("--slot", header["functionId"], str(header["slot"])) if path == obc else (selector,)
+                trace = run(seed, "trace-value", path, *selection, "main", "--read-file", raw)
+                header, *events = map(json.loads, trace.splitlines())
+                reads = [event for event in events if event["event"] == "file-read"]
+                assert events[-1]["fileObservations"] == len(reads) == int(field == 1), events
+                if reads:
+                    size = (2, 3, 5)[i]
+                    assert reads[0]["offset"] == 1 and reads[0]["maximum"] == str(size)
+                    assert reads[0]["bytes"] == size
+
+
+def chunk_formats(exe, work, previous=None):
+    from hashlib import sha256
+
+    src = work / "wire.omni"
+    raw = work / "wire.bin"
+    raw.write_bytes(b"012345")
+    for i, (length, error) in enumerate([("true", "E_TYPE"), ("none", "E_TYPE"), ("0,1", "E_SYNTAX")]):
+        src.write_bytes(chunk_request(length).encode())
+        bad = work / f"bad{i}.obc"
+        run(exe, "build", src, bad, error=error)
+        assert not bad.exists()
+    src.write_bytes(chunk_request(1).encode())
+    pkg = work / "wire.ons"
+    obc = work / "wire.obc"
+    run(exe, "pack", pkg, src)
+    run(exe, "build", src, obc)
+    args = "main", "--read-file", raw
+    for path in (src, pkg, obc):
+        assert run(exe, "run", path, *args) == "성공(성공(1))"
+    for lang, call in (("ko", "파일.조각읽기"), ("en", "file.read_chunk")):
+        shown = run(exe, "show", pkg, "--lang", lang)
+        assert call+"(r,0,1)" in shown
+        view = work / f"{lang}.omni"
+        view.write_bytes(shown.encode())
+        assert run(exe, "run", view, *args) == "성공(성공(1))"
+    # The new instruction has its own tag. Recompute the checksum so the
+    # decoder has to detect a missing stack operand or an unknown opcode.
+    payload = obc.read_bytes()[:-64]
+    tag = bytes((31 | 32, 45-31))
+    assert payload.count(tag) == 1
+    for opcode in (40, 46):
+        altered = payload.replace(tag, bytes((tag[0], opcode-31)))
+        bad = work / f"tag{opcode}.obc"
+        bad.write_bytes(altered + sha256(altered).hexdigest().encode())
+        run(exe, "run", bad, *args, error="E_OBC")
+
+    # Integers wider than the guest can represent stay exact on Windows.
+    src.write_bytes(chunk_request(MAX+1).encode())
+    assert run(exe, "run", src, *args) == "성공(성공(6))"
+    run(exe, "build", src, work/"too-wide.elf", TARGET, FILE, "main", TRACE, error="E_RV_RANGE")
+    if previous:
+        run(previous, "run", obc, *args, error="E_OBC")
+        src.write_bytes(with_reader([match("file.read_chunk(r,0)", ERROR,
+                                          [some("v", "return ok(file.chunk_length(item))")])]).encode())
+        before, after = work/"old.obc", work/"new.obc"
+        run(previous, "build", src, before)
+        run(exe, "build", src, after)
+        assert before.read_bytes() == after.read_bytes()
+        for runner in (previous, exe):
+            assert run(runner, "run", after, *args) == "성공(성공(6))"
+
+
+def compare_windows(exe, work):
+    """Same two adjacent blocks and checksum, four different read policies."""
+    from check_virt_file import ARG
+    from test_files import entry
+    raw = work / "adjacent.bin"
+    data = bytes(range(256))*32
+    raw.write_bytes(data)
+    for size in (4, 2048):
+        checksum = 0
+        for byte in data[:size*2]:
+            checksum = (checksum*31 + byte) % 65521
+        for reuse in (False, True):
+            for bounded in (False, True):
+                ops = ["const r value:propagate(file.open_read(inputFile))",
+                       "var pos type:integer value:0", "var total type:integer value:0"]
+                count = 1 if reuse else 2
+                width = size*2 if reuse else size
+                for n in range(count):
+                    cap = f",{width}" if bounded else ""
+                    ops.append(f"const part{n} value:propagate(file.read_chunk(r,{width*n}{cap}))")
+                # Keep the two independent chunks live until both reads have
+                # succeeded. A short read must not silently change the result.
+                for n in range(2):
+                    step = some("file.chunk_at(c,pos)", "set target:total value:(total*31+item)%65521",
+                                none="return ok(-20)")
+                    loop = (f"loop mode:times count:{size}\n@-1 " + step.replace("@", "@-1")
+                            + "\n@-2 set target:pos value:pos+1")
+                    if n and not reuse:
+                        ops.append("set target:pos value:0")
+                    ops.append(some(f"part{0 if reuse else n}", loop, "c"))
+                source = fn(2, "body", ARG, "result<integer,file.error>", ops+["return ok(total)"])
+                source += entry("integer", "file.error", budget=",1000000")
+                name = f"plan-{size}-{int(reuse)}-{int(bounded)}"
+                src = work/f"{name}.omni"
+                image = src.with_suffix(".obc")
+                src.write_bytes(source.encode())
+                run(exe, "build", src, image)
+                args = image, "main", "--read-file", raw, "--chunk-bytes", 16384, "--task-quantum", 65536
+                value = run(exe, "run", *args)
+                rows = [json.loads(line) for line in run(exe, "trace-tasks", *args).splitlines()]
+                last = rows[-1]
+                assert last["value"] == value == f"성공(성공({checksum}))"
+                reads = [(r["offset"], r["bytes"]) for r in rows if r["event"] == "file-read-chunk"]
+                assert reads == [(n*width, width if bounded else 4096) for n in range(count)], reads
+                total = sum(length for _, length in reads)
+                assert last["chunkPeakBytes"] == total+48*count, last
+                print(f"인접 구간 · {size}×2 재사용={int(reuse)} 한도={int(bounded)} "
+                      f"호출={count} 전달={total} 보관={last['chunkPeakBytes']} "
+                      f"명령={last['dispatches']} 결과={checksum}")
+
+
 def media(trial):
     for audio, entry in [(True, AUDIO), (False, ROW)]:
         trial.build("audio" if audio else "row", entry, APP)
@@ -120,12 +324,12 @@ def media(trial):
             # Bytes from the following sample or row must not enter the sum.
             for suffix in (b"", whole[start+8:], b"\xff" * 4097):
                 reads = trial.test(whole[:start+8] + suffix, expected)
-                assert reads == [(start, min(4096, 8+len(suffix)))], reads
+                assert reads == [(start, 8)], reads
             for budget in (49, 50, 51, 55, 4144):
                 reads = trial.test(whole, expected, limit=budget, host_only=True)
                 pos = start
                 for offset, actual in reads:
-                    assert offset == pos and 0 < actual <= budget-48, reads
+                    assert offset == pos and 0 < actual <= min(budget-48, start+8-pos), reads
                     pos += min(actual, start + 8 - pos)
                 assert pos == start+8
             trial.test(whole, None, limit=0, host_only=True, failure="chunk_budget")
@@ -164,7 +368,7 @@ def checkpoints(trial):
         trial.build(mode+"-resume", "sample0", sample_program(1, 8, audio, 3, True))
         expected = sample_state(1, 8, data, audio)
         reads = trial.test(whole, expected)
-        assert [pos for pos, _ in reads] == [1, 4], reads
+        assert reads == [(1, 3), (4, 5)], reads
         trial.test(whole, expected, host_only=True, limit=49)
         for n in (3, 7):
             reads = trial.test(whole[:1+n], None, failure="E_RANGE_EOF")
@@ -174,7 +378,7 @@ def checkpoints(trial):
         data = bytes(range(256))*16 + b"\x80\xff\x01\x80"
         trial.build(mode+"-long", "sample0", sample_program(1, len(data), audio, 3, True))
         reads = trial.test(b"x" + data + b"\xbb\x44", sample_state(1, len(data), data, audio))
-        assert reads == [(1, 4096), (4, 4096), (4100, 3)], reads
+        assert reads == [(1, 3), (4, 4096), (4100, 1)], reads
         # Exercise the default child budget in one task, with every signed
         # sample taking the negative path. Do not increase the budget to pass.
         data = b"\xff"*4098
@@ -279,14 +483,25 @@ def bounds(trial, fault):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("assertions required")
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--fault-exe", type=Path)
     parser.add_argument("--qemu", type=Path)
+    parser.add_argument("--seed", type=Path)
+    parser.add_argument("--previous", type=Path, help="runner predating bounded chunks")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         test = Trial(args.exe.resolve(strict=True), Path(tmp), args.qemu and args.qemu.resolve(strict=True))
+        if args.seed:
+            seed = args.seed.resolve(strict=True)
+            entry_cost(seed, test.exe, test.work)
+            watch_position(seed, test.work)
         check_package(test.exe, test.work)
+        chunk_formats(test.exe, test.work, args.previous and args.previous.resolve(strict=True))
+        chunk_limits(test, args.fault_exe and args.fault_exe.resolve(strict=True))
+        compare_windows(test.exe, test.work)
         media(test)
         retry(test)
         saved_states(test)

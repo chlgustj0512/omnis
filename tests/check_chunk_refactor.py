@@ -87,6 +87,65 @@ def pressure(suite, previous):
     return data
 
 
+def bounded(suite, data):
+    """A parked read must retry with the same limit, even at EOF."""
+    home, exe = suite.home, suite.exe
+    source = retained("8193,1", True).replace("file.read_chunk(r,0)", "file.read_chunk(r,0,3)")
+    source = source.replace("1-7 return ok(len0(v:first)+len0(v:alias)+",
+                            "1-7 const total value:(len0(v:first)+len0(v:alias))\n1-8 return ok(total+")
+    src, _, image = forms(exe, home, "small-bound", source)
+    for row in execute(exe, image, data, [51, 100]):
+        assert row["value"] == "성공(성공(6))"
+        state = row["tasks"]["files"]["chunks"]
+        assert state["parks"] == state["retries"] == (row["chunkBytes"] == 51)
+    raw = run(exe, "audit-tasks", image, "--review-files", "main", "--read-file", data, "--chunk-bytes", 51)
+    rows = list(map(json.loads, raw.splitlines()))
+    first, park, again = [i for i, r in enumerate(rows) if r["event"] == "file-read"]
+    assert [rows[i]["maximum"] for i in (first, park, again)] == ["3", "1", "1"]
+    assert [rows[i]["state"] for i in (first, park, again)] == ["data", "park", "end"]
+    with ExitStack() as stack:
+        pin0 = Pinned.open(data, stack)
+        for index, value in [(first, "2"), (first, "0"), (park, "2"), (again, "-0"), (again, 1),
+                             (again, "3"), (again, "01"), (again, None)]:
+            amended = deepcopy(rows)
+            if value is None:
+                del amended[index]["maximum"]
+            else:
+                amended[index]["maximum"] = value
+            try:
+                refactor_tasks.review(b"\n".join(json.dumps(r).encode() for r in amended), digest(image),
+                                      "main", ["file:src"], 32, BUDGET, False, pins={1: pin0}, chunk_bytes=51)
+            except Refusal as err:
+                assert "E_TASK_RESULT" in str(err)
+            else:
+                raise AssertionError((index, value))
+    for j, n in enumerate([0, -1, 2**80]):
+        _, _, test = forms(exe, home, f"review-limit{j}", retained(f"8193,{n}", True))
+        for row in execute(exe, test, data, [SINGLE]):
+            assert row["value"] == ("성공(실패(실행실패(조각길이범위밖)))" if n <= 0 else "성공(성공(8192))")
+
+    # Changing a physical bound at EOF preserves the answer, bytes, failure,
+    # site and lifetime. Review must still detect the change of intent.
+    original = src.read_bytes()
+    args = [src, "extract", "body", "total", "sumBound", "--task-case", "main", "file:abc",
+            "--task-file", "abc", data, "--chunk-bytes", 51]
+
+    class ChangedBound(refactor.Project):
+        def build(self, directory, image, app, lock):
+            if directory == self.after:
+                path = directory / app
+                candidate = path.read_bytes()
+                changed = candidate.replace(b"8193,1", b"8193,2")
+                assert changed != candidate
+                path.write_bytes(changed)
+            super().build(directory, image, app, lock)
+
+    suite.edit("bounded-extract", *args)
+    reject(suite, ChangedBound, args, "E_TASK_CHANGE", "요청한 최대 길이")
+    assert src.read_bytes() == original
+    print("최대 길이 · 재시도·고갈·큰 수, 변조 8건과 같은 파일 끝에서 요청량만 달라진 편집 거절")
+
+
 def repeat_trace(suite, data, rounds):
     """Keep the command, budget and input fixed across fresh processes."""
     exe = suite.exe
@@ -423,6 +482,7 @@ def main():
         data = pressure(suite, args.previous)
         if args.repeat:
             repeat_trace(suite, data, args.repeat)
+        bounded(suite, data)
         trace_strings(suite, data)
         changes = tamper(suite, data)
         edit_cases(suite, data)

@@ -49,7 +49,7 @@ static void print_inst(CoreInst *i) {
         case IR_VARIANT: case IR_MAKE_VARIANT: fputs(",\"tag\":",stdout); print_core_string(variants[i->a].word); break;
         case IR_CHANNEL: printf(",\"operation\":\"%s\",\"operandType\":%d",channel_ops[i->c],i->a); break;
         case IR_FILE_MOVE: printf(",\"readerType\":%d,\"receiverType\":%d",i->a,i->b); break;
-        case IR_FILE_CHUNK: case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
+        case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
         case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE: case IR_IS_CLEANUP: case IR_CHILD_FAILED: case IR_REASON: case IR_ISSUES: case IR_ISSUE_ID:
         case IR_WAIT: case IR_CANCEL: case IR_CANCELLED: printf(",\"inputType\":%d",i->a); break;
         case IR_PAYLOAD: printf(",\"containerType\":%d",i->a); break;

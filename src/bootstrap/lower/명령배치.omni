@@ -49,7 +49,8 @@
     명령꼴(operation:"file.chunk_length",operands:["a"]),
     명령꼴(operation:"file.chunk_at",operands:["a"]),
     명령꼴(operation:"list.replace",operands:[]),
-    명령꼴(operation:"array",operands:["a","b","offset"])
+    명령꼴(operation:"array",operands:["a","b","offset"]),
+    명령꼴(operation:"file.read_chunk_max",operands:["a"])
 ]
 
 922 묶음 호출후보 모듈:명령배치 범위:공개

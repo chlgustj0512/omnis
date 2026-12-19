@@ -17,7 +17,7 @@
     "examples/data/migration/변경.tsv": "4c3956e16caa690fe50102e81bf4e5fcf4a4573fafa278bd50e78110af50714e",
     "examples/data/migration/회원.tsv": "bf59f3d8f8f65fa5c7ff290f188dd608c55a1d50bc22a6fffb8caf978e3e45e1"
   },
-  "runner": "d2af19397ee39fe18db5030b3b12bc2f626f07c9c88ab05b694c9a3c197a9a7d",
+  "runner": "efd2df0b7406156f7e7e6d802183b224496234d52b8d6bc498e172e7d33ca24c",
   "binaries": {
     "omnis-migrate.exe": "fbdf73d97e40603dc2dd91db30a216f0c6f1049335c67895c376ca301bd53835",
     "omnis-migrate-test.exe": "197af0710375bdd50de46a270bc01769afadace3804adbb859224a73a362647a",

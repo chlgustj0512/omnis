@@ -15,7 +15,7 @@ def obc_entry(data, debit, target=0):
     if data[8] in (1, 2, 4):
         offset = 9
     else:
-        assert data[8:11] in (bytes([8, 1, 0]), bytes([7, 2, 2]))
+        assert data[8:11] in (bytes([8, 1, 0]), bytes([7, 2, 2]), bytes([15, 1, 0]))
         offset = 11
     assert data[offset] == debit and 0 <= debit < 128 and 0 <= target < 128
     payload = data[:offset] + bytes([target]) + data[offset+1:-64]

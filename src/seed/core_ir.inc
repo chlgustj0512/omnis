@@ -5,7 +5,7 @@ typedef enum {
     IR_CALL,IR_RETURN,IR_JUMP,IR_BRANCH,IR_TAG_BRANCH,IR_PROPAGATE,
     IR_VARIANT,IR_PAYLOAD,IR_LIST,IR_RECORD,IR_COPY,IR_PUT,IR_FIELD,
     IR_ITER_INIT,IR_ITER_NEXT,IR_END,
-    IR_MAKE_LIST,IR_MAKE_RECORD,IR_MAKE_COPY,IR_MAKE_VARIANT,IR_LIST_REPLACE,IR_ARRAY_OP,IR_START,IR_WAIT,IR_CANCEL,IR_CANCELLED,IR_SCOPE,IR_ISSUES,IR_REASON,IR_ISSUE_ID,IR_CHILD_FAILED,IR_CLEANUP,IR_IS_CLEANUP,IR_FILE_OPEN,IR_FILE_BYTE,IR_FILE_CODE,IR_FILE_OS_CODE,IR_FILE_RECEIVE,IR_FILE_MOVE,IR_CHANNEL,IR_FILE_CHUNK,IR_CHUNK_LENGTH,IR_CHUNK_AT
+    IR_MAKE_LIST,IR_MAKE_RECORD,IR_MAKE_COPY,IR_MAKE_VARIANT,IR_LIST_REPLACE,IR_ARRAY_OP,IR_START,IR_WAIT,IR_CANCEL,IR_CANCELLED,IR_SCOPE,IR_ISSUES,IR_REASON,IR_ISSUE_ID,IR_CHILD_FAILED,IR_CLEANUP,IR_IS_CLEANUP,IR_FILE_OPEN,IR_FILE_BYTE,IR_FILE_CODE,IR_FILE_OS_CODE,IR_FILE_RECEIVE,IR_FILE_MOVE,IR_CHANNEL,IR_FILE_CHUNK,IR_CHUNK_LENGTH,IR_CHUNK_AT,IR_FILE_CHUNK_MAX
 } CoreOp;
 static int core_calls_function(CoreOp op) {
     return op==IR_CALL||op==IR_START||op==IR_SCOPE||op==IR_CLEANUP;
@@ -39,7 +39,7 @@ static int file_instruction_types(CoreOp op,Type input,Type output) {
     if(op==IR_FILE_OPEN)
         return types[input].family==F_FILE_SOURCE&&types[value].family==F_FILE_READER&&file_close_wait_type(error);
     if(types[input].family!=F_FILE_READER||types[value].family!=F_OPTION) return 0;
-    return (op==IR_FILE_BYTE&&types[value].first==TY_INTEGER)||(op==IR_FILE_CHUNK&&types[types[value].first].family==F_FILE_CHUNK);
+    return (op==IR_FILE_BYTE&&types[value].first==TY_INTEGER)||((op==IR_FILE_CHUNK||op==IR_FILE_CHUNK_MAX)&&types[types[value].first].family==F_FILE_CHUNK);
 }
 static int array_instruction_types(Type input,int op,int offset,Type output) {
     if(op==ARR_FROM) {
@@ -56,7 +56,7 @@ static int array_instruction_types(Type input,int op,int offset,Type output) {
 static const char *const core_names[]={
     "step","constant","load","store","drop","unary","binary","short","call","return","jump",
     "branch","tag.branch","propagate","variant","payload.set","list","record","record.copy",
-    "item.set","field.get","iter.init","iter.next","end","make.list","make.record","make.copy","make.variant","list.replace","array","task.start","task.wait","task.cancel","task.cancelled","task.scope","task.issues","task.reason","task.issue_id","task.child_failed","task.cleanup","task.is_cleanup","file.open_read","file.byte_at","file.error_code","file.os_code","file.receive_here","file.move_read","channel","file.read_chunk","file.chunk_length","file.chunk_at"
+    "item.set","field.get","iter.init","iter.next","end","make.list","make.record","make.copy","make.variant","list.replace","array","task.start","task.wait","task.cancel","task.cancelled","task.scope","task.issues","task.reason","task.issue_id","task.child_failed","task.cleanup","task.is_cleanup","file.open_read","file.byte_at","file.error_code","file.os_code","file.receive_here","file.move_read","channel","file.read_chunk","file.chunk_length","file.chunk_at","file.read_chunk_max"
 };
 typedef struct {
     CoreOp op; Type type; int a,b,c,line; Node *source;
@@ -139,6 +139,7 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
             CoreOp op=e->kind==EX_FILE_CHUNK?IR_FILE_CHUNK:e->kind==EX_CHUNK_LENGTH?IR_CHUNK_LENGTH:IR_CHUNK_AT;
             lower_expr(f,n,e->left);
             if(e->right) lower_expr(f,n,e->right);
+            if(e->elements) { lower_expr(f,n,e->elements); op=IR_FILE_CHUNK_MAX; }
             core_emit(f,n,line,op,e->type,e->left->type,0,0); break;
         }
         case EX_IS_CLEANUP: case EX_ISSUES: case EX_REASON: case EX_ISSUE_ID:

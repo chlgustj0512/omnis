@@ -88,6 +88,7 @@ static int result_scalar_expression(Expr *e,ResultFlow *flow,int consume,const S
         case EX_FILE_OPEN: case EX_FILE_BYTE: case EX_FILE_MOVE: case EX_FILE_CHUNK:
             result_expression(e->left,flow,0,staged);
             if(e->right) result_expression(e->right,flow,0,staged);
+            if(e->elements) result_expression(e->elements,flow,0,staged);
             return 1;
         case EX_IS_CLEANUP: case EX_CHILD_FAILED: case EX_ISSUES: case EX_REASON: case EX_ISSUE_ID:
         case EX_WAIT: case EX_CANCEL: case EX_CANCELLED:

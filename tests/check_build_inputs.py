@@ -227,10 +227,7 @@ def verify_sources(meta, entries):
         assert meta["dependencies"][unit] == sorted(keys, key=lambda key: key.encode("utf-16-be")), unit
 
 
-def check(dest, zig=None, prepared=None):
-    meta = read(dest / "rebuild.json")
-    base = prepared if prepared else dest / "base"
-    inputs = read(base / "rebuild.json")["verified"]
+def check_bootstrap(meta, inputs):
     # Two valid archives may share both the compiler and the imported files.
     # Bind this audit to the complete generation used by build-sources.ps1.
     pairs = "\n".join(f"{key}={inputs[key]}" for key in sorted(inputs, key=lambda k: k.encode("utf-16-be")))
@@ -239,6 +236,14 @@ def check(dest, zig=None, prepared=None):
     approved = (src / "assembly/approved-bases.sha256").read_text(encoding="ascii").splitlines()
     assert all(re.fullmatch(r"[a-f0-9]{64}", key) for key in approved)
     assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
+
+
+def check(dest, zig=None, prepared=None):
+    meta = read(dest / "rebuild.json")
+    base = prepared if prepared else dest / "base"
+    inputs = read(base / "rebuild.json")["verified"]
+    check_bootstrap(meta, inputs)
+    src = ROOT / "src"
     # The paths protected by the old audit remain mandatory, including every
     # source in the public compiler tree. New shared includes need no manual listing.
     compiler = src / "compiler"
@@ -286,13 +291,16 @@ def check(dest, zig=None, prepared=None):
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
-                 "embedded.o", "omnis.exe"}
+                 "embedded.o", "omnis.exe", "read-check.obc"}
+    probe = meta["readCheck"]
+    assert digest(src / "assembly/읽기검사.omni") == probe["source"].lower()
     assert meta["staged"].keys() == imports | {"groups_data.h", "scope_rules.h"}
     maps = []
     for name in ("first", "second"):
         stage = dest / name
         staged = {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
         assert staged == imports | generated, (name, staged ^ (imports | generated))
+        assert digest(stage / "read-check.obc") == probe["image"].lower()
         for key, value in meta["staged"].items():
             assert digest(stage / key) == value.lower(), (name, key)
         for key in imports:

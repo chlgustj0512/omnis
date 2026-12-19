@@ -29,10 +29,9 @@ if ($meta.format -cne 'omnis-source-build/1' -or $meta.generations -ne 2) { thro
 $pairs=foreach ($key in $keys) { $key+'='+$meta.verified[$key] }
 $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
 $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-# A prepared host also supplies the source reader, OBC contracts and task
-# tracing implementation. Older profiles reject larger function tables.
-# All approved manifests share the imported inputs. The host and its
-# bootstrap-only rewrites may differ. Verify both generated rules below.
+# A prepared host also supplies the source reader and OBC contracts.
+# Only manifests with the current instruction dictionary can be reused.
+# A valid old doctor report alone does not establish that compatibility.
 # The approval list belongs to this checkout, never to the supplied cache.
 $policy=Join-Path $source 'assembly/approved-bases.sha256'
 $approvedBases=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -85,6 +84,7 @@ try {
     $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
     $runnerFlags=$flags+@('-std=c11')
     $sources=foreach ($file in $units) { Join-Path $source $file }
+    $probeSource=Join-Path $source 'assembly/읽기검사.omni'
     $results=foreach ($name in 'first','second') {
         $work=Join-Path $base $name
         $stage=Join-Path $dest $name
@@ -125,12 +125,23 @@ try {
         }
         $doctor=& $exe doctor --json | ConvertFrom-Json
         if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') { throw "E_ENGINE $name" }
+        # Exercise the parser, writer, decoder and runtime together. Even two
+        # identical executables can carry the same out-of-date instruction table.
+        $probe=Join-Path $stage 'read-check.obc'
+        $null=& $exe build $probeSource $probe
+        if ($LASTEXITCODE) { throw "E_ENGINE_BUILD $name" }
+        $length=& $exe run $probe 주함수 --read-file $probe
+        if ($LASTEXITCODE -or $length -cne '성공(성공(1))') { throw "E_ENGINE_READ $name" }
+        $probeHash=(Get-FileHash -LiteralPath $probe).Hash
+        if ($name -eq 'first') { $firstProbe=$probeHash }
+        elseif ($probeHash -cne $firstProbe) { throw 'E_ENGINE_PROBE' }
         (Get-FileHash -LiteralPath $exe).Hash
     }
     if ($results.Count -ne 2 -or $results[0] -cne $results[1]) { throw 'E_REPRODUCE' }
     $summary=[ordered]@{
         format='omnis-trace-build/1'
         compiler=$results
+        readCheck=[ordered]@{source=(Get-FileHash -LiteralPath $probeSource).Hash;image=$firstProbe}
         host=$meta.verified['omnis.exe']
         bootstrap=$bootstrap
         imports=$imports

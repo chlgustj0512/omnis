@@ -1,5 +1,6 @@
 """File inputs and ownership events in a single reviewed task execution."""
 from hashlib import sha256
+import re
 from unicodedata import normalize
 
 from refactor_fold import Pinned
@@ -66,22 +67,22 @@ class ChunkBudget:
         self.retained = self.peak = self.parks = self.refused = self.retried = 0
         self.waiting = {}
 
-    def observe(self, row, item, live, size):
+    def observe(self, row, item, live, size, requested):
         actor = row["actor"]
         retry = row["retry"]
         valid(type(retry) is bool and retry == (actor in self.waiting))
-        key = row["site"], row["reader"], item["offset"]
+        key = row["site"], row["reader"], item["offset"], item.get("maximum")
         if retry:
             valid(self.waiting.pop(actor) == key)
             self.retried += 1
         item["retry"] = retry
-        if not live or "invalidOffset" in row:
+        if not live or "invalidOffset" in row or not requested:
             valid("heldBytes" not in row and "reservedBytes" not in row)
             return 0
         held, reserved = row["heldBytes"], row["reservedBytes"]
         valid(type(held) is int and type(reserved) is int and 0 <= held <= self.retained
               and (held == 0 or held > self.header))
-        capacity = min(self.maximum, max(0, self.limit - held - self.header))
+        capacity = min(self.maximum, requested, max(0, self.limit - held - self.header))
         valid(reserved == (self.header + capacity if capacity else 0))
         self.peak = max(self.peak, held + reserved)
         state = row["state"]
@@ -170,8 +171,19 @@ class Files:
         pin = self.pins[grant]
         managed = self.chunks is not None and op == "chunk"
         capacity = 1 if op == "byte" else 4096
+        if "maximum" in r:
+            # Keep the exact request even at EOF or when two different
+            # maxima both saturate. Avoid parsing unbounded integer strings.
+            text = r["maximum"]
+            valid(op == "chunk" and isinstance(text, str) and re.fullmatch(r"0|-?[1-9][0-9]*", text))
+            item["maximum"] = text
+            if text[0] in "-0":
+                capacity = 0
+            elif len(text) <= 4:
+                capacity = min(capacity, int(text))
+        invalid_length = not capacity
         if managed:
-            capacity = self.chunks.observe(r, item, live, pin.size)
+            capacity = self.chunks.observe(r, item, live, pin.size, capacity)
         else:
             valid("retry" not in r and "heldBytes" not in r and "reservedBytes" not in r
                   and state != "park" and err != "chunk_budget")
@@ -182,6 +194,9 @@ class Files:
             valid(err == "offset_range" and isinstance(offset, str))
             return
         valid(type(offset) is int and 0 <= offset < 1 << 63)
+        if invalid_length:
+            valid(err == "length_range")
+            return
         if state == "park" or err == "chunk_budget":
             return  # Accounted for by the pool. No data was delivered.
         if state == "data":
@@ -283,6 +298,7 @@ def explain(before, after):
              "file-receiver": "인수권 발급", "file-close": "닫기"}
     labels = {"event": "동작 종류", "site": "실행 문장", "owner": "담당 구역", "grant": "입력 파일",
               "reader": "읽기표", "destination": "인수 구역", "operation": "읽기 방식", "offset": "읽기 위치",
+              "maximum": "요청한 최대 길이",
               "state": "처리 상태", "retry": "공간 대기 후 재시도", "code": "실패 사유", "osCode": "장치 오류", "bytes": "읽은 길이",
               "readSha256": "읽은 내용", "issued": "발급한 표"}
 

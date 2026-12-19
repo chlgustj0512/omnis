@@ -202,10 +202,16 @@ static void vf_move(RvEmit *e) {
     vf_issue(e);
 }
 
-static void vf_read(RvEmit *e,int chunk) {
+static void vf_read(RvEmit *e,CoreOp op) {
     vf_reader(e);
     rv_ld(e,16,A1);
     RV_OVER(RV_AT_LEAST,16,0,vf_error(e,FILE_BAD_OFFSET));
+    if(op==IR_FILE_CHUNK_MAX) {
+        /* Validate before the EOF test, in the same order as the host. */
+        rv_ld(e,T1,A0+2);
+        rv_addi(e,T0,0,1);
+        RV_OVER(RV_AT_LEAST,T1,T0,vf_error(e,FILE_BAD_LENGTH));
+    }
     int disk=e->boot->tasks->disk;
     if(disk) {
         rv_li(e,VD_Q,VD_BASE);
@@ -216,10 +222,14 @@ static void vf_read(RvEmit *e,int chunk) {
     }
     rv_r(e,3,0,T0,16,18);
     RV_OVER(RV_DIFFERENT,T0,0,vc_result(e,0,2)); /* ok(none) */
-    if(chunk) {
+    if(op!=IR_FILE_BYTE) {
         rv_r(e,0,32,18,18,16);
         rv_li(e,T0,FILE_CHUNK_LIMIT);
         RV_OVER(RV_AT_LEAST,T0,18,rv_addi(e,18,T0,0));
+        if(op==IR_FILE_CHUNK_MAX) {
+            rv_ld(e,T1,A0+2);
+            RV_OVER(RV_AT_LEAST,T1,18,rv_addi(e,18,T1,0));
+        }
         if(disk) vd_window(e,16,18,-1,0);
         rv_i(e,19,16,1,16,VF_LENGTH);
         rv_r(e,6,0,T0,16,18);
@@ -291,8 +301,8 @@ static void vf_request(RvEmit *e,CoreInst *i) {
         vc_result(e,T0,0);
     } else if(i->op==IR_FILE_MOVE) {
         rv_j(e,0,v->io->move);
-    } else if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK) {
-        vf_read(e,i->op==IR_FILE_CHUNK);
+    } else if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK||i->op==IR_FILE_CHUNK_MAX) {
+        vf_read(e,i->op);
     } else {
         vf_slice(e,A0,16,17);
         if(i->op==IR_CHUNK_AT) {

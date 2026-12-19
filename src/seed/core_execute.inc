@@ -100,10 +100,12 @@ static void verify_depths(CoreFunction *f,int *depths) {
                 core_require(file_handoff_types(i->op,i->a,i->b,t));
                 if(i->op==IR_FILE_MOVE) s=core_pop_type(core_pop_type(s,i->b),i->a);
                 s=core_push_type(&v,s,t); break;
-            case IR_FILE_CHUNK: case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
+            case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
             case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE: {
                 core_require(file_instruction_types(i->op,i->a,t));
-                if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK||i->op==IR_CHUNK_AT) s=core_pop_type(s,TY_INTEGER);
+                if(i->op==IR_FILE_CHUNK_MAX) s=core_pop_type(s,TY_INTEGER);
+                if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK||i->op==IR_FILE_CHUNK_MAX||i->op==IR_CHUNK_AT)
+                    s=core_pop_type(s,TY_INTEGER);
                 s=core_push_type(&v,core_pop_type(s,i->a),t); break;
             }
             case IR_IS_CLEANUP: case IR_REASON: case IR_ISSUE_ID:
@@ -312,9 +314,9 @@ static Value file_move(CoreMachine *actor,Type type,Value reader,Value receiver)
 static int file_trace,file_effect_trace;
 static unsigned file_observations,file_cap_events;
 static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int receiver,Value result);
-static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number offset,Value result);
+static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number offset,const Number *limit,Value result);
 static Value file_read_at(Type type,Value reader,Number offset,unsigned char *buffer,DWORD capacity,CoreMachine *actor);
-static Value file_read_chunk(Type type,Value reader,Number offset,CoreMachine *actor);
+static Value file_read_chunk(Type type,Value reader,Number offset,const Number *limit,CoreMachine *actor);
 static int task_audit,audit_events,audit_responsibility,audit_require_read,audit_passes;
 static void audit_arguments(CoreMachine *actor,CoreInst *inst,int pc,Value *args,unsigned spawn);
 static void audit_return(CoreMachine *actor,CoreInst *inst,int pc,Value value);
@@ -472,21 +474,24 @@ resume: ;
                 }
                 stack[sp-1]=item; break;
             }
-            case IR_FILE_BYTE: case IR_FILE_CHUNK: {
-                Number offset=stack[sp-1].number;
+            case IR_FILE_BYTE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: {
+                const Number *limit=i->op==IR_FILE_CHUNK_MAX?&stack[sp-1].number:NULL;
+                int base=sp-(limit?3:2);
+                Number offset=stack[base+1].number;
                 unsigned char byte; Value value;
-                if(i->op==IR_FILE_CHUNK) {
+                if(i->op!=IR_FILE_BYTE) {
+                    /* A parked read must retain the bound as well as the offset. */
                     frame->pc=pc-1; frame->sp=sp; frame->live=f->slots+sp;
-                    value=chunk_pool.enabled?file_read_at(t,stack[sp-2],offset,&byte,0,m):file_read_chunk(t,stack[sp-2],offset,m);
-                } else value=file_read_at(t,stack[sp-2],offset,&byte,1,NULL);
-                if(operand_trace) printf("{\"event\":\"offset\",\"place\":[%u,%d,%d]}\n",m->serial,m->depth,sp-1);
+                    value=file_read_chunk(t,stack[base],offset,limit,m);
+                } else value=file_read_at(t,stack[base],offset,&byte,1,NULL);
+                if(operand_trace) printf("{\"event\":\"offset\",\"place\":[%u,%d,%d]}\n",m->serial,m->depth,base+1);
                 if(operand_trace||file_trace||(watch_offsets&&frame->fn==watch_function&&watch_offsets[pc-1]))
-                    trace_file_read(m,i,pc-1,stack[sp-2],offset,value);
-                if(i->op==IR_FILE_CHUNK) {
+                    trace_file_read(m,i,pc-1,stack[base],offset,limit,value);
+                if(i->op!=IR_FILE_BYTE) {
                     if(!value.type) return CORE_CHUNK_WAIT;
                     m->chunk_wait=CHUNK_RUNNING;
                 }
-                --sp; stack[sp-1]=value; break;
+                sp=base+1; stack[base]=value; break;
             }
             case IR_WAIT: {
                 Value handle=stack[sp-1];

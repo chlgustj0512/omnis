@@ -95,6 +95,7 @@ static Expr *primary(Parser *p,int depth) {
         expect(p,"(");
         if(e->kind!=EX_FILE_RECEIVE) e->left=expression(p,1,depth+1);
         if(file_two_operands(e->kind)) { expect(p,","); e->right=expression(p,1,depth+1); }
+        if(e->kind==EX_FILE_CHUNK&&take(p,",")) e->elements=expression(p,1,depth+1);
         expect(p,")");
     }
     else if(take(p,"[")) list_elements(p,e,"]",depth);

@@ -72,6 +72,7 @@ static void write_expression(Buffer *b,Expr *e) {
             append(b,"\"file."); append(b,file_operations[e->kind-EX_FILE_OPEN]); append(b,"\"");
             if(e->left) { append(b,","); write_expression(b,e->left); }
             if(e->right) { append(b,","); write_expression(b,e->right); }
+            if(e->elements) { append(b,","); write_expression(b,e->elements); }
             break;
         case EX_CHANNEL:
             append(b,"\"channel."); append(b,channel_ops[e->slot]); append(b,"\"");
@@ -361,7 +362,7 @@ static void restore_expression(Decoder *d,Json *expr,int depth,int parent_prec,i
     }
     if(!strncmp(kind,"file.",5)&&file_kind(kind+5)!=EX_VALUE) {
         ExprKind op=file_kind(kind+5);
-        require_count(expr,'[',op==EX_FILE_RECEIVE?1:file_two_operands(op)?3:2);
+        require_count(expr,'[',op==EX_FILE_RECEIVE?1:op==EX_FILE_CHUNK&&expr->count==4?4:file_two_operands(op)?3:2);
         append(out,kind); append(out,"(");
         for(Json *arg=operand;arg;arg=arg->next) {
             if(arg!=operand) append(out,",");

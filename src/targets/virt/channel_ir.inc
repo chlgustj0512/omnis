@@ -82,6 +82,7 @@ static const char *vf_site(CoreInst *i) {
         case IR_FILE_MOVE: return "file.move_read";
         case IR_FILE_BYTE: return "file.byte_at";
         case IR_FILE_CHUNK: return "file.read_chunk";
+        case IR_FILE_CHUNK_MAX: return "file.read_chunk_max";
         case IR_CHUNK_AT: return "file.chunk_at";
         case IR_BINARY:
             if(types[i->a].family==F_FILE_CHUNK) return "file.compare";
@@ -396,7 +397,7 @@ static int vc_reference(Type t) {
 }
 static int vc_arguments(CoreInst *i) {
     if(vl_site(i)) return vl_arguments(i);
-    if(vf_site(i)) return i->op==IR_FILE_RECEIVE?0:i->op==IR_FILE_OPEN?1:2;
+    if(vf_site(i)) return i->op==IR_FILE_RECEIVE?0:i->op==IR_FILE_OPEN?1:i->op==IR_FILE_CHUNK_MAX?3:2;
     if(vi_inspect(i)) return i->op==IR_BINARY?2:1;
     if(i->op==IR_WAIT||i->op==IR_CANCEL) return 1;
     if(i->op==IR_CALL) return i->b;
@@ -526,7 +527,8 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 (void)vc_symbol(io,file_error_code(FILE_NO_RECEIVER),1);
                 (void)vc_symbol(io,file_error_code(FILE_NO_ROOM),1);
             }
-            if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK) {
+            if(i->op==IR_FILE_BYTE||i->op==IR_FILE_CHUNK||i->op==IR_FILE_CHUNK_MAX) {
+                if(i->op==IR_FILE_CHUNK_MAX) (void)vc_symbol(io,file_error_code(FILE_BAD_LENGTH),1);
                 (void)vc_symbol(io,file_error_code(FILE_EXPIRED),1);
                 (void)vc_symbol(io,file_error_code(FILE_BAD_OFFSET),1);
             }

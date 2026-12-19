@@ -15,6 +15,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from check_build_inputs import check_bootstrap
 from bootstrap_host import RV_IMAGES, check_plan, direct_rv, direct_seed, host_outputs, host_view_count
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -209,13 +210,15 @@ def shifted_sources(zig, base):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dest", type=Path, help="local build-check output with the include map")
+    cli.add_argument("--prepared", type=Path, help="bootstrap supplied to build-sources.ps1 -Prepared")
     cli.add_argument("--baseline", type=Path, help="reject new line dependencies against this report")
     cli.add_argument("--report", type=Path)
     cli.add_argument("--zig", type=Path, default=ROOT / ".tools/zig-x86_64-windows-0.17.0/zig.exe")
     args = cli.parse_args()
     dest = args.dest.resolve(strict=True)
-    base = dest / "base"
+    base = args.prepared.resolve(strict=True) if args.prepared else dest / "base"
     meta = json.loads((base / "rebuild.json").read_bytes())
+    check_bootstrap(json.loads((dest / "rebuild.json").read_bytes()), meta["verified"])
     assert meta["generations"] == 2
     assert host_outputs(meta) <= meta["verified"].keys()
     stages = page_stages(meta)

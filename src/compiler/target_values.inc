@@ -53,6 +53,20 @@ static void target_call_print(TargetCall *call) {
         } else printf("%s%s=%lld",count?", ":" · ",in->name,value);
         ++count;
     }
+    int truths=0;
+    for(int j=0;j<i->b;j++) if(truth_type(call->inputs[j].type)) {
+        Node *in=functions[i->a].inputs[j];
+        int value=(int)call->inputs[j].number;
+        if(json) {
+            fputs(truths?",":"],\"truths\":[",stdout);
+            fputs("{\"name\":",stdout); print_core_string(in->name);
+            target_field("id",in->id);
+            target_field("value",value==LOGIC_UNKNOWN?"unknown":value?"true":"false");
+            putchar('}');
+        } else printf("%s%s=%s",count||truths?", ":" · ",in->name,
+                      value==LOGIC_UNKNOWN?"모름":value?"참":"거짓");
+        ++truths;
+    }
     if(json) fputs("]}",stdout);
     else {
         if(n->id) printf(" · 호출 ID %s",n->id);
@@ -85,8 +99,9 @@ static void target_value_failure(TargetValues *v,int depth,TargetSite *s,TargetV
     }
     ++v->failed;
 }
-/* Only integers and definite truth values enter the known set. A missing
-   value is never treated as zero. result: 1 fails, -1 passes, 0 unknown. */
+/* A known LOGIC_UNKNOWN is a third value, distinct from a missing type.
+   Reuse only the verified, effect-free scalar operations of the host.
+   result: 1 fails, -1 passes, 0 unproven. */
 static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,TargetValue *out,int *reason) {
     CoreInst *i=f->code+pc;
     *out=(TargetValue){0};
@@ -96,6 +111,12 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
         return b.type==TY_INTEGER?(b.number<0?1:-1):0;
     }
     if(i->op==IR_UNARY) {
+        if(i->b==EX_UNARY&&truth_type(i->a)&&truth_type(b.type)&&equal(i->primitive,"not")) {
+            Value arg={.type=b.type,.boolean=(int)b.number};
+            Value answer=unary_value(EX_UNARY,i->primitive,i->type,arg);
+            *out=(TargetValue){.type=answer.type,.number=answer.boolean};
+            return -1;
+        }
         if(i->type!=TY_INTEGER||i->a!=TY_INTEGER||i->b==EX_FIXED) return 0;
         if(rv_min_pair(f,pc-1)) {
             *out=(TargetValue){.type=TY_INTEGER,.number=INT64_MIN};
@@ -108,8 +129,15 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
         } else if(equal(i->primitive,"+")) *out=b;
         return -1;
     }
-    if(i->a!=TY_INTEGER||i->b!=TY_INTEGER||i->c==EX_FIXED) return 0;
     const char *op=i->primitive;
+    if(i->c==EX_BINARY&&truth_type(i->a)&&truth_type(i->b)&&truth_type(a.type)&&truth_type(b.type)&&
+       (equal(op,"and")||equal(op,"or")||equal(op,"=")||equal(op,"!="))) {
+        Value left={.type=a.type,.boolean=(int)a.number},right={.type=b.type,.boolean=(int)b.number};
+        Value answer=binary_value(EX_BINARY,op,i->type,left,right);
+        *out=(TargetValue){.type=answer.type,.number=answer.boolean};
+        return -1;
+    }
+    if(i->a!=TY_INTEGER||i->b!=TY_INTEGER||i->c==EX_FIXED) return 0;
     if(equal(op,"%")) {
         *reason=RV_ZERO_DIVIDE;
         if(b.type!=TY_INTEGER) return 0;
@@ -241,8 +269,9 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
             case IR_BRANCH: case IR_SHORT: {
                 TargetValue t=stack[h-1];
                 if(t.type!=TY_BOOLEAN&&t.type!=TY_LOGIC) return 0;
-                if(i->op==IR_SHORT) next=t.number==i->a?i->b:next;
-                else next=t.number==LOGIC_UNKNOWN?i->c:t.number?i->b:i->a;
+                if(i->op==IR_SHORT) {
+                    if(t.number==i->a) { stack[h-1].type=i->type; next=i->b; }
+                } else next=t.number==LOGIC_UNKNOWN?i->c:t.number?i->b:i->a;
                 break;
             }
             case IR_JUMP: next=i->a; break;

@@ -39,6 +39,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [한 함수에 다른 값을 넘기는 예제](docs/implementation/CALL-VALUES.md)에서 첫 번째 작업은 첫 덧셈, 두 번째 작업은 다음 덧셈에서 멈춘다. 세 번째 작업은 같은 함수를 끝까지 실행한다. 기기를 켜기 전에 `check-target`으로 작업마다 입력값과 예상 중단 지점을 확인할 수 있다. [파일 한 바이트에 따른 분기](docs/implementation/BYTE-CASES.md)에서는 읽기에 성공했을 때 어떤 입력값에서 멈추는지 확인한다.
 
+[미확인 집계](docs/implementation/TRUTH-PATHS.md)에서는 `모름`인 도착 신호와 취소 여부에 따라 중단되는 호출을 찾는다. `check-target`에 `--json`을 붙이면 확인한 판정과 논리 입력이 호출의 `truths` 목록에 나온다.
+
 자료형이나 수의 범위가 맞지 않으면 [값과 관련 선언](docs/implementation/CONTRACT-SITES.md)을 함께 확인할 수 있다. `check-target --json`은 값을 쓴 문장의 `error.id`와 해당 입력·출력·칸의 `error.contract.id`를 구분한다. 기기에서 시작할 함수의 입력 개수가 틀리면 그 함수를, 개수가 맞고 자료형이 틀리면 해당 입력을 가리킨다.
 
 ```powershell

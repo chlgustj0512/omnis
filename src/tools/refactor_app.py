@@ -100,7 +100,7 @@ class Application:
         self.view = prior.linked_app.view if prior else None
         self.key = prior.linked_app.key if prior else None
 
-    def build(self, project, directory, image, args):
+    def inspect(self, project, directory, args):
         source = directory / self.files[0]
         for file in self.files[1:]:
             args.extend(["--source", directory / file])
@@ -114,24 +114,36 @@ class Application:
             self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
         self.view, self.key = view, key
-        project.run("build", source, image, *args, "--expect-inputs", key)
-        require(sha256(image.read_bytes()).hexdigest() == report["sha256"],
+        return report["sha256"]
+
+    def build(self, project, directory, image, args):
+        expected = self.inspect(project, directory, args)
+        project.run("build", directory/self.files[0], image, *args, "--expect-inputs", self.key)
+        require(sha256(image.read_bytes()).hexdigest() == expected,
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
 
-    def extract(self, project):
-        a = project.a
+    def document(self):
         rows = {r["node"]["id"]: r for r in self.view["statements"]}
         invariant(len(rows) == len(self.view["statements"]))
         doc = dict(nodes=[r["node"] for r in rows.values()], packageId=None,
                    roots=[k for k, r in rows.items() if "-" not in r["path"]])
-        doc = deepcopy(doc)
+        return rows, doc
+
+    @staticmethod
+    def select(a, rows, doc):
         module, _, name = a.target.rpartition("::")
         # Temporary position keys must never select a new target on a later revision.
         local = [n for n in doc["nodes"] if (not a.app_file or rows[n["id"]]["file"] == a.app_file)
                  and not (n["id"].startswith("$") and n["id"] == name)]
+        return function({"nodes": local}, name, module or None)
+
+    def extract(self, project):
+        a = project.a
+        rows, doc = self.document()
+        doc = deepcopy(doc)
+        fn = self.select(a, rows, doc)
         require(not a.item.startswith("$") or a.item not in rows,
                 "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
-        fn = function({"nodes": local}, name, module or None)
         require(not self.view["effects"][fn["id"]], "E_EFFECT 파일·동시 작업과 관련된 함수는 옮길 수 없습니다.")
         edit = SourceEdit(doc, fn, rows, self.files)
         info = edit.extract(a.item, a.name, rows)

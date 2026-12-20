@@ -1,0 +1,233 @@
+"""Read-only multi-file discovery and real guarded edits. No model or private data."""
+import argparse
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from unicodedata import normalize
+
+from check_linked_sources import LOCKS, READER, TOOLS, link, sources
+from check_refactor import CLI, Refusal, Suite, digest, group, refactor, run
+from check_linked_units import main
+from check_upgrade_contracts import CURRENT, lock, package
+from test_channels import fn
+from source_fixture import fixed_id, pin
+
+
+def lookup(suite, first, *args):
+    raw = run(*suite.tool, first, "explore", *args)
+    report = json.loads(raw)
+    assert report["operation"] == "explore" and report["executed"] is False
+    assert report["compilerCalls"] == 1 and len(report["seen"]) == 64
+    return report
+
+
+def real_apps(suite):
+    # Start with the project inputs and a request. Names and coordinates
+    # below are independent assertions on the responses, never search hints.
+    old = {p: digest(p) for p in [*sources("편집비용"), *LOCKS.values(), READER]}
+    first = sources("정산")[0]
+    request = "선택한 주문의 총합을 정하는 곳을 보여줘"
+    bill = lookup(suite, first, *link("정산"), "--request", normalize("NFD", request))
+    item, = bill["functions"]
+    assert item["target"] == "합산완료" and item["file"] == "열합계.omni"
+    assert {hit["role"] for hit in item["matches"]} == {"var", "set", "writeField"}
+    assert "source" not in bill and item["inputTypes"] == {"끝값": "합산중"}
+    assert item["output"] == "result<합산표,표문제>"
+    flags = [*link("정산"), "--app-file", item["file"]]
+    info = lookup(suite, first, item["target"], *flags, "--choices", "--seen", bill["seen"])
+    assert info["source"].startswith("26 함수 합산완료") and "25 함수" not in info["source"]
+    choice, = [r for r in info["choices"] if r["kind"] == "return"]
+    assert choice["position"] == "26-5" and choice["captured"] == ["끝값", "총합"]
+    inputs = ["--rows-case", "합산시작", "합산누적", "합산완료", "csv", TOOLS/"주문금액.csv",
+              '"단가"', '있음("수량")', '있음("상품")', '[일치(열:"상태",내용:"확정")]', "64"]
+    args = [first, "extract", item["target"], choice["selector"], "결과만들기", *flags,
+            "--seen", info["seen"], *inputs, "--run-memory", "64KiB"]
+    preview = json.loads(run(*suite.tool, *args))
+    _, saved = suite.edit("선택한 주문", *args, "--expect", preview["basis"])
+    assert saved["changed"] == [item["file"]] and preview["after"] == saved["after"]
+    assert saved["change"]["path"] == choice["position"]
+    assert [r["result"]["root"]["payload"]["fields"]["총합"]["payload"]["value"]
+            for r in saved["results"]] == ["13/10", "13/10"]
+
+    flags = link("편집비용")
+    request = "수정당 비용을 정하는 계산을 따로 떼고 싶어"
+    result = lookup(suite, first, *flags, "--request", request)
+    assert result["total"] == 3 and "question" in result
+    item, = [r for r in result["functions"] if any(m["role"] == "writeField" for m in r["matches"])]
+    assert item["file"] == "과제비용.omni" and item["target"] == "비용완료"
+    hit, = item["matches"]
+    assert hit == dict(name="수정당", role="writeField", position="33-5", binding="수정비용", declaration="33-4")
+    info = lookup(suite, first, item["target"], *flags, "--choices", "--seen", result["seen"])
+    assert info["calls"] == ["건당"] and info["output"] == "result<과제통계,표문제>"
+    choice, = [c for c in info["choices"] if c["position"] == hit["declaration"]]
+    assert choice["selector"] == hit["binding"] and choice["captured"] == ["끝값"]
+    data = suite.home/"편집.csv"
+    data.write_bytes("결과,재시도,o200k_base\n수정성공,0,4\n보류정답,0,3\n실패,1,5\n".encode())
+    none = suite.home/"실패.csv"
+    none.write_bytes("결과,재시도,o200k_base\n실패,2,8\n".encode())
+    probes = []
+    for path in (data, none):
+        probes += ["--rows-case", "비용시작", "비용누적", "비용완료", "csv", path, '"o200k_base"', "[]"]
+    args = [first, "extract", item["target"], choice["selector"], "성공원가", *flags,
+            "--app-file", item["file"], "--seen", info["seen"], *probes, "--run-memory", "64KiB"]
+    preview = json.loads(run(*suite.tool, *args))
+    _, saved = suite.edit("수정 비용", *args, "--expect", preview["basis"])
+    assert saved["changed"] == [item["file"]] and saved["change"]["path"] == hit["declaration"]
+    for i, row in enumerate(saved["results"]):
+        fields = row["result"]["root"]["payload"]["fields"]
+        if i < 2:
+            assert fields["수정당"]["payload"]["value"] == "12" and fields["정답당"]["payload"]["value"] == "6"
+        else:
+            assert fields["수정당"]["tag"] == "none"
+    assert all(digest(path) == before for path, before in old.items())
+    print("앱 조회와 분리 · 요청에서 정산과 비용의 결과 칸 추적, 기본·64KiB, 성공·보류·실패와 분모 0 구별")
+
+
+def links(suite):
+    first = sources("편집비용")[0]
+    flags = link("편집비용")
+    area = lookup(suite, first, *flags)
+    assert len(area["functions"]) == 20 and area["hasMore"] and area["total"] == 22
+    second = lookup(suite, first, *flags, "--page", 2, "--seen", area["seen"])
+    assert not second["hasMore"] and second["page"] == 2
+    assert len({r["target"] for r in [*area["functions"], *second["functions"]]}) == 22
+    run(*suite.tool, first, "explore", *flags, "--page", 3, error="E_RANGE")
+    view = lookup(suite, first, "열검사", *flags, "--callers", "--choices", "--app-file", "열합계.omni")
+    assert {r["file"] for r in view["incoming"]} == {"과제비용.omni", "열합계.omni"}
+    assert {(r["position"], r["line"]) for r in view["incoming"] if r["caller"] == "비용시작"} == {
+        ("29-7", 33), ("29-8", 34)}
+    assert view["omitted"] == {"E_AMBIGUOUS": 2} and len(view["choices"]) == 1
+    reads = lookup(suite, first, "행계산", *flags, "--choices")
+    assert {"수읽기::분수읽기", "수읽기::정수읽기"} <= set(reads["calls"])
+    assert reads["omitted"]["E_CONTROL"] > 0
+    missing = lookup(suite, first, *flags, "--request", "사이트 제목을 꾸며 줘")
+    assert not missing["functions"] and missing["question"]
+    run(*suite.tool, first, "explore", *link("정산"), "--seen", area["seen"], error="E_STALE")
+    print("연결 조회 · 22개 함수, 별명과 외부 호출, 다른 파일의 호출 위치, 다중 반환과 실패 전파 거절")
+
+
+def adversarial(suite):
+    home = suite.home
+    first, left, right = (home/(name+".omni") for name in ("run", "left", "right"))
+    first.write_bytes(main("L::fee() + R::fee() + R::fee()").encode())
+    for i, path in enumerate((left, right)):
+        body = fn(1, "fee module:" + "LR"[i] + " visibility:public", [], "integer", ["return 7"])
+        path.write_bytes(pin(body, "app", i, False).encode())
+    flags = ["--source", left, "--source", right]
+    listed = lookup(suite, first, *flags, "--request", "fee 계산을 분리해줘")
+    assert {e["target"] for e in listed["functions"]} >= {"L::fee", "R::fee"}
+    assert listed["question"] and "source" not in listed
+    run(*suite.tool, first, "explore", "fee", *flags, error="E_AMBIGUOUS")
+    limited = [*flags, "--app-file", right.name, "--seen", listed["seen"]]
+    picked = lookup(suite, first, "fee", *limited, "--callers", "--choices")
+    assert picked["target"] == "R::fee" and picked["id"] == fixed_id("app/1/1")
+    assert picked["incoming"] == [dict(caller="main", calls=2, position="1-2", line=3, file=first.name)]
+    assert picked["file"] == right.name and len(picked["choices"]) == 1
+    seen = ["--seen", picked["seen"]]
+    args = [first, "extract", "fee", picked["choices"][0]["selector"], "newFee", "--case", "main"]
+    _, change = suite.edit("fixed", *args, *flags, "--app-file", right.name, *seen)
+    assert change["changed"] == [right.name]
+    suite.edit("다른 범위", *args, *flags, "--app-file", left.name, *seen, error="E_STALE")
+    run(*suite.tool, first, "explore", *flags, *seen, error="E_STALE")
+    original = left.read_bytes()
+    left.write_bytes(original+b"\n")
+    suite.edit("입력변경", *args, *flags, "--app-file", right.name, *seen, error="E_STALE")
+    left.write_bytes(original)
+    run(*suite.tool, first, "explore", *flags[2:], *flags[:2], "--seen", listed["seen"], error="E_STALE")
+    # A physical line can be inside an expression, and a second root can
+    # occur between two siblings. Return only lines owned by the selected root.
+    text = "3 함수 계산\r\n1 함수 이웃\r\n1-1 출력 글자\r\n1-2 반환 \"숨은금액\"\r\n3-1 출력 정수\r\n3-2 반환 (1 +\r\n    2)\r\n"
+    left.write_bytes(b"\xef\xbb\xbf" + text.encode())
+    first.write_bytes(main("계산()").encode())
+    detail = lookup(suite, first, "계산", *flags, "--callers", "--choices")
+    assert "이웃" not in detail["source"] and "숨은금액" not in detail["source"]
+    assert "    2)" in detail["source"] and detail["choices"][0]["line"] == 6
+    assert not lookup(suite, first, *flags, "--request", "숨은금액을 옮겨줘")["functions"]
+    print("조회 범위 · 겹친 번호와 동명 함수·고정 ID, 파일·순서·판본 변경 거절, 여러 줄과 섞인 물리 순서 확인")
+
+
+def freshness(suite):
+    exe, home = suite.exe, suite.home
+    first, other = home/"caller.omni", home/"local.omni"
+    first.write_bytes(main("price()").encode())
+    other.write_bytes(fn(1, "price", [], "integer", ["return A::처리(1)"]).encode())
+    old = package(exe, home, "before", CURRENT)
+    new = package(exe, home, "after", CURRENT.replace("return 7", "return 8"))
+    manifest = lock(exe, old)
+    replacement = lock(exe, new)
+    options = ["--source", other, "--lock", manifest, "--library", old]
+    previous = lookup(suite, first, *options, "--request", "처리를 부르는 부분을 찾아 줘")
+    item, = previous["functions"]
+    assert item["target"] == "price" and item["calls"] == ["A::처리"]
+    assert item["matches"] == [dict(name="처리", role="call", position="1-2")]
+    # Replace files under the exact same names with another valid pair.
+    manifest.write_bytes(replacement.read_bytes())
+    old.write_bytes(new.read_bytes())
+    fresh = lookup(suite, first, *options)
+    assert fresh["seen"] != previous["seen"]
+    stale = ["--seen", previous["seen"]]
+    run(*suite.tool, first, "explore", "price", *options, *stale, error="E_STALE")
+    suite.edit("잘못된 판본", first, "extract", "price", "@return", "amount", *options, *stale,
+               "--case", "main", error="E_STALE")
+
+    # No execution, image publication or second linkage when only looking up.
+    command = [CLI, first, "explore", *options, "--exe", exe, "--json"]
+    with patch.object(sys, "argv", list(map(str, command))):
+        args = refactor.cli()
+    original = group(home)
+    checked = refactor.Project.run
+    def changed(project, *parts, **kw):
+        assert parts[0] == "check-target" and "--edit-view" in parts
+        reply = checked(project, *parts, **kw)
+        other.write_bytes(other.read_bytes()+b"\n")
+        return reply
+
+    with patch.object(refactor.Project, "run", changed), patch("builtins.print") as emitted:
+        try:
+            refactor.main(args)
+        except Refusal as error:
+            assert "E_STALE" in str(error)
+        else:
+            raise AssertionError("published a stale app view")
+        emitted.assert_not_called()
+    assert group(home) == {**original, other.name: digest(other)}
+    print("조회 판본 · 같은 파일명의 유효한 잠금·패키지 교체 거절, 조회 도중 원문 변경은 출력 전 거절")
+
+
+def measure(suite):
+    """Optional local tokenizer measurements of CLI replies only."""
+    from review_representation import DATA, tiktoken, tokenizers
+    qwen = tokenizers.Tokenizer.from_file(str(DATA/"qwen-coder.json"))
+    encoders = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
+    print("JSON 응답 · 바이트 o200k_base cl100k_base qwen2.5-coder")
+    for app, request, field in (("정산", "선택한 주문의 총합을 정하는 곳을 보여줘", "총합"),
+                                ("편집비용", "수정당 비용을 정하는 계산을 따로 떼고 싶어", "수정당")):
+        first, flags = sources(app)[0], link(app)
+        raw = run(suite.exe, "check-target", first, *flags, "--edit-view", "--json")
+        query = run(*suite.tool, first, "explore", *flags, "--request", request)
+        answers = json.loads(query)
+        row, = [f for f in answers["functions"]
+                if any(h["name"] == field and h["role"] == "writeField" for h in f["matches"])]
+        source = run(*suite.tool, first, "explore", row["target"], *flags, "--seen", answers["seen"],
+                     "--choices", "--callers")
+        assert json.loads(source)["file"] == row["file"]
+        for title, data in (("전체", raw), ("후보", query), ("선택 함수", source)):
+            print(app, title, len(data.encode()), *(len(enc.encode_ordinary(data)) for enc in encoders),
+                  len(qwen.encode(data, add_special_tokens=False).ids))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--measure", action="store_true", help="로컬 사전으로 JSON 응답 크기를 추가 측정")
+    cli = parser.parse_args()
+    with TemporaryDirectory(prefix="om-app-query-") as tmp:
+        suite = Suite(Path(tmp), cli.exe.absolute())
+        real_apps(suite)
+        links(suite)
+        adversarial(suite)
+        freshness(suite)
+        if cli.measure:
+            measure(suite)

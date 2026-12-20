@@ -1,0 +1,231 @@
+"""Read-only, file-aware projections of the compiler's checked application."""
+from collections import Counter
+from copy import deepcopy
+import json
+
+from refactor_app import SourceEdit, type_text
+from refactor_explore import expressions_in
+from refactor_inline import call_index
+from refactor_intent import mentions
+from refactor_ops import Refusal, children, descend, index, invariant, label, require
+from refactor_scope import identity
+
+
+def location(row):
+    data = dict(file=row["file"], line=row["line"], position=row["path"])
+    uid = row["node"]["id"]
+    if not uid.startswith("$"):
+        data["id"] = uid
+    return data
+
+
+def source_text(project, rows, scope):
+    """Use the compiler's physical statement starts, including continuations.
+    Each file has its own numbering and physical order.
+    """
+    file = rows[scope[0]["id"]]["file"]
+    lines = (project.base/file).read_bytes().decode("utf-8-sig").split("\n")
+    starts = sorted(r["line"]-1 for r in rows.values() if r["file"] == file)
+    ends = dict(zip(starts, [*starts[1:], len(lines)], strict=True))
+    invariant(len(ends) == len(starts) and 0 <= starts[0] <= starts[-1] < len(lines))
+    parts = []
+    for first in sorted(rows[n["id"]]["line"]-1 for n in scope):
+        parts.append("\n".join(lines[first:ends[first]]).rstrip("\r\n"))
+    return "\n".join(parts)
+
+
+def library_names(project):
+    # Only modules exposed by the checked lock may name external calls.
+    modules = {}
+    for alias, link in project.imports.items():
+        file = project.libs[identity(link)]
+        modules.setdefault(file, {})[link["module"]] = alias
+    result = {}
+    for file, aliases in modules.items():
+        doc = json.loads((project.base/file).read_bytes())
+        for node in doc["nodes"]:
+            a = node["attributes"]
+            if node["kind"] == "function" and a.get("module") in aliases and a["visibility"] == "public":
+                result[node["id"]] = aliases[a["module"]] + "::" + a["name"]
+    return result
+
+
+def signature(fn, rows, nodes, view):
+    parts = list(children(nodes, fn))
+    inputs = {p["attributes"]["name"]: type_text(p["attributes"]["type"], view["records"])
+              for p in parts if p["kind"] == "input"}
+    output, = [p["attributes"]["type"] for p in parts if p["kind"] == "output"]
+    return dict(target=label(fn), **location(rows[fn["id"]]), inputs=list(inputs), inputTypes=inputs,
+                output=type_text(output, view["records"]))
+
+
+def describe(fn, rows, nodes, view, external, hits=None):
+    data = signature(fn, rows, nodes, view)
+    calls, bindings, evidence = {}, [], {}
+
+    def note(name, role, uid, **extra):
+        if hits and name in hits:
+            at = rows[uid]["path"]
+            evidence[name, role, at] = dict(name=name, role=role, position=at, **extra)
+
+    note(label(fn), "function", fn["id"])
+    note(fn["attributes"]["name"], "function", fn["id"])
+    for node, exprs in expressions_in(nodes, fn):
+        uid, a = node["id"], node["attributes"]
+        if node["kind"] in ("const", "var", "input"):
+            note(a["name"], node["kind"], uid)
+            if node["kind"] != "input":
+                bindings.append(a["name"])
+        if node["kind"] == "set":
+            note(nodes[a["target"]]["attributes"]["name"], "set", uid)
+        for expr in exprs:
+            if expr[0] == "call":
+                key = expr[1]
+                name = label(nodes[key]) if key in nodes else external.get(key)
+                require(name, "E_IMPORT 호출의 실제 선언을 찾지 못했습니다.")
+                calls[name] = None
+                note(name, "call", uid)
+                note(name.rpartition("::")[2], "call", uid)
+            elif expr[0] == "field" and expr[2] in nodes:
+                note(nodes[expr[2]]["attributes"]["name"], "readField", uid)
+            # ["record", id] denotes a type, not a construction.
+            elif len(expr) == 3 and expr[0] in ("record", "copy"):
+                for member, value in expr[2]:
+                    if member in nodes:
+                        # A field may receive a previously computed local.
+                        # Report that binding, never assume the whole return should move.
+                        source = {}
+                        if value[0] == "ref":
+                            local = nodes[value[1]]
+                            source = dict(binding=local["attributes"]["name"],
+                                          declaration=rows[value[1]]["path"])
+                        note(nodes[member]["attributes"]["name"], "writeField", uid, **source)
+    data.update(calls=list(calls), bindings=bindings)
+    if hits is not None:
+        data["matches"] = list(evidence.values())
+    return data
+
+
+def listing(project, rows, doc, nodes, external):
+    a = project.a
+    hits = None
+    if a.request:
+        names = {n["attributes"]["name"] for n in nodes.values() if "name" in n["attributes"]}
+        names.update(label(nodes[key]) for key in doc["roots"] if nodes[key]["kind"] == "function")
+        for name in external.values():
+            names.update((name, name.rpartition("::")[2]))
+        hits = set(mentions(a.request, names))
+    entries = []
+    for uid in doc["roots"]:
+        if nodes[uid]["kind"] != "function" or a.app_file and rows[uid]["file"] != a.app_file:
+            continue
+        entry = describe(nodes[uid], rows, nodes, project.linked_app.view, external, hits)
+        if hits is None or entry["matches"]:
+            entries.append(entry)
+    # A name found in only one function is a better lead than a common
+    # parameter. Keep all candidates, including ties, available for review.
+    counts = Counter(name for row in entries for name in {m["name"] for m in row.get("matches", [])})
+
+    def order(row):
+        names = {m["name"] for m in row.get("matches", [])}
+        return (min((counts[n] for n in names), default=0), -len(names),
+                row["target"], row["file"], row["line"])
+
+    entries.sort(key=order)
+    page, size = a.page or 1, 20
+    start = (page-1)*size
+    require(not start or start < len(entries), "E_RANGE 요청한 목록 쪽이 없습니다.")
+    result = dict(functions=entries[start:start+size], page=page, total=len(entries),
+                  hasMore=start+size < len(entries))
+    if hits is not None:
+        result["matchedNames"] = sorted(counts)
+        if not entries:
+            result["question"] = "어떤 입력값이나 결과 항목을 다루나요? 일치하는 이름을 찾지 못했습니다."
+        elif len(entries) > 1:
+            result["question"] = "일치하는 함수가 여러 개입니다. 소속·파일과 읽거나 만드는 값을 확인하세요."
+    return result
+
+
+def choices(app, fn, rows, scope, limit=40):
+    """Try the actual extraction rule on just the selected tree. No generated
+    source, file writes or fabricated stable IDs leave this query."""
+    options, omitted = [], {}
+    candidates = [n for n in scope if n["kind"] in ("return", "const", "var")]
+    for node in candidates[:limit]:
+        uid = node["id"]
+        selector = uid
+        if uid.startswith("$"):
+            selector = "@return" if node["kind"] == "return" else node["attributes"]["name"]
+        # Do not promote a position to a selector when several returns or
+        # shadowed declarations would cause the real editor to refuse.
+        try:
+            require(not app.view["effects"][fn["id"]], "E_EFFECT")
+            doc = dict(nodes=deepcopy(scope), roots=[fn["id"]], packageId=None)
+            trial = SourceEdit(doc, doc["nodes"][0], rows, app.files)
+            info = trial.extract(selector, "검토용_" + fn["attributes"]["name"], rows)
+            require(info["site"] == uid, "E_AMBIGUOUS")
+        except Refusal as error:
+            reason = str(error).split()[0]
+            omitted[reason] = omitted.get(reason, 0)+1
+            continue
+        options.append(dict(selector=selector, kind=node["kind"], captured=info["captured"],
+                            **location(rows[uid])))
+    return dict(choices=options, omitted=omitted, truncated=len(candidates)>limit)
+
+
+def detail(project, rows, doc, nodes, external):
+    app, a = project.linked_app, project.a
+    fn = app.select(a, rows, doc)
+    scope = list(descend(nodes, fn))
+    data = describe(fn, rows, nodes, app.view, external)
+    data.update(source=source_text(project, rows, scope), effects=app.view["effects"][fn["id"]])
+    if a.callers:
+        sites, _ = call_index(doc, nodes, fn["id"])
+        data["incoming"] = [dict(caller=label(nodes[owner]), calls=count, **location(rows[site]))
+                            for owner, uses in sites.items() for site, count in uses.items()]
+    if a.choices:
+        data.update(choices(app, fn, rows, scope))
+    return data
+
+
+def explore_app(project):
+    app, a = project.linked_app, project.a
+    app.inspect(project, project.base, project.library_args(project.base, project.lock))
+    rows, doc = app.document()
+    lookup = detail if a.target else listing
+    data = lookup(project, rows, doc, index(doc), library_names(project))
+    project.freshness()
+    if a.json:
+        report = dict(operation="explore", seen=project.seen, compilerCalls=project.commands,
+                      executed=False, **data)
+        print(json.dumps(report, ensure_ascii=False, separators=(",", ":")))
+        return
+    roles = dict(function="함수", var="변수", const="상수", input="입력", set="대입", call="호출",
+                 readField="칸 읽기", writeField="칸 채우기")
+    for row in data.get("functions", [data]):
+        params = ", ".join(f"{name} {kind}" for name, kind in row["inputTypes"].items())
+        print(f'{row["target"]}({params}) → {row["output"]}  ·  {row["file"]}:{row["line"]} [{row["position"]}]')
+        if row["calls"]:
+            print("  직접 호출  " + ", ".join(row["calls"]))
+        for match in row.get("matches", []):
+            binding = f' ← {match["binding"]} [{match["declaration"]}]' if "binding" in match else ""
+            print(f'  [{match["position"]}] {roles[match["role"]]} {match["name"]}{binding}')
+    if data.get("question"):
+        print(data["question"])
+    if data.get("hasMore"):
+        print(f'전체 {data["total"]}개 중 다음 쪽  --page {data["page"]+1}')
+    if "source" in data:
+        print(data["source"])
+        for effect in data["effects"]:
+            print(f'  외부 작용  {effect["operation"]} · {effect["context"]}')
+    for call in data.get("incoming", []):
+        print(f'  호출자  {call["caller"]}  {call["file"]}:{call["line"]} [{call["position"]}] · {call["calls"]}회')
+    if "choices" in data:
+        print("식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
+        for choice in data["choices"]:
+            print(f'  [{choice["position"]}] {choice["selector"]} · 입력 {", ".join(choice["captured"]) or "없음"}')
+        for code, count in data["omitted"].items():
+            print(f"  제외  {code} {count}건")
+        if data["truncated"]:
+            print("처음 40개 식만 분석했습니다.")
+    print("조회 지문  " + project.seen)

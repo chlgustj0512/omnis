@@ -152,6 +152,9 @@ def effects(suite):
     view = inspect(suite.exe, first, *flags, "--edit-view")["editView"]
     assert {e["operation"] for e in view["effects"]["$0/1"]} == {"file.open_read", "file.byte_at"}
     assert not view["effects"]["$1/1"]
+    detail = json.loads(run(*suite.tool, first, "explore", "안내", *flags, "--choices"))
+    assert detail["effects"] == view["effects"]["$0/1"] and not detail["executed"]
+    assert not detail["choices"] and detail["omitted"] == {"E_EFFECT": 2}
     suite.edit("간접 읽기", first, "extract", "안내", "반환", "조회", *flags, "--case", "main", error="E_EFFECT")
     print("외부 작용 · 실행 예시에서 사용하지 않는 함수도 연결한 패키지를 통한 파일 읽기 확인")
 

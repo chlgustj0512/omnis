@@ -47,8 +47,8 @@ def cli():
                    help="share에서 같은 계산을 공용 함수로 바꿀 곳. 기준 앱은 @main, 다른 앱은 원문 상대 경로")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
-                   help="앱 내부 함수 분리 시 제작 순서대로 추가 원문을 지정합니다.")
-    p.add_argument("--app-file", help="여러 원문에서 함수를 분리할 파일 이름을 지정합니다.")
+                   help="앱 함수 조회·분리 시 제작 순서대로 추가 원문을 지정합니다.")
+    p.add_argument("--app-file", help="여러 원문에서 조회·분리할 함수의 파일 이름을 지정합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
@@ -113,7 +113,7 @@ def cli():
     p.add_argument("--guard", action="store_true", help="assist에서 옮길 계산과 남길 계산을 대조")
     p.add_argument("--request", help="explore와 block에서 대조할 함수 분리 요청")
     p.add_argument("--pick", help="guide --json이 돌려준 선택 지문")
-    p.add_argument("--page", type=int, help="guide의 후보 페이지 번호. 1부터 시작합니다.")
+    p.add_argument("--page", type=int, help="guide 또는 여러 원문의 explore 목록 쪽 번호. 1부터 시작합니다.")
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
@@ -121,12 +121,12 @@ def cli():
         p.error("--app-file은 --source로 추가한 원문이 있는 앱에 사용합니다.")
     if a.extra_sources:
         if (a.source.suffix != ".omni" or any(f.suffix != ".omni" for f in a.extra_sources) or
-                a.action != "extract" or any(step[0] != "extract" for step in a.then)):
-            p.error("--source는 앱 원문 여러 개의 extract 단계에 사용합니다.")
+                a.action not in ("extract", "explore") or any(step[0] != "extract" for step in a.then)):
+            p.error("--source는 앱 원문 여러 개의 explore 또는 extract 단계에 사용합니다.")
         if a.siblings or a.workspace or a.list_apps or a.task_case or a.require_virt:
             p.error("--source는 한 앱에서 일반·파일 누적·표 예시로 검사하세요.")
-        if a.seen is not None:
-            p.error("E_STALE 여러 파일에는 단일 원문 조회 지문 대신 미리보기의 --expect를 사용하세요.")
+        if a.member is not None or a.new_name is not None:
+            p.error("여러 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요.")
         if a.app_file is not None and a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
             p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
     if a.run_memory is not None:
@@ -148,8 +148,9 @@ def cli():
             a.bundle_as = normalize("NFC", a.bundle_as)
         if a.move_to:
             a.move_to = normalize("NFC", a.move_to)
-    if a.page is not None and (a.action != "guide" or a.page < 1):
-        p.error("--page는 guide에서 1 이상의 정수로 지정하세요.")
+    listing = a.extra_sources and a.action == "explore" and not a.target
+    if a.page is not None and (not (a.action == "guide" or listing) or a.page < 1):
+        p.error("--page는 guide 또는 여러 원문의 explore 목록에서 1 이상의 정수로 지정하세요.")
     if a.pick is not None and a.action != "guide":
         p.error("--pick은 guide 전용입니다.")
     if a.member is not None:
@@ -378,23 +379,29 @@ class Project:
                  Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
                  Path(__file__).with_name("refactor_share.py"))
         if self.linked_app:
-            tools += (Path(refactor_app.__file__),)
+            tools += (Path(refactor_app.__file__), Path(__file__).with_name("refactor_app_explore.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
             locks, packages = self.inventory_bytes
             scan = [{k: digest(v) for k, v in locks.items()}, packages]
         bindings = {app: name for app, (name, _) in self.consumers.items()}
-        observed = {self.app: self.checked[self.app]}
+        observed = {file: self.checked[file] for file in self.sources}
         if self.lock:
             observed[self.lock] = self.checked[self.lock]
             for link in self.imports.values():
                 key = self.libs[identity(link)]
                 observed[key] = self.checked[key]
-        self.seen = digest(encode([self.app, self.lock, observed, list(self.tools.values())]))
-        require(getattr(a, "seen", None) in (None, self.seen),
-                "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         scope = [self.sources, a.app_file] if self.linked_app else self.app
+        def fingerprint(selection):
+            return digest(encode([selection, self.lock, observed, list(self.tools.values())]))
+        self.seen = fingerprint(scope)
+        seen = getattr(a, "seen", None)
+        # An app-wide inquiry can be narrowed to one file. A file-only
+        # inquiry cannot be widened or switched to a different file.
+        require(seen in (None, self.seen) or
+                (self.linked_app and a.app_file and seen == fingerprint([self.sources, None])),
+                "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
         self.basis = digest(encode([scope, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
                                     getattr(a, "also", []), sorted(self.kept),
@@ -580,12 +587,16 @@ class Project:
         catalog = self.libs if directory == self.base else self.updated
         return [directory / catalog[pair] for pair in dict.fromkeys(identity(r) for r in links)]
 
-    def build(self, directory, image, app, lock):
+    def library_args(self, directory, lock):
         args = []
         if lock:
             args += ["--lock", directory/lock]
             for package in self.libraries(directory, lock):
                 args += ["--library", package]
+        return args
+
+    def build(self, directory, image, app, lock):
+        args = self.library_args(directory, lock)
         if self.linked_app:
             self.linked_app.build(self, directory, image, args)
         else:
@@ -1342,6 +1353,9 @@ def dispatch(a):
                     print(f'제외  {lock} · ' + ("다른 판본" if reason == "differentRevision" else "다른 패키지"))
             return
         if a.action == "explore":
+            if original.linked_app:
+                from refactor_app_explore import explore_app
+                return explore_app(original)
             return explore(original)
         project, report = prepare(original)
         publish(original, project, report)

@@ -304,6 +304,7 @@ class Project:
         self.kept_images = {self.base: prior.kept_images[prior.after] if prior else {}, self.after: {}}
         self.saved = set()
         self.generated = {}
+        self.verified_app_edits = {}
         self.views = {}
         self.usage = {self.base: {}, self.after: {}}
         # Keep only the verified image locations for replay on a failed
@@ -584,7 +585,12 @@ class Project:
                 original, image = image, self.work/"anchored.obc"
                 self.run("build", package, image)
             if lock:
-                require(digest((directory/app).read_bytes()) == self.checked[app],
+                # Linked task identities can use statement paths. Only share
+                # may replace an expression in-place without moving a site.
+                expected = self.checked[app]
+                if directory == self.after:
+                    expected = self.verified_app_edits.get(app, expected)
+                require(digest((directory/app).read_bytes()) == expected,
                         "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
             change = self.input_change if directory == self.after else None
             results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
@@ -874,14 +880,17 @@ class Project:
             for name, links in self.locks.items():
                 if name not in self.kept_locks:
                     self.relock(name, links)
+        if share:
+            # Resolve every replacement against the new lock and verify
+            # the inverse before accepting a changed application for replay.
+            share.verify(self)
+            self.verified_app_edits = dict(share.edits)
         consumers = self.check_consumers(self.after, "after")
         invariant(baseline.keys() == consumers.keys())
         for app, original in baseline.items():
             compare_cases(self, app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
-        if share:
-            share.verify(self)
         if self.input_change:
             self.input_change.verify(self, info)
         files = manifest(self.after)
@@ -1077,8 +1086,10 @@ def report_step(report):
                   f'ID {len(info["removedIds"])}개 제거')
     elif report["operation"] == "share":
         print(f'공개 함수 {info["helper"]}({", ".join(info["captured"])}) · 호출 {info["calls"]}곳')
+        print(f'공용 계산의 반환 문장 ID  {info["returnId"]}')
         for site in info["sites"]:
-            print(f'  {site["app"]} · {site["owner"]["name"]} {site["selector"]} [{site["site"]["path"]}]')
+            forward = " · 호출한 곳에서 실패 전파" if site["propagates"] else ""
+            print(f'  {site["app"]} · {site["owner"]["name"]} {site["selector"]} [{site["site"]["path"]}]{forward}')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
     else:

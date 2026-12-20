@@ -200,6 +200,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_TRUTH_PATHS' }
     python -B -X utf8 -u tests/check_fixed_paths.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_FIXED_PATHS' }
+    python -B -X utf8 -u tests/check_seek_share.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe') @virtArgs
+    if ($LASTEXITCODE) { throw 'E_SEEK_SHARE' }
     python -B -X utf8 -u tests/check_byte_cases.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_BYTE_CASES' }
     python -B -X utf8 -u tests/check_contract_sites.py --exe $runner @virtArgs

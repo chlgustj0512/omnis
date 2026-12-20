@@ -607,25 +607,9 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
             return 1;
         }
     }
-    if(i->op==IR_MAKE_VARIANT && i->a==V_NONE) {
-        state_flag(e,flags+h,variants[V_NONE].side);
-        rv_set(e,h,0);
-        return 1;
-    }
     if(i->op==IR_CONST && i->type==TY_TEXT) {
         rv_li(e,T0,(unsigned)vc_symbol(io,i->literal->text,0));
         rv_set(e,h,T0);
-        return 1;
-    }
-    if(i->op==IR_MAKE_VARIANT) {
-        core_require(h>0 && rv_checked(i->type));
-        int side=variants[i->a].side;
-        if(rv_checked(payload_type(i->type,i->a))) {
-            rv_ld(e,T0,flags+h-1);
-            rv_i(e,19,T0,1,T0,1);
-            if(side) rv_addi(e,T0,T0,1);
-            rv_sd(e,T0,flags+h-1);
-        } else state_flag(e,flags+h-1,side);
         return 1;
     }
     if(i->op==IR_PROPAGATE) {

@@ -3,7 +3,7 @@ from hashlib import sha256
 import json
 import re
 
-from refactor_ops import Edit, children, index, invariant, one, ordinary, require, rewrite, via_inputs
+from refactor_ops import Edit, children, compound, index, invariant, one, ordinary, require, rewrite, via_inputs
 from refactor_scope import identity
 
 
@@ -33,6 +33,36 @@ def portable(kind):
     return kind
 
 
+def checked_number(expr):
+    """Validate the already typed result tree. Only E_RANGE can escape it.
+
+    Reads passed to the helper may be evaluated before an earlier failure.
+    Limit those reads to scalar variables, never effectful expressions.
+    Ordinary integer arithmetic, widening and calls can stop independently.
+    """
+    def operand(e):
+        ordinary(e)
+        if e[0] == "propagate":
+            checked_number(e[1])
+        elif e[0] == "machine" and e[2] == "of":
+            operand(e[3])
+        else:
+            literal = e[0] == "unary" and e[1] in ("+", "-") and e[2][0] == "integer"
+            require(e[0] in ("ref", "integer") or literal,
+                    "E_SHARE 범위 검사에 앞서 실행되는 호출이나 별도 계산을 이동할 수 없습니다.")
+
+    ordinary(expr)
+    if expr[0] == "machine" and expr[2] == "checked":
+        operand(expr[3])
+    elif expr[0] == "binary" and expr[1] in ("+", "-", "*"):
+        operand(expr[2])
+        operand(expr[3])
+    elif expr[0] == "unary" and expr[1] == "-":
+        operand(expr[2])
+    else:
+        require(False, "E_SHARE 고정 폭 수의 범위 실패만 호출자에게 돌려줄 수 있습니다.")
+
+
 def shape(info):
     # Canonicalize free variables by declaration and first use. This preserves
     # repeated reads and operand order even when app-local names differ.
@@ -41,6 +71,16 @@ def shape(info):
         key = row["key"]
         invariant(captures.setdefault(key, row) == row)
     slots = {k: ["ref", i] for i, k in enumerate(captures)}
+    kinds = [portable(r["type"]) for r in captures.values()]
+    expr, output = info["expression"], portable(info["type"])
+    forward = expr[0] == "propagate"
+    if forward:
+        expr, output = expr[1], compound("result", output, "text")
+    if expr[0] != "ref" and re.fullmatch(r"result<(?:un)?signed<[0-9]+>,text>", output):
+        checked_number(expr)
+        body = rewrite(expr, lambda e: slots[e[1]] if e[0] == "ref" else e)
+        return (body, kinds, output), list(captures.values()), forward
+    require(not forward, "E_SHARE 고정 폭 수의 범위 실패만 호출자에게 돌려줄 수 있습니다.")
 
     def lift(e):
         ordinary(e)
@@ -53,9 +93,7 @@ def shape(info):
         require(supported, "E_SHARE 호출·전파·실패 위치를 옮길 수 있는 식은 공유하지 않습니다.")
         return e
 
-    body = rewrite(info["expression"], lift)
-    kinds = [portable(r["type"]) for r in captures.values()]
-    return (body, kinds, portable(info["type"])), list(captures.values())
+    return (rewrite(expr, lift), kinds, output), list(captures.values()), False
 
 
 def quote(name):
@@ -124,12 +162,12 @@ class Share:
 
     def select(self, project, app, lock, alias, owner, selector):
         info, span = checked(project, project.base, app, lock, owner, selector)
-        signature, captures = shape(info)
+        signature, captures, forward = shape(info)
         if self.signature is None:
             self.signature = signature
             self.names = [r["name"] for r in captures]
         require(signature == self.signature, f"E_DIFFERENT {app}의 계산식 또는 입출력 자료형이 다릅니다.")
-        self.sites.setdefault(app, []).append((span, lock, alias, owner, selector, info, captures))
+        self.sites.setdefault(app, []).append((span, lock, alias, owner, selector, info, captures, forward))
 
     def apply(self, project):
         doc, _ = project.read(self.file)
@@ -141,21 +179,25 @@ class Share:
             source = (project.base / app).read_bytes()
             bound = len(source)
             preview = []
-            for (start, end), _, alias, owner, selector, info, captures in sorted(rows, key=lambda r: r[0], reverse=True):
+            for (start, end), _, alias, owner, selector, info, captures, forward in sorted(rows, key=lambda r: r[0], reverse=True):
                 require(end <= bound, "E_SCOPE 같은 식을 두 번 또는 겹쳐서 지정했습니다.")
                 bound = start
                 call = call_text(alias, self.name, self.helper, zip(self.names, self.inputs),
                                  captures, "id" in info["site"], source[start:end])
+                if forward:
+                    keyword = "propagate" if source[start:end].lstrip().startswith(b"propagate") else "전파"
+                    call = f"{keyword}({call})"
                 preview.append(f"{owner} {selector} → {call}")
                 source = source[:start] + call.encode() + source[end:]
                 sites.append(dict(app=app, owner=info["owner"], site=info["site"], selector=selector,
-                                  alias=alias, arguments=[r["name"] for r in captures]))
+                                  alias=alias, arguments=[r["name"] for r in captures], propagates=forward))
             (project.after / app).write_bytes(source)
             self.edits[app] = project.generated[app] = sha256(source).hexdigest()
             project.saved.add(app)
             if project.a.show:
                 project.views[app] = dict(removed=[], source="\n".join(reversed(preview)))
-        return dict(helper=project.a.target, helperId=self.helper, captured=self.names, sites=sites,
+        result = index(doc)[self.helper]["children"][-1]["id"]
+        return dict(helper=project.a.target, helperId=self.helper, returnId=result, captured=self.names, sites=sites,
                     package=self.file, originalRevision=self.pair[1], calls=len(sites))
 
     def verify(self, project):
@@ -169,11 +211,13 @@ class Share:
         for app, rows in self.sites.items():
             require(sha256((project.after / app).read_bytes()).hexdigest() == self.edits[app],
                     f"E_SCOPE 지정한 계산 밖의 변경입니다. {app}")
-            for _, lock, _, owner, selector, old, captures in rows:
+            for _, lock, _, owner, selector, old, captures, forward in rows:
                 info, _ = checked(project, project.after, app, lock, owner, selector)
                 args = [[uid, ["ref", row["key"]]] for uid, row in zip(self.inputs, captures)]
                 invariant(all(info[k] == old[k] for k in ("owner", "site", "type")))
-                invariant(info["expression"] == ["call", self.helper, args] and info["reads"] == captures)
+                call = ["call", self.helper, args]
+                expected = ["propagate", call] if forward else call
+                invariant(info["expression"] == expected and info["reads"] == captures)
                 bindings = dict(args)
                 restored = rewrite(ret["attributes"]["value"], lambda e: via_inputs(e, bindings))
-                invariant(restored == old["expression"])
+                invariant((["propagate", restored] if forward else restored) == old["expression"])

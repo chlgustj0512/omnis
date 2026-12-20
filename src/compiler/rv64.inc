@@ -342,6 +342,27 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             core_require(rv_checked(t));
             state_flag(e,flag+h,variants[i->a].side);
             rv_set(e,h,0); break;
+        case IR_MAKE_VARIANT: {
+            /* Lowering chooses packed constructors for the whole program.
+               A selected entry need not reach the task that requested them.
+               Keep this path common to the board and both virt modes. */
+            core_require(rv_checked(t));
+            Type inner=payload_type(t,i->a);
+            int side=variants[i->a].side;
+            if(!inner) {
+                state_flag(e,flag+h,side);
+                rv_set(e,h,0);
+                break;
+            }
+            core_require(h>0);
+            if(rv_checked(inner)) {
+                rv_ld(e,T0,flag+top);
+                rv_i(e,19,T0,1,T0,1);
+                if(side) rv_addi(e,T0,T0,1);
+                rv_sd(e,T0,flag+top);
+            } else state_flag(e,flag+top,side);
+            break;
+        }
         case IR_PAYLOAD:
             state_wrap(e,flag,top-1,t); break;
         case IR_TAG_BRANCH:

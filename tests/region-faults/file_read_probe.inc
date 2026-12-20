@@ -11,6 +11,18 @@ static BOOL WINAPI probe_span_size(HANDLE handle,LARGE_INTEGER *size) {
     return TRUE;
 }
 static BOOL WINAPI probe_span_read(HANDLE handle,LPVOID bytes,DWORD size,LPDWORD count,LPOVERLAPPED at) {
+    /* Test runner only. Fail a specific read, even in the middle of a
+       sample. Match a canonical decimal offset without parsing user text. */
+    char selected[24], actual[24];
+    DWORD length=GetEnvironmentVariableA("OMNIS_TEST_FAIL_READ_AT",selected,sizeof(selected));
+    if(length && length<sizeof(selected)) {
+        unsigned long long offset=((unsigned long long)at->OffsetHigh<<32)|at->Offset;
+        snprintf(actual,sizeof(actual),"%llu",offset);
+        if(!strcmp(actual,selected)) {
+            SetLastError(ERROR_READ_FAULT);
+            return FALSE;
+        }
+    }
     if(!at->OffsetHigh&&!at->Offset) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;

@@ -369,6 +369,8 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 
 [공용 함수 분리](docs/implementation/SHARE.md)는 연결된 앱의 계산을 기존 패키지의 새 공개 함수로 옮긴다. `share`로 기준 앱의 계산을 고르고 `--also`로 같은 함수를 사용할 추가 위치를 지정한다.
 
+[녹음 표본과 지형 행을 찾는 예제](docs/implementation/SEEK-SHARE.md)는 `파일위치::계산`을 사용한다. 기존 앱이 각각 가진 고정 폭 계산을 `share`로 옮기면 원래 앱이 계속 실패를 전파하거나 직접 처리한다. `--task-case`와 `--app-task-case`에 같은 파일을 변경 전후로 연결해 읽기 위치, 실패와 작업 이력을 검사한다.
+
 [앱별 판본 유지](docs/implementation/KEEP-APP.md)는 공용 패키지를 바꿀 때 일부 앱을 기존 판본으로 함께 검사한다. `--workspace`에 `--list-apps`를 붙여 연결 범위를 먼저 살펴보고, 변경할 때 `--keep-app` 뒤에 유지할 앱의 상대 경로를 준다.
 
 [읽기 전용 파일을 처리하는 앱](docs/implementation/FOLD-REFACTOR.md)은 `--fold-case`로 시작·누적·마무리 함수와 파일을 지정한다. 아래 명령은 함수 분리 전후에 줄바꿈 개수가 같은지 비교한다. 저장소의 입력 예제에는 19개가 있다.

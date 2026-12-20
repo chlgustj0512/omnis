@@ -128,6 +128,49 @@ def compile_task(exe, doc, flags=FLAGS, image=None):
     return image, info
 
 
+def isolated_entry(exe, work, qemu, previous=None):
+    # The unrelated file task makes the front end use packed constructors.
+    # Neither the board nor the scalar entry requires the file scheduler.
+    grant = [("원본", "파일.읽기권한")]
+    unrelated = fn(2, "idle", grant, "result<integer,text>", ["return ok(1)"])
+    unrelated += fn(3, "other", grant, "result<result<integer,task_reason<text>>,task.start_error>",
+                    ["const h value:propagate(task.scope(idle(원본:원본)))", "return ok(task.wait(h))"])
+    u64 = (1 << 64) - 1
+    cases = [
+        ("result<integer,text>", "ok(41)", "성공(41)", ok(8, 41)),
+        ("result<unsigned<64>,text>", f"ok(unsigned<64>.of({u64}))", f"성공({u64})", ok(9, u64)),
+        ("result<integer,text>", 'err("x")', '실패("x")', lambda i: f'FAIL 08 TEXT {symbol(i, "x"):016x}'),
+        ("option<integer>", "none", "없음", state(1)),
+        ("result<option<integer>,text>", "ok(none)", "성공(없음)", state(1)),
+        ("result<option<integer>,text>", "ok(some(0))", "성공(있음(0))", state(0)),
+        ("observation<integer>", 'unknown_value("why")', '미확인("why")', lambda i: state(1, symbol(i, "why"))),
+    ]
+    for j, (kind, expr, expected, task) in enumerate(cases):
+        for packed, suffix in enumerate(("", unrelated)):
+            program = fn(1, "main", [], kind, ["return " + expr]) + suffix
+            src, doc, code = forms(exe, work, f"state{j}-{packed}", program)
+            for source in (src, doc, code):
+                assert run(exe, "run", source, "main") == expected
+            board = doc.with_suffix(".rv64.elf")
+            run(exe, "build", doc, board, "--rv64", "main")
+            assert digest(board) == preview(exe, doc, "--rv64", "main")["sha256"]
+            assert run(exe, "verify-rv64", board, doc, "main") == expected
+            image, info = compile_task(exe, doc)
+            if previous:
+                # 70bd828 had the packed handler only on the channel path.
+                # The first two results use the scalar virt path.
+                for flags, target in [(("--rv64", "main"), board), (FLAGS, image)]:
+                    if packed and (target == board or j < 2):
+                        prior = preview(previous, doc, *flags, error="E_RV_OP")
+                        assert prior["error"]["operation"] == "make.variant"
+                    else:
+                        assert preview(previous, doc, *flags)["sha256"] == digest(target)
+            if qemu:
+                result, _ = guest(qemu, image, ICOUNT)
+                assert result == (task(info) if callable(task) else task), (kind, expr, packed, result)
+    print("독립 시작점 · 호출하지 않는 파일 작업 추가 전후 7종, 일반 실행과 보드 일치, 가상 기기 부팅", 14 if qemu else 0)
+
+
 def mixed(exe, work, qemu):
     # Same raw discriminant (2) under two declarations. The second is an
     # inner failure, not a missing option. Keep the plain task format.
@@ -185,7 +228,7 @@ def compare_images(exe, previous, work):
     print("직전판과 일반 실행 파일 4건, 기존 기기 파일 4건 바이트 일치")
 
 
-def suite(exe, work, qemu, previous):
+def suite(exe, work, qemu, previous, previous_entries=None):
     if previous:
         compare_images(exe, previous, work)
     count = rejected = 0
@@ -212,6 +255,7 @@ def suite(exe, work, qemu, previous):
                 assert [int(x, 16) for x in cancel.split()[2:]] == [1, 1, 1]
         count += 1
     mixed(exe, work, qemu)
+    isolated_entry(exe, work, qemu, previous_entries)
     print(f"작업 상태 · 단일 시작점 {count}개, 혼합 시작점 3개 검사, "
           + (f"기기 부팅 {count+1}건" if qemu else "기기 실행 미검증")
           + (f", 직전판 거절 {rejected}건" if previous else ""))
@@ -221,8 +265,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--previous-entries", type=Path, help="독립 시작점의 직전판 70bd828 실행기")
     parser.add_argument("--qemu", type=Path)
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         suite(args.exe.resolve(strict=True), Path(tmp), args.qemu.resolve(strict=True) if args.qemu else None,
-              args.previous.resolve(strict=True) if args.previous else None)
+              args.previous.resolve(strict=True) if args.previous else None,
+              args.previous_entries.resolve(strict=True) if args.previous_entries else None)

@@ -112,6 +112,8 @@ static void target_entries(int json) {
 }
 static const char *target_guidance(const ReviewFailure *failure) {
     const char *code=failure->code;
+    if(equal(code,"E_INPUT_SOURCE")&&app_source_count)
+        return "이전 검토표와 현재 원문 목록을 대조하세요. 바뀐 입력은 check-target 또는 review-upgrade로 다시 검토하세요.";
     if(equal(code,"E_INPUT_LOCK")||equal(code,"E_INPUT_SOURCE"))
         return "review-upgrade로 해당 앱을 다시 검토하고 선택한 후보와 잠금 파일을 함께 확인하세요.";
     if(equal(code,"E_ENTRY") && target_view.rv64==5 && equal(target_view.phase,"target"))
@@ -148,6 +150,8 @@ static int target_refusal(const ReviewFailure *failure) {
         target_field("code",failure->code); target_field("message",failure->message);
         target_field("file",failure->file); target_field("path",failure->path);
         target_field("id",failure->id); target_field("hint",tip);
+        if(equal(failure->code,"E_INPUT_SOURCE")&&checked_app_files.length)
+            printf(",\"sources\":[%s]",checked_app_files.data);
         target_field("declaredType",subject); target_field("operation",target_view.operation);
         if(failure->type_problem) printf(",\"typeProblem\":%s",failure->type_problem);
         if(failure->contract) {
@@ -257,6 +261,8 @@ static int target_ready(size_t bytes,const char *sha) {
     if(json) {
         target_heading(1);
         target_field("faultKey",target_view.fault.key);
+        target_field("inputKey",checked_app_key);
+        if(checked_app_files.length) printf(",\"sources\":[%s]",checked_app_files.data);
         if(target_view.rv64==5) target_entries(1);
         if(!target_view.circuit) target_states(1);
         printf(",\"bytes\":%zu,\"sha256\":\"%s\",\"runtimeChecks\":[",bytes,sha);

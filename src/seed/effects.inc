@@ -105,6 +105,11 @@ static void effect_body(EffectGraph *g,int owner,Node *list) {
 }
 static int boundary_order(const void *a,const void *b) {
     const EffectEdge *x=*(EffectEdge *const *)a,*y=*(EffectEdge *const *)b;
+#ifdef OMNIS_APP_INPUTS
+    /* All consumer functions precede the libraries. Their ordinals are
+       stable across two links of the same immutable application. */
+    if(multiple_app_files && x->from!=y->from) return x->from<y->from?-1:1;
+#endif
     if(x->start!=y->start) return x->start<y->start?-1:1;
     return (x->end>y->end)-(x->end<y->end);
 }

@@ -282,6 +282,16 @@ static void write_changed_outputs(Buffer *out,const OutputOrigin *origins,int un
                                   UpgradeSurface old,Editor sites,const char *focus) {
     int count=0;
     if(!old.count || !unit) return;
+    /* Parent/child resolution sorts nodes by structural number. Restore
+       physical order before interpreting byte offsets in each file. */
+    int statements=0;
+    while(statements<node_count&&!nodes[statements]->unit) ++statements;
+    Node **physical=om_alloc((size_t)statements*sizeof(*physical));
+    for(int k=0;k<statements;k++) physical[nodes[k]->document_index]=nodes[k];
+    int documents=1;
+#ifdef OMNIS_APP_INPUTS
+    documents=app_document_count();
+#endif
     for(;origins;origins=origins->next) {
         const Node *n=origins->output;
         if(n->unit!=unit) continue;
@@ -311,8 +321,18 @@ static void write_changed_outputs(Buffer *out,const OutputOrigin *origins,int un
         int expand=focus && (equal(focus,n->id) || equal(focus,prior->id) || equal(focus,owner));
         enum { preview=2 };
         int calls=0,at=0;
-        for(size_t i=0;i<sites.count;i++) {
-            const Edit *ref=sites.items+i;
+        for(int file=0;file<documents;file++) {
+          Editor local=sites;
+          const char *label=NULL;
+#ifdef OMNIS_APP_INPUTS
+          if(sites.documents) {
+              local=sites.documents[file];
+              label=app_label(file);
+              while(at<statements&&app_document(at)<file) ++at;
+          }
+#endif
+          for(size_t i=0;i<local.count;i++) {
+            const Edit *ref=local.items+i;
             if(!equal(ref->replacement,owner)) continue;
             ++calls;
             if(!expand && calls>preview) continue;
@@ -320,14 +340,16 @@ static void write_changed_outputs(Buffer *out,const OutputOrigin *origins,int un
             snprintf(pair,sizeof(pair),"%s{\"startByte\":%zu,\"endByte\":%zu",
                      calls>1?",":"",ref->start,ref->end);
             append(out,pair);
-            while(at<node_count && !nodes[at]->unit && nodes[at]->source_end<=ref->start) ++at;
-            if(at<node_count && !nodes[at]->unit && nodes[at]->source_start<=ref->start &&
-               nodes[at]->source_end>=ref->end) {
-                snprintf(pair,sizeof(pair),",\"line\":%d",nodes[at]->line); append(out,pair);
-                optional_property(out,"path",nodes[at]->path_text);
-                optional_property(out,"id",nodes[at]->id);
+            optional_property(out,"appFile",label);
+            while(at<statements && physical[at]->source_end<=ref->start) ++at;
+            if(at<statements && physical[at]->source_start<=ref->start && physical[at]->source_end>=ref->end &&
+               (!label||equal(obc_basename(physical[at]->filename),label))) {
+                snprintf(pair,sizeof(pair),",\"line\":%d",physical[at]->line); append(out,pair);
+                optional_property(out,"path",physical[at]->path_text);
+                optional_property(out,"id",physical[at]->id);
             }
             append(out,"}");
+          }
         }
         char summary[96];
         snprintf(summary,sizeof(summary),"],\"previousCallCount\":%d,\"previousCallsComplete\":%s}",

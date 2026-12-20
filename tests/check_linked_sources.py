@@ -11,6 +11,7 @@ from time import perf_counter
 
 from check_refactor import ROOT, digest, named, nodes, read, run
 from check_target import inspect
+from check_upgrade_contracts import review
 
 TOOLS = ROOT / "src/tools"
 READER = ROOT / "src/stdlib/numbers/수읽기.ons"
@@ -118,7 +119,7 @@ def applications(exe, work):
         preview = inspect(exe, first, *link(app))
         assert preview["sha256"] == digest(current)
         other = work / (app + "-재검사.obc")
-        run(exe, "build", first, other, *link(app), "--recheck-libraries")
+        run(exe, "build", first, other, *link(app), "--recheck-libraries", "--expect-inputs", preview["inputKey"])
         assert other.read_bytes() == current.read_bytes()
         assert str(ROOT).encode() not in current.read_bytes()
         bad = work / "실패.obc"
@@ -135,11 +136,23 @@ def applications(exe, work):
     assert named(read(revised), "십진본문읽기")["id"] == identity
     run(exe, "lock", new_lock, revised, "수읽기", "수읽기")
     assert revision != original["revision"] and read(new_lock)["imports"] == [dict(original, revision=revision)]
+    groups = [["--consumer", app, LOCKS[app], sources(app)[0], *link(app)[:-4], READER] for app in APPS]
+    rows = review(exe, revised, *groups, expected=["checked", "checked"])
+    assert [len(r["sources"]) for r in rows] == [3, 4]
+    assert rows[0]["sourceSetSha256"] != rows[1]["sourceSetSha256"]
+    assert all(r["candidateLockSha256"] == digest(new_lock) for r in rows)
+    key = ["--expect-inputs", rows[0]["candidateInputKey"]]
+    run(exe, "build", sources("편집비용")[0], bad, *link("편집비용", revised, new_lock), *key, error="E_INPUT_SOURCE")
+    run(exe, "build", sources("정산")[0], bad, *link("정산"), *key, error="E_INPUT_LOCK")
     for app in APPS:
         run(exe, "build", sources(app)[0], bad, *link(app, revised), error="E_REVISION")
         assert not bad.exists()
     upgraded = work / "정산-갱신.obc"
-    run(exe, "build", sources("정산")[0], upgraded, *link("정산", revised, new_lock))
+    guard = [*link("정산", revised, new_lock), *key]
+    checked = inspect(exe, sources("정산")[0], *guard)
+    assert checked["inputKey"] == key[1] and checked["sources"] == rows[0]["sources"]
+    run(exe, "build", sources("정산")[0], upgraded, *guard)
+    assert checked["sha256"] == digest(upgraded)
     assert revision.encode() in upgraded.read_bytes() and original["revision"].encode() not in upgraded.read_bytes()
     assert receipts(exe, upgraded, work) == answers["정산"]
     assert images["편집비용"].read_bytes() == old_cost and receipts(exe, images["편집비용"], work) == answers["편집비용"]
@@ -187,8 +200,11 @@ def locations(exe, work):
     for path in (first, other):
         copyfile(path, folder / path.name)
     moved = folder / image.name
-    run(exe, "build", folder / first.name, moved, "--source", folder / other.name)
+    token = inspect(exe, first, "--source", other)["inputKey"]
+    run(exe, "build", folder / first.name, moved, "--source", folder / other.name, "--expect-inputs", token)
     assert image.read_bytes() == moved.read_bytes()
+    again = [json.loads(row) for row in run(exe, "audit-tasks", moved, "--review", "주함수").splitlines()]
+    assert again == audit
     missing = folder / other.name
     missing.write_text(other.read_text(encoding="utf8").replace("1/분모", "없는이름"), encoding="utf8")
     check = inspect(exe, first, "--source", missing, error="E_NAME")

@@ -53,6 +53,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_SETTLEMENT' }
     python -B -X utf8 -u tests/check_linked_sources.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_LINKED_SOURCES' }
+    python -B -X utf8 -u tests/check_source_keys.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
+    if ($LASTEXITCODE) { throw 'E_SOURCE_KEYS' }
     Write-Output "여러 원문과 앱별 판본 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests

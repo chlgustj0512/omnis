@@ -53,6 +53,11 @@ static void write_location(Buffer *b,Node *n,int linked) {
     if(linked) {
         char unit[32]; snprintf(unit,sizeof(unit),"\"unit\":%d,",n->unit);
         append(b,unit);
+#ifdef OMNIS_APP_INPUTS
+        if(multiple_app_files&&!n->unit) {
+            append(b,"\"appFile\":"); json_string(b,obc_basename(n->filename)); append(b,",");
+        }
+#endif
     }
     if(n->id) { append(b,"\"id\":"); json_string(b,n->id); append(b,","); }
     append(b,"\"kind\":"); json_string(b,kind_names[n->kind]);

@@ -5,6 +5,9 @@ typedef struct {
     const char *status,*source_hash,*base_lock,*next_lock,*base_revision;
     char *before,*after;
     Buffer changes,effects;
+#ifdef OMNIS_APP_INPUTS
+    Buffer files;
+#endif
 #ifdef OMNIS_UPGRADE_CONTRACTS
     UpgradeSurface baseline;
     Editor baseline_sites;
@@ -60,16 +63,45 @@ static int site_order(const void *a,const void *b) {
     if(by_position) return by_position;
     return strcmp(((const Edit *)a)->replacement,((const Edit *)b)->replacement);
 }
+#ifdef OMNIS_APP_INPUTS
+static Editor *site_document(Editor *sites,Node *node) {
+    if(sites->documents) return sites->documents+app_document(node->document_index);
+    return sites;
+}
+#endif
 static Editor external_sites(void) {
     Editor sites={.view_only=1,.external_sites=1};
+#ifdef OMNIS_APP_INPUTS
+    Editor *documents=&sites;
+    int count=1;
+    /* Offsets are file-local. Partition both snapshots before sorting
+       so equal spans in unrelated documents cannot cancel each other. */
+    if(multiple_app_files) {
+        count=app_document_count();
+        documents=om_alloc((size_t)count*sizeof(*documents));
+        for(int i=0;i<count;i++) documents[i]=sites;
+        sites.documents=documents;
+    }
+    for(int i=0;i<node_count&&!nodes[i]->unit;++i)
+        edit_expression(site_document(&sites,nodes[i]),nodes[i]->expr);
+    for(TypeUse *t=type_uses;t;t=t->next)
+        if(!t->from->unit) emit_reference(site_document(&sites,t->from),&t->ref,t->name);
+    for(int i=0;i<count;i++) if(documents[i].count)
+        qsort(documents[i].items,documents[i].count,sizeof(Edit),site_order);
+#else
     for(int i=0;i<node_count&&!nodes[i]->unit;++i) edit_expression(&sites,nodes[i]->expr);
     for(TypeUse *t=type_uses;t;t=t->next)
         if(!t->from->unit) emit_reference(&sites,&t->ref,t->name);
     if(sites.count) qsort(sites.items,sites.count,sizeof(Edit),site_order);
+#endif
     return sites;
 }
 
+#ifdef OMNIS_APP_INPUTS
+static void write_document_changes(Buffer *out,Editor old,Editor next,const char *file) {
+#else
 static void write_site_changes(Buffer *out,Editor old,Editor next) {
+#endif
     size_t i=0,j=0;
     while(i<old.count||j<next.count) {
         Edit *a=i<old.count?&old.items[i]:NULL,*b=j<next.count?&next.items[j]:NULL;
@@ -81,12 +113,25 @@ static void write_site_changes(Buffer *out,Editor old,Editor next) {
         Edit *at=a?a:b;
         char pos[96]; snprintf(pos,sizeof(pos),"{\"startByte\":%zu,\"endByte\":%zu",at->start,at->end);
         append(out,pos);
+#ifdef OMNIS_APP_INPUTS
+        if(file) { append(out,",\"appFile\":"); json_string(out,file); }
+#endif
         if(a) { append(out,",\"beforeId\":"); json_string(out,a->replacement); }
         if(b) { append(out,",\"afterId\":"); json_string(out,b->replacement); }
         append(out,"}");
     }
 }
 
+#ifdef OMNIS_APP_INPUTS
+static void write_site_changes(Buffer *out,Editor old,Editor next) {
+    if(multiple_app_files) {
+        for(int i=0;i<app_document_count();i++)
+            write_document_changes(out,old.documents[i],next.documents[i],app_label(i));
+        return;
+    }
+    write_document_changes(out,old,next,NULL);
+}
+#endif
 static void check_upgrade_row(UpgradeRow *row,const Library *candidate,const char *id,int count,char **args) {
     row->status="baseline-error";
     ImportLock *old=read_lock(args[1]);
@@ -94,9 +139,16 @@ static void check_upgrade_row(UpgradeRow *row,const Library *candidate,const cha
     int unit=0;
     for(int u=1;u<=old->units;++u)
         if(equal(old->libs[u].id,candidate->id)) { unit=u; row->base_revision=old->libs[u].revision; break; }
-    tool_document_location(args[2]); char *source=read_source(args[2]);
+    tool_document_location(args[2]);
+#ifdef OMNIS_APP_INPUTS
+    int start;
+    char *source=read_review_inputs(&start,count,args,&row->source_hash,&row->files);
+    read_libraries(old,count-start,args+start);
+#else
+    char *source=read_source(args[2]);
     row->source_hash=revision_hash(source,strlen(source));
     read_libraries(old,count-3,args+3);
+#endif
     Allocation *base=allocations; size_t bytes=allocated;
     check_link(old,source,args[2]);
     if(!unit) { row->status="not-imported"; return; }
@@ -159,6 +211,12 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
         row->status=equal(row->status,"baseline-error")?"baseline-unverified":"candidate-unverified";
     Buffer out={0}; append(&out,"{\"label\":"); json_string(&out,args[0]);
     optional_property(&out,"status",row->status);
+#ifdef OMNIS_APP_INPUTS
+    if(multiple_app_files) {
+        optional_property(&out,"sourceSetSha256",row->source_hash);
+        append(&out,",\"sources\":["); append(&out,row->files.data); append(&out,"]");
+    } else
+#endif
     optional_property(&out,"sourceTextSha256",row->source_hash);
     optional_property(&out,"baseLockSha256",row->base_lock);
     optional_property(&out,"baseRevision",row->base_revision);
@@ -196,6 +254,9 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
     }
     append(&out,"}");
     reset_document(); active_lock=NULL; tool_document_location(args[2]);
+#ifdef OMNIS_APP_INPUTS
+    clear_review_inputs();
+#endif
     return out.data;
 }
 

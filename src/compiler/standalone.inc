@@ -200,32 +200,14 @@ static int generate_program(const char *source,int *sites) {
 /* Use exactly the same source, library and revision checks for a preview,
    a persistent image and a one-shot execution. */
 static int recheck_libraries;
-/* Paths and offsets are local to each document. Names and stable IDs are
-   checked once across all documents of this application and its imports. */
-static void parse_additional_sources(char *source,const char *path) {
-    if(!app_source_count) return;
-    if(!node_count) om_fail("E_STRUCTURE","앱 원문이 비었습니다.");
-    app_sources[0]=(AppSource){path,obc_basename(path),source,0};
-    multiple_app_files=1;
-    for(int i=1;i<app_source_count;i++) {
-        AppSource *file=&app_sources[i];
-        tool_document_location(file->path);
-        file->label=obc_basename(file->path);
-        file->first=node_count;
-        file->text=read_source(file->path);
-        parse_document(file->text);
-        if(node_count==file->first) om_fail("E_STRUCTURE","앱 원문이 비었습니다.");
-    }
-    if(!unique_source_labels(app_sources,app_source_count))
-        om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
-}
+#include "front/app_inputs.inc"
 static char *build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
                           ExpectedInputs expected) {
     tool_document_location(path);
     if(!lock_path) {
         if(count) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
         if(app_source_count) {
-            char *source=read_source(path);
+            char *source=read_build_inputs(path,expected,NULL);
             parse_document(source);
             parse_additional_sources(source,path);
             check_document();
@@ -237,7 +219,8 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
        of its path. The library loader still verifies every ID and revision. */
     ImportLock *lock=read_lock(lock_path);
     const char *lock_hash=NULL;
-    if(expected.lock||target_view.rv64==5) lock_hash=revision_hash(lock->text,strlen(lock->text));
+    if(expected.lock||target_view.rv64==5||(app_source_count&&target_view.active))
+        lock_hash=revision_hash(lock->text,strlen(lock->text));
     if(target_view.rv64==5) target_view.fault.lock=lock_hash;
     if(expected.lock&&!equal(expected.lock,lock_hash))
         om_fail("E_INPUT_LOCK","검토한 후보와 잠금 정보가 다릅니다. 패키지 판본과 별명을 확인하세요.");
@@ -254,9 +237,7 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
     }
     readback_link();
     tool_document_location(path);
-    char *source=read_source(path);
-    if(expected.source&&!equal(expected.source,revision_hash(source,strlen(source))))
-        om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 변경한 원문을 다시 검토하세요.");
+    char *source=read_build_inputs(path,expected,lock_hash);
     check_link(lock,source,path);
     unit_require(!idle_units);
     readback_drop();
@@ -349,14 +330,9 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--lock") && !lock_path) lock_path=v;
         else if(!wcscmp(arg,L"--library")) libs[lib_count++]=v;
         else if(!wcscmp(arg,L"--source") && *v && (inspect||!wcscmp(argv[1],L"build"))) {
-            if(!app_sources) {
-                app_sources=om_alloc((size_t)argc*sizeof(*app_sources));
-                app_source_count=1;
-            }
-            if(app_source_count>=MAX_NODES) om_fail("E_RESOURCE","앱 원문 파일 수가 한도를 넘었습니다.");
-            app_sources[app_source_count++].path=v;
+            add_app_source(v,argc);
         }
-        else if(!wcscmp(arg,L"--expect-inputs")&&!expected.lock&&(inspect||!wcscmp(argv[1],L"build")))
+        else if(!wcscmp(arg,L"--expect-inputs")&&!expected.source&&(inspect||!wcscmp(argv[1],L"build")))
             expected=expected_inputs(v);
         else if(!wcscmp(arg,L"--uart-block") && !uart_block && rv64==5) uart_block=virt_block_size(v);
         else if(rv64==5 && !wcscmp(arg,L"--task")) vt_option(&virt_tasks,v);
@@ -382,8 +358,12 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
         else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
     }
-    if(app_source_count && (circuit||rv64||expected.lock))
-        om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원하며 단일 원문용 --expect-inputs와 함께 쓸 수 없습니다.");
+    if(app_source_count && (circuit||rv64))
+        om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
+    if(expected.source && expected.multiple!=!!app_source_count)
+        om_fail("E_ARGUMENT","검토 키에 맞는 단일 원문 또는 여러 원문을 지정하세요.");
+    if(expected.source&&!expected.lock&&lock_path)
+        om_fail("E_INPUT_LOCK","잠금 없이 검토한 입력에 잠금을 추가했습니다.");
     target_view.rv64=rv64;
     if(inspect) {
         if(target_view.fault.expected&&rv64!=5)

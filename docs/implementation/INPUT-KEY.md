@@ -1,5 +1,7 @@
 # 10-3-4-26-1 · 검토한 앱과 패키지로 빌드하기
 
+아래는 단일 원문 `v1`의 규칙이다. 파일마다 `--source`를 붙이는 앱은 [여러 원문용 검토 키 `v2`](SOURCE-KEYS.md)를 사용한다. 이 경우 파일 이름과 순서도 확인한다.
+
 2026-12-17 · [앱별 판본 검토](UPGRADE-CONTRACTS.md) · [대상 검사](CHECK-TARGET.md) · [기준판 fc4fcea](https://github.com/chlgustj0512/omnis/commit/fc4fceadf04d4e8c4fc747a62aaa6b57883911d4)
 
 **언제 쓰나**　검토한 다음 앱을 고치거나 패키지를 교체하면 빌드는 성공해도 검토 당시와 다른 프로그램이 만들어질 수 있다. `--expect-inputs`에 검토표의 해당 앱이 받은 `candidateInputKey`를 넘기면, 메모리로 읽은 내용이 다를 때 빌드를 멈춘다. 기존 빌드에서는 이 옵션을 생략할 수 있다.

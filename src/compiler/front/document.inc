@@ -3,7 +3,12 @@ static int multiple_app_files;
 static const char *obc_basename(const char *path);
 static void print_core_string(const char *value);
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+#define OMNIS_APP_INPUTS 1
 static void parse_additional_sources(char *source,const char *path);
+static int app_document(int index);
+static const char *app_label(int document);
+static int app_document_count(void);
+static void clear_review_inputs(void);
 #endif
 #endif
 /* One position per nonempty physical line is an upper bound even with

@@ -60,9 +60,12 @@ def review(exe, candidate, *groups, expected, focus=None, seed=False):
     assert report["needsReview"] is needs and result.returncode == int(needs)
     if not seed:
         assert report["executed"] is report["published"] is False
-        for row in rows:
+        for group_args, row in zip(groups, rows, strict=True):
             if "diagnostic" in row or row["status"] == "not-imported":
                 assert "candidateInputKey" not in row
+            elif "--source" in group_args:
+                assert "sourceTextSha256" not in row
+                assert row["candidateInputKey"] == "v2." + row["sourceSetSha256"] + "." + row["candidateLockSha256"]
             else:
                 assert row["candidateInputKey"] == "v1." + row["sourceTextSha256"] + "." + row["candidateLockSha256"]
     if focus:

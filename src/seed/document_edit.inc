@@ -8,7 +8,7 @@ typedef struct {
 typedef enum { AS_WRITTEN, IN_KOREAN, IN_ENGLISH, IN_BOTH } Language;
 typedef enum { KEEP_LABELS, COMPACT_LABELS, EXPLICIT_LABELS } Labels;
 typedef struct { Language language; Labels labels; } Projection;
-typedef struct {
+typedef struct Editor {
     Edit *items;
     size_t count, capacity;
     Node *renamed;
@@ -16,6 +16,9 @@ typedef struct {
     int view_only;
     int external_sites;
     Projection view;
+#ifdef OMNIS_APP_INPUTS
+    struct Editor *documents;
+#endif
 } Editor;
 
 static const char *fresh_uuid(void) {

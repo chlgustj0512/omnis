@@ -3,7 +3,8 @@
 param(
     [string]$QemuPath,
     [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'),
-    [string]$Destination=(Join-Path $PSScriptRoot 'build/first')
+    [string]$Destination=(Join-Path $PSScriptRoot 'build/first'),
+    [ValidateSet(1,2)][int]$ReaderWorkers=1
 )
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
@@ -181,7 +182,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_READER_CARRY' }
     python -B -X utf8 -u tests/check_reader_arguments.py --exe $runner --base (Join-Path $dest 'base')
     if ($LASTEXITCODE) { throw 'E_READER_ARGUMENTS' }
-    python -B -X utf8 -u tests/check_reader_choices.py --exe $runner --base (Join-Path $dest 'base')
+    python -B -X utf8 -u tests/check_reader_choices.py --exe $runner --base (Join-Path $dest 'base') --workers $ReaderWorkers
     if ($LASTEXITCODE) { throw 'E_READER_CHOICES' }
     python -B -X utf8 -u tests/check_reader_decisions.py --exe $runner --base (Join-Path $dest 'base') @virtArgs
     if ($LASTEXITCODE) { throw 'E_READER_DECISIONS' }

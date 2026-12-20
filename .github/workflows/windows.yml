@@ -43,4 +43,4 @@ jobs:
           if ((Get-FileHash -LiteralPath $qemu).Hash -ne '353bb4d7dc2fc1debd55791186c3bc810c130519d1e4405bab1287626db35351') { throw 'E_QEMU_EXE' }
       - name: Two generations, checkout checks, file settlement and guest boot
         shell: pwsh
-        run: ./build-check.ps1 -QemuPath .tools/virt-check/xpack-qemu-riscv-9.2.4-1/bin/qemu-system-riscv64.exe
+        run: ./build-check.ps1 -QemuPath .tools/virt-check/xpack-qemu-riscv-9.2.4-1/bin/qemu-system-riscv64.exe -ReaderWorkers 2

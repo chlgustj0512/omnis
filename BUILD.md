@@ -64,6 +64,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 ### 1-1. 빌드부터 기본 검사와 파일 정산까지
 
+[읽기표 선택 검사](tests/check_reader_choices.py) 142건은 로컬에서 한 건씩 실행한다. `-ReaderWorkers 2`를 붙이면 공개 자동 검사처럼 이 구간만 두 건씩 실행한다. 개별 검사에는 `--workers 2`를 사용한다. 사례마다 다른 폴더를 쓰고 기존 순서대로 판정과 실행 결과를 확인한다. [측정한 시간과 추가 메모리](docs/implementation/LANGUAGE-FOUNDATION.md#10-3-4-4--다음-개발-순서)를 참고한다.
+
 PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는 새 폴더에서 한 번에 실행할 수 있다. 이미 1번을 마쳤다면 새 출력 폴더를 지정한다.
 
 ```powershell

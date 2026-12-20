@@ -1,10 +1,12 @@
 """Preserve the relationship between a reader and the number selecting it."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 from check_reader_arguments import (DATA, FAIL, READER, TEXT, after, branches, check, digest, fn,
                                     loop, parent, pin, read_value, review, run, verdict)
@@ -183,23 +185,48 @@ def summary(rows, key):
             for label, stale in (("expired", True), ("valid", False))}
 
 
+def check_cases(tool, base, previous, folder, workers):
+    items = list(cases())
+    # Each case writes source, package, lock and executable files. Check
+    # directory independence before starting any process on Windows.
+    names = [item[0] for item in items]
+    assert len(names) == 142 == len({name.casefold() for name in names})
+
+    def one(item):
+        name, parts, stale, expected, fallback = item
+        return check(tool, base, previous, folder/name, name, parts, stale,
+                     expected=expected, fallback=fallback)
+
+    if workers == 1:
+        rows = [one(item) for item in items]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Keep case order. Reading every result also propagates failures
+            # before the caller can write a report or clean up the directory.
+            rows = list(pool.map(one, items))
+    assert [row["case"] for row in rows] == names
+    return rows
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--exe", type=Path, required=True)
     cli.add_argument("--base", type=Path)
     cli.add_argument("--previous", type=Path)
     cli.add_argument("--report", type=Path)
+    cli.add_argument("--workers", type=int, choices=(1, 2), default=1)
     args = cli.parse_args()
     tool = args.exe.resolve(strict=True)
     original = digest(DATA)
     with TemporaryDirectory() as tmp:
         changing_input(tool, Path(tmp))
-        rows = [check(tool, args.base, args.previous, Path(tmp) / name, name, parts, stale,
-                      expected=expected, fallback=fallback)
-                for name, parts, stale, expected, fallback in cases()]
+        started = perf_counter()
+        rows = check_cases(tool, args.base, args.previous, Path(tmp), args.workers)
+        elapsed = perf_counter()-started
     assert len(rows) == 142 == len(set(row["case"] for row in rows)) and original == digest(DATA)
     report = dict(format="omnis-reader-choices/1", runner=digest(tool), cases=rows)
     print(f"읽기표 선택 · {len(rows)}건, 원문·저장본·연결 앱의 선택 판정과 실제 읽기 대조", summary(rows, "diagnosis"))
+    print(f"읽기표 선택 구간 · 동시 검사 {args.workers}개, {elapsed:.3f}초")
     if args.previous:
         report["previous"] = digest(args.previous)
         print("직전판 진단", summary(rows, "previous"))

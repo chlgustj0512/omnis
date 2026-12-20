@@ -6,7 +6,7 @@ import json
 import re
 
 from refactor_app import SourceEdit, type_text
-from refactor_inputs import checked_entry, check_permutation, protect_entry, scope
+from refactor_inputs import TaskChecks, checked_entry, check_permutation, protect_entry, scope
 from refactor_ops import children, descend, expressions, index, invariant, label, require, serialize
 from refactor_share import quote
 
@@ -166,7 +166,6 @@ class LinkedInputs:
         for row in self.rows.values():
             self.by_file[row["file"]].append(row)
         self.effects = self.app.view["effects"].copy()
-        require(not self.effects[self.uid], "E_EFFECT 동시 작업·파일 사용이 있는 함수의 입력은 작업 이력 검사가 필요합니다.")
 
     def apply(self, project):
         a = project.a
@@ -201,8 +200,14 @@ class LinkedInputs:
                   == [inputs[name] for name in info["order"]])
             scope(sha256(serialize(doc)).hexdigest() == edit.input_digest)
             info["canReorder"] = not info["dropped"] and not self.policy["protectPosition"]
-        require(not info["launchSites"] and not any(self.effects[uid] for uid in info["callerIds"]),
-                "E_EFFECT 작업 시작이나 외부 작용이 포함된 호출은 작업 이력 검사가 필요합니다.")
+        checks = TaskChecks(project, self.uid)
+        if self.direct:
+            checks.layout = order
+        checks.bind(info)
+        for uid in dict.fromkeys([self.uid, *info["callerIds"], *info["launchCallerIds"]]):
+            checks.observe_effects(project, uid, self.old, self.effects[uid])
+        require(not info["launchSites"] or checks.effects, "E_EFFECT 작업을 시작하는 호출자를 확인하지 못했습니다.")
+        project.task_checks = checks
         self.app.info = info
         self.nodes = edit.nodes
         self.paths, self.ids = {}, {}

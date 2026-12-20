@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import re
 
+from refactor_inputs import TaskChecks
 from refactor_ops import Edit, children, descend, function, index, invariant, require
 from refactor_share import quote
 
@@ -100,12 +101,43 @@ class SourceEdit(Edit):
         return edited + (nl if edited.endswith(b"\n") else nl*2) + addition + nl, call, addition
 
 
+class TaskOrigins:
+    """Resolve a single image's task sites back to the original checked app."""
+
+    def __init__(self, view, previous, inputs):
+        # Only use a relocation after verifying every node and reference.
+        # An inserted forwarding return may occupy the old body's address.
+        prior = previous.labels if previous else {}
+        labels = {(inputs.ids[k] if inputs else k): v for k, v in prior.items()}
+        reserved = set(labels.values())
+        self.labels, self.sites = {}, {}
+        for row in view["statements"]:
+            node = row["node"]
+            uid = node["id"]
+            pin = None if uid.startswith("$") else uid
+            label = labels.get(uid, "+" + uid if uid in reserved else uid)
+            invariant(not pin or label == pin)
+            self.labels[uid] = label
+            self.sites[row["file"], row["path"]] = pin, row["line"], node["kind"], label
+        count = len(view["statements"])
+        invariant(len(self.sites) == len(self.labels) == len(set(self.labels.values())) == count
+                  and labels.keys() <= self.labels.keys())
+
+    def resolve(self, file, path, uid, line, entry):
+        row = self.sites.get((file, path))
+        require(row and uid == row[0] and
+                (row[2] == "function" if entry else type(line) is int and line == row[1]),
+                "E_TASK_ID 작업 기록의 파일·문장·고정 ID가 검사한 앱과 다릅니다.")
+        return row[3]
+
+
 class Application:
     def __init__(self, files, prior):
         self.files = files
         self.view = prior.linked_app.view if prior else None
         self.key = prior.linked_app.key if prior else None
         self.inputs = None
+        self.origins = prior.linked_app.origins if prior else None
         self.pending_sites = prior.linked_app.pending_sites if prior else False
 
     def inspect(self, project, directory, args):
@@ -131,6 +163,8 @@ class Application:
             else:
                 self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
+        if project.tasks:
+            self.origins = TaskOrigins(view, self.origins, self.inputs)
         self.view, self.key = view, key
         return report["sha256"]
 
@@ -163,8 +197,11 @@ class Application:
         fn = self.select(a, rows, doc)
         require(not a.item.startswith("$") or a.item not in rows,
                 "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
-        require(not self.view["effects"][fn["id"]], "E_EFFECT 파일·동시 작업과 관련된 함수는 옮길 수 없습니다.")
         edit = SourceEdit(doc, fn, rows, self.files)
+        uid = fn["id"]
+        if self.view["effects"][uid]:
+            project.task_checks = TaskChecks(project, uid)
+            project.task_checks.observe_effects(project, uid, edit.nodes, self.view["effects"][uid])
         info = edit.extract(a.item, a.name, rows)
         site = info["site"]
         row = rows[site]
@@ -188,7 +225,7 @@ class Application:
         # Reparse the real candidate with the original dependencies. No
         # comparison by result alone can detect a retargeted equal-value call.
         actual = {r["node"]["id"]: r for r in checked["statements"]}
-        require(len(actual) == len(checked["statements"]) and
+        require(checked["records"] == self.view["records"] and len(actual) == len(checked["statements"]) and
                 {k: r["node"] for k, r in actual.items()} == self.expected,
                 "E_INVERSE 새 원문의 선언·참조·호출이 계획한 함수 분리와 다릅니다.")
         for r in self.view["statements"]:

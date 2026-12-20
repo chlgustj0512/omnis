@@ -9,6 +9,7 @@ import json
 from unicodedata import normalize
 from uuid import UUID
 
+from refactor_app import TaskOrigins
 from refactor_fold import read_only, visible_fields, run_bytes
 import refactor_task_files as files
 from refactor_trace import Groups, Journal, differences
@@ -128,7 +129,8 @@ class History:
     """
     def __init__(self, fixed_app, pins, chunks, journal):
         self.files = files.Files(pins, chunks, journal) if pins else None
-        self.fixed_app = fixed_app
+        self.fixed_app = fixed_app is True
+        self.origins = fixed_app if isinstance(fixed_app, TaskOrigins) else None
         self.sites = {}
         self.units = {}
         self.reached = self.alignment = None
@@ -148,9 +150,17 @@ class History:
         self.direct = set()
         self.refs = 0
 
-    def identity(self, uid, unit, path):
+    def identity(self, uid, unit, path, file=None, line=None, *, entry=False):
+        valid(type(unit) is int and unit >= 0)
+        if self.origins and unit == 0:
+            return self.origins.resolve(file, path, uid, line, entry)
         if uid:
             valid(isinstance(uid, str) and str(UUID(uid)) == uid)
+            if self.origins:
+                # Multi-source edits freeze all imports and their unit
+                # numbers. A library stamp cannot identify an app site.
+                valid(file is None)
+                return f"lib/{unit}/{uid}"
             return uid
         # Only a byte-identical, unedited consumer may use its own source
         # paths. No path fallback for libraries or a rewritten application.
@@ -219,7 +229,7 @@ class History:
     def add(self, r):
         event = r["event"]
         if event == "site":
-            uid = self.identity(r.get("id"), r["unit"], r["path"])
+            uid = self.identity(r.get("id"), r["unit"], r["path"], r.get("appFile"), r.get("line"))
             valid(self.sites.setdefault(r["site"], uid) == uid)
             if self.reached is not None:
                 unit = r["unit"]
@@ -307,7 +317,7 @@ class History:
     def summary(self, head, end):
         c = self.counts
         valid(type(end["recordPaths"]) is bool)
-        require(not end["recordPaths"] or self.fixed_app,
+        require(not end["recordPaths"] or self.fixed_app or self.origins,
                 "E_TASK_ID 변경하는 작업에서 사용하는 묶음 선언에 고정 ID가 필요합니다.")
         valid(0 in self.returned and len(self.workers)-1 == len(self.finished) == end["started"])
         extra = {}
@@ -321,7 +331,9 @@ class History:
             valid(c[k] == end[label])
         valid(c["sent"] == c["delivered"] + len(self.pending))
         # The scheduler may interleave independent histories differently.
-        return dict(**extra, entryId=self.identity(head.get("entryId"), head["entryUnit"], head["entryPath"]),
+        entry = self.identity(head.get("entryId"), head["entryUnit"], head["entryPath"],
+                              head.get("entryFile"), entry=True)
+        return dict(**extra, entryId=entry,
                     argumentsSha256=head.get("entryDataSha256"), root=self.returned[0],
                     workers=end["started"], channels=len(self.cells), sent=c["sent"], delivered=c["delivered"],
                     denied=end["denied"], outcomes=end["outcomes"], unreadFailures=end["unreadFailures"],

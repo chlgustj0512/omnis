@@ -124,8 +124,8 @@ def cli():
                 a.action not in ("extract", "explore", "reorder", "signature") or
                 any(step[0] not in ("extract", "reorder", "signature") for step in a.then)):
             p.error("--source는 앱 원문 여러 개의 explore, extract, reorder, signature 단계에 사용합니다.")
-        if a.siblings or a.workspace or a.list_apps or a.task_case or a.require_virt:
-            p.error("--source는 한 앱에서 일반·파일 누적·표 예시로 검사하세요.")
+        if a.siblings or a.workspace or a.list_apps or a.require_virt:
+            p.error("--source는 한 앱의 Windows 실행 예시로 검사하세요. --require-virt는 지원하지 않습니다.")
         if a.member is not None or a.new_name is not None:
             p.error("여러 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요.")
         if a.app_file is not None and a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
@@ -361,8 +361,8 @@ class Project:
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
             a, self.app, self.scope, self.consumers, self.folds)
         self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
-        self.track_inputs = (prior.track_inputs if prior else
-                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
+        self.track_sites = (prior.track_sites if prior else bool(self.linked_app) or
+                            any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.source_package = None
         self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
@@ -626,13 +626,12 @@ class Project:
         if app in self.tasks:
             invariant(not cases)
             original = None
-            if not lock and directory == self.base and app.endswith(".omni"):
-                # Assign missing identities just once. The edit must start
-                # from the very same package whose trace we compare.
-                _, package = self.read(app)
-                original, image = image, self.work/"anchored.obc"
-                self.run("build", package, image)
-            if lock:
+            origins = bool(lock)
+            if self.linked_app:
+                # The checked view covers every file and preserves record
+                # declarations, including those without a permanent ID.
+                origins = self.linked_app.origins
+            elif lock:
                 # Linked task identities can use statement paths. Only share
                 # may replace an expression in-place without moving a site.
                 expected = self.checked[app]
@@ -640,13 +639,19 @@ class Project:
                     expected = self.verified_app_edits.get(app, expected)
                 require(digest((directory/app).read_bytes()) == expected,
                         "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
-            change = self.input_change if directory == self.after else None
+            elif directory == self.base and app.endswith(".omni"):
+                # Assign missing identities just once. The edit must start
+                # from the very same package whose trace we compare.
+                _, package = self.read(app)
+                original, image = image, self.work/"anchored.obc"
+                self.run("build", package, image)
+            change = self.task_checks if directory == self.after else None
             results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
-                                                    bool(lock), original,
+                                                    origins, original,
                                                     observed=self.task_sites[directory].setdefault(app, {})
-                                                    if self.track_inputs else None,
+                                                    if self.track_sites else None,
                                                     alignment=change.comparison(app) if change else None)
-            self.task_images[directory][app] = image, usage["imageSha256"], bool(lock)
+            self.task_images[directory][app] = image, usage["imageSha256"], origins
             if measure:
                 self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
             return results
@@ -903,6 +908,7 @@ class Project:
             baseline = previous["consumers"]
         inputs = self.a.action in ("signature", "bundle", "reorder")
         self.input_change = InputChange(self) if inputs and not self.linked_app else None
+        self.task_checks = self.input_change
         share = Share(self) if self.a.action == "share" else None
         if self.linked_app and inputs:
             from refactor_app_inputs import LinkedInputs
@@ -949,8 +955,8 @@ class Project:
             compare_cases(self, app, original, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
-        if self.input_change:
-            self.input_change.verify(self, info)
+        if self.task_checks:
+            self.task_checks.verify(self, info)
         files = manifest(self.after)
         verify_kept(self, files)
         # Equal sample values alone cannot authorize extra edits to a consumer.
@@ -995,7 +1001,7 @@ def compare_cases(project, app, before, after):
     for i, (old, new) in enumerate(zip(before, after), 1):
         if "tasks" in old:
             compared = new
-            change = project.input_change
+            change = project.task_checks
             if change and change.direct and app in change.checks:
                 checks = change.checks[app]
                 invariant(len(checks) == len(after))
@@ -1105,7 +1111,7 @@ def report_step(report):
         print(f'{info["function"]}의 입력  {", ".join(info["inputs"])} → {", ".join(info["order"])}')
         print(f'이름으로 지정한 호출 {len(info["namedSites"])}곳과 작업 시작 {len(info["launchSites"])}곳 유지 · 추가 함수 없음')
         if info.get("bindingChecks"):
-            print("작업에 전달한 값을 입력 고정 ID로 대조한 앱  " + ", ".join(info["bindingChecks"]))
+            print("작업에 전달한 값을 원래 입력 선언과 대조한 앱  " + ", ".join(info["bindingChecks"]))
     elif report["operation"] == "move":
         print(f'{report["target"]} 모듈의 선언 {len(info["declarations"])}개를 {report["item"]} 쪽으로 이동')
     elif report["operation"] == "block":

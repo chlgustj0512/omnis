@@ -92,7 +92,84 @@ def protect_entry(policy):
             f"E_ENTRY 외부 호출{detail}을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
 
 
-class InputChange:
+class TaskChecks:
+    """Check effect coverage and actual input bindings for one declaration."""
+    def __init__(self, project, uid):
+        self.uid = uid
+        self.direct = project.a.action == "reorder"
+        self.inspect_launches = self.direct or getattr(project.a, "usage", False)
+        self.layout = None
+        self.launches = set()
+        self.only_launches = False
+        self.effects = {}
+        self.apps = {project.app: project.lock}
+
+    def unit(self, app):
+        # The application itself, even when it imports libraries.
+        return 0
+
+    def comparison(self, app):
+        if self.inspect_launches and self.launches and app in self.apps:
+            return self.unit(app), self.uid, self.layout, self.launches, self.checks.setdefault(app, [])
+
+    def bind(self, info):
+        self.launches = set(info["launchSites"])
+        # A pure child may have no effect sites. Reaching the caller's
+        # start statement does not imply the runtime accepted that child.
+        ordinary = (len(info["namedSites"]) if self.direct else
+                    info["calls"] + len(info["forwardedSites"]) - len(info["launchSites"]))
+        self.only_launches = bool(self.launches) and ordinary == 0
+        self.checks = {}
+        if self.inspect_launches and self.launches:
+            info["bindingChecks"] = self.checks
+
+    def observe_effects(self, project, uid, original, effects):
+        if not effects:
+            return
+        for app in self.apps:
+            require(app in project.tasks, f"E_EFFECT {app}의 동시 작업 실행 예시가 필요합니다.")
+            if any(row["operation"].startswith("file.") for row in effects):
+                require(all(inputs(project.a, args) for _, args in project.tasks[app]),
+                        f"E_EFFECT {app}에 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
+        require(all(row["operation"].startswith(("file.", "channel.", "task.")) for row in effects),
+                "E_EFFECT 이 함수에 비교할 수 없는 외부 동작이 있습니다.")
+        ids = {n["id"] for n in descend(original, original[uid])}
+        if project.linked_app:
+            # A previous signature step may have moved this body.
+            labels = project.linked_app.origins.labels
+            ids = {labels[k] for k in ids}
+        self.effects[uid] = effects, ids
+
+    def verify(self, project, info):
+        if not self.effects:
+            return
+        # A denied launch, an idle app, and an identically named function in
+        # another unit cannot supply evidence for this transformation.
+        previous = {}
+        for directory in (project.base, project.after):
+            covered = {}
+            for app in self.apps:
+                unit = self.unit(app)
+                observations = project.task_sites[directory][app]
+                require(observations, f"E_COVERAGE {app}의 작업 기록이 없습니다.")
+                for (quantum, limit, run_limit), sites in observations.items():
+                    reached = {uid for number, uid in sites if number == unit}
+                    active = {key for key, (_, ids) in self.effects.items() if not ids.isdisjoint(reached)}
+                    key = app, quantum, limit, run_limit
+                    if directory == project.base:
+                        previous[key] = active
+                    require(not self.only_launches or self.uid in reached,
+                            f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 자식 작업 시작이 접수되지 않았습니다.")
+                    require(active and (self.uid not in self.effects or self.uid in active)
+                            and previous.get(key) == active,
+                            f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 변경한 작업을 확인하지 못했습니다.")
+                    covered.setdefault(run_limit, set()).update(active)
+            require(covered and all(sites == self.effects.keys() for sites in covered.values()),
+                    "E_COVERAGE 변경한 함수나 호출자의 작업 실행 예시가 더 필요합니다.")
+        info["taskChecks"] = dict(apps=sorted(self.apps), functions=sorted(self.effects))
+
+
+class InputChange(TaskChecks):
     def __init__(self, project):
         # Resolve from the initial lock, independently of the editor's subject
         # selector. A module name, a function name or a return value is not a key.
@@ -109,7 +186,7 @@ class InputChange:
         if project.lock:
             scope(self.pair == identity(link))
         entry = function(doc, name, module or None)
-        self.uid = entry["id"]
+        super().__init__(project, entry["id"])
         self.attrs = entry["attributes"]
         self.bundle = a.action == "bundle"
         self.helper = (a.name or self.attrs["name"]+"구현") if self.bundle else a.item
@@ -120,17 +197,12 @@ class InputChange:
         self.require_virt = getattr(a, "require_virt", False)
         self.policy = (entry_policy(project, path, doc, entry, params)
                        if not self.bundle or self.require_virt else None)
-        self.direct = a.action == "reorder"
-        self.inspect_launches = self.direct or getattr(a, "usage", False)
-        self.layout = None
         if self.direct:
             protect_entry(self.policy)
             self.original = doc
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
             self.order = list(a.order or [n["name"] for n in self.args if n["name"] not in (a.drop or [])])
-        self.effects = {}
-        self.apps = {project.app: project.lock}
         for app, (lock, _) in project.consumers.items():
             if app not in project.kept and any(identity(row) == self.pair for row in self.locks[lock].values()):
                 self.apps[app] = lock
@@ -150,25 +222,13 @@ class InputChange:
         packages = sorted({r["packageId"] for r in self.locks[lock].values()})
         return 1 + packages.index(self.pair[0])
 
-    def comparison(self, app):
-        if self.inspect_launches and self.launches and app in self.apps:
-            return self.unit(app), self.uid, self.layout, self.launches, self.checks.setdefault(app, [])
-
     def check_shape(self, edit, info):
         scope(edit.fn["id"] == self.uid == info["functionId"] and identity(edit.original) == self.pair)
         scope(edit.fn["attributes"] == self.attrs)
         info.update(packageId=self.pair[0], sourceRevision=self.pair[1], sourceFile=self.file)
         if self.policy:
             info["entryContract"] = self.policy
-        self.launches = set(info["launchSites"])
-        # A pure child may have no effect sites. Reaching the caller's
-        # start statement does not imply the runtime accepted that child.
-        ordinary = (len(info["namedSites"]) if self.direct else
-                    info["calls"] + len(info["forwardedSites"]) - len(info["launchSites"]))
-        self.only_launches = bool(self.launches) and ordinary == 0
-        self.checks = {}
-        if self.inspect_launches and self.launches:
-            info["bindingChecks"] = self.checks
+        self.bind(info)
         if self.direct:
             self.check_order(edit, info)
             return
@@ -199,17 +259,7 @@ class InputChange:
                                   and not self.policy["protectPosition"])
 
     def observe(self, project, path, uid, original):
-        effects = project.effects(path, uid)
-        if not effects:
-            return
-        for app in self.apps:
-            require(app in project.tasks, f"E_EFFECT {app}의 동시 작업 실행 예시가 필요합니다.")
-            if any(row["operation"].startswith("file.") for row in effects):
-                require(all(inputs(project.a, args) for _, args in project.tasks[app]),
-                        f"E_EFFECT {app}에 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
-        require(all(row["operation"].startswith(("file.", "channel.", "task.")) for row in effects),
-                "E_EFFECT 이 함수에 비교할 수 없는 외부 동작이 있습니다.")
-        self.effects[uid] = effects, {n["id"] for n in descend(original, original[uid])}
+        self.observe_effects(project, uid, original, project.effects(path, uid))
 
     def written(self, project, candidate):
         self.device_checks = []
@@ -238,29 +288,4 @@ class InputChange:
                 expected = {k: dict(r, revision=revision) if lock not in project.kept_locks and identity(r) == self.pair else r
                             for k, r in links.items()}
                 scope(parse_links(lock, (project.after/lock).read_bytes()) == expected)
-        if not self.effects:
-            return
-        # A denied launch, an idle app, and an identically named function in
-        # another unit cannot supply evidence for this transformation.
-        previous = {}
-        for directory in (project.base, project.after):
-            covered = {}
-            for app in self.apps:
-                unit = self.unit(app)
-                observations = project.task_sites[directory][app]
-                require(observations, f"E_COVERAGE {app}의 작업 기록이 없습니다.")
-                for (quantum, limit, run_limit), sites in observations.items():
-                    reached = {uid for number, uid in sites if number == unit}
-                    active = {key for key, (_, ids) in self.effects.items() if not ids.isdisjoint(reached)}
-                    key = app, quantum, limit, run_limit
-                    if directory == project.base:
-                        previous[key] = active
-                    require(not self.only_launches or self.uid in reached,
-                            f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 자식 작업 시작이 접수되지 않았습니다.")
-                    require(active and (self.uid not in self.effects or self.uid in active)
-                            and previous.get(key) == active,
-                            f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 변경한 작업을 확인하지 못했습니다.")
-                    covered.setdefault(run_limit, set()).update(active)
-            require(covered and all(sites == self.effects.keys() for sites in covered.values()),
-                    "E_COVERAGE 변경한 함수나 호출자의 작업 실행 예시가 더 필요합니다.")
-        info["taskChecks"] = dict(apps=sorted(self.apps), functions=sorted(self.effects))
+        super().verify(project, info)

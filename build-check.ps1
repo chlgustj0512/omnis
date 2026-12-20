@@ -66,6 +66,9 @@ try {
     python -B -X utf8 -u tests/check_app_inputs.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_APP_INPUTS' }
     Write-Output "여러 원문 입력 변경 확인까지 경과 $($elapsed.Elapsed)"
+    python -B -X utf8 -u tests/check_app_tasks.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_APP_TASKS' }
+    Write-Output "여러 원문 작업 인계 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests
     $reference=Get-Content -Raw -LiteralPath ./docs/implementation/STORAGE-CHECK.json | ConvertFrom-Json

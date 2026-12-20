@@ -1,0 +1,239 @@
+"""Exercise typed byte output through the same preflight, ticket and publication as text."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from check_binary_stream import APPS, LIB, LOCK, maps
+from check_driver_inputs import built, driver, providers
+from check_refactor import digest, run
+
+ROOT = Path(__file__).resolve().parents[1]
+SWAP = ROOT/"examples/media/좌우교환.omni"
+ENTRIES = ["준비", "좌우교환", "완료"]
+
+
+def program(kind, expr, prefix=""):
+    return f"""1 record Step
+1-1 field state type:integer
+1-2 field data type:{kind}
+2 function begin
+2-1 output result<integer,text>
+2-2 return ok(0)
+3 function transform
+3-1 input seen type:integer
+3-2 input chunk type:file.chunk
+3-3 input last type:boolean
+3-4 output result<Step,text>
+{prefix}3-9 return ok(Step(state:seen+1,data:{expr}))
+4 function finish
+4-1 input count type:integer
+4-2 output result<text,text>
+4-3 return ok("done")
+"""
+
+
+def make(exe, home, name, *spec):
+    path = home/(name+".omni")
+    path.write_text(program(*spec), encoding="utf8")
+    return built(exe, path)
+
+
+def check(exe, image, source, out, expected, entries, args=()):
+    inputs = [image, *entries, "--read-file", source]
+    original = source.read_bytes()
+    tail = []
+    ticket = plan = None
+    for action in ("plan", "save", "verify"):
+        reply = json.loads(run(exe, action+"-stream", *inputs, *tail, *args))
+        assert reply["action"] == action and source.read_bytes() == original
+        if action == "plan":
+            ticket, plan = reply["ticket"], reply["plan"]
+            assert not out.exists()
+            assert plan["imageSha256"] == digest(image)
+            assert plan["inputBytes"] == len(original) and plan["inputSha256"] == digest(source)
+            assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
+            tail = ["--out", out, "--expect", ticket]
+        else:
+            assert (reply["ticket"], reply["plan"]) == (ticket, plan)
+            assert out.read_bytes() == expected
+    return ticket
+
+
+def check_types(exe, home):
+    entries = ["begin", "transform", "finish"]
+    data = home/"경계.bin"
+    raw = bytes(range(256))*4 + b"\x00\xff\x80"
+    data.write_bytes(raw)
+    literal = b"\0\x80\xff"
+    cases = [
+        ("chunk", ("file.chunk", "chunk"), raw),
+        ("empty", ("list<unsigned<8>>", "[]"), b""),
+        ("literal", ("list<unsigned<8>>", "[0,128,255]"), literal*3),
+        ("array", ("array<unsigned<8>,3>", "array<unsigned<8>,3>.of(0,128,255)"), literal*3),
+        ("paged", ("list<unsigned<8>>", "many",
+                   "3-5 var many type:list<unsigned<8>> value:[]\n3-6 loop mode:times count:1025\n"
+                   "3-6-1 set target:many value:list.append(many,unsigned<8>.of(255))\n"), b"\xff"*(1025*3)),
+    ]
+    for name, spec, expected in cases:
+        image = make(exe, home, name, *spec)
+        for action in ("plan", "save", "verify"):
+            info = driver(exe, image, action+"-stream", entries)
+            assert info["streamOutput"] == spec[0]
+            assert providers(info) == [[], ["state", "chunk", "last"], ["state"]]
+        check(exe, image, data, home/(name+".bin"), expected, entries)
+
+    for i, kind in enumerate(["list<integer>", "list<signed<8>>", "list<unsigned<16>>", "list<bits<8>>",
+                              "array<unsigned<16>,2>"]):
+        expr = "array<unsigned<16>,2>.of(0,1)" if kind.startswith("array") else "[]"
+        image = make(exe, home, "invalid"+str(i), kind, expr)
+        for action in ("plan", "save", "verify"):
+            driver(exe, image, action+"-stream", entries, error=("signature", "E_STREAM_TYPE"))
+        run(exe, "plan-stream", image, *entries, "--read-file", home/"missing", error="E_STREAM_TYPE")
+    print("바이트 출력 · 원본 조각, 빈 목록, 0·128·255 목록과 배열, 1,025칸 목록, 잘못된 출력 자료형 5종 거절")
+
+
+def swap(data, width):
+    frame = width*2
+    assert not len(data) % frame
+    return b"".join(data[k+width:k+frame] + data[k:k+width] for k in range(0, len(data), frame))
+
+
+def audio(exe, home, large):
+    image = built(exe, home/"좌우교환.omni")
+    data = home/"좌우.pcm"
+    # Each chunk is different. An identical 512-byte test pattern would
+    # not detect a replayed or reordered block.
+    raw = bytes((i + 17*(i//251)) % 256 for i in range(1536))
+    assert len(set(raw)) == 256 and len({raw[i:i+512] for i in range(0, len(raw), 512)}) == 3
+    for width in (1, 2, 3, 4):
+        args = ["--arg", str(width)]
+        data.write_bytes(raw)
+        out = home/f"swap-{width}.pcm"
+        wanted = swap(raw, width)
+        assert raw != wanted
+        check(exe, image, data, out, wanted, ENTRIES, args)
+        check(exe, image, out, home/f"restore-{width}.pcm", raw, ENTRIES, args)
+    data.write_bytes(b"")
+    check(exe, image, data, home/"empty.pcm", b"", ENTRIES, ["--arg", 3])
+    for width in (0, 5):
+        run(exe, "plan-stream", image, *ENTRIES, "--read-file", data, "--arg", width, error="E_SAMPLE_WIDTH")
+
+    # Nothing staged may be published until finish and the ticket both agree.
+    args = ["--arg", "3"]
+    assert driver(exe, image, "plan-stream", ENTRIES, *args)["streamOutput"] == "list<unsigned<8>>"
+    data.write_bytes(raw)
+    copy = home/"reviewed.pcm"
+    ticket = check(exe, image, data, copy, swap(raw, 3), ENTRIES, args)
+    dest = home/"rejected.pcm"
+    start = [image, *ENTRIES, "--read-file", data, "--out"]
+
+    def reject(path, error, expect=ticket):
+        snapshot = {p.name: digest(p) for p in home.iterdir()}
+        run(exe, "save-stream", *start, path, "--expect", expect, *args, error=error)
+        assert {p.name: digest(p) for p in home.iterdir()} == snapshot
+
+    reject(data, "E_STREAM_EXISTS")
+    reject(copy, "E_STREAM_EXISTS")
+    reject(dest, "E_STREAM_STALE", "0"*64)
+    data.write_bytes(raw[::-1])
+    reject(dest, "E_STREAM_STALE")
+    for extra in range(1, 6):
+        data.write_bytes(raw+b"\0"*extra)
+        reject(dest, "E_PARTIAL_FRAME")
+    data.write_bytes(raw)
+    altered = bytearray(copy.read_bytes())
+    altered[512] ^= 1
+    copy.write_bytes(altered)
+    run(exe, "verify-stream", *start, copy, "--expect", ticket, *args, error="E_STREAM_MISMATCH")
+    if large:
+        raw = bytes((i + 17*(i//251) + 11*(i//65537)) % 256 for i in range(3*1024*1024))
+        data.write_bytes(raw)
+        check(exe, image, data, home/"large.pcm", swap(raw, 3), ENTRIES, args)
+        print("24비트 두 채널 · 3MiB 입력 6,144조각 전체 대조")
+    print("좌우 교환 · 1~4바이트 표본, 512바이트 경계와 빈 입력, 불완전한 5개 꼬리, 오래된 확인표·덮어쓰기·한 바이트 변경 거절")
+
+
+def heightmaps(exe, home):
+    # Reuse the actual reader, including its package lock and validation
+    # of partial samples. Independently convert expected file bytes here.
+    entries = ["내보내기준비", "높이내보내기", "내보내기완료"]
+    image = home/"height.obc"
+    run(exe, "build", ROOT/"examples/media/높이내보내기.omni", image, "--source", APPS/"지형.omni",
+        "--lock", LOCK, "--library", LIB)
+    source = home/"height.pgm"
+    good = bad = 0
+    for raw, expected in maps():
+        source.write_bytes(raw)
+        if not isinstance(expected, dict):
+            code, _, phase = expected
+            problem = subprocess.run([exe, "plan-stream", image, *entries, "--read-file", source],
+                                     timeout=30, capture_output=True)
+            assert problem.returncode and not problem.stdout
+            message = problem.stderr.decode("utf8")
+            assert "E_STREAM_RESULT" in message and code in message and phase in message, message
+            bad += 1
+            continue
+        count = expected["가로"]*expected["세로"]
+        width = 2 if expected["상한"] > 255 else 1
+        values = raw[-count*width:]
+        wanted = b"".join(int.from_bytes(values[k:k+width], "big").to_bytes(2, "little")
+                          for k in range(0, len(values), width))
+        check(exe, image, source, home/f"height-{good}.raw", wanted, entries)
+        good += 1
+    # A full 512-byte chunk of eight-bit samples emits two output blocks.
+    values = bytes(range(256))*3
+    source.write_bytes(b"P5\n384 2\n255\n" + values)
+    check(exe, image, source, home/"wide.raw", b"".join(bytes((x, 0)) for x in values), entries)
+    print(f"높이 저장 · 기존 자료 {good}건과 8비트 확장 1건 대조, 잘못된 자료 {bad}건의 실패 단계와 코드 확인")
+
+
+def compatibility(exe, previous, home):
+    # Keep the program, path, settings and raw input fixed. The old runner
+    # still needs to understand a text ticket after a new runner saves it.
+    source = ROOT/"src/stream/줄표시.omni"
+    data = home/"newline.dat"
+    data.write_bytes(b"A"*511 + b"\r\n" + "한글".encode() + b"\r")
+    image = home/"lines.obc"
+    older = home/"old-text.obc"
+    run(exe, "build", source, image)
+    run(previous, "build", source, older)
+    assert image.read_bytes() == older.read_bytes()
+    entry = ["준비", "줄표시", "완료"]
+    assert driver(exe, image, "plan-stream", entry)["streamOutput"] == "text"
+    args = [image, *entry, "--read-file", data]
+    plan = json.loads(run(previous, "plan-stream", *args))
+    assert json.loads(run(exe, "plan-stream", *args)) == plan
+    saved = home/"lines.txt"
+    tail = ["--out", saved, "--expect", plan["ticket"]]
+    run(exe, "save-stream", *args, *tail)
+    run(previous, "verify-stream", *args, *tail)
+    assert saved.read_bytes() == b"CRLF\nCR\n"
+    before = home/"old-audio.obc"
+    run(previous, "build", SWAP, before)
+    assert before.read_bytes() == (home/"좌우교환.obc").read_bytes()
+    driver(previous, before, "plan-stream", ENTRIES, "--arg", "3", error=("signature", "E_STREAM_TYPE"))
+    print("글자 출력 · 이전 판과 명령 파일·확인표 일치, 새 판에서 저장 후 이전 판에서 대조, 같은 음향 프로그램의 기존 거절 확인")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--large", action="store_true")
+    parser.add_argument("--previous", type=Path, help="runner before byte stream output")
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
+    with TemporaryDirectory(prefix="om-bytes-") as folder:
+        home = Path(folder)
+        (home/SWAP.name).write_bytes(SWAP.read_bytes())
+        check_types(exe, home)
+        audio(exe, home, args.large)
+        heightmaps(exe, home)
+        if args.previous:
+            compatibility(exe, args.previous.resolve(strict=True), home)
+
+
+if __name__ == "__main__":
+    main()

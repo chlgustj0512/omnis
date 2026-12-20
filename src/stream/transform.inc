@@ -136,6 +136,30 @@ static Value stream_result(Value result,const char *phase,uint64_t chunk) {
     return unwrap(result);
 }
 #include "transform_contract.inc"
+/* A chunk carries its byte length. Only text uses text_bytes. For a
+   computed sequence, visit the checked values in order regardless of the
+   list representation. Never publish an in-memory Value array as bytes. */
+static uint64_t stream_write_value(enum StreamAction mode,Value emission,uint64_t written) {
+    unsigned bytes=emission.type==TY_TEXT?text_bytes(emission):emission.length;
+    if(bytes>INT64_MAX-written) om_fail("E_RESOURCE","출력 파일이 너무 큽니다.");
+    if(sequence_type(emission.type)) {
+        unsigned char block[FOLD_CHUNK_BYTES];
+        for(unsigned offset=0;offset<bytes;) {
+            stream_cancel();
+            unsigned n=bytes-offset;
+            if(n>sizeof(block)) n=(unsigned)sizeof(block);
+            for(unsigned j=0;j<n;++j) {
+                unsigned part;
+                if(!num_bounded_unsigned(list_item(emission,offset+j).number,255,&part))
+                    om_fail("E_BYTE_RANGE","출력 바이트는 0 이상 255 이하여야 합니다.");
+                block[j]=(unsigned char)part;
+            }
+            stream_emit(mode,(const char *)block,n);
+            offset+=n;
+        }
+    } else if(bytes) stream_emit(mode,emission.text,bytes);
+    return written+bytes;
+}
 static int stream_command(int argc,wchar_t **argv) {
     enum StreamAction mode=STREAM_PLAN;
     if(argc>=2&&!wcscmp(argv[1],L"save-stream")) mode=STREAM_SAVE;
@@ -170,7 +194,7 @@ static int stream_command(int argc,wchar_t **argv) {
     }
     Function *start=&functions[entries[0]],*step=&functions[entries[1]];
     int count=(argc-first)/2;
-    stream_signature(entries,count);
+    Type output=stream_signature(entries,count);
     fold_require_pure(entries,3);
     Expr *literals[MAX_PARAMS]={0};
     for(int i=0;i<count;++i) {
@@ -221,11 +245,8 @@ static int stream_command(int argc,wchar_t **argv) {
         steps=0; obc_dispatches=0;
         Value pair_value=stream_result(run_core_args(entries[1],args,(int[]){0,1,2}),"step",chunks);
         args[0]=pair_value.storage->items[0];
-        Value emission=pair_value.storage->items[1];
-        DWORD bytes=text_bytes(emission);
-        if(bytes>INT64_MAX-written) om_fail("E_RESOURCE","출력 파일이 너무 큽니다.");
-        stream_emit(mode,emission.text,bytes);
-        written+=bytes;
+        core_require(pair_value.storage->items[1].type==output);
+        written=stream_write_value(mode,pair_value.storage->items[1],written);
         args[1]=(Value){0};
     } while(left);
     Value summary=stream_result(fold_call(entries[2],args),"finish",chunks);

@@ -1,5 +1,7 @@
 # 10-3-4-32 · 기기와 파일 처리기가 입력을 넘기는 순서
 
+[파일 변환](STREAM-BYTES.md)에서는 `check-driver`가 두 번째 출력 칸의 실제 자료형을 알려 준다. `--json`에서는 `streamOutput`을 확인한다.
+
 2026-12-19 · [비교 기준 af77671](https://github.com/chlgustj0512/omnis/commit/af77671fb11784c56e15e1110d549fde16ec69f5) · [전체 판단](LANGUAGE-FOUNDATION.md) · [시작 입력](ENTRY-CONTRACT.md) · [재현 시험](../../tests/check_driver_inputs.py)
 
 **앱이 답을 맞혀도 기기가 같은 함수를 시작하지 못할 수 있다.** 앱은 ‘입력선’과 ‘출력선’을 이름으로 찾아 연결한다. UART(직렬 송수신 장치)는 첫 칸에 수신, 두 번째 칸에 송신을 연결한다. 이름표를 따라 선을 꽂는 사람과 정해진 자리에 선을 꽂는 기계의 차이다. 소스 안의 호출만 따라가면 기계 쪽이 보이지 않는다.

@@ -74,11 +74,12 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     for(int k=0;k<3;k++)
         entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[4+k]):find_callable(argv[4+k]);
     driver_phase="signature";
+    Type output=TY_NONE;
     switch(kind) {
         case DRIVER_FILE: fold_file_signature(entries); break;
         case DRIVER_FILES: fold_files_signature(entries); break;
         case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
-        case DRIVER_STREAM: stream_signature(entries,count); break;
+        case DRIVER_STREAM: output=stream_signature(entries,count); break;
     }
     driver_phase="effects";
     fold_require_pure(entries,3);
@@ -91,6 +92,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         append(&out,"{\"format\":\"omnis-driver-contract/1\",\"accepted\":true,\"executed\":false,\"dataOpened\":false,\"phase\":\"ready\"");
         optional_property(&out,"driver",driver);
         optional_property(&out,"programSha256",revision_hash(data,bytes));
+        if(output!=TY_NONE) optional_property(&out,"streamOutput",types[output].spelling);
         if(packed) {
             optional_property(&out,"packageId",package_id);
             optional_property(&out,"revision",loaded_revision);
@@ -99,7 +101,10 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"chunkBytes\":%u",FOLD_CHUNK_BYTES); append(&out,buf);
         }
         append(&out,",\"entries\":[");
-    } else printf("%s · 호출 형식과 입력 검사 통과 (데이터를 열거나 함수를 실행하지 않음)\n",driver);
+    } else {
+        printf("%s · 호출 형식과 입력 검사 통과 (데이터를 열거나 함수를 실행하지 않음)\n",driver);
+        if(output!=TY_NONE) printf("출력 자료형 · %s\n",types[output].spelling);
+    }
     const char *const roles[]={"start","step","finish"};
     const char *const labels[]={"시작","처리","완료"};
     for(int k=0;k<3;k++) {

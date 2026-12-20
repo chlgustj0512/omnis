@@ -43,6 +43,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [여러 원문의 읽기표 수명 검사](docs/implementation/APP-READERS.md)는 `review-readers`에 제작할 때와 같은 `--source`와 판본을 지정한다. 실제로 파일을 열기 전에 만료된 표를 어디서 발급하고 사용했는지 확인할 수 있다. [분석이 멈춘 위치](docs/implementation/READER-LIMITS.md)는 `limits`에서 확인한다.
 
+[가공한 바이트를 새 파일로 저장하기](docs/implementation/STREAM-BYTES.md)에서 좌우 음향 교환과 지형 높이 내보내기를 실행할 수 있다. `check-driver`로 저장 전에 출력 자료형을 확인한다.
+
 [읽기표 수명 검사](docs/implementation/READER-LIFETIME.md)에서 `review-readers`와 `review-readers-linked`는 실행 전에 인계한 표의 옛 복사본과 [작업 구역 종료 뒤 사용한 표](docs/implementation/READER-SCOPES.md)를 찾는다. [인계 뒤 중단된 작업](docs/implementation/READER-STOPS.md)은 본문이 돌려준 실패와 구별한다. `conditional`은 원인을 확인할 후보이고, `transfers[].taskStart`는 인계를 시도한 일반 작업을 시작한 문장이다. `unexpandedCalls`는 펼치지 못한 호출 수, `unexpandedLoops`는 [반복 상태를 요약한 횟수](docs/implementation/READER-CARRY.md)다. `iterations`는 사용을 확인한 반복과 회차를 바깥쪽부터 보여 준다. [함수에 전달한 반복 횟수나 목록 위치](docs/implementation/READER-ARGUMENTS.md)와 [같은 조건에서 정한 읽기표와 숫자의 조합](docs/implementation/READER-CHOICES.md)을 추적한다. [같은 조건값을 다시 사용](docs/implementation/READER-DECISIONS.md)하면 표의 선택과 위치를 연결하고, 중간에 다른 값을 넣은 경우를 구별한다. 경고가 없어도 요약한 반복에서 표가 만료될 수 있다. `trace-files`는 실제로 `.obc` 파일을 실행한다. `--effects`를 추가하면 열기·인계·닫기와 읽기에 사용한 표 번호를 대조할 수 있다.
 
 새 패키지를 연결하기 전에는 [앱별 판본 검토](docs/implementation/UPGRADE-CONTRACTS.md)를 사용한다. `review-upgrade 후보.ons --consumer 이름 잠금파일 앱.omni 기존패키지.ons`는 기존 앱이 실제로 참조하는 선언, 자료형, 파일·작업 효과와 구현의 변경을 보여 준다. 종료 코드 1은 검토할 항목이 있는 경우다. 원본이나 잠금을 수정하지 않으며 실행 결과를 보장하지 않는다.

@@ -1,6 +1,7 @@
 """Check real task boundaries without treating dispatch order as program identity."""
 from collections import Counter
 from contextlib import ExitStack
+from functools import partial
 from io import BytesIO
 from hashlib import file_digest, sha256
 from itertools import product
@@ -44,6 +45,28 @@ def bind(args, main, workspace, consumers, folds):
 
 def valid(test):
     require(test, "E_TASK_RESULT 작업 기록이 빠졌거나 실행 조건·연결·전달값이 맞지 않습니다.")
+
+
+def memory_sample(raw):
+    # The regular run is authoritative. Accept exactly one report, no
+    # diagnostics, and never infer the allowance from a requested spelling.
+    try:
+        row = json.loads(raw, object_pairs_hook=visible_fields)
+    except ValueError:
+        valid(False)
+    valid(isinstance(row, dict) and row.get("format") == "omnis-memory/1" and row.get("split") is True
+          and type(row.get("runsStarted")) is int and row["runsStarted"] == 1)
+    return run_bytes(row)
+
+
+def run_bytes(row):
+    limit, peak = row.get("runLimitBytes"), row.get("runPeakBytes")
+    valid(type(limit) is int and type(peak) is int and 0 <= peak <= limit and 0 < limit <= 1 << 30)
+    return limit, peak
+
+
+def task_runner(run, limit):
+    return partial(run, task_limit=limit) if limit is not None else run
 
 
 def fingerprint(s):
@@ -429,11 +452,15 @@ def explain_pair(run, images, old, new, options, stack):
             quantum, budget = result["quantum"], result["channelBytes"]
             pins = files.inputs(options, args)
             chunk_bytes = result.get("chunkBytes")
-            raw = run("audit-tasks", image, "--review-files" if pins else "--review",
-                      *arguments(entry, args, quantum, budget, pins, chunk_bytes))
+            limit = options.run_memory if "runLimitBytes" in result else None
+            invoke = task_runner(run, limit)
+            raw = invoke("audit-tasks", image, "--review-files" if pins else "--review",
+                         *arguments(entry, args, quantum, budget, pins, chunk_bytes))
             end, summary = review(raw, expected, entry, args, quantum, budget, fixed_app, details=(stack, checks),
                                   pins=pins, chunk_bytes=chunk_bytes)
             valid(end["value"] == result["value"] and summary == result["tasks"])
+            if limit is not None:
+                valid(run_bytes(end)[0] == result["runLimitBytes"])
             stream.seek(0)
             valid(file_digest(stream, "sha256").hexdigest() == expected)
     first, second = checks
@@ -512,31 +539,44 @@ def virt_builds(run, source, args, cases, options, image, phase):
 
 def execute(run, image, cases, options, fixed_app, original=None, *, observed=None, alignment=None):
     results, samples, frequency = [], [], None
+    # Preserve normal coverage. A low budget could otherwise make both
+    # versions stop before reaching the changed read or channel operation.
+    requested = getattr(options, "run_memory", None)
+    budgets = [None, requested] if requested is not None else [None]
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
         for entry, values in cases:
             pins = files.inputs(options, values)
             limits = getattr(options, "chunk_bytes", None) if pins else None
-            for chunk_bytes, quantum in product(limits or [None], options.task_quantum):
+            for chunk_bytes, quantum, limit in product(limits or [None], options.task_quantum, budgets):
                 extra = {"chunkBytes": chunk_bytes} if chunk_bytes is not None else {}
                 tail = arguments(entry, values, quantum, options.channel_bytes, pins, chunk_bytes)
-                regular = run("run", image, *tail)
+                invoke = task_runner(run, limit)
+                regular = invoke("run", image, *tail)
                 if original:
-                    valid(regular == run("run", original, *tail))
-                end, summary = review(run("audit-tasks", image, "--review-files" if pins else "--review", *tail),
+                    valid(regular == invoke("run", original, *tail))
+                if limit is not None:
+                    regular, memory = regular
+                    extra["runLimitBytes"] = memory[0]
+                end, summary = review(invoke("audit-tasks", image, "--review-files" if pins else "--review", *tail),
                                       image_hash, entry, values, quantum, options.channel_bytes, fixed_app,
                                       pins=pins, chunk_bytes=chunk_bytes,
-                                      observed=observed.setdefault((quantum, chunk_bytes), set())
+                                      observed=observed.setdefault((quantum, chunk_bytes, limit), set())
                                       if observed is not None else None, alignment=alignment)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
+                if limit is not None:
+                    valid(run_bytes(end) == memory)
                 if options.usage:
                     measure = "--usage-files" if pins else "--usage"
-                    sample = json.loads(run("audit-tasks", image, measure, *tail), object_pairs_hook=visible_fields)
+                    sample = json.loads(invoke("audit-tasks", image, measure, *tail), object_pairs_hook=visible_fields)
                     trace_only = {"reviewEvents", "recordPaths", "fileEffects", "fileObservations"}
                     valid(sample["artifactSha256"] == image_hash and sample["quantum"] == quantum
                           and sample["fileGrants"] is bool(pins)
                           and all(sample[k] == v for k, v in end.items() if k not in trace_only))
                     usage = sample["usage"]
+                    if limit is not None:
+                        valid(run_bytes(sample) == memory)
+                        usage["runPeakBytes"] = memory[1]
                     if chunk_bytes is not None:
                         usage["chunkPeakBytes"] = end["chunkPeakBytes"]
                     hz = usage.pop("ticksPerSecond")

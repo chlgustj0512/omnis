@@ -457,7 +457,7 @@ $p = 'examples/refactor/08-값의종류.omni'
 
 [작업 결과 전달 검사](docs/implementation/TASK-DELIVERY.md)도 이 명령에 포함된다. 기본 검사는 부모가 받은 목록·묶음, 작업 실패와 취소를 원문과 명령 파일에서 확인한다. `--prior-exe`와 `--files`를 함께 쓰면 이전 실행기와 정상 읽기, 자식 작업 중단, 실행기 중단을 구별해 비교한다.
 
-일반·파일 누적 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
+일반·파일 누적·작업 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. [작업 예시](docs/implementation/TASK-LIMITS.md)는 기본 조건도 유지해 일찍 멈춘 두 결과가 우연히 같을 때를 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
 
 ```powershell
 .\refactor.ps1 examples/refactor/09-주기계산.omni value 이동후 속도=빠르기 --case 위치합 32000 2 --unbox-inputs

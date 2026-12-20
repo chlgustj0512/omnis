@@ -77,6 +77,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_TASK_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_task_file_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TASK_FILE_REFACTOR_TEST' }
+    python -B -X utf8 -u tests/check_task_limits.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_TASK_LIMIT_TEST' }
     python -B -X utf8 -u tests/check_consumers.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CONSUMER_TEST' }
     python -B -X utf8 -u tests/check_workspace.py --exe $runner

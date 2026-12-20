@@ -86,7 +86,7 @@ def cli():
                    help="파일 작업 예시에서 조각을 보관할 바이트 한도 (0~134217728). 예산마다 반복")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--run-memory", action="append", metavar="크기",
-                   help="일반·파일 누적 예시를 원본부터 모든 변경 단계까지 같은 실행 한도로 검사 (예: 16KiB)")
+                   help="일반·파일 누적·작업 예시를 원본부터 모든 단계까지 같은 실행 한도로 검사. 작업은 기본 조건도 대조 (예: 16KiB)")
     p.add_argument("--unbox-inputs", action="store_true", help="정수·판정·논리 입력 묶음의 별도 할당을 생략하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리·조각 보관 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
@@ -116,9 +116,8 @@ def cli():
     if a.run_memory is not None:
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")
-        if (a.action in ("explore", "assist") or a.list_apps or a.task_case or a.app_task_case
-                or a.rows_case or a.app_rows_case):
-            p.error("E_CASE --run-memory는 일반·파일 누적 예시의 구조 변경 검사에서만 지원합니다.")
+        if a.action in ("explore", "assist") or a.list_apps or a.rows_case or a.app_rows_case:
+            p.error("E_CASE --run-memory는 일반·파일 누적·작업 예시의 구조 변경 검사에서만 지원합니다.")
         a.run_memory = a.run_memory[0]
     a.usage = a.usage or a.no_growth or a.unbox_inputs
     if a.usage and a.action in ("explore", "assist"):
@@ -518,18 +517,27 @@ class Project:
         file.write_bytes(data)
         return key
 
-    def run(self, *args):
+    def run(self, *args, task_limit=None):
         self.commands += 1
         cmd = [str(self.exe), *map(str, args)]
         # Let the runner parse and enforce its own size units and bounds.
         # Leave compiler, lock and inspection commands on their usual budgets.
         limit = getattr(self.a, "run_memory", None)
-        if limit is not None and args[0] in ("run-many", "fold-file"):
-            cmd[1:1] = ["--run-memory", limit]
-        if args[0] == "audit-tasks" and len(args) >= 3 and args[2] in ("--review", "--review-files"):
+        streaming = args[0] == "audit-tasks" and len(args) >= 3 and args[2] in ("--review", "--review-files")
+        if streaming:
             cmd.insert(4, "--stream")
+        if task_limit is not None:
+            invariant(task_limit == limit and args[0] in ("run", "audit-tasks"))
+            cmd[1:1] = ["--run-memory", task_limit]
+            if args[0] == "run":
+                cmd.insert(1, "--memory-stats")
+        elif limit is not None and args[0] in ("run-many", "fold-file"):
+            cmd[1:1] = ["--run-memory", limit]
+        if streaming:
             return refactor_trace.capture(cmd)
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
+        if task_limit is not None and args[0] == "run" and not proc.returncode:
+            return proc.stdout, refactor_tasks.memory_sample(proc.stderr)
         if proc.returncode or proc.stderr:
             error = proc.stderr.decode("utf8", errors="replace").strip()
             if args[0] == "check-target" and not error and proc.stdout:
@@ -954,6 +962,11 @@ def compare_cases(project, app, before, after):
                     label = "파일 권한·읽기·인계·닫기"
                 detail = refactor_tasks.explain(project.run, pair, old, new, project.a)
                 limit = f', 조각 예산 {old["chunkBytes"]}바이트' if "chunkBytes" in old else ""
+                if "runLimitBytes" in old:
+                    limit += f', 실행 한도 {old["runLimitBytes"]}바이트'
+                    a, b = (r["tasks"]["outcomes"]["resource"] for r in (old, new))
+                    if a != b:
+                        detail = f" 자원 중단 {a} → {b}건." + detail
                 raise Refusal(f'E_TASK_CHANGE {app}의 {i}번째 실행(차례당 {old["quantum"]}명령{limit})에서 '
                               f'{label} 차이를 확인했습니다 ({field}).{detail}')
         elif "callbacks" in old:
@@ -1005,6 +1018,9 @@ def compare_usage(report, strict=False, show=False):
             if "chunkBytes" in results[i-1]:
                 case += f' 조각 예산 {results[i-1]["chunkBytes"]}바이트'
                 counters = dict(COUNTERS, chunkPeakBytes="조각 보관 최고치(바이트)")
+            if "runLimitBytes" in results[i-1]:
+                case += f' 실행 한도 {results[i-1]["runLimitBytes"]}바이트'
+                counters = dict(counters, runPeakBytes="출력 포함 실행 최고치(바이트)")
             if strict:
                 comparisons = [("", x, y)]
                 if "standard" in new:
@@ -1211,9 +1227,18 @@ def display_report(report):
         for i, case in enumerate(cases, 1):
             if "tasks" in case:
                 trace = case["tasks"]
+                limit = ""
+                if "runMemory" in report:
+                    limit = (f'실행 한도 {case["runLimitBytes"]}바이트' if "runLimitBytes" in case else "기본 실행")
+                    limit += " · "
                 print(f'{app} 작업 예시 {i}  ·  한 차례 {case["quantum"]}명령  ·  '
-                      f'시작 {trace["workers"]}건 · 연결 {trace["channels"]}개 · '
+                      f'{limit}시작 {trace["workers"]}건 · 연결 {trace["channels"]}개 · '
                       f'송신 {trace["sent"]}건 · 수신과 회수 {trace["delivered"]}건  ·  작업 기록 일치')
+                if limit:
+                    outcomes = trace["outcomes"]
+                    print(f'  시작 거절 {trace["denied"]}건 · 자원 중단 {outcomes["resource"]}건 · '
+                          f'취소 {outcomes["cancelled"]}건 · 실패 {outcomes["failed"]}건 · '
+                          f'하위 작업 실패 {outcomes["childFailed"]}건')
                 if "files" in trace:
                     f = trace["files"]
                     print(f'  파일 {len(f["inputs"])}개 · 열고 닫은 표 {f["opens"]}개 · 읽기 시도 {f["reads"]}회 · '

@@ -222,6 +222,11 @@ int wmain(int argc,wchar_t **wargv) {
         if(!literals[k]) args[k]=file_grant(functions[index].inputs[k]->declared,k,wargv[input_args[k]+1]);
     }
     use_core=prepare_entry(index,use_core||loaded_obc,args,has_data?literals:NULL);
+#ifdef OMNIS_TASK_REVIEW
+    int separate_review=comparing_tasks && core_limited_run();
+    ReviewScratch header={0};
+    if(separate_review) header=review_begin();
+#endif
     char audit_hash[65]={0},audit_inputs[65]={0};
     if(task_audit) {
         audit_prepare();
@@ -262,6 +267,9 @@ int wmain(int argc,wchar_t **wargv) {
 #endif
         if(!task_audit||audit_events) puts("}");
     }
+#ifdef OMNIS_TASK_REVIEW
+    if(separate_review) review_end(header);
+#endif
     begin_task_trace();
 #ifdef OMNIS_TASK_REVIEW
     if(task_measuring) review_begin_ticks=fold_clock();
@@ -294,18 +302,29 @@ int wmain(int argc,wchar_t **wargv) {
     if(task_audit && release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     Buffer out={0}; render_value(&out,result,0);
     if(tracing) {
+#ifdef OMNIS_TASK_REVIEW
+        /* Rendering the program's answer belongs to the run. Escaping that
+           answer for the diagnostic JSON is an additional observation. */
+        ReviewScratch footer={0};
+        if(separate_review) footer=review_begin();
+#endif
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) {
             audit_row();
             fputs("\"event\":\"result\"",stdout);
         }
 #ifdef OMNIS_TASK_REVIEW
+        if(separate_review) printf(",\"runLimitBytes\":%zu,\"runPeakBytes\":%zu",
+                                  om_policy->run_limit,om_policy->run_peak);
         if(task_measuring) review_usage();
         if(comparing_files&&task_review) printf(",\"fileEffects\":%u",file_cap_events+file_observations);
         if(task_review) printf(",\"reviewEvents\":%u,\"recordPaths\":%s",
                                review_events,review_record_paths?"true":"false");
 #endif
         trace_execution_result(out.data,watching);
+#ifdef OMNIS_TASK_REVIEW
+        if(separate_review) review_end(footer);
+#endif
     } else puts(out.data);
     if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     if((task_audit||task_trace) && (fflush(stdout)==EOF || ferror(stdout))) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");

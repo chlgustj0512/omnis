@@ -3,7 +3,7 @@
 static _Noreturn void om_memory_usage(void) {
     SetConsoleOutputCP(CP_UTF8);
     om_fail("E_ARGUMENT","명령 앞에 [--build-memory 크기] [--run-memory 크기] [--memory-stats]를 한 번씩만 쓰세요. "
-            "크기는 1바이트부터 1GiB까지 양의 정수와 선택 단위 KiB, MiB, GiB입니다. build와 inspect-region은 준비 예산만 받습니다. 실행은 run, go, run-many, run-blocks, fold-file을 지원합니다.");
+            "크기는 1바이트부터 1GiB까지 양의 정수와 선택 단위 KiB, MiB, GiB입니다. build와 inspect-region은 준비 예산만 받습니다. 실행은 run, go, run-many, run-blocks, fold-file과 audit-tasks의 작업 비교를 지원합니다.");
 }
 static size_t om_memory_size(const wchar_t *s) {
     const size_t max=(size_t)1<<30;
@@ -30,6 +30,7 @@ static void om_memory_cli(int *argc,wchar_t **argv) {
     int i=1;
     if(*argc<2 || (*argc==2 && !wcscmp(argv[1],L"--help")))
         puts("omnis [--build-memory 크기] [--run-memory 크기] [--memory-stats] run|go|run-many|run-blocks|fold-file ...\n"
+             "omnis [--build-memory 크기] [--run-memory 크기] [--memory-stats] audit-tasks 파일 --review|--review-files|--usage|--usage-files ...\n"
              "omnis [--build-memory 크기] [--memory-stats] build ... (바이트 또는 KiB/MiB/GiB, 최대 1GiB)");
     while(i<*argc) {
         size_t *limit;
@@ -48,6 +49,10 @@ static void om_memory_cli(int *argc,wchar_t **argv) {
     if(i==*argc) om_memory_usage();
     if(!wcscmp(argv[i],L"build") || !wcscmp(argv[i],L"inspect-region")) {
         if(om_memory.run_limit) om_memory_usage();
+    } else if(!wcscmp(argv[i],L"audit-tasks")) {
+        if(*argc-i<4 || (wcscmp(argv[i+2],L"--review") && wcscmp(argv[i+2],L"--usage") &&
+                         wcscmp(argv[i+2],L"--review-files") && wcscmp(argv[i+2],L"--usage-files")))
+            om_memory_usage();
     } else if(wcscmp(argv[i],L"run") && wcscmp(argv[i],L"go") && wcscmp(argv[i],L"run-many") &&
               wcscmp(argv[i],L"run-blocks") && wcscmp(argv[i],L"fold-file"))
         om_memory_usage();

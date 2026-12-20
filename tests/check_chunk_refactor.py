@@ -243,6 +243,13 @@ def edit_cases(suite, data):
     args = [*case, "--chunk-bytes", SINGLE, "--usage"]
     _, report = suite.edit("retained-copy", *args)
     assert all(r["tasks"]["files"]["chunks"]["retries"] == 1 for r in report["results"])
+    _, limited = suite.edit("retained-limited", *args, "--run-memory", "32KiB")
+    assert len(limited["results"]) == 4
+    for result, sample in zip(limited["results"], limited["usage"]["after"][src.name]["samples"], strict=True):
+        assert result["tasks"]["files"]["chunks"]["retries"] == 1
+        assert sample["chunkPeakBytes"] == result["chunkBytes"] == SINGLE
+        if "runLimitBytes" in result:
+            assert SINGLE < sample["runPeakBytes"] <= result["runLimitBytes"] == 32768
     # A change to the chunk peak alone must trigger --no-growth. Use
     # equal instruction / heap / collection counts to isolate this check.
     tested = deepcopy(report)

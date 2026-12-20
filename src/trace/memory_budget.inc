@@ -7,6 +7,10 @@ typedef struct {
     size_t allocations, allocated_bytes;
     unsigned runs;
     int enabled, split, executing, report;
+    /* During a task observation the suspended program remains live.
+       Charge only the additional scratch to the preparation allowance. */
+    size_t suspended_bytes;
+    int observing;
 } OmMemory;
 #ifdef OMNIS_GENERATOR_EXPORT
 extern OmMemory om_memory;
@@ -17,17 +21,23 @@ static size_t om_region_reserved;
 #endif
 static OmMemory *om_policy;
 
+static int om_charge_run(void) {
+    return om_policy->executing && !om_policy->observing;
+}
 static size_t om_available(size_t reserved) {
     size_t limit=MEMORY_LIMIT, used=allocated;
     if(om_policy && om_policy->split) {
-        if(om_policy->executing) {
+        if(om_charge_run()) {
             /* The collector never reclaims pre-entry allocations. Idle
                compiler reservations stay charged to the preparation phase. */
             if(used<om_policy->run_base) return 0;
             used-=om_policy->run_base;
             reserved=0;
             limit=om_policy->run_limit;
-        } else limit=om_policy->build_limit;
+        } else {
+            used-=om_policy->suspended_bytes;
+            limit=om_policy->build_limit;
+        }
     }
     if(used>=limit || reserved>=limit-used) return 0;
     return limit-used-reserved;
@@ -38,12 +48,12 @@ static void om_memory_sample(size_t request) {
         ++om_policy->allocations;
         om_policy->allocated_bytes+=request;
     }
-    size_t current=allocated;
+    size_t current=allocated-om_policy->suspended_bytes;
 #ifdef OM_REUSE_LIBRARY
     current+=unit_reserved+readback_reserved;
 #endif
     size_t *peak=&om_policy->build_peak;
-    if(om_policy->executing) {
+    if(om_charge_run()) {
         if(current<om_policy->run_base) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
         current-=om_policy->run_base;
         peak=&om_policy->run_peak;
@@ -70,6 +80,7 @@ static void om_memory_begin(void) {
 }
 static const char *om_memory_reason(const char *legacy) {
     if(!om_policy || !om_policy->split) return legacy;
+    if(om_policy->observing) return "작업 검사 기록을 만들 준비 메모리가 부족합니다 (--build-memory).";
     return om_policy->executing?"프로그램 실행 메모리 예산을 넘었습니다 (--run-memory).":
                                 "빌드·준비 메모리 예산을 넘었습니다 (--build-memory).";
 }

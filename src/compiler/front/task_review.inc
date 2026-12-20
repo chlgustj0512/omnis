@@ -108,35 +108,23 @@ static void review_link(Value v) {
 /* Only a successful byte or chunk read reaches this hook. Match the
    exact slice to the pinned input, even when the app discards the data. */
 static void review_file_data(Value option,int chunk) {
-    jmp_buf *trap=task_resource_trap;
-    task_resource_trap=NULL;
-    Allocation *base=allocations;
-    size_t used=allocated;
+    /* The read event also formats offsets and lengths in this same scope. */
     unsigned char byte=0;
     if(!chunk) byte=(unsigned char)option.number.n;
     const char *data=chunk?option.text:(const char *)&byte;
     printf(",\"readSha256\":\"%s\"",revision_hash(data,chunk?option.length:1));
-    release_since(base,used);
-    task_resource_trap=trap;
 }
-static void review_value(Value v) {
-    /* A failed observation must stop the command, not turn into guest
-       cancellation or reduce the guest's remaining fuel. */
-    jmp_buf *trap=task_resource_trap;
-    task_resource_trap=NULL;
-    Allocation *base=allocations;
-    size_t used=allocated;
-    unsigned long saved=steps;
+static void review_payload(Value v,int include_type) {
+    ReviewScratch scratch=review_begin();
+    if(include_type) print_core_string(types[v.type].spelling);
     Buffer tree={0},scalar={0},links={0};
-    steps=0;
     review_links=&links;
     result_tree_node(&tree,&scalar,v,0,0);
     review_links=NULL;
     printf(",\"dataSha256\":\"%s\",\"links\":[%s]",revision_hash(tree.data,tree.length),links.data?links.data:"");
-    release_since(base,used);
-    steps=saved;
-    task_resource_trap=trap;
+    review_end(scratch);
 }
+static void review_value(Value v) { review_payload(v,0); }
 static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted) {
     int site=trace_site(i);
     for(int k=0;k<i->b+i->c;++k) {
@@ -182,15 +170,13 @@ static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result) 
     review_value(result);
     if(i->c==CH_SEND) {
         fputs(",\"sent\":{\"type\":",stdout);
-        print_core_string(types[args[1].type].spelling);
-        review_value(args[1]);
+        review_payload(args[1],1);
         putchar('}');
     }
     if(success&&(rx||i->c==CH_RECEIVE||i->c==CH_RECOVER)) {
         Value message=unwrap(rx?delivered:result);
         fputs(",\"received\":{\"type\":",stdout);
-        print_core_string(types[message.type].spelling);
-        review_value(message);
+        review_payload(message,1);
         putchar('}');
     }
     puts("}");

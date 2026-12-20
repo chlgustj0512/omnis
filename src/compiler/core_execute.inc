@@ -365,6 +365,35 @@ static int task_audit,audit_events,audit_responsibility,audit_require_read,audit
 #ifdef OMNIS_BOOTSTRAP_NATIVE
 #define OMNIS_TASK_REVIEW
 static int task_review,task_measuring,review_stream;
+/* Only read-only, non-collecting serialization is allowed in this scope.
+   A failed observation must abort the check, never stop the observed child.
+   Leave the allocation chain and GC threshold intact across the snapshot. */
+typedef struct {
+    Allocation *base;
+    size_t bytes;
+    unsigned long ticks;
+    jmp_buf *trap;
+} ReviewScratch;
+static ReviewScratch review_begin(void) {
+    ReviewScratch saved={allocations,allocated,steps,task_resource_trap};
+    task_resource_trap=NULL;
+    steps=0;
+    if(om_policy && om_policy->split) {
+        core_require(om_charge_run() && allocated>=om_policy->run_base);
+        om_policy->suspended_bytes=allocated-om_policy->run_base;
+        om_policy->observing=1;
+    }
+    return saved;
+}
+static void review_end(ReviewScratch saved) {
+    release_since(saved.base,saved.bytes);
+    if(om_policy && om_policy->split) {
+        om_policy->observing=0;
+        om_policy->suspended_bytes=0;
+    }
+    steps=saved.ticks;
+    task_resource_trap=saved.trap;
+}
 static unsigned review_events;
 static Buffer *review_links;
 static void review_count(void) {
@@ -400,7 +429,12 @@ static int core_turn(CoreMachine *m,unsigned budget) {
     Value returned;
     /* Scheduled tasks, debug observers and statically reserved regions keep
        their own frames. The synchronous machine never parks between calls. */
-    int lend=!budget && m==&main_machine && !operand_trace && !task_audit && watch_function<0;
+    int inspect_frames=task_audit;
+#ifdef OMNIS_TASK_REVIEW
+    /* A task case may also invoke an ordinary synchronous entry point. */
+    if(core_limited_run() && (task_review || task_measuring)) inspect_frames=0;
+#endif
+    int lend=!budget && m==&main_machine && !operand_trace && !inspect_frames && watch_function<0;
 #ifdef OM_REGION_CELLS
     if(om_region_running || om_blocks_active) lend=0;
 #endif
@@ -568,8 +602,16 @@ resume: ;
                     value=file_read_chunk(t,stack[base],offset,limit,m);
                 } else value=file_read_at(t,stack[base],offset,&byte,1,NULL);
                 if(operand_trace) printf("{\"event\":\"offset\",\"place\":[%u,%d,%d]}\n",m->serial,m->depth,base+1);
-                if(operand_trace||file_trace||(watch_offsets&&frame->fn==watch_function&&watch_offsets[pc-1]))
+                if(operand_trace||file_trace||(watch_offsets&&frame->fn==watch_function&&watch_offsets[pc-1])) {
+#ifdef OMNIS_TASK_REVIEW
+                    ReviewScratch scratch={0};
+                    if(task_review) scratch=review_begin();
+#endif
                     trace_file_read(m,i,pc-1,stack[base],offset,limit,value);
+#ifdef OMNIS_TASK_REVIEW
+                    if(task_review) review_end(scratch);
+#endif
+                }
                 if(i->op!=IR_FILE_BYTE) {
                     if(!value.type) return CORE_CHUNK_WAIT;
                     m->chunk_wait=CHUNK_RUNNING;

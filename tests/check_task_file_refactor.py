@@ -121,6 +121,9 @@ def adversarial(suite):
             super().build(directory, image, app, lock)
 
     reject(suite, WrongOffset, [*op[:-1], repeated], "E_TASK_CHANGE", "읽기 위치")
+    # Both workers can stop before the read under a tight budget. The
+    # default execution must still catch a changed offset in identical data.
+    reject(suite, WrongOffset, [*op[:-1], repeated, "--run-memory", "3KiB"], "E_TASK_CHANGE", "읽기 위치")
     assert src.read_bytes() == raw
     _, report = suite.edit("normal", *op)
     for r in report["results"]:
@@ -328,6 +331,14 @@ def linked(suite):
     helper, = [n for n in both["nodes"] if n["id"] in both["roots"] and n["attributes"]["name"] == "adjust"]
     assert helper["attributes"]["module"] == "Read"
     assert set(both["roots"]) == {original, same_name, helper["id"]}
+    _, bounded = suite.edit("combined-limited", root / "main.omni", "extract", "Read::leaf", "base", "adjust",
+                            "--then", "move", "Read", "Other", *cases, "--run-memory", "32KiB")
+    assert len(bounded["steps"]) == 2 and tree(root) == before
+    for step in bounded["steps"]:
+        for rows in (step["results"], step["consumers"]["second.omni"]):
+            assert [row.get("runLimitBytes") for row in rows] == [None, 32768] * 2
+            assert all(row["tasks"]["files"]["moves"] == 1 and row["value"] == '성공(성공("stack"))'
+                       for row in rows)
 
 
 def main():

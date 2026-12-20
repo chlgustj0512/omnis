@@ -227,15 +227,15 @@ class InputChange:
         # another unit cannot supply evidence for this transformation.
         previous = {}
         for directory in (project.base, project.after):
-            covered = set()
+            covered = {}
             for app in self.apps:
                 unit = self.unit(app)
                 observations = project.task_sites[directory][app]
                 require(observations, f"E_COVERAGE {app}의 작업 기록이 없습니다.")
-                for (quantum, limit), sites in observations.items():
+                for (quantum, limit, run_limit), sites in observations.items():
                     reached = {uid for number, uid in sites if number == unit}
                     active = {key for key, (_, ids) in self.effects.items() if not ids.isdisjoint(reached)}
-                    key = app, quantum, limit
+                    key = app, quantum, limit, run_limit
                     if directory == project.base:
                         previous[key] = active
                     require(not self.only_launches or self.uid in reached,
@@ -243,6 +243,7 @@ class InputChange:
                     require(active and (self.uid not in self.effects or self.uid in active)
                             and previous.get(key) == active,
                             f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 변경한 작업을 확인하지 못했습니다.")
-                    covered.update(active)
-            require(covered == self.effects.keys(), "E_COVERAGE 변경한 함수나 호출자의 작업 실행 예시가 더 필요합니다.")
+                    covered.setdefault(run_limit, set()).update(active)
+            require(covered and all(sites == self.effects.keys() for sites in covered.values()),
+                    "E_COVERAGE 변경한 함수나 호출자의 작업 실행 예시가 더 필요합니다.")
         info["taskChecks"] = dict(apps=sorted(self.apps), functions=sorted(self.effects))

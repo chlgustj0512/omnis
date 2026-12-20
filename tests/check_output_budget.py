@@ -27,9 +27,9 @@ def program():
     ])
 
 
-def observe(tool, image, entry, x, limit):
-    p = subprocess.run([tool, "--run-memory", str(limit), "--memory-stats", "run-many", image,
-                        "--usage", "--case", entry, "--arg", str(x)], capture_output=True, timeout=30)
+def budget_run(tool, limit, *args):
+    p = subprocess.run([tool, "--run-memory", str(limit), "--memory-stats", *map(str, args)],
+                       capture_output=True, timeout=30)
     errors = p.stderr.decode().splitlines()
     usage = json.loads(errors.pop())
     assert usage["runPeakBytes"] <= usage["runLimitBytes"] == limit and usage["runsStarted"] == 1
@@ -38,7 +38,14 @@ def observe(tool, image, entry, x, limit):
             "E_RESOURCE" in line and "--run-memory" in line for line in errors), errors
         return None
     assert not errors
-    row, = json.loads(p.stdout)["results"]
+    return p.stdout.decode().strip()
+
+
+def observe(tool, image, entry, x, limit):
+    answer = budget_run(tool, limit, "run-many", image, "--usage", "--case", entry, "--arg", x)
+    if answer is None:
+        return None
+    row, = json.loads(answer)["results"]
     expected = 111*x+123
     if entry == "middle":
         expected += 6*x
@@ -103,37 +110,133 @@ def returned_list(exe, home):
         assert json.loads(a[3:-1]) == [X*2, X*3, X-1]
 
 
-def file_cases(exe, home, checker):
+def task_source():
+    args = [("x", "integer")]
+    result = "result<list<integer>,task_reason<text>>"
+    text = fn(1, "work", args, "result<list<integer>,text>", [
+        'if value:x=0\n@-1 then\n@-1-1 return err("보류")\n@-2 else\n@-2-1 return ok([x,x+1,x+2])'])
+    for index, name in enumerate(("wrap", "scoped", "stopped", "twice"), 2):
+        start = "task.scope" if name == "scoped" else "task.start"
+        fuel = ",1" if name == "stopped" else ""
+        kind, body = result, "task.wait(job)"
+        if name == "twice":
+            kind, body = f"list<{result}>", f"[{body},{body}]"
+        text += fn(index, name, args, f"result<{kind},task.start_error>", [
+            f"const job value:propagate({start}(work(x){fuel}))", f"return ok({body})"])
+    text += f"6 record Saved\n6-1 field answer type:{result}\n6-2 field label type:integer\n"
+    text += fn(7, "save0", args, "result<Saved,task.start_error>", [
+        "const job value:propagate(task.start(work(x)))",
+        "const saved0 value:Saved(answer:task.wait(job),label:1)",
+        "return ok(record.copy(saved0,label:2))"])
+    return pin(text, "handoff", 0, True)
+
+
+STOP = "실패(작업중단(자원중단))"
+
+
+def task_cases(exe, home, checker, prior):
+    from check_task_states import cancel_blocked
+
+    source, image = home/"handoff.omni", home/"handoff.obc"
+    source.write_bytes(task_source().encode())
+    run(exe, "build", source, image)
+    cancel, blocked = home/"cancel.omni", home/"cancel.obc"
+    cancel.write_bytes(cancel_blocked().encode())
+    run(exe, "build", cancel, blocked)
+
+    # The parent may receive a child stop before the actual work fits.
+    # Both a delivered cause and a completed calculation are observable.
+    done = "성공([7, 8, 9])"
+    fail = '실패(실행실패("보류"))'
+    cancelled = "성공(실패(작업중단(취소)))"
+    for q in (1, 32):
+        for verb, path in (("run", image), ("go", source)):
+            def check(name, x, n, value):
+                got = budget_run(exe, n, verb, path, name, "--arg", x, "--task-quantum", q)
+                assert got == value, (verb, name, x, n, q, got, value)
+
+            check("wrap", 7, 128, None)
+            check("wrap", 7, 1024, "실패(시작공간부족)")
+            for name in ("wrap", "scoped"):
+                check(name, 7, 1792, f"성공({STOP})")
+                check(name, 7, 1952, f"성공({STOP})")
+                check(name, 7, 2096, f"성공({done})")
+                check(name, 0, 1792, f"성공({fail})")
+            check("stopped", 7, 1728, f"성공({STOP})")
+            check("stopped", 7, 32768, f"성공({STOP})")
+            check("twice", 7, 2048, f"성공([{STOP}, {STOP}])")
+            check("twice", 7, 2176, f"성공([{done}, {done}])")
+            check("save0", 7, 2144, f"성공(Saved(answer: {STOP}, label: 2))")
+            check("save0", 7, 2272, f"성공(Saved(answer: {done}, label: 2))")
+            check("save0", X, 32768, f"성공(Saved(answer: 성공([{X}, {X+1}, {X+2}]), label: 2))")
+            target = blocked if verb == "run" else cancel
+            assert budget_run(exe, 1856, verb, target, "main", "--task-quantum", q) == cancelled
+    print("작업 결과 인계 · 원문과 명령 파일, 교대 1·32, 시작 거절·자원 중단·취소·실패·반복 수신·묶음 복사")
+    if not prior:
+        return
+
+    totals = Counter()
+    old = image.with_suffix(".old.obc")
+    run(prior, "build", source, old)
+    assert old.read_bytes() == image.read_bytes()
+    for name, x, outcome in (("wrap", 7, done), ("wrap", 0, fail), ("scoped", 7, done),
+                             ("stopped", 7, STOP), ("twice", 7, f"[{done}, {done}]"),
+                             ("save0", 7, f"Saved(answer: {done}, label: 2)")):
+        for q in (1, 32):
+            completed = []
+            expected = f"성공({outcome})"
+            limited = f"성공({outcome.replace(done, STOP)})" if done in outcome else f"성공({STOP})"
+            for n in range(1824, 2529, 32):
+                a, b = (budget_run(t, n, "run", image, name, "--arg", x, "--task-quantum", q)
+                        for t in (prior, exe))
+                assert b in (expected, limited) and a in (None, expected, limited), (name, n, a, b)
+                assert a != expected or b == expected, (name, n, a, b)
+                if a == b:
+                    totals["동일"] += 1
+                elif b == limited:
+                    totals["중단 사유 복원"] += 1
+                else:
+                    totals["실패 사유 복원" if x == 0 else "목록 반환 복원"] += 1
+                completed.append((n, b if b == expected else None))
+            check_series(exe, checker, completed)
+    print("작업 전달 대조", dict(totals))
+
+
+def file_cases(exe, home, checker, prior):
     # A child can run out of resources even when the host exits normally.
     # Count the two failure paths separately. Neither is a completed read.
     from check_seek_share import LIB, Suite, host_value, prepare
     project, edit = prepare(home)
     copied, _ = Suite(home, exe).edit("shared", *edit)
+    empty = home/"empty.bin"
+    empty.write_bytes(b"")
+    counts = Counter()
     for name, value in (("녹음", -32768), ("지형", 65535)):
+        raw = home/(name + ".bin")
+        labels = {None: "실행기 중단", f"성공({STOP})": "작업 중단", host_value(value): "정상"}
         for folder in (project, copied):
             image = home / (name + folder.name + ".obc")
             run(exe, "build", folder/(name + ".omni"), image,
                 "--lock", folder/(name + ".lock"), "--library", folder/LIB.name)
             for quantum in (1, 32):
-                rows, totals = [], Counter()
+                rows = []
+
+                def read(tool, limit, path):
+                    return budget_run(tool, limit, "run", image, "조회", "--task-quantum", quantum,
+                                      "--read-file", path)
+
+                assert read(exe, 12288, empty) == host_value(None)
                 for n in range(4096, 12289, 256):
-                    p = subprocess.run([exe, "--run-memory", str(n), "run", image, "조회",
-                                        "--task-quantum", str(quantum), "--read-file", home/(name + ".bin")],
-                                       capture_output=True, timeout=30)
-                    answer = p.stdout.decode().strip()
-                    if p.returncode:
-                        assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr
-                        totals["실행기 중단"] += 1
-                    elif answer == "성공(실패(작업중단(자원중단)))":
-                        assert not p.stderr
-                        totals["작업 중단"] += 1
-                    else:
-                        assert not p.stderr and answer == host_value(value), (n, answer)
-                        totals["정상"] += 1
+                    answer = read(exe, n, raw)
+                    assert answer in labels and answer is not None, (n, answer)
+                    before = read(prior, n, raw) if prior else None
+                    assert before in labels and (before != host_value(value) or before == answer)
+                    counts[(labels[before] if prior else "비교 생략", labels[answer])] += 1
                     rows.append((n, answer if answer == host_value(value) else None))
-                assert totals["정상"] > 0
+                assert any(s is not None for _, s in rows)
                 check_series(exe, checker, rows)
-                print(name, folder.name, quantum, next(n for n, s in rows if s is not None), dict(totals))
+                print(name, folder.name, quantum, next(n for n, s in rows if s is not None))
+    print("파일 작업 대조", dict(counts))
 
 
 def main(exe, prior, home, files):
@@ -158,11 +261,12 @@ def main(exe, prior, home, files):
         assert run(exe, "--run-memory", n, "run", image, "ordered", "--arg", X) == str(111*X+123)
     check_series(exe, checker, rows)
     returned_list(exe, home)
+    task_cases(exe, home, checker, prior)
     print("실행 한도 · 큰 정수 개별·일괄 6쌍, 결과 속 목록·실패, 한도 증가 후 중단·변경 판별")
     if prior:
         compare(exe, prior, checker, image, source)
     if files:
-        file_cases(exe, home, checker)
+        file_cases(exe, home, checker, prior)
 
 
 if __name__ == "__main__":

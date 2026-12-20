@@ -309,6 +309,22 @@ static int core_limited_run(void) {
 #endif
     return om_policy && om_policy->split && om_policy->executing;
 }
+/* A return or task completion can retire a whole stack without allocating
+   anything. The growth threshold alone cannot detect that change. Test
+   the known cost before consuming operands, while every input is still a
+   root. The allocator still enforces the limit. Never retry an instruction. */
+static void core_prepare_space(CoreFrame *frame,int live,size_t bytes) {
+    if(bytes>available_bytes()) {
+        frame->live=live;
+        gc_collect();
+    }
+}
+static ListStorage *core_storage(CoreFrame *frame,int live,unsigned size) {
+    if(core_limited_run()) core_prepare_space(frame,live,list_storage_bytes(size));
+    ListStorage *storage=list_storage(size,size);
+    storage->used=size;
+    return storage;
+}
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
     CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
@@ -597,10 +613,7 @@ resume: ;
                 if(core_limited_run() && next) {
                     CoreFrame room=*next;
                     if(fits) { room.values=frame->values; room.capacity=frame->capacity; }
-                    if(core_frame_bytes(callee,&room)>available_bytes()) {
-                        frame->live=width+sp;
-                        gc_collect();
-                    }
+                    core_prepare_space(frame,width+sp,core_frame_bytes(callee,&room));
                 }
                 if(fits) { next->values=frame->values; next->capacity=frame->capacity; }
                 sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
@@ -636,14 +649,13 @@ resume: ;
                 }
                 core_require(v.tag==V_OK); stack[sp-1]=unwrap(v); break;
             }
-            case IR_VARIANT: {
-                Value v={.type=t,.tag=(Variant)i->a};
-                if(payload_type(t,v.tag)) v.payload=om_alloc(sizeof(Value));
-                stack[sp++]=v; break;
-            }
-            case IR_MAKE_VARIANT: {
+            case IR_VARIANT: case IR_MAKE_VARIANT: {
                 Value v={.type=t,.tag=(Variant)i->a}; Type payload=payload_type(t,v.tag);
-                if(payload) { v.payload=om_alloc(sizeof(Value)); *v.payload=stack[--sp]; v.payload->type=payload; }
+                if(payload) {
+                    if(core_limited_run()) core_prepare_space(frame,width+sp,sizeof(Allocation)+sizeof(Value));
+                    v.payload=om_alloc(sizeof(Value));
+                    if(i->op==IR_MAKE_VARIANT) { *v.payload=stack[--sp]; v.payload->type=payload; }
+                }
                 stack[sp++]=v; break;
             }
             case IR_MAKE_LIST: case IR_MAKE_RECORD: case IR_MAKE_COPY: {
@@ -654,9 +666,10 @@ resume: ;
                 }
                 int list=i->op==IR_MAKE_LIST, count=list?i->a:i->b;
                 unsigned size=(unsigned)(list?count:core_records[t].count);
-                Value v={.type=t,.length=size}; sp-=count;
+                Value v={.type=t,.length=size};
+                if(size) v.storage=core_storage(frame,width+sp,size);
+                sp-=count;
                 if(size) {
-                    v.storage=list_storage(size,size); v.storage->used=size;
                     if(i->op==IR_MAKE_COPY) memcpy(v.storage->items,stack[sp-1].storage->items,size*sizeof(Value));
                     else if(!list) for(unsigned k=0;k<size;++k) {
                         Type field=core_records[t].fields[k];
@@ -676,10 +689,11 @@ resume: ;
             }
             case IR_LIST: case IR_RECORD: case IR_COPY: {
                 unsigned size=(unsigned)(i->op==IR_LIST?i->a:core_records[t].count);
-                Value v={.type=t,.length=size}; Value base={0};
+                Value v={.type=t,.length=size};
+                if(size) v.storage=core_storage(frame,width+sp,size);
+                Value base={0};
                 if(i->op==IR_COPY) base=stack[--sp];
                 if(size) {
-                    v.storage=list_storage(size,size); v.storage->used=size;
                     if(i->op==IR_COPY) memcpy(v.storage->items,base.storage->items,size*sizeof(Value));
                     if(i->op==IR_RECORD) for(unsigned p=0;p<size;++p) {
                         Type field=core_records[t].fields[p];

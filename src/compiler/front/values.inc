@@ -62,10 +62,13 @@ static Value unwrap(Value v) {
     return *v.payload;
 }
 
+static size_t list_storage_bytes(unsigned required) {
+    if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
+    return sizeof(Allocation)+sizeof(ListStorage)+(size_t)required*sizeof(Value);
+}
 static ListStorage *list_storage(unsigned required,size_t preferred) {
     size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
-    if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
-    size_t available=room_for(overhead+(size_t)required*sizeof(Value));
+    size_t available=room_for(list_storage_bytes(required));
     size_t limit=available>overhead?(available-overhead)/sizeof(Value):0;
     if(required>limit) om_fail("E_RESOURCE","%s",om_memory_reason("목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
     size_t capacity=preferred<limit?preferred:limit;

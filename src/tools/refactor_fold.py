@@ -151,6 +151,28 @@ def visible_fields(pairs):
     return node
 
 
+def valid_memory(test):
+    require(test, "E_FOLD_RESULT 표 실행 한도 또는 출력 포함 실행 최고치가 빠졌거나 다릅니다.")
+
+
+def run_bytes(row, valid):
+    limit, peak = row.get("runLimitBytes"), row.get("runPeakBytes")
+    valid(type(limit) is int and type(peak) is int and 0 <= peak <= limit and 0 < limit <= 1 << 30)
+    return limit, peak
+
+
+def memory_sample(raw, valid):
+    # Exactly one report from the runner. A warning or a second JSON
+    # document on stderr must not be mistaken for a clean observation.
+    try:
+        row = json.loads(raw, object_pairs_hook=visible_fields)
+    except ValueError:
+        valid(False)
+    valid(isinstance(row, dict) and row.get("format") == "omnis-memory/1" and row.get("split") is True
+          and type(row.get("runsStarted")) is int and row["runsStarted"] == 1)
+    return run_bytes(row, valid)
+
+
 def check_result(data, size):
     root, phase = data.get("root"), data.get("phase")
     count, used = data.get("chunks"), data.get("bytesRead")
@@ -215,11 +237,18 @@ def difference(old, new, path=""):
     return None
 
 
-def execute(run, image, cases, measure, *, unbox=False):
+def budgets(cases, row_limit):
+    for entries, pin, table in cases:
+        yield entries, pin, table, None
+        if table and row_limit is not None:
+            yield entries, pin, table, row_limit
+
+
+def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
-        for entries, pin, table in cases:
+        for entries, pin, table, limit in budgets(cases, row_limit):
             command = ["fold-rows" if table else "fold-file", image, *entries, "--read-file", pin.path]
             if table:
                 command.extend(table.options())
@@ -227,14 +256,24 @@ def execute(run, image, cases, measure, *, unbox=False):
                 require(not table and measure, "E_UNBOX 포장 생략 비교에는 파일 누적 측정이 필요합니다.")
                 command.append("--unbox-inputs")
 
+            memory = None
+
             def invoke(*options):
+                nonlocal memory
                 pin.check()
-                raw = run(*command, *options)
+                if limit is None:
+                    raw = run(*command, *options)
+                else:
+                    raw, sample = run(*command, *options, review_limit=limit)
+                    if memory is not None:
+                        valid_memory(memory == sample)
+                    memory = sample
                 pin.check()
                 reply = json.loads(raw, object_pairs_hook=visible_fields)
                 require(isinstance(reply, dict), "E_FOLD_RESULT 파일 실행 결과가 없습니다.")
                 return reply
 
+            regular = invoke() if limit is not None and measure else None
             data = invoke("--usage") if measure else invoke()
             if not table:
                 check_result(data, pin.size)
@@ -252,6 +291,11 @@ def execute(run, image, cases, measure, *, unbox=False):
                 require(type(frequency) is int and frequency > 0 and all(type(t) is int and t >= 0 for t in times),
                         "E_USAGE 단계별 실행 시간이 없습니다.")
                 samples.append(dict(usage, ticks=sum(times)))
+                if regular is not None:
+                    require(not difference(regular, data), "E_FOLD_RESULT 표 측정 실행과 일반 실행 결과가 다릅니다.")
+                    heap = usage.get("gcPeakBytes")
+                    valid_memory(type(heap) is int and 0 <= heap <= memory[1])
+                    samples[-1]["runPeakBytes"] = memory[1]
             if table:
                 traced = invoke("--review-rows")
                 check_table(traced, pin.size, table, entries)
@@ -259,8 +303,13 @@ def execute(run, image, cases, measure, *, unbox=False):
                 require(not difference(data, traced), "E_FOLD_RESULT 표 추적 실행과 일반 실행 결과가 다릅니다.")
                 data["review"] = review
             # Include the full result tree (also for application errors), never timings.
-            results.append(dict(entry=entries[1], callbacks=entries, inputBytes=pin.size,
-                                inputSha256=pin.fingerprint, result=data))
+            case = dict(entry=entries[1], callbacks=entries, inputBytes=pin.size,
+                        inputSha256=pin.fingerprint, result=data)
+            if limit is not None:
+                field = difference(results[-1], case)
+                require(not field, f"E_FOLD_RESULT 표 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")
+                case["runLimitBytes"] = memory[0]
+            results.append(case)
         stream.seek(0)
         require(file_digest(stream, "sha256").hexdigest() == image_hash,
                 "E_STALE 검사 도중 실행 파일이 바뀌었습니다.")

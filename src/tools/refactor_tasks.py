@@ -9,7 +9,7 @@ import json
 from unicodedata import normalize
 from uuid import UUID
 
-from refactor_fold import read_only, visible_fields
+from refactor_fold import read_only, visible_fields, run_bytes
 import refactor_task_files as files
 from refactor_trace import Groups, Journal, differences
 from refactor_ops import Refusal, encode, require
@@ -47,26 +47,8 @@ def valid(test):
     require(test, "E_TASK_RESULT 작업 기록이 빠졌거나 실행 조건·연결·전달값이 맞지 않습니다.")
 
 
-def memory_sample(raw):
-    # The regular run is authoritative. Accept exactly one report, no
-    # diagnostics, and never infer the allowance from a requested spelling.
-    try:
-        row = json.loads(raw, object_pairs_hook=visible_fields)
-    except ValueError:
-        valid(False)
-    valid(isinstance(row, dict) and row.get("format") == "omnis-memory/1" and row.get("split") is True
-          and type(row.get("runsStarted")) is int and row["runsStarted"] == 1)
-    return run_bytes(row)
-
-
-def run_bytes(row):
-    limit, peak = row.get("runLimitBytes"), row.get("runPeakBytes")
-    valid(type(limit) is int and type(peak) is int and 0 <= peak <= limit and 0 < limit <= 1 << 30)
-    return limit, peak
-
-
 def task_runner(run, limit):
-    return partial(run, task_limit=limit) if limit is not None else run
+    return partial(run, review_limit=limit) if limit is not None else run
 
 
 def fingerprint(s):
@@ -460,7 +442,7 @@ def explain_pair(run, images, old, new, options, stack):
                                   pins=pins, chunk_bytes=chunk_bytes)
             valid(end["value"] == result["value"] and summary == result["tasks"])
             if limit is not None:
-                valid(run_bytes(end)[0] == result["runLimitBytes"])
+                valid(run_bytes(end, valid)[0] == result["runLimitBytes"])
             stream.seek(0)
             valid(file_digest(stream, "sha256").hexdigest() == expected)
     first, second = checks
@@ -565,7 +547,7 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                                       if observed is not None else None, alignment=alignment)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if limit is not None:
-                    valid(run_bytes(end) == memory)
+                    valid(run_bytes(end, valid) == memory)
                 if options.usage:
                     measure = "--usage-files" if pins else "--usage"
                     sample = json.loads(invoke("audit-tasks", image, measure, *tail), object_pairs_hook=visible_fields)
@@ -575,7 +557,7 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                           and all(sample[k] == v for k, v in end.items() if k not in trace_only))
                     usage = sample["usage"]
                     if limit is not None:
-                        valid(run_bytes(sample) == memory)
+                        valid(run_bytes(sample, valid) == memory)
                         usage["runPeakBytes"] = memory[1]
                     if chunk_bytes is not None:
                         usage["chunkPeakBytes"] = end["chunkPeakBytes"]

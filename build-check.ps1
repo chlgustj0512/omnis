@@ -127,6 +127,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_VALUE_SOURCES' }
     python -B -X utf8 -u tests/trial_refactor_sources.py --report docs/implementation/REFACTOR-SOURCES-RESULTS.json --replay docs/implementation/REFACTOR-SOURCES-REPLAY.json --exe $runner
     if ($LASTEXITCODE) { throw 'E_VALUE_SOURCES_AUDIT' }
+    python -B -X utf8 -u tests/check_edit_costs.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_EDIT_COSTS' }
     python -B -X utf8 -u tests/check_refactor_guide.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_GUIDE_TEST' }
     $replicas=Join-Path $dest 'replica'

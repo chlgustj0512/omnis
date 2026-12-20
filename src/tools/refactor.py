@@ -86,7 +86,7 @@ def cli():
                    help="파일 작업 예시에서 조각을 보관할 바이트 한도 (0~134217728). 예산마다 반복")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--run-memory", action="append", metavar="크기",
-                   help="일반·파일 누적·작업 예시를 원본부터 모든 단계까지 같은 실행 한도로 검사. 작업은 기본 조건도 대조 (예: 16KiB)")
+                   help="일반·파일 누적·표·작업 예시를 모든 단계에서 같은 실행 한도로 검사. 표·작업은 기본 조건도 대조 (예: 16KiB)")
     p.add_argument("--unbox-inputs", action="store_true", help="정수·판정·논리 입력 묶음의 별도 할당을 생략하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리·조각 보관 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
@@ -116,8 +116,8 @@ def cli():
     if a.run_memory is not None:
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")
-        if a.action in ("explore", "assist") or a.list_apps or a.rows_case or a.app_rows_case:
-            p.error("E_CASE --run-memory는 일반·파일 누적·작업 예시의 구조 변경 검사에서만 지원합니다.")
+        if a.action in ("explore", "assist") or a.list_apps:
+            p.error("E_CASE --run-memory는 일반·파일 누적·표·작업 예시의 구조 변경 검사에서만 지원합니다.")
         a.run_memory = a.run_memory[0]
     a.usage = a.usage or a.no_growth or a.unbox_inputs
     if a.usage and a.action in ("explore", "assist"):
@@ -517,7 +517,7 @@ class Project:
         file.write_bytes(data)
         return key
 
-    def run(self, *args, task_limit=None):
+    def run(self, *args, review_limit=None):
         self.commands += 1
         cmd = [str(self.exe), *map(str, args)]
         # Let the runner parse and enforce its own size units and bounds.
@@ -526,18 +526,19 @@ class Project:
         streaming = args[0] == "audit-tasks" and len(args) >= 3 and args[2] in ("--review", "--review-files")
         if streaming:
             cmd.insert(4, "--stream")
-        if task_limit is not None:
-            invariant(task_limit == limit and args[0] in ("run", "audit-tasks"))
-            cmd[1:1] = ["--run-memory", task_limit]
-            if args[0] == "run":
+        if review_limit is not None:
+            invariant(review_limit == limit and args[0] in ("run", "audit-tasks", "fold-rows"))
+            cmd[1:1] = ["--run-memory", review_limit]
+            if args[0] != "audit-tasks":
                 cmd.insert(1, "--memory-stats")
         elif limit is not None and args[0] in ("run-many", "fold-file"):
             cmd[1:1] = ["--run-memory", limit]
         if streaming:
             return refactor_trace.capture(cmd)
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
-        if task_limit is not None and args[0] == "run" and not proc.returncode:
-            return proc.stdout, refactor_tasks.memory_sample(proc.stderr)
+        if review_limit is not None and args[0] != "audit-tasks" and not proc.returncode:
+            validate = refactor_tasks.valid if args[0] == "run" else refactor_fold.valid_memory
+            return proc.stdout, refactor_fold.memory_sample(proc.stderr, validate)
         if proc.returncode or proc.stderr:
             error = proc.stderr.decode("utf8", errors="replace").strip()
             if args[0] == "check-target" and not error and proc.stdout:
@@ -612,7 +613,8 @@ class Project:
             return results
         if app in self.folds:
             invariant(not cases)
-            results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure)
+            results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure,
+                                                   row_limit=getattr(self.a, "run_memory", None))
             if measure:
                 usage = checked_usage({"usage": usage}, len(results))
                 if getattr(self.a, "unbox_inputs", False):
@@ -1253,7 +1255,8 @@ def display_report(report):
                 status = "성공" if record["root"]["tag"] == "ok" else "실패"
                 phase = {"start": "시작", "step": "누적", "finish": "마무리"}[record["phase"]]
                 if "review" in record:
-                    print(f'{app} 표 예시 {i}  ·  {phase}에서 {status} 일치  ·  '
+                    limit = f' 실행 한도 {case["runLimitBytes"]}바이트' if "runLimitBytes" in case else ""
+                    print(f'{app} 표 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
                           f'{record["columns"]}열 · 자료 {record["rows"]}행  ·  '
                           f'{record["bytesConsumed"]}/{case["inputBytes"]}바이트 처리  ·  칸 사용과 상태 일치')
                 else:

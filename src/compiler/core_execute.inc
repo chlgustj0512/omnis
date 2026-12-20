@@ -365,6 +365,8 @@ static int task_audit,audit_events,audit_responsibility,audit_require_read,audit
 #ifdef OMNIS_BOOTSTRAP_NATIVE
 #define OMNIS_TASK_REVIEW
 static int task_review,task_measuring,review_stream;
+#endif
+#if defined(OMNIS_TASK_REVIEW) || defined(OMNIS_ROW_REVIEW)
 /* Only read-only, non-collecting serialization is allowed in this scope.
    A failed observation must abort the check, never stop the observed child.
    Leave the allocation chain and GC threshold intact across the snapshot. */
@@ -394,6 +396,8 @@ static void review_end(ReviewScratch saved) {
     steps=saved.ticks;
     task_resource_trap=saved.trap;
 }
+#endif
+#ifdef OMNIS_TASK_REVIEW
 static unsigned review_events;
 static Buffer *review_links;
 static void review_count(void) {

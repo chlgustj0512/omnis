@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 from tempfile import TemporaryDirectory
 
 from check_refactor import CLI, SHOP, Suite, digest, refactor, run
@@ -116,6 +117,8 @@ def hidden(suite, name, good, bad, data, entries, field, **expected):
             super().build(directory, image, app, lock)
 
     reject(suite, Incorrect, args, "E_ROW_TRACE", "최종 결과는 같지만", "1번째", field)
+    if entries:
+        reject(suite, Incorrect, [*args, "--run-memory", "4KiB"], "E_ROW_TRACE", field)
     assert src.read_text("utf8") == good
 
 
@@ -200,6 +203,17 @@ def examples(suite):
         counts = report["usage"][side][src.name]["samples"]
         assert len(counts) == len(results) and all(c["instructions"] > 0 for c in counts)
         assert [c["finishTicks"] is None for c in counts] == [False]*3+[True]*2
+    _, bounded = suite.edit("표 한도", *args, *probes, "--row-bytes", 64, "--run-memory", "4KiB",
+                            "--usage", "--then", "extract", "갱신", "대상", "검사하기")
+    for stage in bounded["steps"]:
+        assert [x["result"] for x in stage["results"]] == [r for r in results for _ in range(2)]
+        assert [x.get("runLimitBytes") for x in stage["results"]] == [None, 4096]*len(results)
+        for side in ("before", "after"):
+            for i, cost in enumerate(stage["usage"][side][src.name]["samples"]):
+                if i % 2:
+                    assert cost["gcPeakBytes"] <= cost["runPeakBytes"] <= 4096
+                else:
+                    assert "runPeakBytes" not in cost
     suite.edit("증가", *args, *sample(data), "--no-growth", error="E_GROWTH")
     pkg = suite.home/"정산.ons"
     run(suite.exe, "pack", pkg, src)
@@ -267,6 +281,91 @@ def stream(suite):
     assert plain == measured == tracked and plain["root"]["payload"]["value"] == "4098"
     assert plain["rows"] == 8192 and plain["reads"] > 1
     assert json.loads(run(*args, "--review-rows"))["review"] == review
+    assert json.loads(run(suite.exe, "--run-memory", "4KiB", *args[1:], "--review-rows")) == dict(plain, review=review)
+
+
+def row_budget(suite):
+    data = table(suite, "보관.csv", "가격,판매\n" + "A,A\nB,B\n"*32)
+    source = table(suite, "보관.omni", """1 함수 시작
+1-1 입력 열 종류:목록<글자>
+1-2 출력 결과<목록<목록<글자>>,글자>
+1-3 반환 성공([])
+
+2 함수 갱신
+2-1 입력 보관함 종류:목록<목록<글자>>
+2-2 입력 이번행 종류:목록<글자>
+2-3 출력 결과<목록<목록<글자>>,글자>
+2-4 반환 성공(목록.추가(보관함,이번행))
+
+3 함수 완료
+3-1 입력 보관함 종류:목록<목록<글자>>
+3-2 출력 결과<정수,글자>
+3-3 반환 성공(목록.길이(보관함))
+""")
+    image = source.with_suffix(".obc")
+    run(suite.exe, "build", source, image)
+    tail = ["fold-rows", image, *CALLS, "--read-file", data]
+    for flags in ([], ["--usage"], ["--review-rows"]):
+        run(suite.exe, "--run-memory", "4KiB", *tail, *flags, error="--run-memory")
+        out = run(suite.exe, "--run-memory", "64KiB", *tail, *flags)
+        assert json.loads(out)["root"]["payload"]["value"] == "64"
+    # The observer has its own bound. Never let it hide a failed review.
+    limited = [suite.exe, "--build-memory", "20KiB", "--run-memory", "64KiB", *tail]
+    assert json.loads(run(*limited))["rows"] == 64
+    run(*limited, "--review-rows", error="검사 기록을 만들 준비 메모리")
+
+    app = table(suite, "계산.omni", PROGRAM)
+    before = digest(app), digest(data)
+    cmd = [app, "extract", "갱신", "대상", "따로계산", *sample(data)]
+    _, saved = suite.edit("누적 사본", *cmd, "--run-memory", "4KiB", "--usage")
+    assert [r["result"]["root"]["payload"]["value"] for r in saved["results"]] == ["34", "34"]
+    suite.edit("한도 부족", *cmd, "--run-memory", "1", error="변경 전 실행 한도 1")
+    suite.edit("분리 후 부족", *cmd, "--run-memory", "1280", error="변경 후 실행 한도 1280")
+    suite.edit("바뀐 한도", *cmd, "--run-memory", "8KiB", "--expect", saved["basis"], error="E_STALE")
+    suite.edit("분리 비용", *cmd, "--run-memory", "4KiB", "--no-growth", error="E_GROWTH")
+
+    class Altered(refactor.Project):
+        def run(self, *parts, **kwargs):
+            answer = super().run(*parts, **kwargs)
+            if kwargs.get("review_limit") and "--review-rows" in parts:
+                raw, (limit, peak) = answer
+                return raw, (limit, peak-1)
+            return answer
+
+    reject(suite, Altered, [*cmd, "--run-memory", "4KiB"], "E_FOLD_RESULT")
+    assert before == (digest(app), digest(data))
+
+
+def widths(suite):
+    image = suite.home/"너비.obc"
+    run(suite.exe, "build", CLI.parent/"마지막행.omni", image)
+    # An adaptive list used to succeed at 4700 bytes and fail at 4740.
+    for width in (12, 1025, 4096):
+        line = "x,"*(width-1)+"y\n"
+        data = table(suite, f"{width}열.csv", line*10)
+        args = ["fold-rows", image, *CALLS, "--read-file", data]
+        expected = json.loads(run(suite.exe, *args))
+        assert [x["value"] for x in expected["root"]["payload"]["payload"]["list"]] == line.strip().split(",")
+        for limit in ([4700, 4740, 4980, 5020, 5060] if width == 12 else [8*1024**2]):
+            peaks = []
+            for flags in ([], ["--usage"], ["--review-rows"]):
+                p = subprocess.run([suite.exe, "--run-memory", str(limit), "--memory-stats", *args, *flags],
+                                   capture_output=True, timeout=30, check=True)
+                report = json.loads(p.stdout)
+                if flags:
+                    report.pop("usage" if "--usage" in flags else "review")
+                assert report == expected
+                memory = json.loads(p.stderr)
+                assert memory["runsStarted"] == 1 and memory["runPeakBytes"] <= memory["runLimitBytes"] == limit
+                peaks.append(memory["runPeakBytes"])
+            assert len(set(peaks)) == 1
+    text = '한'*1500+'\r\n"끝'
+    data = table(suite, "긴 칸.csv", '，머리\n첫\n"' + text.replace('"', '""') + '"')
+    args = ["fold-rows", image, *CALLS, "--read-file", data, "--review-rows"]
+    report = json.loads(run(suite.exe, "--run-memory", "64KiB", *args))
+    assert report["root"]["payload"]["payload"]["list"][0]["value"] == text
+    run(suite.exe, "--run-memory", "4KiB", *args, error="<표 기록>:3")
+    run(suite.exe, "--run-memory", "64KiB", *args, "--row-bytes", 4096, error="E_ROWS_SIZE")
 
 
 def linked(suite):
@@ -285,6 +384,10 @@ def linked(suite):
     saved = json.loads(run(*args, "--out", dest))
     assert saved["results"][0]["value"] == "[24, 6, 6]"
     assert saved["consumers"][other][0]["result"]["root"]["payload"]["value"] == "10"
+    checked = json.loads(run(*args, "--run-memory", "16KiB"))
+    pair = checked["consumers"][other]
+    assert [r.get("runLimitBytes") for r in pair] == [None, 16384]
+    assert pair[0]["result"] == pair[1]["result"] == saved["consumers"][other][0]["result"]
     assert tree(work) == before and tree(dest) == saved["after"]
 
 
@@ -313,6 +416,29 @@ def orders(suite):
     assert len({r["review"]["headerSha256"] for r in results}) == 1
     assert len({r["review"]["argumentsSha256"] for r in results}) == 3
 
+    # The actual settlement program takes an optional multiplier, a group
+    # and a filter. Keep exact amounts and distinguish zero from no orders.
+    package = suite.home/"주문 합산.ons"
+    run(suite.exe, "pack", package, *(CLI.parent/(key+".omni") for key in ("조건찾기", "표누적", "수읽기", "열합계")))
+    probes = []
+    for state in ("확정", "해당없음"):
+        probes.extend(["--rows-case", "합산시작", "합산누적", "합산완료", "csv", CLI.parent/"주문금액.csv",
+                       '"단가"', '있음("수량")', '있음("상품")', f'[일치(열:"상태",내용:"{state}")]', "64"])
+    _, sums = suite.edit("정산 계산 사본", package, "extract", "합산완료", "반환", "결과만들기", *probes,
+                         "--run-memory", "64KiB", "--usage")
+    assert [r.get("runLimitBytes") for r in sums["results"]] == [None, 65536]*2
+    for i, case in enumerate(sums["results"]):
+        fields = case["result"]["root"]["payload"]["fields"]
+        assert fields["읽은행"]["value"] == "6"
+        if i < 2:
+            assert fields["선택행"]["value"] == "5" and fields["총합"]["payload"]["value"] == "13/10"
+            groups = [g["fields"] for g in fields["항목들"]["list"]]
+            assert [(g["이름"]["value"], g["합계"]["value"]) for g in groups] == [
+                ("차", "3/10"), ("우유", "1"), ("물", "0")]
+        else:
+            assert fields["선택행"]["value"] == "0" and fields["총합"]["tag"] == "none"
+            assert fields["항목들"]["list"] == []
+
 
 def main(exe):
     with TemporaryDirectory() as folder:
@@ -321,6 +447,9 @@ def main(exe):
         limits(suite)
         examples(suite)
         stream(suite)
+        row_budget(suite)
+        widths(suite)
+        print("표 실행 한도 · 흐르는 행과 누적 보관, 넓은 표, 한도 역전·기록 비용·분리 후 중단 검사")
         linked(suite)
         orders(suite)
         print("표 구조 편집 · 최종 결과가 같은 오답 5건 거절, 연속 분리와 연결 앱, 표의 열·상태·세 단계 오류·판본 대조")

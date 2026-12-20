@@ -18,8 +18,8 @@ $exe = '.\build\first\omnis.exe'
 | 명령 앞에 붙이는 선택 사항 | 적용 범위 |
 |---|---|
 | 두 한도를 모두 생략 | 기존처럼 준비한 자료와 실행 중 만든 값이 관리 메모리 128MiB를 공유한다. |
-| `--build-memory` | `build`의 원본 처리와 코드 생성, 실행 전 준비와 `inspect-region`에 적용한다. 이미 만든 실행 파일을 읽고 검사하는 비용과 [작업 비교](TASK-LIMITS.md)용 임시 기록도 준비에 속한다. |
-| `--run-memory` | `run`·`go`·`run-many`·`run-blocks`·`fold-file` 및 `audit-tasks`의 `--review`·`--review-files`·`--usage`·`--usage-files`에 적용한다. 인자 식을 읽고 검사한 뒤 실제 값으로 만들기 직전부터 결과를 출력할 형태로 만드는 구간까지 추가로 확보한 공간을 센다. |
+| `--build-memory` | `build`의 원본 처리와 코드 생성, 실행 전 준비와 `inspect-region`에 적용한다. 이미 만든 실행 파일을 읽고 검사하는 비용과 [작업](TASK-LIMITS.md)·[표](ROW-LIMITS.md) 비교용 임시 기록도 준비에 속한다. |
+| `--run-memory` | `run`·`go`·`run-many`·`run-blocks`·`fold-file`·`fold-rows` 및 `audit-tasks`의 `--review`·`--review-files`·`--usage`·`--usage-files`에 적용한다. 인자 식을 읽고 검사한 뒤 실제 값으로 만들기 직전부터 결과를 출력할 형태로 만드는 구간까지 추가로 확보한 공간을 센다. |
 | `--memory-stats` | 한도 변경 없이도 사용할 수 있다. 표준 오류에 JSON 한 줄로 기록해 표준 출력에서 받는 프로그램 결과와 분리한다. 실패 진단이 있으면 그 뒤에 붙는다. |
 
 두 한도 중 **하나라도 지정하면 분리**하고 생략한 쪽은 128MiB로 둔다. 작은 실행 예산을 시험할 때 빌드 자료가 이미 대부분을 차지하는 문제를 피하기 위해서다. 전체 프로세스가 기본값보다 더 큰 공간을 쓸 수 있다. 실행 파일에 한도를 새기지 않는다.

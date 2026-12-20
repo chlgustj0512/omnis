@@ -382,7 +382,7 @@ Windows x64, PowerShell 7.3 이상, Python 3.11 이상과 1번에서 만든 실�
 [표 예시](docs/implementation/ROW-REFACTOR.md)를 지정하면 읽은 칸과 행마다 바뀐 값도 비교한다. 아래 예제는 따옴표 안에 줄바꿈이 든 주문을 한 행으로 읽고, 4열과 자료 6행을 처리한 뒤 마지막 주문을 돌려준다. 탭으로 나뉜 파일은 `csv` 대신 `tsv`를 지정한다.
 
 ```powershell
-.\refactor.ps1 src/tools/마지막행.omni extract 완료 반환 결과만들기 --rows-case 시작 갱신 완료 csv src/tools/주문현황.csv --usage
+.\refactor.ps1 src/tools/마지막행.omni extract 완료 반환 결과만들기 --rows-case 시작 갱신 완료 csv src/tools/주문현황.csv --run-memory 4KiB --usage
 ```
 
 [동시 작업 예시](docs/implementation/TASK-REFACTOR.md)는 다른 작업을 기다리거나 값을 주고받는 함수에서 계산만 떼어 낼 때 사용한다. 아래 명령은 게임 입력에 담을 위치 계산을 분리한다. 한 차례에 32개와 1개씩 명령을 실행하고, 원본과 변경본의 전달값·작업 결과·사용량을 같은 조건끼리 비교한다. 추가 인자는 함수 이름 뒤에 붙인다.
@@ -457,7 +457,7 @@ $p = 'examples/refactor/08-값의종류.omni'
 
 [작업 결과 전달 검사](docs/implementation/TASK-DELIVERY.md)도 이 명령에 포함된다. 기본 검사는 부모가 받은 목록·묶음, 작업 실패와 취소를 원문과 명령 파일에서 확인한다. `--prior-exe`와 `--files`를 함께 쓰면 이전 실행기와 정상 읽기, 자식 작업 중단, 실행기 중단을 구별해 비교한다.
 
-일반·파일 누적·작업 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. [작업 예시](docs/implementation/TASK-LIMITS.md)는 기본 조건도 유지해 일찍 멈춘 두 결과가 우연히 같을 때를 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
+일반·파일 누적·표·작업 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. [표](docs/implementation/ROW-LIMITS.md)와 [작업 예시](docs/implementation/TASK-LIMITS.md)는 기본 조건도 유지해 일찍 멈춘 두 결과가 우연히 같을 때를 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
 
 ```powershell
 .\refactor.ps1 examples/refactor/09-주기계산.omni value 이동후 속도=빠르기 --case 위치합 32000 2 --unbox-inputs

@@ -38,6 +38,9 @@ typedef enum { FOLD_BEGIN, FOLD_START, FOLD_READ, FOLD_STEP, FOLD_FINISH } FoldP
    call here with the carried value rooted and no unrooted chunk or result. */
 static void fold_entry_room(int entry,DWORD chunk) {
     if(!core_limited_run()) return;
+    /* A failure before the first instruction belongs to this entry, not
+       to the last statement executed by the preceding callback. */
+    location(functions[entry].node);
     size_t bytes=core_frame_bytes(&core_functions[entry],NULL);
     if(chunk) bytes+=sizeof(Allocation)+chunk;
     if(bytes>available_bytes()) gc_collect();

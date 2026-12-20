@@ -47,16 +47,12 @@ static void row_touch(const Value *v,char op) {
 static void row_value(BCRYPT_HASH_HANDLE h,Value val) {
     /* Use the existing typed tree renderer with its own temporary space
        and step budget. An unrenderable state aborts the comparison. */
-    Allocation *base=allocations;
-    size_t used=allocated;
-    unsigned long saved=steps;
+    ReviewScratch scratch=review_begin();
     Buffer tree={0},scalar={0};
-    steps=0;
     result_tree_node(&tree,&scalar,val,0,0);
     row_number(h,tree.length);
     row_add(h,tree.data,tree.length);
-    release_since(base,used);
-    steps=saved;
+    review_end(scratch);
 }
 static void row_review_start(char **argv,const int *positions,const Value *args,int count) {
     if(atexit(row_review_close)) om_fail("E_ROWS_REVIEW","표 비교를 준비하지 못했습니다.");

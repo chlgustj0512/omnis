@@ -7,7 +7,7 @@ typedef struct {
     size_t allocations, allocated_bytes;
     unsigned runs;
     int enabled, split, executing, report;
-    /* During a task observation the suspended program remains live.
+    /* During a task or row observation the suspended program remains live.
        Charge only the additional scratch to the preparation allowance. */
     size_t suspended_bytes;
     int observing;
@@ -80,7 +80,7 @@ static void om_memory_begin(void) {
 }
 static const char *om_memory_reason(const char *legacy) {
     if(!om_policy || !om_policy->split) return legacy;
-    if(om_policy->observing) return "작업 검사 기록을 만들 준비 메모리가 부족합니다 (--build-memory).";
+    if(om_policy->observing) return "검사 기록을 만들 준비 메모리가 부족합니다 (--build-memory).";
     return om_policy->executing?"프로그램 실행 메모리 예산을 넘었습니다 (--run-memory).":
                                 "빌드·준비 메모리 예산을 넘었습니다 (--build-memory).";
 }

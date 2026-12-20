@@ -9,16 +9,35 @@ typedef struct {
     unsigned char bytes[FILE_CHUNK_LIMIT];
     unsigned limit;
     char separator,*scratch;
+#ifdef OMNIS_ROW_REVIEW
+    Value field;
+    unsigned width;
+#endif
 } RowInput;
 
 /* Instrument only the public image runtime. The legacy seed has no
    review context or usage clock. */
 #ifdef OMNIS_ROW_REVIEW
+/* One reusable field buffer, rooted with the callback inputs. Grow from
+   actual field data, never from the size of the unread file. At these safe
+   points the partially decoded row is already in the rooted args array. */
+static void row_reserve(RowInput *in,unsigned used,unsigned need) {
+    if(need<=in->field.length) return;
+    unsigned size=in->field.length?2*in->field.length:64;
+    if(size>in->limit) size=in->limit;
+    core_require(size>=need);
+    if(sizeof(Allocation)+size>available_bytes()) gc_collect();
+    char *next=om_alloc(size);
+    if(used) memcpy(next,in->scratch,used);
+    in->scratch=next;
+    in->field=(Value){.type=TY_TEXT,.text=next,.length=size};
+}
 static void row_after(const RowInput *in,FoldPhase event,const char *phase,Value result) {
     fold_observe(event,in->rows-1);
     if(row_observing) row_review_state(phase,in->rows,in->consumed,result);
 }
 #else
+#define row_reserve(in,used,need) ((void)0)
 #define row_after(in,event,phase,result) ((void)0)
 #endif
 
@@ -58,11 +77,28 @@ static void row_finish_cell(RowInput *in,Value *row,unsigned n) {
         row_error(in,row->length+1,"E_ROWS_COLUMNS","열 개수 한도를 넘었습니다.");
     if(n&&!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,in->scratch,(int)n,NULL,0))
         row_error(in,row->length+1,"E_ROWS_UTF8","올바른 UTF-8이 아닙니다.");
+#ifdef OMNIS_ROW_REVIEW
+    /* A row under construction has a single owner. Its capacity must not
+       depend on spare heap space: a larger budget could buy an extra slot
+       and leave too little for the next text or callback. Grow the header
+       geometrically and allocate subsequent rows to the known width. */
+    size_t bytes=n?sizeof(Allocation)+n+1:0;
+    unsigned capacity=0;
+    if(!row->storage || row->length==row->storage->capacity) {
+        capacity=row->length?row->length*2:(in->width?in->width:1);
+        if(capacity>ROW_MAX_COLUMNS) capacity=ROW_MAX_COLUMNS;
+        bytes+=list_storage_bytes(capacity);
+    }
+    if(bytes>available_bytes()) gc_collect();
+    if(capacity) row->storage=list_clone(*row,capacity,capacity,0);
+#endif
     Value text={.type=TY_TEXT,.length=n,.text=n?om_copy(in->scratch,n):""};
 #ifdef OMNIS_ROW_REVIEW
     if(row_review.enabled) text.cell=(RowCell){.column=row->length+1,.record=in->rows+1};
-#endif
+    *row=flat_append(*row,text);
+#else
     *row=append_list(*row,text);
+#endif
 }
 /* A delimiter or newline inside quotes belongs to the field. The byte limit
    counts separators, both copies of an escaped quote and embedded newlines,
@@ -70,6 +106,12 @@ static void row_finish_cell(RowInput *in,Value *row,unsigned n) {
 static int row_next(RowInput *in,Value *row,Type list) {
     enum { INITIAL,PLAIN,QUOTED,AFTER_QUOTE } mode=INITIAL;
     unsigned raw=0,n=0;
+#ifdef OMNIS_ROW_REVIEW
+    /* Logical records may contain several physical lines. Never blame the
+       preceding callback for a failure while decoding the next record. */
+    tool_document_location("<표 기록>");
+    current_line=in->rows<INT_MAX?(int)in->rows+1:0;
+#endif
     row_continue();
     *row=(Value){.type=list};
     int c=row_byte(in);
@@ -81,6 +123,7 @@ static int row_next(RowInput *in,Value *row,Type list) {
             if(b<0x80||b>0xbf||d<0x80||d>0xbf)
                 row_error(in,1,"E_ROWS_UTF8","첫 글자의 인코딩이 잘못되었습니다.");
             if(in->limit<3) row_error(in,1,"E_ROWS_SIZE","기록의 바이트 한도를 넘었습니다.");
+            row_reserve(in,0,3);
             in->scratch[0]=(char)c;in->scratch[1]=(char)b;in->scratch[2]=(char)d;
             raw=n=3;mode=PLAIN;c=row_byte(in);
         }
@@ -100,16 +143,17 @@ static int row_next(RowInput *in,Value *row,Type list) {
         if(++raw>in->limit) row_error(in,column,"E_ROWS_SIZE","기록의 바이트 한도를 넘었습니다.");
         if(mode==QUOTED) {
             if(c=='"') mode=AFTER_QUOTE;
-            else in->scratch[n++]=(char)c;
+            else { row_reserve(in,n,n+1); in->scratch[n++]=(char)c; }
         } else if(c==in->separator) {
             row_finish_cell(in,row,n);
             mode=INITIAL;n=0;
         } else if(c=='"') {
             if(mode==PLAIN) row_error(in,column,"E_ROWS_QUOTE","열의 중간에 따옴표가 있습니다.");
-            if(mode==AFTER_QUOTE) in->scratch[n++]='"';
+            if(mode==AFTER_QUOTE) { row_reserve(in,n,n+1); in->scratch[n++]='"'; }
             mode=QUOTED;
         } else {
             if(mode==AFTER_QUOTE) row_error(in,column,"E_ROWS_QUOTE","닫는 따옴표 다음에 구분자가 필요합니다.");
+            row_reserve(in,n,n+1);
             in->scratch[n++]=(char)c;
             mode=PLAIN;
         }
@@ -175,17 +219,24 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(!GetFileSizeEx(in.file,&length)||length.QuadPart<0)
         om_fail("E_FILE_GRANT","표 입력에는 크기가 있는 일반 파일을 지정하세요.");
     in.size=(uint64_t)length.QuadPart;
+#ifndef OMNIS_ROW_REVIEW
     in.scratch=om_alloc(in.size<in.limit?(size_t)in.size:in.limit);
+#endif
     int handles_cancel=SetConsoleCtrlHandler(row_interrupt,TRUE);
     Value args[MAX_PARAMS]={0};
     prepare_entry(entries[0],1,args,literals);
     GcRoot keep;gc_push(&keep,args,MAX_PARAMS);
+#ifdef OMNIS_ROW_REVIEW
+    GcRoot field;gc_push(&field,&in.field,1);
+#endif
     fold_observe(FOLD_BEGIN,0);
     if(!row_next(&in,args,list)) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
     unsigned width=args[0].length;
     const char *phase="start";
 #ifdef OMNIS_ROW_REVIEW
+    in.width=width;
     if(row_review.enabled) row_review_start(argv,positions,args,count);
+    fold_entry_room(entries[0],0);
 #endif
     steps=0; obc_dispatches=0;
     Value result=run_core_args(entries[0],args,slots);
@@ -198,6 +249,9 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
         gc_safe();
         if(!row_next(&in,args+1,list)) {
             phase="finish";
+#ifdef OMNIS_ROW_REVIEW
+            fold_entry_room(entries[2],0);
+#endif
             result=fold_call(entries[2],args);
             row_after(&in,FOLD_FINISH,phase,result);
             break;
@@ -206,16 +260,23 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
             om_fail("E_ROWS_WIDTH","표의 %llu번째 기록에 열 %u개가 필요하지만 %u개입니다.",
                     (unsigned long long)in.rows,width,args[1].length);
         phase="step";
+#ifdef OMNIS_ROW_REVIEW
+        fold_entry_room(entries[1],0);
+#endif
         fold_observe(FOLD_READ,in.rows-1);
         result=fold_call(entries[1],args);
         row_after(&in,FOLD_STEP,phase,result);
     }
 #ifdef OMNIS_ROW_REVIEW
     if(row_observing) row_review_end();
+    gc_pop(&field);
 #endif
     core_require(result.tag==V_OK||result.tag==V_ERR);
     if(result.tag==V_ERR) result.type=end->result;
     gc_pop(&keep);
+#ifdef OMNIS_ROW_REVIEW
+    if(core_limited_run()) collect_returned(result);
+#endif
     DWORD error=file_release_grants();
     if(error) om_fail("E_FILE_GRANT_CLOSE","표 입력을 닫지 못했습니다 (Win32 %lu).",error);
     row_continue();

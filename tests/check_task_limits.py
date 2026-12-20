@@ -98,7 +98,7 @@ def split(suite):
     class WrongPeak(refactor.Project):
         def run(self, *args, **kwargs):
             data = super().run(*args, **kwargs)
-            if kwargs.get("task_limit") and args[0] == "audit-tasks" and args[2] == "--usage-files":
+            if kwargs.get("review_limit") and args[0] == "audit-tasks" and args[2] == "--usage-files":
                 row = json.loads(data)
                 row["runPeakBytes"] -= 1
                 return json.dumps(row).encode()

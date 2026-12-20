@@ -84,8 +84,7 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     }
     return use_core;
 }
-static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
-    Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
+static void collect_returned(Value result) {
     if(gc_roots) om_fail("E_INTERNAL","계산이 끝난 뒤 임시 값의 참조가 남았습니다.");
     gc_peak();
     /* Rendering and recording the answer share the run allowance. Under
@@ -100,6 +99,10 @@ static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots
         GcRoot returned;
         gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
     }
+}
+static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
+    Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
+    collect_returned(result);
     /* The entry has returned. Display and verification have their own
        bounded traversal. A precharged OBC retains the old combined limit.
        Never replenish during a call, iteration, suspension or child task. */

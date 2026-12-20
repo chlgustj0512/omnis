@@ -1,5 +1,5 @@
 /* Inspect a checked document without running the selected function. */
-#define OM_ENTRY_USAGE "omnis entry-contract 파일 (함수 | --id 고정번호) [--lock 잠금 --library 패키지 ...] [--json]"
+#define OM_ENTRY_USAGE "omnis entry-contract 파일 (함수 | --id 고정번호) [--source 추가원문 ...] [--lock 잠금 --library 패키지 ...] [--json]"
 
 /* Solve the finite-data question once per type, including recursive records.
    Fields need all children. A sum needs just one reachable alternative.
@@ -162,6 +162,7 @@ static int om_entry_contract(int argc,wchar_t **argv) {
         const char *arg=utf8(argv[i]);
         if(equal(arg,"--json")&&!json) json=1;
         else if(equal(arg,"--id")&&!name&&!id&&i+1<argc) id=utf8(argv[++i]);
+        else if(equal(arg,"--source")&&i+1<argc) add_app_source(utf8(argv[++i]),argc);
         else if(equal(arg,"--lock")&&!lock&&i+1<argc) lock=utf8(argv[++i]);
         else if(equal(arg,"--library")&&i+1<argc) libs[count++]=utf8(argv[++i]);
         else if(*arg&&strncmp(arg,"--",2)&&!name&&!id) name=arg;
@@ -170,7 +171,7 @@ static int om_entry_contract(int argc,wchar_t **argv) {
     if(!name&&!id) om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
     open_standalone_checker(NULL,NULL);
     tool_document_location(path);
-    if(lock||count) (void)standalone_source(path,&packed,lock,count,libs);
+    if(lock||count||app_source_count) (void)standalone_source(path,&packed,lock,count,libs);
     else {
         size_t bytes;
         char *data=read_file_bytes(path,ONS_LIMIT,&bytes);

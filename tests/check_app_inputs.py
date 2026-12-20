@@ -1,0 +1,277 @@
+"""Exercise input migration against actual linked apps and independent oracles."""
+import argparse
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from check_app_explore import lookup
+from check_linked_sources import APPS, LOCKS, READER, TOOLS, build, link, receipts, sources
+from check_linked_units import main
+from check_refactor import CLI, Refusal, Suite, digest, refactor, run
+from check_target import inspect
+from source_fixture import fixed_id, pin
+from test_channels import fn
+
+
+def real_apps(suite):
+    home, exe = suite.home, suite.exe
+    initial = {p: digest(p) for p in [*sources("편집비용"), READER, *LOCKS.values()]}
+    costs = home/"비용.csv"
+    costs.write_bytes("결과,재시도,o200k_base\n수정성공,0,4\n보류정답,0,3\n실패,1,5\n".encode())
+    bad = home/"잘못된열.csv"
+    bad.write_bytes("단가,개수,o200k_base\n1,2,5\n".encode())
+    for app in APPS:
+        first = sources(app)[0]
+        flags = link(app)
+        plain = inspect(exe, first, *flags, "--edit-view")
+        extra = inspect(exe, first, *flags, "--edit-view", "--input-sites")
+        assert extra == inspect(exe, first, *flags, "--edit-view", "--input-sites", "--recheck-libraries")
+        for row in extra["editView"]["statements"]:
+            row.pop("inputSites", None)
+        assert extra == plain
+        inspect(exe, first, *flags, "--input-sites", error="E_ARGUMENT")
+        detail = lookup(suite, first, "열검사", *flags, "--callers")
+        assert detail["inputs"] == ["열들", "열"]
+        arity = 3 if app == "정산" else 5
+        assert len(detail["incoming"]) == arity
+        both = [*flags, "--order", "열", "열들", "--seen", detail["seen"], "--run-memory", "64KiB", "--usage"]
+        suite.edit(app+" 직행", first, "reorder", "열검사", *both, "--case", "열검사",
+                   '["가","나"]', '"나"', error="E_ENTRY")
+        cases = []
+        if app == "정산":
+            for state in ("확정", "없음"):
+                cases += ["--rows-case", "합산시작", "합산누적", "합산완료", "csv", TOOLS/"주문금액.csv",
+                          '"단가"', '있음("수량")', '있음("상품")', f'[일치(열:"상태",내용:"{state}")]', "64"]
+            cases += ["--rows-case", "합산시작", "합산누적", "합산완료", "csv", bad,
+                      '"단가"', '있음("수량")', "없음", "[]", "64"]
+        else:
+            for path, unit in ((costs, "o200k_base"), (costs, "비용"), (bad, "o200k_base")):
+                cases += ["--rows-case", "비용시작", "비용누적", "비용완료", "csv", path, f'"{unit}"', "[]"]
+        args = [first, "signature", "열검사", "이름으로열검사", *both, *cases]
+        if app == "편집비용":
+            suite.edit("한 파일 제한", *args, "--app-file", "열합계.omni", error="E_SCOPE")
+        preview = json.loads(run(*suite.tool, *args))
+        dest, saved = suite.edit(app+" 변경", *args, "--expect", preview["basis"])
+        assert preview["after"] == saved["after"]
+        info = saved["change"]
+        assert saved["changed"] == sorted({c["file"] for c in detail["incoming"]}) == info["changedSources"]
+        assert info["entryContract"]["protectPosition"] and not info["canReorder"]
+        assert info["entryContract"]["status"] == "positional"
+        assert info["inputs"] == ["열들", "열"] and info["order"] == ["열", "열들"]
+        assert info["calls"] == arity and not info["forwardedSites"]
+        assert {(r["file"], r["path"]) for r in info["locations"]} == {
+            (r["file"], r["position"]) for r in detail["incoming"]}
+        assert [r.get("runLimitBytes") for r in saved["results"]] == [None, 65536]*3
+        for i, case in enumerate(saved["results"]):
+            root = case["result"]["root"]
+            fields = root["payload"]["fields"]
+            if i >= len(saved["results"])-2:
+                missing = "수량" if app == "정산" else "결과"
+                assert root["tag"] == "err" and [fields[k]["value"] for k in ("코드", "열이름", "행번호")] == [
+                    "E_QUERY_COLUMN", missing, "0"], fields
+            elif app == "편집비용" and i >= 2:
+                assert root["tag"] == "err" and fields["코드"]["value"] == "E_COST_UNIT"
+            elif app == "편집비용":
+                assert fields["수정당"]["payload"]["value"] == "12"
+            elif i < 2:
+                assert fields["총합"]["payload"]["value"] == "13/10"
+            else:
+                assert fields["총합"]["tag"] == "none"
+        after, before = (home/(app+suffix+".obc") for suffix in ("사본", "원본"))
+        build(exe, app, before, True)
+        opts = [dest/v.name if isinstance(v, Path) else v for v in flags]
+        run(exe, "build", dest/first.name, after, *opts, "--expect-inputs", info["inputKeys"]["after"])
+        assert receipts(exe, before, home) == receipts(exe, after, home)
+        for col, needle in (("나", "성공(2)"), ("다", "E_QUERY_COLUMN")):
+            old = ["열검사", "--arg", '["가","나"]', "--arg", f'"{col}"']
+            value = run(exe, "run", before, *old)
+            assert needle in value and run(exe, "run", after, *old) == value
+            assert run(exe, "run", after, "이름으로열검사", "--arg", f'"{col}"', "--arg", '["가","나"]') == value
+        assert all(digest(p) == d for p, d in initial.items())
+        print("입력 변경 ·", app, "기존 명령행 유지, 앱 호출", arity, "곳 이전, 기본·64KiB와 잘못된 열 확인")
+
+
+def private(suite):
+    home = suite.home
+    first, other = home/"use.omni", home/"worker.omni"
+    src = fn(1, "diff module:Calc visibility:module", [("x","integer"), ("y","integer")],
+             "integer", ["return x-y"]).replace("1-2 ", "1-5 ").replace("1-3 ", "1-7 ").replace("1-4 ", "1-8 ")
+    caller = fn(2, "use module:Calc visibility:public", [], "integer",
+                ["return diff(y:3,x:11) - diff(x:5,y:4)"])
+    first.write_bytes((main("Calc::use()")+caller).encode())
+    for pinned in (False, True):
+        suffix = "표" if pinned else "원문"
+        text = pin(src, "work", 2, False) if pinned else src
+        raw = b"\xef\xbb\xbf" + text.rstrip().replace("\n","\r\n").encode()
+        other.write_bytes(raw)
+        entry = fixed_id("work/2/1") if pinned else "Calc::diff"
+        query = lookup(suite, first, entry, "--source", other, "--app-file", other.name, "--callers")
+        assert query["incoming"][0]["calls"] == 2
+        args = [first, "reorder", entry, "--source", other, "--app-file", other.name, "--seen", query["seen"],
+                "--case", "main", "--order", "y", "x", "--no-growth"]
+        dest, result = suite.edit("내부"+suffix, *args)
+        info = result["change"]
+        assert info["entryContract"]["status"] == "module-only"
+        assert info["order"] == ["y","x"] and len(info["locations"]) == 2
+        assert result["changed"] == [other.name] and result["results"][0]["value"] == "7"
+        assert (dest/first.name).read_bytes() == first.read_bytes()
+        expected = raw.split(b"\r\n")
+        expected[1], expected[2] = b"1-1 "+expected[2][4:], b"1-5 "+expected[1][4:]
+        assert (dest/other.name).read_bytes() == b"\r\n".join(expected)
+        suite.edit("중복"+suffix, *args[:-3], "x","x", error="E_SIGNATURE")
+    print("내부 입력 재배치 · 간격 있는 번호, 고정 ID, 다른 파일의 두 호출과 계산 순서, BOM·줄바꿈 유지")
+
+
+def drop(suite):
+    home = suite.home
+    first, other = home/"main.omni", home/"legacy.omni"
+    args = [("head", "text"), ("x", "integer"), ("mark", "integer"), ("y", "integer"), ("tail", "integer")]
+    body = fn(1, "price", args, "integer", ["return x - y"])
+    other.write_bytes(body.encode())
+    safe = 'price(head:"(,)",x:12,mark:7,\n    y:5,tail:(9))'
+    nested = f'price(x:{safe},y:3,mark:2,head:"price(,)",tail:9)'
+    risk = 'price(head:"ok",x:3,mark:1,y:1,tail:work())'
+    first.write_bytes((main(nested+" + "+risk) + fn(2, "work", [], "integer", ["return 42"])).encode())
+    opts = ["--source", other, "--case", "main"]
+    edit = [first, "signature", "price", "core", *opts, "--drop", "mark", "tail", "head", "--order", "y","x"]
+    dest, saved = suite.edit("입력 제거", *edit)
+    info = saved["change"]
+    assert saved["results"][0]["value"] == "6" and info["calls"] == 2 and len(info["forwardedSites"]) == 1
+    text = (dest/first.name).read_text(encoding="utf8")
+    assert risk in text and text.count("core(") == 2 and "price(,)" not in text
+    assert text.count("\n") == first.read_text(encoding="utf8").count("\n")
+    suite.edit("사용 중", first, "signature", "price", "core", *opts, "--drop", "x", error="E_USED")
+    suite.edit("옛 지문", *edit[:-2], "x","y", "--expect", saved["basis"], error="E_STALE")
+
+    # Do not erase a failing argument on an unexecuted branch.
+    source = main("price(head:\"keep\",x:12,mark:1,y:5,tail:0)") + fn(
+        2, "bad", [], "integer", ['return price(head:"x",x:3,mark:1,y:1,tail:1%0)'])
+    first.write_bytes(source.encode())
+    dest, saved = suite.edit("실패 계산", *edit)
+    assert len(saved["change"]["forwardedSites"]) == 1
+    for folder in (home, dest):
+        image = folder/"check.obc"
+        run(suite.exe, "build", folder/first.name, image, "--source", folder/other.name)
+        run(suite.exe, "run", image, "bad", error="E_ZERO_DIVIDE")
+    print("입력 제거 · 첫·중간·마지막과 중첩 호출, 사용 중인 입력 거절, 미사용 입력을 계산하는 도중의 실패 보존")
+
+
+def fixed(suite):
+    first, other = suite.home/"client.omni", suite.home/"score.omni"
+    def uid(path):
+        return fixed_id("fees/1/"+path)
+    params = [("x","integer"),("y","integer")]
+    price = fn(4, "fee module:L visibility:public", params, "integer", ["return x-y"])
+    price = price.replace("x-y", f'x@"{uid("4-1")}"-y@"{uid("4-2")}"')
+    alternate = fn(5, "fee module:R visibility:public", params, "integer", ["return x-y"])
+    other.write_bytes(pin(price+alternate, "fees", 1, False).replace("\n","\r\n").encode())
+    left = f'L::fee@"{uid("4")}"(y@"{uid("4-2")}":2,x@"{uid("4-1")}":9)'
+    right = "R::fee(y:2,x:9)"
+    caller = main("LEFT + "+right).replace("LEFT", left)
+    first.write_bytes(b"\xef\xbb\xbf"+pin(caller, "fees", 0, False).encode())
+    flags = ["--source", other, "--order","y","x","--case","main"]
+    suite.edit("두 함수",first, "signature","fee","compute", *flags, error="E_AMBIGUOUS")
+    dest, report = suite.edit("기존 ID",first, "signature",uid("4"),"compute", *flags)
+    info = report["change"]
+    assert info["preservedIds"] == 13 and info["addedIds"] == 5 and info["calls"] == 1
+    assert report["results"][0]["value"] == "14"
+    assert info["helper"] == "L::compute" and info["functionId"] == uid("4")
+    text = (dest/first.name).read_bytes()
+    assert text.startswith(b"\xef\xbb\xbf") and right.encode() in text and info["helperId"].encode() in text
+    data = (dest/other.name).read_bytes()
+    assert b"\n" not in data.replace(b"\r\n",b"")
+    view = inspect(suite.exe, dest/first.name, "--source",dest/other.name,"--edit-view")["editView"]
+    rows = {r["node"]["id"]: r for r in view["statements"]}
+    assert all(uid("4"+i) in rows for i in ("","-1","-2","-3","-4"))
+    assert rows[uid("4-4")]["path"] != "4-4" and rows[uid("4-1")]["path"] == "4-1"
+    print("고정 입력 · 선언과 본문 ID 유지, 다른 모듈의 동명 호출 보존, 바뀐 입력·호출·읽기 참조 재검사")
+
+
+def guards(suite):
+    home, exe = suite.home, suite.exe
+    first, second = home/"run.omni", home/"diff.omni"
+    first.write_bytes((main("both(a:8,b:8)") + fn(2, "both", [("a","integer"), ("b","integer")],
+                                                 "integer", ["return diff(x:a,y:b)"])).encode())
+    second.write_bytes(fn(1, "diff", [("x","integer"), ("y","integer")], "integer", ["return x-y"]).encode())
+    params = [first, "signature", "diff", "converted", "--source", second,
+              "--order", "y", "x", "--case", "main"]
+    suite.edit("기본 입구", *params[:3], "주함수", *params[4:], error="E_ENTRY")
+    suite.edit("전달 비용", *params, "--case", "diff", 8, 8, "--no-growth", error="E_GROWTH")
+    opts = [CLI, *params, "--exe", exe, "--out", home/"wrong"]
+    with patch.object(sys, "argv", list(map(str, opts))):
+        args = refactor.cli()
+
+    class WrongInput(refactor.Project):
+        def execute(self, directory, image):
+            if directory == self.after:
+                p = directory/first.name
+                original = p.read_bytes()
+                swapped = original.replace(b"x:a,y:b", b"x:b,y:a")
+                assert swapped != original
+                p.write_bytes(swapped)
+                self.generated[p.name] = digest(p)
+                other = self.work/"other.obc"
+                run(exe, "build", p, other, "--source", directory/second.name)
+                assert run(exe, "run", other, "main") == "0"
+                assert run(exe, "run", other, "both", "--arg", 9, "--arg", 3) == "-6"
+            return super().execute(directory, image)
+
+    with TemporaryDirectory(dir=home) as tmp:
+        try:
+            WrongInput(args, Path(tmp)).verify()
+        except Refusal as error:
+            assert "E_INVERSE" in str(error) and not args.out.exists(), error
+        else:
+            raise AssertionError("equal-valued wrong argument order passed")
+    seen = lookup(suite, first, "diff", "--source", second)["seen"]
+    first.write_bytes(main("diff(x:10,y:3)").encode())
+    suite.edit("다른 호출", *params, "--seen", seen, error="E_STALE")
+    dest, saved = suite.edit("두 단계", *params, "--then", "extract", "converted", "@return", "amount")
+    assert saved["results"][0]["value"] == "7" and b"amount(" in (dest/second.name).read_bytes()
+    dest, saved = suite.edit("세 단계", first, "extract", "diff", "@return", "valueOf",
+                             "--then", "extract", "valueOf", "@return", "inner",
+                             "--then", "signature", "diff", "converted", *params[4:])
+    assert saved["results"][0]["value"] == "7" and b"converted(" in (dest/first.name).read_bytes()
+    print("입력 변경 보호 · 결과가 같은 입력 교환, 기본 입구 충돌, 비용 증가와 판본 변경 거절, 두·세 단계 사본 확인")
+
+
+def positions(suite):
+    home, exe = suite.home, suite.exe
+    first, lib = home/"divide.omni", home/"ratio.omni"
+    first.write_bytes(main("ratio(n:3,d:2)", "rational").encode())
+    lib.write_bytes(fn(1, "ratio", [("n","integer"),("d","integer")], "rational", ["return n/d"]).encode())
+    dest, report = suite.edit("오류 위치", first, "signature", "ratio", "divide", "--source", lib,
+                              "--case", "main", "--order", "d", "n")
+    moved, = report["change"]["moved"]
+    assert moved == dict(file=lib.name,before=["1-4",5],after=["2-4",10])
+    for step, folder in (("before",home),("after",dest)):
+        image = folder/"divide.obc"
+        run(exe, "build", folder/first.name, image, "--source", folder/lib.name)
+        path, line = moved[step]
+        run(exe, "run", image, "ratio", "--arg", 1, "--arg", 0,
+            error=f'{lib.name}:{line} [{path}] E_ZERO_DIVIDE')
+
+    starting = fn(2, "begin", [], "result<result<integer,task_reason<text>>,task.start_error>",
+                  ["const h value:propagate(task.start(worker(a:3,b:4),128))", "return ok(task.wait(h))"])
+    first.write_bytes((main("7")+starting).encode())
+    lib.write_bytes(fn(1, "worker", [("a","integer"),("b","integer")],
+                       "result<integer,text>", ["return ok(a-b)"]).encode())
+    suite.edit("작업 입구", first, "signature", "worker", "job", "--source", lib,
+               "--case", "main", "--order", "b", "a", error="E_EFFECT")
+    print("입력 변경 위치 · 기존 입구에서 발생한 실제 나눗셈 오류를 옮긴 본문까지 추적, 작업 시작 호출 거절")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="om-app-inputs-") as tmp:
+        suite = Suite(Path(tmp), args.exe.absolute())
+        real_apps(suite)
+        private(suite)
+        fixed(suite)
+        drop(suite)
+        guards(suite)
+        positions(suite)

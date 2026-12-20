@@ -39,6 +39,12 @@ class SourceEdit(Edit):
         # Edit.extract creates inputs, output and return in child order.
         return self.prefix + self.number + ("" if kind == "function" else f"-{len(self.new)+1}")
 
+    def add(self, kind, attrs, ids=()):
+        if kind == "function" and not self.module:
+            require(attrs["name"] not in ("main", "주함수"),
+                    "E_ENTRY 새 함수가 앱의 기본 실행 입구를 바꿀 수 있습니다.")
+        return super().add(kind, attrs, ids)
+
     def inferred_type(self, node, checked_types):
         kind = checked_types[node["id"]].get("inferred")
         require(kind, "E_TYPE 새 함수에서 사용할 자료형을 확인하지 못했습니다.")
@@ -99,19 +105,31 @@ class Application:
         self.files = files
         self.view = prior.linked_app.view if prior else None
         self.key = prior.linked_app.key if prior else None
+        self.inputs = None
+        self.pending_sites = prior.linked_app.pending_sites if prior else False
 
     def inspect(self, project, directory, args):
         source = directory / self.files[0]
         for file in self.files[1:]:
             args.extend(["--source", directory / file])
-        report = json.loads(project.run("check-target", source, *args, "--json", "--edit-view"))
+        if directory == project.base:
+            self.pending_sites = "signature" in (project.a.action, *(step[0] for step in project.a.then))
+        elif project.a.action == "signature":
+            # Only one signature step is allowed. Keep sites across earlier
+            # intermediate copies, then stop collecting them.
+            self.pending_sites = False
+        report = json.loads(project.run("check-target", source, *args, "--json", "--edit-view",
+                                        *(["--input-sites"] if self.pending_sites else [])))
         view = report["editView"]
         require(view["format"] == "omnis-app-view/1" and report["buildable"] and
                 [r["file"] for r in report["sources"]] == self.files,
                 "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
         key = report["inputKey"]
         if directory == project.after:
-            self.verify(view)
+            if self.inputs:
+                self.inputs.verify(project, view)
+            else:
+                self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
         self.view, self.key = view, key
         return report["sha256"]
@@ -122,10 +140,11 @@ class Application:
         require(sha256(image.read_bytes()).hexdigest() == expected,
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
 
-    def document(self):
-        rows = {r["node"]["id"]: r for r in self.view["statements"]}
-        invariant(len(rows) == len(self.view["statements"]))
-        doc = dict(nodes=[r["node"] for r in rows.values()], packageId=None,
+    def document(self, checked=None):
+        statements = (checked or self.view)["statements"]
+        rows = {r["node"]["id"]: r for r in statements}
+        invariant(len(rows) == len(statements))
+        doc = dict(nodes=[r["node"] for r in rows.values()], packageId=None, extensions={},
                    roots=[k for k, r in rows.items() if "-" not in r["path"]])
         return rows, doc
 

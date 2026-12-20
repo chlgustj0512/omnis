@@ -25,7 +25,61 @@ static void app_value_range(Buffer *out,Node *n) {
     append(out,"]");
 }
 
-static const char *application_view(void) {
+/* The parser has already delimited names and bound each argument. Use
+   the same token stream to find the end of an argument, including a
+   parenthesized value or a literal containing a comma or ')'. No scanner
+   is needed in the source editor. Offsets exclude the UTF-8 BOM. */
+static size_t app_arg_end(Parser *p,Expr *call,int i) {
+    int last=i+1==call->argc;
+    size_t start=call->arguments[last?i:i+1].site.start;
+    int lo=0,hi=p->n;
+    while(lo<hi) {
+        int mid=lo+(hi-lo)/2;
+        if(p->t[mid].start<start) lo=mid+1; else hi=mid;
+    }
+    if(lo<p->n && p->t[lo].start==start) {
+        if(!last && lo>=2 && punctuation(&p->t[lo-1],",")) return p->t[lo-2].end;
+        if(last) {
+            int depth=0;
+            for(int j=lo;j<p->n;j++) {
+                if(punctuation(&p->t[j],"(")) depth++;
+                if(punctuation(&p->t[j],")")) {
+                    if(!depth && j>lo) return p->t[j-1].end;
+                    --depth;
+                }
+            }
+        }
+    }
+    om_fail("E_RANGE","호출 입력의 끝을 확인하지 못했습니다.");
+    return 0;
+}
+
+typedef struct { Buffer *out; Parser *tokens; int count; } AppInputSites;
+static void app_input_site(Expr *e,void *context) {
+    AppInputSites *sites=context;
+    Buffer *out=sites->out;
+    char s[160];
+    Reference r=e->ref;
+    if(e->kind==EX_REF && r.id && r.declaration->kind==K_INPUT) {
+        snprintf(s,sizeof(s),"%s{\"read\":[%zu,%zu],\"input\":",
+                 sites->count++?",":"",r.suffix_start,r.suffix_end);
+        append(out,s); json_string(out,r.declaration->id); append(out,"}");
+    }
+    if(e->kind!=EX_CALL || r.declaration->unit) return;
+    snprintf(s,sizeof(s),"%s{\"name\":[%zu,%zu,%zu,%zu],\"function\":",
+             sites->count++?",":"",r.start,r.end,r.suffix_start,r.suffix_end);
+    append(out,s); json_string(out,r.declaration->id);
+    append(out,",\"arguments\":[");
+    for(int i=0;i<e->argc;i++) {
+        Reference a=e->arguments[i].site;
+        snprintf(s,sizeof(s),"%s[%zu,%zu,%zu,%zu,",i?",":"",a.start,
+                 app_arg_end(sites->tokens,e,i),a.suffix_start,a.suffix_end);
+        append(out,s); json_string(out,a.declaration->id); append(out,"]");
+    }
+    append(out,"]}");
+}
+
+static const char *application_view(int input_sites) {
     Allocation *base=allocations;
     size_t bytes=allocated;
     EffectGraph graph=effect_graph();
@@ -61,6 +115,12 @@ static const char *application_view(void) {
         }
         if(n->kind==K_CONST||n->kind==K_VAR||n->kind==K_RETURN)
             app_value_range(&out,n);
+        if(input_sites && n->expr) {
+            AppInputSites sites={.out=&out,.tokens=&n->fields};
+            append(&out,",\"inputSites\":[");
+            visit_expressions(n->expr,app_input_site,&sites);
+            append(&out,"]");
+        }
         append(&out,"}");
     }
     append(&out,"],\"records\":{");

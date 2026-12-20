@@ -47,8 +47,8 @@ def cli():
                    help="share에서 같은 계산을 공용 함수로 바꿀 곳. 기준 앱은 @main, 다른 앱은 원문 상대 경로")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
-                   help="앱 함수 조회·분리 시 제작 순서대로 추가 원문을 지정합니다.")
-    p.add_argument("--app-file", help="여러 원문에서 조회·분리할 함수의 파일 이름을 지정합니다.")
+                   help="앱 함수 조회·분리와 입력 변경 시 제작 순서대로 추가 원문을 지정합니다.")
+    p.add_argument("--app-file", help="여러 원문에서 조회·수정할 범위를 한 파일로 제한합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
@@ -121,8 +121,9 @@ def cli():
         p.error("--app-file은 --source로 추가한 원문이 있는 앱에 사용합니다.")
     if a.extra_sources:
         if (a.source.suffix != ".omni" or any(f.suffix != ".omni" for f in a.extra_sources) or
-                a.action not in ("extract", "explore") or any(step[0] != "extract" for step in a.then)):
-            p.error("--source는 앱 원문 여러 개의 explore 또는 extract 단계에 사용합니다.")
+                a.action not in ("extract", "explore", "reorder", "signature") or
+                any(step[0] not in ("extract", "reorder", "signature") for step in a.then)):
+            p.error("--source는 앱 원문 여러 개의 explore, extract, reorder, signature 단계에 사용합니다.")
         if a.siblings or a.workspace or a.list_apps or a.task_case or a.require_virt:
             p.error("--source는 한 앱에서 일반·파일 누적·표 예시로 검사하세요.")
         if a.member is not None or a.new_name is not None:
@@ -379,7 +380,8 @@ class Project:
                  Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
                  Path(__file__).with_name("refactor_share.py"))
         if self.linked_app:
-            tools += (Path(refactor_app.__file__), Path(__file__).with_name("refactor_app_explore.py"))
+            tools += (Path(refactor_app.__file__), Path(__file__).with_name("refactor_app_explore.py"),
+                      Path(__file__).with_name("refactor_app_inputs.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -899,9 +901,14 @@ class Project:
             invariant(previous["after"] == self.checked)
             before = previous["results"]
             baseline = previous["consumers"]
-        self.input_change = InputChange(self) if self.a.action in ("signature", "bundle", "reorder") else None
+        inputs = self.a.action in ("signature", "bundle", "reorder")
+        self.input_change = InputChange(self) if inputs and not self.linked_app else None
         share = Share(self) if self.a.action == "share" else None
-        if self.linked_app:
+        if self.linked_app and inputs:
+            from refactor_app_inputs import LinkedInputs
+            self.linked_app.inputs = LinkedInputs(self)
+            info = self.linked_app.inputs.apply(self)
+        elif self.linked_app:
             info = self.linked_app.extract(self)
         elif share:
             info = share.apply(self)
@@ -913,6 +920,8 @@ class Project:
             info = self.edit_function(previous)
         if share:
             invariant(self.saved == {share.file, *share.sites})
+        elif self.linked_app and inputs:
+            invariant(self.saved == set(info["changedSources"]))
         else:
             invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         for path, data in self.snapshots.items():
@@ -1156,6 +1165,8 @@ def report_step(report):
     else:
         if report["operation"] == "signature":
             print(f'{info["function"]}({", ".join(info["inputs"])}) → {info["helper"]}({", ".join(info["order"])})')
+            if info.get("appFile") and info["entryContract"]["protectPosition"]:
+                print("기존 입력 순서를 쓰는 외부 입구를 보존했습니다. 이 입구를 통하면 전달 호출이 한 번 늘어납니다.")
             if info.get("canReorder"):
                 print("입력 순서만 바꾸려면 reorder를 쓸 수 있습니다. 새 내부 함수로 전달하는 호출이 생기지 않습니다.")
             if info["dropped"]:

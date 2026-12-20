@@ -15,15 +15,23 @@ def entry_policy(project, path, doc, entry, params=None):
     # Use the standalone package, even for a library. An alias in a particular
     # app cannot tell us who else may start this package by position.
     row = json.loads(project.run("entry-contract", path, "--id", entry["id"], "--json"))
-    attrs = entry["attributes"]
     if params is None:
         params = [n for n in children(index(doc), entry) if n["kind"] == "input"]
-    scope(row["format"] == "omnis-entry-contract/1" and identity(row) == identity(doc))
-    scope(row["unit"] == 0 and row["functionId"] == entry["id"] and row["name"] == attrs["name"])
+    scope(identity(row) == identity(doc))
+    return checked_entry(row, entry, params)
+
+
+def checked_entry(row, entry, params):
+    def stable(node):
+        return None if node["id"].startswith("$") else node["id"]
+
+    attrs = entry["attributes"]
+    scope(row["format"] == "omnis-entry-contract/1")
+    scope(row["unit"] == 0 and row.get("functionId") == stable(entry) and row["name"] == attrs["name"])
     scope(row.get("module") == attrs.get("module") and row.get("visibility") == attrs.get("visibility"))
     scope(len(row["inputs"]) == len(params))
     for i, (slot, param) in enumerate(zip(row["inputs"], params)):
-        scope(slot["slot"] == i and slot["id"] == param["id"] and slot["name"] == param["attributes"]["name"])
+        scope(slot["slot"] == i and slot.get("id") == stable(param) and slot["name"] == param["attributes"]["name"])
         scope(slot["mode"] in ("runtime", "read-file", "argument"))
     scope(type(row["protectPosition"]) is bool and type(row["accessAllowed"]) is bool)
     scope(type(row["requiresLiveInput"]) is bool)
@@ -64,6 +72,26 @@ def check_device(project, path, uid, attrs, binding, phase):
     return {"sha256": result["sha256"], "bytes": result["bytes"]}
 
 
+def check_permutation(doc, uid, names, order, edit, info):
+    # Reconstruct the only allowed edge changes from the original declaration.
+    fn = index(doc)[uid]
+    ids = [row["id"] for row in fn["children"][:len(names)]]
+    scope(info["inputs"] == names and info["order"] == order)
+    mapping = [names.index(n) for n in order]
+    scope(info["inputIds"] == ids and info["orderedIds"] == [ids[k] for k in mapping])
+    for i, slot in enumerate(mapping):
+        fn["children"][i]["id"] = ids[slot]
+    scope(not edit.new and edit.doc == doc)
+    return tuple(mapping)
+
+
+def protect_entry(policy):
+    devices = ", ".join(b["mode"] for b in policy["deviceBindings"])
+    detail = f" ({devices})" if devices else ""
+    require(not policy["protectPosition"],
+            f"E_ENTRY 외부 호출{detail}을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
+
+
 class InputChange:
     def __init__(self, project):
         # Resolve from the initial lock, independently of the editor's subject
@@ -96,10 +124,7 @@ class InputChange:
         self.inspect_launches = self.direct or getattr(a, "usage", False)
         self.layout = None
         if self.direct:
-            devices = ", ".join(b["mode"] for b in self.policy["deviceBindings"])
-            detail = f" ({devices})" if devices else ""
-            require(not self.policy["protectPosition"],
-                    f"E_ENTRY 외부 호출{detail}을 위해 입력 순서를 보호합니다. signature로 기존 입구를 유지하세요.")
+            protect_entry(self.policy)
             self.original = doc
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
@@ -113,17 +138,9 @@ class InputChange:
     def check_order(self, edit, info):
         # Independently reconstruct exactly the allowed edge change, using
         # the immutable package and the requested names, not the edit's IDs.
-        fn = index(self.original)[self.uid]
-        ids = [row["id"] for row in fn["children"][:len(self.args)]]
         names = [a["name"] for a in self.args]
-        scope(info["inputs"] == names and info["order"] == self.order)
-        mapping = [names.index(n) for n in self.order]
-        scope(info["inputIds"] == ids and info["orderedIds"] == [ids[k] for k in mapping])
-        for i, slot in enumerate(mapping):
-            fn["children"][i]["id"] = ids[slot]
-        scope(not edit.new and edit.doc == self.original)
+        self.layout = check_permutation(self.original, self.uid, names, self.order, edit, info)
         self.seal = sha256(serialize(self.original)).hexdigest()
-        self.layout = tuple(mapping)
 
     def unit(self, app):
         # finalize_lock assigns one unit per distinct sorted package ID.

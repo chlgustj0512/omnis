@@ -130,6 +130,27 @@ class TaskOrigins:
                 "E_TASK_ID 작업 기록의 파일·문장·고정 ID가 검사한 앱과 다릅니다.")
         return row[3]
 
+    def reader_site(self, site):
+        unit = site["unit"]
+        if unit:
+            # The application edit preserves all package revisions and slots.
+            return f'lib/{unit}/{site["id"]}'
+        row = self.sites.get((site["appFile"], site["path"]))
+        require(row and (row[0], row[2]) == (site.get("id"), site["kind"]),
+                "E_READER 읽기표 진단 위치가 검사한 원문과 다릅니다.")
+        return row[3]
+
+    def finding(self, hit):
+        # Ignore intermediate forwarding calls. Retain the observed use,
+        # the actual move or acquisition, and the enclosing task scope.
+        site = self.reader_site
+        moves = sorted((site((move["route"] or [move["site"]])[-1]),
+                        site(move["taskStart"]) if "taskStart" in move else "")
+                       for move in hit["transfers"])
+        exits = sorted((site(item["site"]), site(item["body"]), site(item["acquire"]))
+                       for item in hit.get("scopeExits", []))
+        return hit["operation"], site(hit["use"]), moves, exits, bool(hit.get("concurrent"))
+
 
 class Application:
     def __init__(self, files, prior):
@@ -138,6 +159,7 @@ class Application:
         self.key = prior.linked_app.key if prior else None
         self.inputs = None
         self.origins = prior.linked_app.origins if prior else None
+        self.readers = prior.linked_app.readers.copy() if prior else {}
         self.pending_sites = prior.linked_app.pending_sites if prior else False
 
     def inspect(self, project, directory, args):
@@ -173,6 +195,42 @@ class Application:
         project.run("build", directory/self.files[0], image, *args, "--expect-inputs", self.key)
         require(sha256(image.read_bytes()).hexdigest() == expected,
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
+
+    def reader_review(self, project, directory, key, entry):
+        origins = project.task_images[directory][project.app][2]
+        # Select the root from the real execution, not an unqualified
+        # function name or a path copied from another document.
+        pos = next((pos for pos, row in origins.sites.items()
+                    if row[2] == "function" and row[3] == entry), None)
+        require(pos, "E_READER 작업 시작 함수를 앱 원문에서 확인하지 못했습니다.")
+        file, path = pos
+        args = ["--app-file", file, "--expect-inputs", key, *project.library_args(directory, project.lock)]
+        for source in self.files[1:]:
+            args.extend(["--source", directory/source])
+        data = project.run("review-readers", directory/project.app, path, *args)
+        require(data["format"] == "omnis-app-readers/1" and data["inputKey"] == key and
+                origins.reader_site(data["selected"]) == entry,
+                "E_READER 작업 실행과 읽기표 검사의 판본 또는 시작 함수가 다릅니다.")
+        evidence = {group: sorted(map(origins.finding, data[group])) for group in ("findings", "conditional")}
+        return evidence, {k: data.get(k, 0) for k in ("unexpandedCalls", "unexpandedLoops")}
+
+    def verify_readers(self, project, results):
+        # Each root is checked once per revision, across all input files,
+        # scheduling quanta, memory limits and consecutive edits.
+        entries = {r["tasks"]["entryId"]: r["entry"] for r in results if "files" in r["tasks"]}
+        keys = self.info["inputKeys"]
+        for uid, name in entries.items():
+            before = self.readers.get(uid)
+            if before is None:
+                before = self.reader_review(project, project.base, keys["before"], uid)
+            after = self.reader_review(project, project.after, keys["after"], uid)
+            for field, label in (("unexpandedCalls", "호출"), ("unexpandedLoops", "반복")):
+                a, b = before[1][field], after[1][field]
+                require(b <= a, f"E_READER_SCOPE {name} · 읽기표 검사에서 펼치지 못한 {label}이 늘었습니다 ({a} → {b}).")
+            require(before[0] == after[0], f"E_READER_CHANGE {name} · 읽기표 만료 진단이나 인계 위치가 달라졌습니다.")
+            self.readers[uid] = after
+            counts = {group: len(items) for group, items in after[0].items()}
+            self.info.setdefault("readerChecks", []).append(dict(entry=name, **counts, **after[1]))
 
     def document(self, checked=None):
         statements = (checked or self.view)["statements"]

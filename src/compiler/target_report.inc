@@ -150,8 +150,8 @@ static int target_refusal(const ReviewFailure *failure) {
         target_field("code",failure->code); target_field("message",failure->message);
         target_field("file",failure->file); target_field("path",failure->path);
         target_field("id",failure->id); target_field("hint",tip);
-        if(equal(failure->code,"E_INPUT_SOURCE")&&checked_app_files.length)
-            printf(",\"sources\":[%s]",checked_app_files.data);
+        if(equal(failure->code,"E_INPUT_SOURCE")&&checked_app.files.length)
+            printf(",\"sources\":[%s]",checked_app.files.data);
         target_field("declaredType",subject); target_field("operation",target_view.operation);
         if(failure->type_problem) printf(",\"typeProblem\":%s",failure->type_problem);
         if(failure->contract) {
@@ -261,9 +261,9 @@ static int target_ready(size_t bytes,const char *sha) {
     if(json) {
         target_heading(1);
         target_field("faultKey",target_view.fault.key);
-        target_field("inputKey",checked_app_key);
+        target_field("inputKey",checked_app.key);
         if(checked_edit_view) printf(",\"editView\":%s",checked_edit_view);
-        if(checked_app_files.length) printf(",\"sources\":[%s]",checked_app_files.data);
+        if(checked_app.files.length) printf(",\"sources\":[%s]",checked_app.files.data);
         if(target_view.rv64==5) target_entries(1);
         if(!target_view.circuit) target_states(1);
         printf(",\"bytes\":%zu,\"sha256\":\"%s\",\"runtimeChecks\":[",bytes,sha);

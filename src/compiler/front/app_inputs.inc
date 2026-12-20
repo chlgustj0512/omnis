@@ -1,7 +1,21 @@
 /* One input snapshot for both sides of a review or one build. The
    application buffers live outside each temporary linked syntax tree. */
-static const char *checked_app_key;
-static Buffer checked_app_files;
+typedef struct { const char *key,*lock_hash; Buffer files; int list_files; } AppManifest;
+static AppManifest checked_app;
+
+static void check_input_shape(ExpectedInputs expected,const char *lock_path) {
+    if(expected.source && expected.multiple!=!!app_source_count)
+        om_fail("E_ARGUMENT","검토 키에 맞는 단일 원문 또는 여러 원문을 지정하세요.");
+    if(expected.source&&!expected.lock&&lock_path)
+        om_fail("E_INPUT_LOCK","잠금 없이 검토한 입력에 잠금을 추가했습니다.");
+}
+
+static void check_input_libraries(ExpectedInputs expected,const char *lock_path,int count) {
+    if(expected.lock&&(!lock_path||!count))
+        om_fail("E_ARGUMENT","--expect-inputs에는 --lock과 의존 패키지가 필요합니다.");
+    if(recheck_libraries&&!lock_path) om_fail("E_ARGUMENT","패키지를 다시 검사하려면 잠금 파일이 필요합니다.");
+    if(count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
+}
 
 static void add_app_source(const char *path,int capacity) {
     if(!app_sources) {
@@ -84,11 +98,10 @@ static char *read_review_inputs(int *start,int count,char **args,const char **ha
     return read_app_snapshot(args[2],hash,files);
 }
 
-static char *read_build_inputs(const char *path,ExpectedInputs expected,const char *lock_hash) {
-    int preview=app_source_count&&target_view.active;
+static char *read_build_inputs(const char *path,ExpectedInputs expected,const char *lock_hash,AppManifest *report) {
     const char *hash=NULL;
-    char *source=read_app_snapshot(path,(expected.source||preview)?&hash:NULL,
-                                   preview&&target_view.json?&checked_app_files:NULL);
+    char *source=read_app_snapshot(path,(expected.source||report)?&hash:NULL,
+                                   report&&report->list_files?&report->files:NULL);
     if(expected.source&&!equal(expected.source,hash)) {
         if(app_source_count) {
             tool_document_location("<앱 원문 묶음>");
@@ -96,7 +109,10 @@ static char *read_build_inputs(const char *path,ExpectedInputs expected,const ch
         }
         om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 변경한 원문을 다시 검토하세요.");
     }
-    if(preview) checked_app_key=input_key(hash,lock_hash,1);
+    if(report) {
+        report->key=input_key(hash,lock_hash,1);
+        report->lock_hash=lock_hash;
+    }
     return source;
 }
 

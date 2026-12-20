@@ -315,20 +315,28 @@ static void parse_document(char *s) {
     Node **root_link=&roots;
     while(*root_link) root_link=&(*root_link)->next;
     char *start=read_package_header(s,&line);
+    int origin=0;
     int line_slots=document_reserve(start);
     (void)line_slots;
 #ifdef OM_REUSE_LIBRARY
     if(idle_units && adopt_unit(s,root_link)) return;
-    if(collecting_units) unit_parse_steps=steps;
+    if(collecting_units) {
+        unit_parse_steps=steps;
+        /* Validate the entire canonical source including its header.
+           Positions in a linked unit, however, always start at the
+           newline retained by library_body, even on a cache hit. */
+        unit_require(start>s && start[-1]=='\n');
+        origin=(int)(start-s)-1;
+    }
 #endif
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     OmSourceError failure={0};
-    int mapped=use_source_reader && parse_source_rows(s,(int)(start-s),line_slots,&failure);
+    int mapped=use_source_reader && parse_source_rows(s,(int)(start-s),origin,line_slots,&failure);
     /* Replay rejected text only to preserve the seed's first diagnostic.
        A replay can never turn a refusal by the reader into an accepted build. */
     if(!mapped)
 #endif
-        parse_seed_rows(s,start,line);
+        parse_seed_rows(s+origin,start,line);
     qsort(nodes+first,(size_t)(node_count-first),sizeof(*nodes),path_compare);
     Node *stack[OM_PATH_DEPTH]={0},*last[OM_PATH_DEPTH]={0};
     for(int i=first;i<node_count;++i) {

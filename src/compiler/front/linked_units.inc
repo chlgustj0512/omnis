@@ -80,8 +80,8 @@ static void remember_unit(char *source,Allocation *base,size_t bytes,
     pending_unit=u;
 }
 
-/* Keep one source allocation. Normal parsing starts at its first newline,
-   retained token offsets still refer to the beginning of the header. */
+/* The validated source owns the body. Both linking routes use positions
+   relative to its first newline. */
 static char *keep_unit(Allocation *base,size_t bytes,const char *body) {
     CheckedUnit *u=pending_unit;
     pending_unit=NULL;

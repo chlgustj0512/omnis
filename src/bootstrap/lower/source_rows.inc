@@ -26,11 +26,11 @@ static Node *row_parent(int first,int count,int offset) {
     return nodes[first+lo];
 }
 #ifdef OM_GROW_DOCUMENT
-static int parse_source_rows(char *s,int header,int limit,OmSourceError *failure) {
+static int parse_source_rows(char *s,int header,int origin,int limit,OmSourceError *failure) {
     source_rows=om_alloc((size_t)limit*sizeof(*source_rows));
 #else
 static int parse_source_rows(char *s,int header,OmSourceError *failure) {
-    int limit=MAX_NODES;
+    int limit=MAX_NODES,origin=0;
 #endif
     int bytes=(int)strlen(s),first=node_count;
     int count=om_source_rows(s,bytes,header,source_rows,limit,failure);
@@ -61,12 +61,12 @@ static int parse_source_rows(char *s,int header,OmSourceError *failure) {
             len+=snprintf(path+len,sizeof(path)-(size_t)len,"%s%d",d?"-":"",r->path[d]);
         require_row(len<r->end-cursor && !memcmp(s+cursor,path,(size_t)len) && space(s[cursor+len]));
         Node *n=om_alloc(sizeof(*n));
-        n->source_start=r->begin; n->source_end=r->end;
+        n->source_start=r->begin-origin; n->source_end=r->end-origin;
         n->line=r->line; n->filename=source_name;
         n->depth=r->depth; memcpy(n->path,r->path,sizeof(n->path));
         n->path_text=om_copy(path,(size_t)len);
         cursor+=len;
-        parse_native_statement(n,s+cursor,r->end-cursor,(size_t)cursor,edit_words?edit_words:cache);
+        parse_native_statement(n,s+cursor,r->end-cursor,(size_t)(cursor-origin),edit_words?edit_words:cache);
         while(cursor<r->end) if(s[cursor++]=='\n') ++line;
     }
     while(cursor<bytes) { require_row(space(s[cursor])); ++cursor; }

@@ -18,17 +18,31 @@ class ReaderView:
 
     def overview(self):
         result = {"report": self.digest}
+        files = None
+        if self.report.get("format") == "omnis-app-readers/1":
+            files = {row["file"] for row in self.report["sources"]}
+            result["inputKey"] = self.report["inputKey"]
+
+        def location(site):
+            at = {"unit": site["unit"], "path": site["path"]}
+            if files is not None and not at["unit"]:
+                if site.get("appFile") not in files:
+                    raise ValueError("missing or unknown application file")
+                at["appFile"] = site["appFile"]
+            return at
+
+        if files is not None:
+            entry = self.report["selected"]
+            result["selected"] = location(entry) if entry else None
         for key in ("unexpandedCalls", "unexpandedLoops"):
             if key in self.report:
                 result[key] = self.report[key]
         for group in ("findings", "conditional"):
             result[group] = []
             for hit in self.report[group]:
-                row = {"use": {k: hit["use"][k] for k in ("unit", "path")},
-                       "operation": hit["operation"]}
+                row = {"use": location(hit["use"]), "operation": hit["operation"]}
                 if "iterations" in hit:
-                    row["iterations"] = [{"unit": v["loop"]["unit"], "path": v["loop"]["path"],
-                                          "visit": v["visit"]} for v in hit["iterations"]]
+                    row["iterations"] = [dict(location(v["loop"]), visit=v["visit"]) for v in hit["iterations"]]
                 result[group].append(row)
         return result
 

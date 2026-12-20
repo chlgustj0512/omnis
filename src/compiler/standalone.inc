@@ -65,8 +65,6 @@ static int generate_site(Node *n,const char *source) {
     size_t bytes=0;
     if(n->expr) {
         const char *unit=n->unit?active_lock->libs[n->unit].source:source;
-        /* Retained source spans still include the package header. */
-        if(linked_units[n->unit]) unit=linked_units[n->unit]->source;
         size_t begin=n->fields.t[0].start;
         text=unit+begin; bytes=n->source_end-begin;
     }
@@ -202,12 +200,12 @@ static int generate_program(const char *source,int *sites) {
 static int recheck_libraries;
 #include "front/app_inputs.inc"
 static char *build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
-                          ExpectedInputs expected) {
+                          ExpectedInputs expected,AppManifest *report) {
     tool_document_location(path);
     if(!lock_path) {
         if(count) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
         if(app_source_count) {
-            char *source=read_build_inputs(path,expected,NULL);
+            char *source=read_build_inputs(path,expected,NULL,report);
             parse_document(source);
             parse_additional_sources(source,path);
             check_document();
@@ -219,7 +217,7 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
        of its path. The library loader still verifies every ID and revision. */
     ImportLock *lock=read_lock(lock_path);
     const char *lock_hash=NULL;
-    if(expected.lock||target_view.rv64==5||(app_source_count&&target_view.active))
+    if(expected.lock||target_view.rv64==5||report)
         lock_hash=revision_hash(lock->text,strlen(lock->text));
     if(target_view.rv64==5) target_view.fault.lock=lock_hash;
     if(expected.lock&&!equal(expected.lock,lock_hash))
@@ -237,14 +235,14 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
     }
     readback_link();
     tool_document_location(path);
-    char *source=read_build_inputs(path,expected,lock_hash);
+    char *source=read_build_inputs(path,expected,lock_hash,report);
     check_link(lock,source,path);
     unit_require(!idle_units);
     readback_drop();
     return source;
 }
 static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
-    return build_source(path,packed,lock_path,count,libs,(ExpectedInputs){0});
+    return build_source(path,packed,lock_path,count,libs,(ExpectedInputs){0},NULL);
 }
 #include "region.inc"
 #include "front/app_view.inc"
@@ -366,10 +364,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(edit_view&&(!json_seen||!app_source_count))
         om_fail("E_ARGUMENT","--edit-view에는 --source로 추가한 원문과 --json이 필요합니다.");
     if(input_sites&&!edit_view) om_fail("E_ARGUMENT","--input-sites에는 --edit-view가 필요합니다.");
-    if(expected.source && expected.multiple!=!!app_source_count)
-        om_fail("E_ARGUMENT","검토 키에 맞는 단일 원문 또는 여러 원문을 지정하세요.");
-    if(expected.source&&!expected.lock&&lock_path)
-        om_fail("E_INPUT_LOCK","잠금 없이 검토한 입력에 잠금을 추가했습니다.");
+    check_input_shape(expected,lock_path);
     target_view.rv64=rv64;
     if(inspect) {
         if(target_view.fault.expected&&rv64!=5)
@@ -380,10 +375,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(region_count && (circuit||rv64)) om_fail("E_ARGUMENT","--require-region은 .obc 빌드에만 쓸 수 있습니다.");
     if((flow&&(circuit||rv64))||(task_entry&&!flow))
         om_fail("E_ARGUMENT","작업표 경로 검사는 .obc 빌드에서 --review-tasks 또는 --reject-dropped와 함께 사용하세요.");
-    if(expected.lock&&(!lock_path||!lib_count))
-        om_fail("E_ARGUMENT","--expect-inputs에는 --lock과 의존 패키지가 필요합니다.");
-    if(recheck_libraries&&!lock_path) om_fail("E_ARGUMENT","패키지를 다시 검사하려면 잠금 파일이 필요합니다.");
-    if(lib_count && !lock_path) om_fail("E_ARGUMENT","의존 패키지는 잠금 파일과 함께 지정하세요.");
+    check_input_libraries(expected,lock_path,lib_count);
     if(inspect) target_view.phase="source";
     open_standalone_checker(checker,generator);
     /* A user-supplied generator may impose extra checks in its statement
@@ -391,7 +383,9 @@ static int standalone_build(int argc,wchar_t **argv) {
     prepare_commands=custom_generator?NULL:keep_expression;
     int packed=0;
     if(edit_view) track_edit_fields=1;
-    char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected);
+    checked_app.list_files=target_view.json;
+    char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected,
+                              inspect&&app_source_count?&checked_app:NULL);
     if(edit_view) {
         track_edit_fields=0;
         checked_edit_view=application_view(input_sites);

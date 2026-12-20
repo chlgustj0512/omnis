@@ -566,6 +566,12 @@ class Project:
         if streaming:
             return refactor_trace.capture(cmd)
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
+        if args[0] == "review-readers" and not proc.stderr and proc.returncode in (0, 1):
+            # A confirmed expired reader is a diagnostic, not a command failure.
+            data = json.loads(proc.stdout, object_pairs_hook=refactor_fold.visible_fields)
+            require(isinstance(data["findings"], list) and proc.returncode == int(bool(data["findings"])),
+                    "E_READER 읽기표 진단과 종료 상태가 다릅니다.")
+            return data
         if review_limit is not None and args[0] != "audit-tasks" and not proc.returncode:
             validate = refactor_tasks.valid if args[0] == "run" else refactor_fold.valid_memory
             return proc.stdout, refactor_fold.memory_sample(proc.stderr, validate)
@@ -957,6 +963,8 @@ class Project:
         compare_cases(self, self.app, before, after)
         if self.task_checks:
             self.task_checks.verify(self, info)
+        if self.linked_app and self.app in self.tasks:
+            self.linked_app.verify_readers(self, after)
         files = manifest(self.after)
         verify_kept(self, files)
         # Equal sample values alone cannot authorize extra edits to a consumer.
@@ -1190,6 +1198,9 @@ def report_step(report):
         if info["forwardedSites"]:
             print(f'작업의 정체성과 계산·실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
+    for row in info.get("readerChecks", []):
+        print(f'{row["entry"]} · 읽기표 사전 검사 유지 · 만료 {row["findings"]}건 · 조건부 {row["conditional"]}건'
+              f' · 펼치지 못한 호출 {row["unexpandedCalls"]}건 · 반복 {row["unexpandedLoops"]}건')
     for app, samples in info.get("bindingChecks", {}).items():
         for i, sample in enumerate(samples, 1):
             accepted = sum(sample["accepted"].values())

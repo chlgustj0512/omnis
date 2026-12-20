@@ -2,6 +2,8 @@
 
 [언어 점검과 다음 순서](LANGUAGE-FOUNDATION.md) · [한글 예제](../../examples/files/목록인계.omni) · [진단과 실행 대조](READER-LIFETIME-CHECK.json) · [검사 프로그램](../../tests/check_reader_lifetime.py)
 
+[여러 원문과 패키지를 함께 검사할 때](APP-READERS.md)는 파일과 구조 번호를 함께 지정하거나 고정 ID를 쓴다.
+
 **읽기표는 열린 파일을 읽을 수 있는 권리다.** 열람실에서 출입증을 바꿔 받는 것과 비슷하다. 인계가 성공하면 예전 출입증과 그 사본은 만료된다. 같은 방의 다른 출입증은 계속 쓸 수 있다. 인계를 거절당한 경우에도 원래 권리는 남는다.
 
 [49e8cda](https://github.com/chlgustj0512/omnis/commit/49e8cda8f837bff3f879375dc8242e19f3695b2c)에서 옛 표를 쓰면 실행 중 `expired`가 반환됐다. 그 판본에는 [씨앗 실행기의 검사](READER-REVIEW.md)와 [묶음 내부 추적](READER-RECORDS.md)이 들어 있었지만 공개 실행기의 명령 경로에서 `review-readers`를 호출하면 `E_ARGUMENT`로 거절됐다. [명령을 다시 연결](../../src/compiler/expr_link.c)하고 [분석기](../../src/seed/reader_review.inc)의 지원 범위를 넓혔다. 실행 중 읽기표의 의미와 저장 형식은 유지했다.

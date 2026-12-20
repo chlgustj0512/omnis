@@ -1,0 +1,298 @@
+"""Build two real consumers of one pinned library and upgrade only one of them."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from shutil import copyfile
+from statistics import median
+import subprocess
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from check_refactor import ROOT, digest, named, nodes, read, run
+from check_target import inspect
+
+TOOLS = ROOT / "src/tools"
+READER = ROOT / "src/stdlib/numbers/수읽기.ons"
+APPS = ("정산", "편집비용")
+LOCKS = {app: TOOLS / (app + ".lock") for app in APPS}
+
+
+def sources(app):
+    names = ["조건찾기", "표누적", "열합계"]
+    if app == "편집비용":
+        names.append("과제비용")
+    return [TOOLS / (name + ".omni") for name in names]
+
+
+def link(app, library=READER, lock=None):
+    return [item for file in sources(app)[1:] for item in ("--source", file)] + [
+        "--lock", lock or LOCKS[app], "--library", library]
+
+
+def build(exe, app, dest, linked):
+    files = sources(app)
+    if linked:
+        run(exe, "build", files[0], dest, *link(app))
+    else:
+        package = dest.with_suffix(".ons")
+        files.insert(2, TOOLS / "수읽기.omni")
+        run(exe, "pack", package, *files)
+        run(exe, "build", package, dest)
+
+
+def receipts(exe, image, work):
+    answers = []
+    for amount, quantity, expected in [
+            ("0", "4", "0"), ("0.1", "3", "3/10"), ("1/3", "3", "1"),
+            ("1.25e-1", "-4", "-1/2"), ("", "1", ("E_NUM_EMPTY", "금액")),
+            ("1/0", "1", ("E_ZERO_DIVIDE", "금액")), ("12x", "1", ("E_NUM_SYNTAX", "금액")),
+            ("1", "", ("E_NUM_EMPTY", "개수")), ("1", "1.1", ("E_NUM_SYNTAX", "개수"))]:
+        path = work / "자료.tsv"
+        path.write_text(f"금액\t개수\n0\t1\n{amount}\t{quantity}\n", encoding="utf8")
+        receipt = json.loads(run(exe, "fold-rows", image, "합산시작", "합산누적", "합산완료",
+                                 "--read-file", path, "--tsv", "--arg", '"금액"', "--arg", '있음("개수")',
+                                 "--arg", "없음", "--arg", "[]", "--arg", "64"))
+        root = receipt["root"]
+        fields = root["payload"]["fields"]
+        if isinstance(expected, tuple):
+            assert receipt["phase"] == "step" and root["tag"] == "err", receipt
+            assert tuple(fields[k]["value"] for k in ("코드", "열이름", "행번호")) == (*expected, "2"), receipt
+        else:
+            assert receipt["phase"] == "finish" and root["tag"] == "ok", receipt
+            assert fields["총합"]["tag"] == "some" and fields["총합"]["payload"]["value"] == expected, receipt
+        answers.append(receipt)
+    if image.name.startswith("편집비용"):
+        for wins, expected in ((0, "없음"), (3, "있음(10/3)")):
+            cost = run(exe, "run", image, "건당", "--arg", "10", "--arg", wins)
+            assert cost == expected, cost
+            answers.append(cost)
+    return answers
+
+
+def reproduce(exe, work, package):
+    # The original reader also builds the frozen storage tools. Reattach
+    # only IDs, never expressions, types, loop targets or other attributes.
+    by_id = nodes(package)
+    roots = {by_id[i]["attributes"]["name"]: i for i in package["roots"]}
+    rows = [f'@package "{package["packageId"]}" {{}}']
+    paths = {}
+    for line in (TOOLS / "수읽기.omni").read_text(encoding="utf8").splitlines():
+        if not line.strip():
+            continue
+        path = line.split()[0]
+        parent, _, key = path.rpartition("-")
+        if parent:
+            edges = by_id[paths[parent]]["children"]
+            identity, = [edge["id"] for edge in edges if edge["positionKey"] == key]
+        else:
+            identity = roots[line.split()[2]]
+        paths[path] = identity
+        rows.append(f'{line} @id:"{identity}"')
+    source = work / "번호.omni"
+    source.write_text("\n".join(rows) + "\n", encoding="utf8")
+    saved = work / "재현.ons"
+    run(exe, "pack", saved, source)
+    assert saved.read_bytes() == READER.read_bytes()
+
+
+def applications(exe, work):
+    fresh = work / "비교.ons"
+    run(exe, "pack", fresh, TOOLS / "수읽기.omni")
+    package = read(READER)
+    reproduce(exe, work, package)
+    frozen = {p: digest(p) for p in (READER, *LOCKS.values())}
+    lock = work / "처음.lock"
+    run(exe, "lock", lock, READER, "수읽기", "수읽기")
+    images, answers = {}, {}
+    for app in APPS:
+        assert lock.read_bytes() == LOCKS[app].read_bytes()
+        direct = work / (app + "-직접.obc")
+        current = work / (app + ".obc")
+        build(exe, app, direct, False)
+        build(exe, app, current, True)
+        images[app] = current
+        answers[app] = receipts(exe, current, work)
+        assert answers[app] == receipts(exe, direct, work)
+        first = sources(app)[0]
+        preview = inspect(exe, first, *link(app))
+        assert preview["sha256"] == digest(current)
+        other = work / (app + "-재검사.obc")
+        run(exe, "build", first, other, *link(app), "--recheck-libraries")
+        assert other.read_bytes() == current.read_bytes()
+        assert str(ROOT).encode() not in current.read_bytes()
+        bad = work / "실패.obc"
+        run(exe, "build", first, bad, *link(app, fresh), error="E_IMPORT")
+        assert not bad.exists()
+
+    # Refactor a private function in a temporary revision. Its ID and
+    # public consumers stay fixed. The other app keeps its original lock.
+    old_cost = images["편집비용"].read_bytes()
+    revised, new_lock = work / "새로.ons", work / "개정.lock"
+    identity = named(package, "십진읽기")["id"]
+    original = read(lock)["imports"][0]
+    revision = run(exe, "patch", READER, original["revision"], revised, identity, "name", "십진본문읽기")
+    assert named(read(revised), "십진본문읽기")["id"] == identity
+    run(exe, "lock", new_lock, revised, "수읽기", "수읽기")
+    assert revision != original["revision"] and read(new_lock)["imports"] == [dict(original, revision=revision)]
+    for app in APPS:
+        run(exe, "build", sources(app)[0], bad, *link(app, revised), error="E_REVISION")
+        assert not bad.exists()
+    upgraded = work / "정산-갱신.obc"
+    run(exe, "build", sources("정산")[0], upgraded, *link("정산", revised, new_lock))
+    assert revision.encode() in upgraded.read_bytes() and original["revision"].encode() not in upgraded.read_bytes()
+    assert receipts(exe, upgraded, work) == answers["정산"]
+    assert images["편집비용"].read_bytes() == old_cost and receipts(exe, images["편집비용"], work) == answers["편집비용"]
+    reproduced = work / "편집비용-다시.obc"
+    build(exe, "편집비용", reproduced, True)
+    assert reproduced.read_bytes() == old_cost
+    assert all(digest(p) == checksum for p, checksum in frozen.items())
+
+
+def locations(exe, work):
+    # Both files have paths 1, 2 and 2-3. Source order in the second
+    # differs from declaration order. The task transfers a named record.
+    first, other = work / "시작.omni", work / "추가.omni"
+    first.write_text("""1 함수 시작
+1-1 입력 분모 종류:정수
+1-2 출력 분수
+1-3 반환 분할(분모:분모)
+2 함수 주함수
+2-1 출력 결과<결과<표본,작업사유<글자>>,작업.시작실패>
+2-2 상수 조회표 값:전파(작업.구역(돌려주기()))
+2-3 반환 성공(작업.기다림(조회표))
+""", encoding="utf8")
+    other.write_text("""2 함수 분할
+2-1 입력 분모 종류:정수
+2-2 출력 분수
+2-3 반환 1/분모
+1 묶음 표본
+1-1 칸 수 종류:정수
+3 함수 돌려주기
+3-1 출력 결과<표본,글자>
+3-2 반환 성공(표본(수:7))
+""", encoding="utf8")
+    image = work / "위치.obc"
+    result = json.loads(run(exe, "build", first, image, "--source", other, "--review-tasks"))
+    site, = result["taskFlow"]["sites"]
+    assert site["start"]["appFile"] == first.name and site["target"]["appFile"] == other.name
+    audit = [json.loads(row) for row in run(exe, "audit-tasks", image, "--review", "주함수").splitlines()]
+    assert audit[0]["entryFile"] == first.name and audit[-1]["value"] == "성공(성공(표본(수: 7)))"
+    assert {e["appFile"] for e in audit if e["event"] == "site"} == {first.name, other.name}
+    assert run(exe, "run", image, "시작", "--arg", 2) == "1/2"
+    error = subprocess.run([exe, "run", image, "시작", "--arg", "0"], capture_output=True, timeout=20)
+    assert error.returncode and "추가.omni:4 [2-3] E_ZERO_DIVIDE" in error.stderr.decode()
+    folder = work / "복사"
+    folder.mkdir()
+    for path in (first, other):
+        copyfile(path, folder / path.name)
+    moved = folder / image.name
+    run(exe, "build", folder / first.name, moved, "--source", folder / other.name)
+    assert image.read_bytes() == moved.read_bytes()
+    missing = folder / other.name
+    missing.write_text(other.read_text(encoding="utf8").replace("1/분모", "없는이름"), encoding="utf8")
+    check = inspect(exe, first, "--source", missing, error="E_NAME")
+    diagnostic = check["error"]
+    assert Path(diagnostic["file"]).name == other.name and diagnostic["line"] == 4 and diagnostic["code"] == "E_NAME"
+    invalid = work / "거절.obc"
+    blank = work / "빈.omni"
+    blank.write_bytes(b"\n")
+    key = "v1." + "0" * 64 + "." + "1" * 64
+    for code, more in [
+            ("E_SOURCE", [folder / first.name]), ("E_STRUCTURE", [blank]),
+            ("E_NAME", [missing]), ("E_ARGUMENT", [other, "--rv64"]),
+            ("E_ARGUMENT", [other, "--expect-inputs", key, "--lock", LOCKS["정산"], "--library", READER])]:
+        run(exe, "build", first, invalid, "--source", *more, error=code)
+        assert not invalid.exists()
+    tag = ' @id:"4352322b-22d4-478b-b44f-042f46d80672"'
+    for path in (first, other):
+        path.write_text(path.read_text(encoding="utf8").replace("\n", tag + "\n", 1), encoding="utf8")
+    run(exe, "build", first, invalid, "--source", other, error="E_ID")
+    assert not invalid.exists()
+    first.write_text(first.read_text(encoding="utf8").replace(tag, ""), encoding="utf8")
+    identified = work / "고정.obc"
+    run(exe, "build", first, identified, "--source", other)
+    assert tag.split('"')[1].encode() in identified.read_bytes()
+
+    # Repair the trailing checksum after each mutation, forcing the
+    # decoder to validate the source directory itself before execution.
+    raw = image.read_bytes()[:-64]
+    label = other.name.encode()
+    prefix = b"sources/1" + bytes([2, 8, len(label)])
+    assert raw.count(prefix + label) == 1
+    for replacement in [prefix.replace(b"/1", b"/2") + label, prefix[:-3] + bytes([1, 8, len(label)]) + label,
+                        prefix[:-2] + bytes([0, len(label)]) + label, prefix[:-2] + bytes([99, len(label)]) + label,
+                        prefix + first.name.encode(), prefix + b"/" + label[1:], prefix + label[:-1] + b"\n"]:
+        data = raw.replace(prefix + label, replacement)
+        invalid.write_bytes(data + sha256(data).hexdigest().encode())
+        run(exe, "run", invalid, "시작", "--arg", 2, error="E_OBC")
+
+
+def compare_runs(exe, work, previous):
+    import csv
+    from check_edit_costs import observations, REPORT
+    table = work / "검산.csv"
+    with table.open("w", encoding="utf8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("구분", "수치"))
+        writer.writerows(observations(read(REPORT)["sessions"]))
+    for app, data, args, budget in [
+            ("정산", TOOLS/"주문금액.csv", ['"단가"', '있음("수량")', '있음("상품")', '[일치(열:"상태",내용:"확정")]', "64"], "64KiB"),
+            ("편집비용", table, ['"수치"', "없음", '있음("구분")', "[]", "256"], "1MiB")]:
+        direct, linked = work / (app + "-직접.obc"), work / (app + ".obc")
+        cases = [(exe, direct), (exe, linked)]
+        if previous:
+            before = work / (app + "-직전.obc")
+            run(previous, "build", direct.with_suffix(".ons"), before)
+            assert before.read_bytes() == direct.read_bytes()
+            run(previous, "run", linked, "합산시작", error="E_OBC")
+            cases.insert(0, (previous, before))
+        for limit in ([], ["--run-memory", budget]):
+            answers = []
+            for runner, image in cases:
+                receipt = json.loads(run(runner, *limit, "fold-rows", image, "합산시작", "합산누적", "합산완료",
+                                         "--read-file", data, *(v for arg in args for v in ("--arg", arg)),
+                                         "--require-ok", "--usage"))
+                usage = receipt.pop("usage")
+                answers.append(receipt)
+                print(image.name, image.stat().st_size, limit, receipt["rows"], usage["instructions"],
+                      usage["gcPeakBytes"], usage["collections"])
+            assert all(answer == answers[0] for answer in answers)
+
+
+def measure(exe, work):
+    # Alternate the two procedures. Include process launches and all
+    # intermediate output, exclude preparation and correctness checks.
+    for app in APPS:
+        samples = {False: [], True: []}
+        for i in range(6):
+            for linked in ((False, True) if i % 2 == 0 else (True, False)):
+                dest = work / f"{app}-{i}-{linked}.obc"
+                start = perf_counter()
+                build(exe, app, dest, linked)
+                elapsed = perf_counter() - start
+                samples[linked].append(round(elapsed * 1000, 1))
+                if linked:
+                    assert dest.read_bytes() == (work / (app + ".obc")).read_bytes()
+        for linked, timings in samples.items():
+            print(app, "연결" if linked else "직접", "ms", timings, "중앙값", median(timings))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--prior-exe", type=Path)
+    args = parser.parse_args()
+    if not __debug__:
+        raise ValueError("Assertions required")
+    with TemporaryDirectory(prefix="옴니스 여러 원문 ") as temp:
+        home = Path(temp)
+        runner = args.exe.resolve(strict=True)
+        locations(runner, home)
+        applications(runner, home)
+        print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")
+        if args.measure or args.prior_exe:
+            compare_runs(runner, home, args.prior_exe)
+        if args.measure:
+            measure(runner, home)

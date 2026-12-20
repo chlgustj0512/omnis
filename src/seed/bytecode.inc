@@ -49,6 +49,9 @@ typedef struct ObcStream {
     const unsigned char *cursor,*end; Buffer out;
     Node **origins; int origin_count,declarations,version,scoped,machine,tasks,groups,cleanups,files,handoff,channels,record_channels,chunks;
     int list_replace,arrays,text_ops,text_build;
+#ifdef OMNIS_SOURCE_COMPILER
+    int multiple;
+#endif
 } ObcStream;
 static void obc_expect(int ok) {
     if(!ok) om_fail("E_OBC","바이트코드 파일의 형식·범위·자료형을 확인하세요.");
@@ -165,6 +168,55 @@ static const char *obc_basename(const char *path) {
     for(const char *p=path;*p;++p) if(*p=='/'||*p=='\\') base=p+1;
     return base;
 }
+#ifdef OMNIS_SOURCE_COMPILER
+/* The first name stays in the ordinary origin section. The optional
+   directory uses a reserved value outside the old entry charge range so
+   readers without source boundaries reject the image before execution. */
+enum { OBC_SOURCES=1000001 };
+typedef struct { const char *path,*label; char *text; int first; } AppSource;
+static int compare_source_labels(const void *a,const void *b) {
+    return _stricmp(*(const char *const *)a,*(const char *const *)b);
+}
+static int unique_source_labels(AppSource *files,int count) {
+    const char **labels=om_alloc((size_t)count*sizeof(*labels));
+    for(int i=0;i<count;i++) {
+        const char *name=files[i].label;
+        if(!*name || obc_basename(name)!=name || strchr(name,':')) return 0;
+        for(const char *p=name;*p;++p) if((unsigned char)*p<32) return 0;
+        labels[i]=name;
+    }
+    qsort(labels,(size_t)count,sizeof(*labels),compare_source_labels);
+    for(int i=1;i<count;i++) if(!compare_source_labels(labels+i-1,labels+i)) return 0;
+    return 1;
+}
+static void source_directory(ObcStream *s,AppSource *files,int count) {
+    for(int i=1;i<count;i++) {
+        files[i].first=obc_uint(s,files[i].first,OM_ORIGIN_LIMIT);
+        obc_expect(files[i].first>files[i-1].first);
+        files[i].label=obc_string(s,files[i].label);
+    }
+}
+static void source_origins(ObcStream *s,AppSource *files,int count) {
+    if(s->cursor) {
+        files[0].label=s->origins[0]->filename;
+        obc_expect(unique_source_labels(files,count));
+    }
+    int part=0,linked=0;
+    for(int k=0;k<s->origin_count;k++) {
+        Node *n=s->origins[k];
+        if(n->unit) { linked=1; continue; }
+        obc_expect(!linked);
+        if(part+1<count && k==files[part+1].first) part++;
+        if(s->cursor) n->filename=files[part].label;
+        else obc_expect(n->filename==files[part].path);
+    }
+    obc_expect(part+1==count);
+}
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+static AppSource *app_sources;
+static int app_source_count;
+#endif
+#endif
 static void obc_origins(ObcStream *s,const char *source) {
     const char *label=obc_string(s,source);
     obc_expect(label&&*label&&obc_basename(label)==label);
@@ -189,7 +241,11 @@ static void obc_origins(ObcStream *s,const char *source) {
         if(s->cursor) {
             n->line=line; n->path_text=path; n->unit=unit; n->document_index=k;
             n->filename=unit?active_lock->libs[unit].label:label; n->id=*id?validate_id(id):NULL;
-            if(s->version>=3) {
+            int validate_ids=s->version>=3;
+#ifdef OMNIS_SOURCE_COMPILER
+            validate_ids|=s->multiple;
+#endif
+            if(validate_ids) {
                 obc_expect(!unit || n->id);
 #ifdef OM_GROW_DOCUMENT
                 if(n->id) obc_expect(document_unique(&origin_ids,s->origin_count,n->id));
@@ -865,12 +921,27 @@ static Buffer encode_obc(const char *input) {
             obc_uint(&s,s.chunks?15:s.record_channels?14:s.channels?13:s.handoff?12:s.files?11:s.cleanups?10:s.groups?9:s.tasks?8:7,15); obc_uint(&s,s.version,3); obc_uint(&s,s.machine,3);
         } else obc_uint(&s,s.version+3*s.machine,6);
     }
+#if defined(OMNIS_SOURCE_COMPILER) && defined(OMNIS_BOOTSTRAP_NATIVE)
+    if(app_source_count) {
+        obc_uint(&s,OBC_SOURCES,OBC_SOURCES);
+        obc_string(&s,"sources/1");
+        obc_uint(&s,app_source_count,MAX_NODES);
+        source_directory(&s,app_sources,app_source_count);
+#ifdef OM_WIRE_HOST
+        wire_flush(&s);
+#endif
+    }
+#endif
 #ifdef OM_WIRE_HOST
     if(om_layout_ready()) layout_begin(&s,&check,(int)initial_steps,obc_basename(input));
 #endif
     obc_uint(&s,(int)initial_steps,1000000);
     if(active_lock) obc_string(&s,active_lock->text);
-    obc_origins(&s,obc_basename(input)); obc_types(&s); obc_functions(&s);
+    obc_origins(&s,obc_basename(input));
+#if defined(OMNIS_SOURCE_COMPILER) && defined(OMNIS_BOOTSTRAP_NATIVE)
+    if(app_source_count) source_origins(&s,app_sources,app_source_count);
+#endif
+    obc_types(&s); obc_functions(&s);
 #ifdef OM_WIRE_HOST
     wire_flush(&s);
     if(s.writer) wire_require(s.out.length==(size_t)wire_stats.bytes+wire_stats.raw);
@@ -897,12 +968,33 @@ static void load_obc(const char *data,size_t size) {
     loaded_obc=portable_core=1;
     ObcStream s={.cursor=(const unsigned char *)data+magic,.end=(const unsigned char *)data+size-64};
     obc_read_profile(&s);
+#ifdef OMNIS_SOURCE_COMPILER
+    int initial_steps=obc_uint(&s,0,OBC_SOURCES),file_count=0;
+    AppSource *files=NULL;
+    if(initial_steps==OBC_SOURCES) {
+        obc_expect(equal(obc_string(&s,NULL),"sources/1"));
+        file_count=obc_uint(&s,0,MAX_NODES);
+        obc_expect(file_count>=2);
+        files=om_alloc((size_t)file_count*sizeof(*files));
+        source_directory(&s,files,file_count);
+        initial_steps=obc_uint(&s,0,1000000);
+    }
+    s.multiple=!!file_count;
+#ifdef OM_GROW_DOCUMENT
+    multiple_app_files=s.multiple;
+#endif
+#else
     int initial_steps=obc_uint(&s,0,1000000);
+#endif
     if(s.version==3) {
         active_lock=parse_lock(obc_string(&s,NULL));
         steps=0;
     }
-    obc_origins(&s,NULL); obc_types(&s); obc_functions(&s); obc_expect(s.cursor==s.end);
+    obc_origins(&s,NULL);
+#ifdef OMNIS_SOURCE_COMPILER
+    if(files) source_origins(&s,files,file_count);
+#endif
+    obc_types(&s); obc_functions(&s); obc_expect(s.cursor==s.end);
 #ifdef OMNIS_TASK_REVIEW
     if(task_review && s.version<3) review_origins(s.origins,s.origin_count);
 #endif

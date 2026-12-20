@@ -167,6 +167,11 @@ static void audit_header(Node *fn,const char *hash,const char *revision,const ch
     printf("\"event\":\"%s\",\"format\":\"omnis-task-audit/%d\",\"artifactSha256\":\"%s\",\"entryUnit\":%d,\"entryPath\":\"%s\",\"channelLimitBytes\":%zu,\"fileGrants\":%s",
            audit_events?"capture":"result",audit_responsibility?2:1,hash,fn->unit,fn->path_text,channel_budget,grants?"true":"false");
     if(fn->id) printf(",\"entryId\":\"%s\"",fn->id);
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
+    if(multiple_app_files && !fn->unit) {
+        fputs(",\"entryFile\":",stdout); print_core_string(obc_basename(fn->filename));
+    }
+#endif
     if(revision) printf(",\"packageRevision\":\"%s\"",revision);
     if(*inputs) printf(",\"entryDataSha256\":\"%s\"",inputs);
 }

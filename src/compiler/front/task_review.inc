@@ -6,9 +6,10 @@
    prepare_record_types and check_body each retain their subsequence of
    this order. Decode that partition only for a review; linked OBC 3 has
    explicit indices and can omit unused functions. */
-typedef struct { int number; Node *origin; } ReviewRoot;
+typedef struct { int file,number; Node *origin; } ReviewRoot;
 static int review_order(const void *a,const void *b) {
-    return ((const ReviewRoot *)a)->number-((const ReviewRoot *)b)->number;
+    const ReviewRoot *x=a,*y=b;
+    return x->file!=y->file?x->file-y->file:x->number-y->number;
 }
 static void review_origins(Node **origins,int count) {
     int records=0;
@@ -19,15 +20,16 @@ static void review_origins(Node **origins,int count) {
     DocumentIds ids={0};
     int capacity=records+function_count;
     ReviewRoot *rows=om_alloc((size_t)capacity*sizeof(*rows));
-    int roots_seen=0;
+    int roots_seen=0,file=0;
     for(int k=0;k<count;k++) {
         Node *n=origins[k];
+        if(k && n->filename!=origins[k-1]->filename) file++;
         if(n->id && !document_unique(&ids,count,n->id))
             om_fail("E_TASK_ID","작업 기록에서 원문의 고정 ID가 중복됩니다.");
         if(!strchr(n->path_text,'-')) {
             if(roots_seen==capacity) goto invalid;
             /* obc_path already bounded every part to 1..1000000. */
-            rows[roots_seen++]=(ReviewRoot){atoi(n->path_text),n};
+            rows[roots_seen++]=(ReviewRoot){file,atoi(n->path_text),n};
         }
     }
     qsort(rows,(size_t)roots_seen,sizeof(*rows),review_order);
@@ -35,7 +37,7 @@ static void review_origins(Node **origins,int count) {
     Type next=FIRST_COMPOUND;
     for(int k=0;k<roots_seen;k++) {
         Node *n=rows[k].origin;
-        if(k && rows[k-1].number==rows[k].number) goto invalid;
+        if(k && !review_order(rows+k-1,rows+k)) goto invalid;
         if(fn<function_count && functions[fn].node->document_index==n->document_index) {
             fn++;
             continue;
@@ -44,6 +46,7 @@ static void review_origins(Node **origins,int count) {
         if(next==type_count) goto invalid;
         Node *record=record_decls[next++];
         record->id=n->id;
+        record->filename=n->filename;
         record->path_text=n->path_text;
     }
     if(fn!=function_count) goto invalid;
@@ -76,7 +79,9 @@ static void review_declarations(Buffer *out,Type t,int *started) {
         if(n->unit || !n->path_text)
             om_fail("E_TASK_ID","작업 기록에서 묶음의 선언을 찾지 못했습니다.");
         review_record_paths=1;
-        append(out,"{\"appPath\":"); json_string(out,n->path_text); append(out,"}");
+        append(out,"{\"appPath\":"); json_string(out,n->path_text);
+        if(multiple_app_files) { append(out,",\"appFile\":"); json_string(out,n->filename); }
+        append(out,"}");
     }
 }
 static void review_type(Buffer *out,Type t) {

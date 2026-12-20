@@ -43,18 +43,14 @@ $work=[IO.Directory]::CreateTempSubdirectory('omnis-sum-')
 $stage=$null
 try {
     $runner=Join-Path $work.FullName 'omnis-build.exe'
-    $pkg=Join-Path $work.FullName '합산.ons'
     $image=Join-Path $work.FullName '합산.obc'
     Copy-Item -LiteralPath $실행기 -Destination $runner
     foreach ($file in '표계산.ps1','주문금액.csv') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $work.FullName
     }
-    $sources=foreach ($name in '조건찾기.omni','표누적.omni','수읽기.omni','열합계.omni') {
-        Join-Path $PSScriptRoot $name
-    }
-    & $runner pack $pkg @sources | Out-Null
-    if ($LASTEXITCODE) { throw 'E_PACK 정산 원문을 묶을 수 없습니다.' }
-    & $runner build $pkg $image | Out-Null
+    & $runner build (Join-Path $PSScriptRoot '조건찾기.omni') $image `
+        --source (Join-Path $PSScriptRoot '표누적.omni') --source (Join-Path $PSScriptRoot '열합계.omni') `
+        --lock (Join-Path $PSScriptRoot '정산.lock') --library (Join-Path $PSScriptRoot '../stdlib/numbers/수읽기.ons') | Out-Null
     if ($LASTEXITCODE) { throw 'E_BUILD 정산 프로그램을 만들 수 없습니다.' }
     $answer=& (Join-Path $work.FullName '표계산.ps1') @settings
     if (!$결과) { Write-Output $answer; return }
@@ -77,7 +73,7 @@ try {
 } finally {
     if ($stage -and [IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
     # Remove only the known products of this invocation. Never recurse.
-    foreach ($name in '표계산.ps1','주문금액.csv','합산.obc','합산.ons','omnis-build.exe') {
+    foreach ($name in '표계산.ps1','주문금액.csv','합산.obc','omnis-build.exe') {
         [IO.File]::Delete((Join-Path $work.FullName $name))
     }
     $work.Delete()

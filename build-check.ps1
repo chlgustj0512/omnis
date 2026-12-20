@@ -51,6 +51,9 @@ try {
     if ($LASTEXITCODE) { throw 'E_CHECKOUT' }
     python -B -X utf8 -u tests/check_settlement.py $runner
     if ($LASTEXITCODE) { throw 'E_SETTLEMENT' }
+    python -B -X utf8 -u tests/check_linked_sources.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_LINKED_SOURCES' }
+    Write-Output "여러 원문과 앱별 판본 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests
     $reference=Get-Content -Raw -LiteralPath ./docs/implementation/STORAGE-CHECK.json | ConvertFrom-Json

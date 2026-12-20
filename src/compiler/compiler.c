@@ -57,6 +57,7 @@ int wmain(int argc,wchar_t **argv) {
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) {
         puts("omnis check-target 원본 --rv64-virt [빌드 옵션] --fault faultKey \"기기 오류 한 줄\" [--json]");
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
+        puts("omnis build 첫원문 새파일.obc --source 추가원문 ... [--lock 잠금 --library 패키지 ...]\nomnis check-target 첫원문 --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--json]");
         puts(OM_ENTRY_USAGE);
         puts(OM_LINKED_VALUE_USAGE);
         puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");

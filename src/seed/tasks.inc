@@ -38,6 +38,11 @@ static int trace_node(Node *n) {
         audit_row();
         printf("\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
                site,n->unit,n->path_text,n->line);
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
+        if(multiple_app_files && !n->unit) {
+            fputs(",\"appFile\":",stdout); print_core_string(obc_basename(n->filename));
+        }
+#endif
         if(n->id) printf(",\"id\":\"%s\"",n->id);
         puts("}");
     }

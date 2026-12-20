@@ -1,3 +1,11 @@
+#ifdef OMNIS_SOURCE_COMPILER
+static int multiple_app_files;
+static const char *obc_basename(const char *path);
+static void print_core_string(const char *value);
+#ifdef OMNIS_BOOTSTRAP_NATIVE
+static void parse_additional_sources(char *source,const char *path);
+#endif
+#endif
 /* One position per nonempty physical line is an upper bound even with
    multiline expressions. Grow the pointer table, never the nodes it indexes.
    A reset may free the entire previous arena, so start fresh at index zero. */

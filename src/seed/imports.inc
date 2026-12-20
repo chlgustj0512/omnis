@@ -211,6 +211,9 @@ static void check_link(ImportLock *l,char *source,const char *path) {
     active_lock=l;
     for(int k=0;k<l->count;++k) l->imports[k].found=0;
     tool_document_location(path); parse_document(source);
+#if defined(OMNIS_SOURCE_COMPILER) && defined(OMNIS_BOOTSTRAP_NATIVE)
+    parse_additional_sources(source,path);
+#endif
     if(!node_count) om_fail("E_STRUCTURE","가져온 모듈을 사용할 프로그램이 비었습니다.");
     for(int u=1;u<=l->units;++u) {
         Library *lib=&l->libs[u];

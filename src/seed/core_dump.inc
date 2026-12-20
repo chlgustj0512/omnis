@@ -13,6 +13,11 @@ static void print_core_string(const char *value) {
 }
 static void print_origin(Node *n,int line) {
     printf("\"line\":%d,\"path\":",line); print_core_string(n->path_text);
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
+    if(multiple_app_files && !n->unit) {
+        fputs(",\"appFile\":",stdout); print_core_string(obc_basename(n->filename));
+    }
+#endif
     if(n->id) { fputs(",\"id\":",stdout); print_core_string(n->id); }
 }
 static void print_numbers(const int *values,int count) {

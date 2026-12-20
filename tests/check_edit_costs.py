@@ -85,10 +85,10 @@ def main(exe):
     audit(report, path=TASKS, arms=ARMS, question_on_list=ARMS, allow_name_refusal=True)
     with TemporaryDirectory() as folder:
         work = Path(folder)
-        package, image, data = work/"비용.ons", work/"비용.obc", work/"관측.csv"
-        run(exe, "pack", package, *(SOURCES/(key+".omni") for key in
-                                    ("조건찾기", "표누적", "수읽기", "열합계", "과제비용")))
-        run(exe, "build", package, image)
+        image, data = work/"비용.obc", work/"관측.csv"
+        run(exe, "build", SOURCES/"조건찾기.omni", image, "--source", SOURCES/"표누적.omni",
+            "--source", SOURCES/"열합계.omni", "--source", SOURCES/"과제비용.omni",
+            "--lock", SOURCES/"편집비용.lock", "--library", SOURCES.parent/"stdlib/numbers/수읽기.ons")
         with data.open("w", encoding="utf8", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(("구분", "수치"))

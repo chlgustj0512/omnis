@@ -772,6 +772,11 @@ static void tf_location(Buffer *out,int fn,int pc) {
     append(out,",\"function\":");json_string(out,functions[fn].name);
     if(f->source->module) { append(out,",\"module\":");json_string(out,f->source->module); }
     append(out,",\"path\":");json_string(out,n->path_text);
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
+    if(multiple_app_files && !n->unit) {
+        append(out,",\"appFile\":"); json_string(out,obc_basename(n->filename));
+    }
+#endif
     if(n->id) { append(out,",\"id\":");json_string(out,n->id); }
     if(pc>=0) { append(out,",\"pc\":");integer_text(out,pc); }
     append(out,"}");

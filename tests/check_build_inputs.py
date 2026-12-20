@@ -190,7 +190,8 @@ def include_map(zig, stage, meta):
             assert (key in names) == (unit != "bootstrap/portable/checker.c"), unit
         for key in ("compiler/front/blocks.inc", "compiler/front/block_timer.inc"):
             assert (key in names) == (unit == "compiler/compiler.c"), unit
-        for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc"):
+        for reader_file in ("seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc",
+                            "seed/reader_limits.inc"):
             assert (reader_file in names) == (unit == "compiler/compiler.c"), unit
     generator = {key for _, key in result[ADDRESS_UNIT]}
     assert GENERATOR_INPUTS <= generator, GENERATOR_INPUTS - generator
@@ -259,7 +260,7 @@ def check(dest, zig=None, prepared=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/binding_types.inc", "seed/expression_types.inc",
+        "seed/binding_types.inc", "seed/expression_types.inc", "seed/reader_limits.inc",
         "seed/fold_file.inc", "seed/fold_files.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "trace/memory_budget.inc",
     })
     files.update(CIRCUIT_INPUTS | LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})

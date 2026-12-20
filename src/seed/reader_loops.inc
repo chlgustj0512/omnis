@@ -88,9 +88,11 @@ static int reader_copy_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact it
 static int reader_replay(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items,unsigned count) {
     if(count>1) {
         unsigned charge=1+(unsigned)r->fn->slots+(unsigned)reader_statements(n->child);
-        if(count>64||count-1>r->loops->remaining/charge)
-            return reader_copy_loop(r,f,n,items,count);
-        r->loops->remaining-=charge*(count-1);
+        if(count>64||count-1>r->work->loops/charge) {
+            if(reader_copy_loop(r,f,n,items,count)) return 1;
+            return reader_limit(r,n,NULL,count>64?"loop-visits":"loop-budget");
+        }
+        r->work->loops-=charge*(count-1);
     }
     ReaderIteration *outer=r->iteration;
     for(unsigned i=0;i<count&&f->live;++i) {
@@ -116,13 +118,13 @@ static void reader_choice_frame(ReaderReview *r,ReaderFrame *f,int arm) {
 }
 static int reader_pair_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact items) {
     unsigned cost=1+(unsigned)r->fn->slots+(unsigned)reader_statements(n->child);
-    if(cost>r->loops->remaining) return 0;
+    if(cost>r->work->loops) return reader_limit(r,n,NULL,"loop-budget");
     ReaderFrame *longer=reader_frame(r,f);
     /* The larger count is nonzero. The copy check inspects the entire
        body before changing any slots, including for a zero-count arm. */
     int copies=reader_copy_loop(r,longer,n,items,items.bound.other);
     if(copies) {
-        r->loops->remaining-=cost;
+        r->work->loops-=cost;
         if(items.bound.value) reader_copy_loop(r,f,n,items,items.bound.value);
         /* Copies commute with selecting a branch. Project only after the
            pure-copy check has succeeded, so a declined plan leaves f intact.
@@ -136,7 +138,7 @@ static int reader_pair_loop(ReaderReview *r,ReaderFrame *f,Node *n,ReaderFact it
         if(r->parent&&(items.bound.from_root||items.indexed)) reader_loop_writes(f,n->child,1);
     }
     reader_recycle(r,longer);
-    return copies;
+    return copies?1:reader_limit(r,n,NULL,"loop-choice");
 }
 
 static void reader_loop(ReaderReview *r,ReaderFrame *f,Node *n) {
@@ -144,7 +146,8 @@ static void reader_loop(ReaderReview *r,ReaderFrame *f,Node *n) {
     if(n->mode!=LOOP_WHILE) items=reader_expr(r,f,n,n->expr);
     if(!f->live) return;
     unsigned count=0;
-    if(n->mode==LOOP_TIMES&&items.bound.state==RB_PAIR&&reader_pair_loop(r,f,n,items)) return;
+    int pair=n->mode==LOOP_TIMES&&items.bound.state==RB_PAIR;
+    if(pair&&reader_pair_loop(r,f,n,items)) return;
     int known=reader_iterations(n,items,&count);
     int supplied=known&&r->parent&&(items.bound.from_root||items.indexed);
     if(known&&!count) {
@@ -162,7 +165,7 @@ static void reader_loop(ReaderReview *r,ReaderFrame *f,Node *n) {
             return;
         }
     }
-    ++r->loops->summarized;
+    if(!guaranteed&&!pair) reader_limit(r,n,NULL,known?"loop-control":"loop-bound");
     reader_loop_writes(f,n->child,0);
     if(n->mode==LOOP_WHILE) reader_expr(r,f,n,n->expr);
     ReaderFrame *body=reader_frame(r,f);

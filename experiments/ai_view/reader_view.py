@@ -34,9 +34,19 @@ class ReaderView:
         if files is not None:
             entry = self.report["selected"]
             result["selected"] = location(entry) if entry else None
-        for key in ("unexpandedCalls", "unexpandedLoops"):
+        for key in ("unexpandedCalls", "unexpandedLoops", "omittedLimits"):
             if key in self.report:
                 result[key] = self.report[key]
+        if "limits" in self.report:
+            result["limits"] = []
+            for row in self.report["limits"]:
+                if not row["path"]:
+                    raise ValueError("empty reader limit path")
+                last = row["path"][-1]
+                stop = dict(reason=row["reason"], count=row["count"], site=location(last["site"]))
+                if "target" in last:
+                    stop.update(target=location(last["target"]), index=last["index"])
+                result["limits"].append(stop)
         for group in ("findings", "conditional"):
             result[group] = []
             for hit in self.report[group]:
@@ -49,7 +59,7 @@ class ReaderView:
     def detail(self, digest, group, index):
         if digest != self.digest:
             raise ValueError("report changed; obtain a new overview")
-        if group not in ("findings", "conditional") or not 0 <= index < len(self.report[group]):
+        if group not in ("findings", "conditional", "limits") or not 0 <= index < len(self.report.get(group, [])):
             raise ValueError("no such diagnostic in this report")
         return self.report[group][index]
 

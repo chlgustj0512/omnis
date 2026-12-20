@@ -8,7 +8,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 from check_fold_refactor import reject
-from check_reader_arguments import DATA, binds, locked, observe, program, review, verdict
+from check_reader_arguments import DATA, binds, locked, observe, program, review, two_choices, verdict
+from check_reader_carry import loop
 from check_reader_choices import dynamic
 from check_reader_scopes import REPLY, SRC
 from check_refactor import ROOT, Suite, digest, refactor, run
@@ -57,14 +58,14 @@ def locations(value):
 
 def compare(report, single, origins):
     # Compare every nested site, including paths through calls and fields.
-    for key in ("selected", "findings", "conditional"):
-        value = deepcopy(report[key])
+    for key in ("selected", "findings", "conditional", "limits"):
+        value = deepcopy(report.get(key))
         for loc in locations(value):
             if loc["unit"]:
                 assert "appFile" not in loc
             else:
                 assert loc.pop("appFile") == origins[loc["id"]]
-        assert value == single[key], (value, single[key])
+        assert value == single.get(key), (value, single.get(key))
     for key in ("unexpandedCalls", "unexpandedLoops"):
         assert report.get(key) == single.get(key)
 
@@ -281,6 +282,123 @@ def pinned(suite):
     print("읽기표 판정 · 단일 원문·세 원문·저장본의 고정 ID 대조, 미분석 호출·반복 표시")
 
 
+def coverage_limits(suite):
+    exe, home = suite.exe, suite.home
+
+    def inspect_limits(program):
+        src = save(home/"분석한계.omni", program)
+        report = review(exe, "review-readers", src, "1")
+        return report
+
+    rec = "recur(src:src)"
+    events = inspect_limits(fn(1, "recur", SRC, "integer", [f"return {rec}+{rec}"]))
+    assert events["unexpandedCalls"] == 2
+    assert [(x["reason"], x["path"][-1]["index"]) for x in events["limits"]] == [
+        ("recursion", 0), ("recursion", 1)]
+    repeated = inspect_limits(fn(1, "recur", SRC, "integer", [
+        loop("times count:4", f"const v value:{rec}"), "return 0"]))
+    row, = repeated["limits"]
+    assert row["count"] == repeated["unexpandedCalls"] == 4
+    # Even if the final call is the same, its two callers must be distinguishable.
+    via = fn(1, "outer", SRC, "integer", [f"return {rec}+{rec}"])
+    via += fn(2, "recur", SRC, "integer", [f"return {rec}"])
+    rows = inspect_limits(via)["limits"]
+    assert rows[0]["path"][-1] == rows[1]["path"][-1]
+    assert [hit["path"][0]["index"] for hit in rows] == [0, 1]
+
+    # Exhaust the two work budgets independently with shallow, bounded trees.
+    body = [f"const x{i} value:{i}" for i in range(12)] + ["return 0"]
+    driver = loop("times count:64", loop("times count:64", "const val value:step(src:src)"))
+    sample = fn(1, "driver", SRC, "integer", [driver, "return 0"]) + fn(2, "step", SRC, "integer", body)
+    calls = inspect_limits(sample)
+    cut, = calls["limits"]
+    assert cut["reason"] == "call-budget" and 1 < cut["count"] == calls["unexpandedCalls"]
+    assert "unexpandedLoops" not in calls
+    nested = "const value2 value:1"
+    for _ in range(3):
+        nested = loop("times count:64", nested)
+    flag = fn(2, "flag", [], "boolean", ["return true"])
+    for reason, controls in [
+        ("loop-budget", [nested]),
+        ("loop-control", [loop("times count:5", "break")]),
+        ("loop-bound", [loop("times count:num", "const v value:1")]),
+        ("loop-visits", [loop("times count:65", "const v value:1")]),
+        ("loop-choice", ["var count type:integer value:1", two_choices(2, 3),
+                         loop("times count:count", "const v value:1")]),
+    ]:
+        code = fn(1, "driver", [*SRC, ("num", "integer")], "integer", [*controls, "return 0"])
+        report = inspect_limits(code + flag)
+        assert "unexpandedCalls" not in report and {r["reason"] for r in report["limits"]} == {reason}
+        assert sum(r["count"] for r in report["limits"]) == report["unexpandedLoops"]
+        assert all(r["path"][-1]["site"]["kind"] == "loop" for r in report["limits"])
+    # This diagnostic-only input never runs. A truncated list must say so.
+    many = [f"const a{i} value:{rec}" for i in range(513)]
+    many = inspect_limits(fn(1, "recur", SRC, "integer", many + ["return 0"]))
+    assert len(many["limits"]) == 512 and many["unexpandedCalls"] == 513
+    assert view(many).overview()["omittedLimits"] == 1
+    print("분석 한계 · 호출·반복의 원인 8종, 문장 안의 순서, 같은 대상의 두 경로와 상세 기록 한도 확인")
+
+
+def moved_limits(suite):
+    # Moving the loop into a new implementation changes file-local numbers
+    # and inserts a forwarding call. The loop and reader grant are the same.
+    home, exe = suite.home, suite.exe
+    sample = (ROOT/"examples/files/구역만료.omni").read_text(encoding="utf8")
+    source = sample[sample.index("2 함수"):].replace("파일준비(원본:원본)", "fetch(src:원본,unused:0)")
+    app = save(home/"호출부.omni", source)
+    worker = save(home/"전달부.omni", fn(1, "fetch", [*SRC, ("unused", "integer")], REPLY, [
+        loop("times count:65", "const v value:1"), "return file.open_read(src)"]))
+    edit = [app, "signature", "fetch", "forward", "--source", worker, "--drop", "unused",
+            "--task-case", "주함수", "file:자료", "--task-file", "자료", DATA]
+    dest, report = suite.edit("반복 이동", *edit)
+    check, = report["change"]["readerChecks"]
+    assert check["unexpandedLoops"] == check["findings"] == 1
+    assert all(row["value"] == '실패("expired")' for row in report["results"])
+    for folder, address in [(home, "1-4"), (dest, "2-3")]:
+        data = review(exe, "review-readers", folder/app.name, "2", "--app-file", app.name,
+                      "--source", folder/worker.name)
+        last = data["limits"][0]["path"][-1]
+        assert last["site"]["path"] == address and last["site"]["appFile"] == worker.name
+
+    class ChangedRoute(refactor.Project):
+        def run(self, *cmd, **kwargs):
+            data = super().run(*cmd, **kwargs)
+            if cmd[0] == "review-readers" and cmd[1].parent == self.after:
+                data["limits"][0]["path"][0]["index"] += 1
+            return data
+
+    class PartialReport(refactor.Project):
+        def run(self, *cmd, **kwargs):
+            data = super().run(*cmd, **kwargs)
+            if cmd[0] == "review-readers" and cmd[1].parent == self.after:
+                data.pop("limits")
+                data["omittedLimits"] = 1
+            return data
+
+    reject(suite, ChangedRoute, edit, "E_READER_SCOPE", "loop-visits", "전달부.omni 2-3")
+    reject(suite, PartialReport, edit, "E_READER_SCOPE", "상세 기록")
+    print("미분석 경로 이동 · 전달 함수를 거친 동일 반복 허용, 다른 호출과 부분 기록 거절")
+
+
+def linked_limits(suite):
+    exe, home = suite.exe, suite.home
+    label = "limits/linked"
+    client, lock, lib = locked(exe, home, label, *program("read", 4294967298))
+    first, last = split(home, client.read_text(encoding="utf8"))
+    focus = fixed_id(label + "/1/4")
+    args = ["review-readers", first, focus, "--source", last, "--lock", lock, "--library", lib]
+    raw = review(exe, *args)
+    assert raw == review(exe, *args, "--recheck-libraries")
+    row, = raw["limits"]
+    assert row["path"][0]["site"]["appFile"] == first.name
+    assert row["path"][-1]["site"]["unit"] == 1 and row["path"][-1]["site"]["id"]
+    compact = view(raw)
+    overview = compact.overview()
+    assert overview["limits"][0]["site"]["unit"] == 1
+    assert compact.detail(overview["report"], "limits", 0) == row
+    print("연결된 검사 범위 · 앱에서 패키지로 이어진 경로, 재사용과 재검사 비교")
+
+
 def preserve_diagnostics(suite):
     # A wrapper may cross the analyzer's call-depth boundary even when
     # both programs still return the same error with the same file events.
@@ -291,11 +409,32 @@ def preserve_diagnostics(suite):
     worker = home/"발급단계.omni"
     edit = [app, "signature", "fetch1", "forward", "--source", worker, "--drop", "unused",
             "--task-case", "주함수", "file:원본", "--task-file", "원본", DATA]
-    for depth in (11, 12):
+    for depth in (11, 12, 13):
         chain = [fn(i, "fetch"+str(i), [*SRC, ("unused", "integer")] if i == 1 else SRC,
                     REPLY, [f"return fetch{i+1}(src:src)"]) for i in range(1, depth)]
         save(worker, "".join(chain)+fn(depth, "fetch"+str(depth), SRC, REPLY, ["return file.open_read(src)"]))
         original = review(exe, "review-readers", app, "2", "--app-file", app.name, "--source", worker)
+        if depth == 13:
+            # There is already a gap. The wrapper shifts it from fetch13 to
+            # fetch12, leaving both the diagnostic and the skip totals equal.
+            assert not original["findings"] and not original["conditional"] and original["unexpandedCalls"] == 1
+            previous, = original["limits"]
+            assert previous["path"][-1]["target"]["name"] == "fetch13"
+            assert previous["path"][-1]["site"]["path"] == "12-3"
+
+            class Capture(refactor.Project):
+                def run(self, *cmd, **options):
+                    data = super().run(*cmd, **options)
+                    if cmd[0] == "review-readers" and cmd[1].parent == self.after:
+                        assert not data["findings"] and not data["conditional"] and data["unexpandedCalls"] == 1
+                        current, = data["limits"]
+                        assert current["path"][-1]["target"]["name"] == "fetch12"
+                        assert current["path"][-1]["site"]["path"] == "11-3"
+                    return data
+
+            reject(suite, Capture, edit, "E_READER_SCOPE", "발급단계.omni 11-3", "call-depth")
+            print("미분석 호출 1건 유지 · fetch13에서 fetch12로 검사 범위가 축소되면 저장 거절")
+            continue
         assert verdict(original) == "definite" and not original.get("unexpandedCalls")
         if depth == 11:
             _, report = suite.edit("진단 유지", *edit)
@@ -328,3 +467,6 @@ if __name__ == "__main__":
         pinned(suite)
         linked(suite)
         preserve_diagnostics(suite)
+        coverage_limits(suite)
+        moved_limits(suite)
+        linked_limits(suite)

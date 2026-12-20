@@ -1,4 +1,5 @@
 """Verify an in-place expression lift against two compiler views of the whole app."""
+from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -122,6 +123,13 @@ class TaskOrigins:
         count = len(view["statements"])
         invariant(len(self.sites) == len(self.labels) == len(set(self.labels.values())) == count
                   and labels.keys() <= self.labels.keys())
+        # Only the verified signature transform may insert a transparent
+        # forwarding return. Keep its identity through subsequent edits.
+        self.forward = previous.forward if previous else None
+        if inputs and not inputs.direct:
+            wrapper = inputs.nodes[inputs.uid]["children"][-1]["id"]
+            helper = inputs.app.info["helperId"]
+            self.forward = tuple(self.labels[inputs.ids[k]] for k in (wrapper, helper, inputs.uid))
 
     def resolve(self, file, path, uid, line, entry):
         row = self.sites.get((file, path))
@@ -150,6 +158,58 @@ class TaskOrigins:
         exits = sorted((site(item["site"]), site(item["body"]), site(item["acquire"]))
                        for item in hit.get("scopeExits", []))
         return hit["operation"], site(hit["use"]), moves, exits, bool(hit.get("concurrent"))
+
+    def limit_path(self, path):
+        result = []
+        for i, edge in enumerate(path):
+            site = self.reader_site(edge["site"])
+            last = i == len(path)-1
+            if "target" not in edge:
+                require(last and edge["site"]["kind"] == "loop", "E_READER 반복 위치가 잘못되었습니다.")
+                result.append((site,))
+                continue
+            target = self.reader_site(edge["target"])
+            index = edge["index"]
+            require(type(index) is int and index >= 0 and edge["target"]["kind"] == "function",
+                    "E_READER 호출 위치가 잘못되었습니다.")
+            if self.forward and target == self.forward[1]:
+                # Never skip a cut at the wrapper itself. Its body used to be inspected.
+                if not last and site == self.forward[0] and index == 0:
+                    continue
+                target = self.forward[2]
+            result.append((site, index, target))
+        return tuple(result)
+
+
+class ReaderCheck:
+    def __init__(self, origins, data):
+        self.evidence = {group: sorted(map(origins.finding, data[group])) for group in ("findings", "conditional")}
+        self.counts = {k: data.get(k, 0) for k in ("unexpandedCalls", "unexpandedLoops")}
+        self.limits, self.places = Counter(), {}
+        require(not data.get("omittedLimits"), "E_READER_SCOPE 읽기표 검사의 일부 경로가 상세 기록에서 빠졌습니다.")
+        totals = Counter()
+        for row in data.get("limits", []):
+            count, path = row["count"], row["path"]
+            require(path and type(count) is int and count > 0, "E_READER 미분석 경로 또는 횟수가 잘못되었습니다.")
+            key = row["reason"], origins.limit_path(path)
+            self.limits[key] += count
+            end = path[-1]
+            totals["unexpandedCalls" if "target" in end else "unexpandedLoops"] += count
+            site = end["site"]
+            file = site.get("appFile") or f'패키지 {site["unit"]}'
+            self.places[key] = f'{file} {site["path"]}'
+        require(all(totals[k] == v for k, v in self.counts.items()),
+                "E_READER_SCOPE 미분석 경로와 합계가 일치하지 않습니다. 실행기 판본을 확인하세요.")
+
+    def compare(self, before, name):
+        for key, count in self.limits.items():
+            require(count <= before.limits[key],
+                    f"E_READER_SCOPE {name} · {self.places[key]}에서 읽기표 검사가 멈춘 경로가 늘었습니다 "
+                    f"({key[0]}, {before.limits[key]} → {count}).")
+        require(before.evidence == self.evidence,
+                f"E_READER_CHANGE {name} · 읽기표 만료 진단이나 인계 위치가 달라졌습니다.")
+        counts = {group: len(items) for group, items in self.evidence.items()}
+        return dict(entry=name, **counts, **self.counts)
 
 
 class Application:
@@ -211,8 +271,7 @@ class Application:
         require(data["format"] == "omnis-app-readers/1" and data["inputKey"] == key and
                 origins.reader_site(data["selected"]) == entry,
                 "E_READER 작업 실행과 읽기표 검사의 판본 또는 시작 함수가 다릅니다.")
-        evidence = {group: sorted(map(origins.finding, data[group])) for group in ("findings", "conditional")}
-        return evidence, {k: data.get(k, 0) for k in ("unexpandedCalls", "unexpandedLoops")}
+        return ReaderCheck(origins, data)
 
     def verify_readers(self, project, results):
         # Each root is checked once per revision, across all input files,
@@ -224,13 +283,8 @@ class Application:
             if before is None:
                 before = self.reader_review(project, project.base, keys["before"], uid)
             after = self.reader_review(project, project.after, keys["after"], uid)
-            for field, label in (("unexpandedCalls", "호출"), ("unexpandedLoops", "반복")):
-                a, b = before[1][field], after[1][field]
-                require(b <= a, f"E_READER_SCOPE {name} · 읽기표 검사에서 펼치지 못한 {label}이 늘었습니다 ({a} → {b}).")
-            require(before[0] == after[0], f"E_READER_CHANGE {name} · 읽기표 만료 진단이나 인계 위치가 달라졌습니다.")
+            self.info.setdefault("readerChecks", []).append(after.compare(before, name))
             self.readers[uid] = after
-            counts = {group: len(items) for group, items in after[0].items()}
-            self.info.setdefault("readerChecks", []).append(dict(entry=name, **counts, **after[1]))
 
     def document(self, checked=None):
         statements = (checked or self.view)["statements"]

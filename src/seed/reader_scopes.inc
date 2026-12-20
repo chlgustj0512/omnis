@@ -82,12 +82,14 @@ static int reader_statements(Node *list) {
     for(Node *p=list;p;p=p->next) count+=1+reader_statements(p->child);
     return count;
 }
-static int reader_expand(ReaderReview *r,Function *fn) {
+static int reader_expand(ReaderReview *r,Function *fn,Node *site,Expr *call) {
     int *cost=&r->cost[fn-functions];
     if(!*cost) *cost=1+fn->slots+reader_statements(body_start(fn));
-    if(r->depth>=12||r->remaining<*cost) return 0;
-    for(ReaderReview *p=r;p;p=p->parent) if(p->fn==fn) return 0;
-    r->remaining-=*cost;
+    if(r->depth>=READER_DEPTH) return reader_limit(r,site,call,"call-depth");
+    if(r->work->calls<*cost) return reader_limit(r,site,call,"call-budget");
+    for(ReaderReview *p=r;p;p=p->parent)
+        if(p->fn==fn) return reader_limit(r,site,call,"recursion");
+    r->work->calls-=*cost;
     return 1;
 }
 
@@ -115,10 +117,9 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     unsigned fuel=UINT_MAX;
     int budget=task?reader_task_budget(e->right,&fuel):1;
     int relevant=budget>0&&reader_relevant(fn);
-    int expand=relevant&&reader_expand(r,fn);
-    if(relevant&&!expand) ++r->skipped;
-    ReaderReview nested={.fn=fn,.parent=r,.via=n,.zone=r->zone,.depth=r->depth+1,
-                         .loops=r->loops,.iteration=r->iteration,.in_bound=r->in_bound,
+    int expand=relevant&&reader_expand(r,fn,n,call);
+    ReaderReview nested={.fn=fn,.parent=r,.via=n,.via_call=call,.zone=r->zone,.depth=r->depth+1,
+                         .work=r->work,.iteration=r->iteration,.in_bound=r->in_bound,
                          .branch=r->parent?r->branch:e,.focused=r->focused,.cost=r->cost};
     ReaderFrame *frame=expand?reader_frame(&nested,NULL):NULL;
     /* Arguments run once, in caller order, even for a refused start. */
@@ -149,12 +150,12 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     frame->context=f->context; nested.entry=f->context.base;
     if(e->kind!=EX_CLEANUP) frame->open=f->open;
     nested.window=task?om_alloc(sizeof(ReaderWindow)):r->window;
-    nested.summaries=r->summaries; nested.remaining=r->remaining;
+    nested.summaries=r->summaries;
     nested.serial=r->serial; nested.out=r->out; nested.conditional=r->conditional;
     nested.findings=r->findings; nested.candidates=r->candidates;
     reader_body(&nested,frame,body_start(fn));
-    r->remaining=nested.remaining; r->serial=nested.serial;
-    r->conditional=nested.conditional; r->skipped+=nested.skipped;
+    r->serial=nested.serial;
+    r->conditional=nested.conditional;
     r->findings=nested.findings; r->candidates=nested.candidates;
 
     ReaderOutput *success=&nested.returned[0],*failure=&nested.returned[1];

@@ -117,26 +117,27 @@ typedef struct ReaderAccess ReaderAccess;
 typedef struct ReaderFrame ReaderFrame;
 struct ReaderFrame { ReaderFrame *next; ReaderOpen *open; ReaderContext context; int live; unsigned fuel; ReaderFact slots[]; };
 typedef struct ReaderReview ReaderReview;
-typedef struct { unsigned remaining,summarized; } ReaderLoops;
+typedef struct ReaderWork ReaderWork;
 typedef struct ReaderIteration ReaderIteration;
 struct ReaderIteration { ReaderIteration *outer; Node *loop; unsigned visit; };
 typedef struct { ReaderFact value; int seen; } ReaderOutput;
 struct ReaderReview {
     ReaderReview *parent;
-    ReaderLoops *loops;
+    ReaderWork *work;
     ReaderIteration *iteration;
     ReaderWindow *window;
     ReaderOpen *exits;
     ReaderAccess *warnings;
     ReaderZone *zone;
     Node *via;
+    Expr *via_call;
     Expr *branch;
     int focused,in_bound;
     int *cost;
     ReaderOutput returned[2];       /* separate success and execution error */
     ReaderState *entry,*on_success,*on_failure,*interruptions;
     Node *member;
-    int depth,remaining,skipped;
+    int depth;
     Function *fn; ReaderSummary *summaries;
     Buffer *out,conditional; int findings,candidates;
     unsigned serial;
@@ -795,6 +796,7 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
     }
     append(out,"}");
 }
+#include "reader_limits.inc"
 #include "reader_scopes.inc"
 
 static ReaderFact reader_expr(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
@@ -1000,8 +1002,8 @@ static int write_reader_review(Buffer *out,Node *selected) {
     if(selected) write_location(out,selected,1); else append(out,"null");
     append(out,",\"findings\":[");
     ReaderZone root={0};
-    ReaderLoops loops={.remaining=65536};
-    ReaderReview r={.zone=&root,.loops=&loops,.summaries=reader_summaries(),.out=out,.remaining=65536,.focused=selected!=NULL,
+    ReaderWork work={.calls=65536,.loops=65536};
+    ReaderReview r={.zone=&root,.work=&work,.summaries=reader_summaries(),.out=out,.focused=selected!=NULL,
                     .cost=om_alloc((size_t)function_count*sizeof(int))};
     for(int i=0;i<function_count;++i) if(!selected||functions[i].node==selected) {
         r.fn=&functions[i]; r.spares=NULL;
@@ -1018,14 +1020,7 @@ static int write_reader_review(Buffer *out,Node *selected) {
     append(out,"],\"conditional\":[");
     if(r.candidates) append(out,r.conditional.data);
     append(out,"]");
-    if(loops.summarized) {
-        char count[72]; snprintf(count,sizeof(count),",\"unexpandedLoops\":%u",loops.summarized);
-        append(out,count);
-    }
-    if(r.skipped) {
-        char count[72]; snprintf(count,sizeof(count),",\"unexpandedCalls\":%d",r.skipped);
-        append(out,count);
-    }
+    reader_write_limits(out,&work);
     append(out,"}");
     if(puts(out->data)==EOF||fflush(stdout)) om_fail("E_IO","읽기표 검토 결과를 출력할 수 없습니다.");
     return r.findings?1:0;

@@ -453,6 +453,8 @@ $p = 'examples/refactor/08-값의종류.omni'
 
 [결과를 그대로 돌려주는 호출](docs/implementation/CALL-STORAGE.md)은 조건이 맞으면 Windows 일반 실행기에서 자동으로 저장 공간을 재사용한다. 위 옵션과 독립적이다. `tests/check_call_storage.py`에서 호출 깊이와 오류 위치를, `tests/check_fold_inputs.py`에서 구조 변경 전후의 실행 한도를 확인한다.
 
+[실행 예산과 출력 검사](docs/implementation/OUTPUT-BUDGET.md)는 먼저 끝났던 작업이 예산을 늘리면 중단되거나 값이 달라지는지 확인한다. `run-many --usage`의 계산 최고치와 `--memory-stats`의 출력까지 포함한 실행 최고치는 다를 수 있다. 빠른 확인은 `python -B -X utf8 tests/check_output_budget.py --exe $exe`로 한다. `--prior-exe`에 비교할 실행기를 주면 같은 명령 파일의 한도별 결과를, `--files`를 더하면 실제 녹음과 지형의 읽기 결과를 대조한다.
+
 일반·파일 누적 예시에 `--run-memory 16KiB`를 주면 원본부터 각 편집 단계와 연결 앱을 같은 실행 예산으로 검사한다. 실제 한도는 앱에 맞게 정한다. `--expect`로 저장할 때도 같은 값을 지정한다.
 
 ```powershell

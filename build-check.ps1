@@ -17,6 +17,7 @@ $version=& $zig version
 if ($LASTEXITCODE -or $version -cne '0.17.0') { throw 'E_ZIG_VERSION' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    $elapsed=[Diagnostics.Stopwatch]::StartNew()
     python -B -X utf8 -c 'import sys; assert sys.version_info >= (3,11); print(sys.version)'
     if ($LASTEXITCODE) { throw 'E_PYTHON Python 3.11 이상이 필요합니다.' }
     & ./build-sources.ps1 -Destination $dest -ZigPath $zig -RegionFaultTests
@@ -34,6 +35,16 @@ try {
     if ($LASTEXITCODE) { throw 'E_BOOTSTRAP_VIEWS' }
     $runner=Join-Path $dest 'omnis.exe'
     Write-Output "두 세대 및 실행기 SHA-256  $($stages[0])"
+    $virtArgs=@()
+    if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
+    Write-Output "실행기 준비와 입력 확인 경과 $($elapsed.Elapsed)"
+    python -B -X utf8 -u tests/check_output_budget.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_OUTPUT_BUDGET' }
+    python -B -X utf8 -u tests/check_call_storage.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_CALL_STORAGE_TEST' }
+    python -B -X utf8 -u tests/check_reorder.py --exe $runner @virtArgs
+    if ($LASTEXITCODE) { throw 'E_REORDER' }
+    Write-Output "출력·호출·재배치 확인까지 경과 $($elapsed.Elapsed)"
     python -B -X utf8 -u tests/check_instruction_table.py --exe $runner --base (Join-Path $dest 'base') --zig $zig
     if ($LASTEXITCODE) { throw 'E_INSTRUCTION_TABLE' }
     python -B -X utf8 -u tests/check_checkout.py $runner
@@ -86,8 +97,6 @@ try {
     if ($LASTEXITCODE) { throw 'E_INPUT_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_fold_inputs.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_FOLD_INPUT_STORAGE_TEST' }
-    python -B -X utf8 -u tests/check_call_storage.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_CALL_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_memory_budget.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_MEMORY_BUDGET_TEST' }
     python -B -X utf8 -u tests/check_regions.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
@@ -126,8 +135,6 @@ try {
     if ($LASTEXITCODE) { throw 'E_RECORD_TEST' }
     python -B -X utf8 -u tests/check_build_records.py $records --exe $runner
     if ($LASTEXITCODE) { throw 'E_BUILD_RECORDS' }
-    $virtArgs=@()
-    if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
     python -B -X utf8 -u tests/test_reader_review.py $runner --standalone
     if ($LASTEXITCODE) { throw 'E_READER_REVIEW' }
     python -B -X utf8 -u tests/test_reader_records.py $runner --standalone
@@ -184,8 +191,6 @@ try {
     if ($LASTEXITCODE) { throw 'E_FLOW_STORAGE' }
     python -B -X utf8 -u tests/check_linked_inputs.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_LINKED_INPUTS' }
-    python -B -X utf8 -u tests/check_reorder.py --exe $runner @virtArgs
-    if ($LASTEXITCODE) { throw 'E_REORDER' }
     python -B -X utf8 -u tests/check_entry_contract.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_ENTRY_CONTRACT' }
     python -B -X utf8 -u tests/check_driver_inputs.py --exe $runner @virtArgs
@@ -267,4 +272,7 @@ try {
     python -B -X utf8 -u tests/check_virt_reserve.py --exe $runner @virtArgs
     if ($LASTEXITCODE) { throw 'E_VIRT_RESERVE_TEST' }
     Write-Output '기본 검사와 파일 정산, 저장 복구, 구조 이전, 구조 변경, 연결 앱, 작업 폴더, 입력 선택, 매개변수 변경, 함수 합치기, 값 자료형 변경, 문장 분리, 구간 탐색, 분리 제안, 요청 대조, 계산 출처, 선택형 함수 분리, 복제 검사를 통과했습니다. 저장한 편집 선택을 다시 실행했습니다. 새 모델 호출과 비공개 대화 재생은 포함하지 않습니다.'
-} finally { Pop-Location }
+} finally {
+    Write-Output "전체 검사 종료까지 경과 $($elapsed.Elapsed)"
+    Pop-Location
+}

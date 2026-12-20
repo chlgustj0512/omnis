@@ -88,7 +88,15 @@ static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots
     Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
     if(gc_roots) om_fail("E_INTERNAL","계산이 끝난 뒤 임시 값의 참조가 남았습니다.");
     gc_peak();
-    if(gc_stats.cycles || gc_due()) {
+    /* Rendering and recording the answer share the run allowance. Under
+       separate budgets, a larger limit can defer the last collection and
+       leave too little room even though all call frames have returned.
+       Retain the answer, including any reachable shared storage. */
+    int retire=core_limited_run() && allocated>gc_base_bytes;
+#ifdef OM_REGION_CELLS
+    if(om_region_reserved) retire=0;
+#endif
+    if(retire || gc_stats.cycles || gc_due()) {
         GcRoot returned;
         gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
     }

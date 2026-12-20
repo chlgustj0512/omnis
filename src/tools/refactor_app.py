@@ -1,0 +1,184 @@
+"""Verify an in-place expression lift against two compiler views of the whole app."""
+from copy import deepcopy
+from hashlib import sha256
+import json
+import re
+
+from refactor_ops import Edit, children, descend, function, index, invariant, require
+from refactor_share import quote
+
+
+def type_text(kind, records):
+    if isinstance(kind, (str, int)):
+        return str(kind)
+    head, *args = kind
+    if head == "record":
+        require(args[0] in records, "E_TYPE 앱에서 쓸 수 있는 묶음 이름을 찾지 못했습니다.")
+        return records[args[0]]
+    return head + "<" + ",".join(type_text(arg, records) for arg in args) + ">"
+
+
+class SourceEdit(Edit):
+    """Existing ONS transform, with file-local keys for unpinned source."""
+
+    def __init__(self, doc, fn, rows, files):
+        super().__init__(doc, fn)
+        self.file = rows[fn["id"]]["file"]
+        self.prefix = f"${files.index(self.file)}/"
+        self.pinned = any(not n["id"].startswith("$") for n in descend(self.nodes, fn))
+        used = {int(row["path"]) for row in rows.values()
+                if row["file"] == self.file and "-" not in row["path"]}
+        number = max(used) + 1
+        if number > 1_000_000:
+            number = next(i for i in range(1, len(used)+2) if i not in used)
+        self.number = str(number)
+
+    def new_id(self, kind):
+        if self.pinned:
+            return super().new_id(kind)
+        # Edit.extract creates inputs, output and return in child order.
+        return self.prefix + self.number + ("" if kind == "function" else f"-{len(self.new)+1}")
+
+    def inferred_type(self, node, checked_types):
+        kind = checked_types[node["id"]].get("inferred")
+        require(kind, "E_TYPE 새 함수에서 사용할 자료형을 확인하지 못했습니다.")
+        return kind
+
+    def render(self, raw, site, rows, records):
+        entry = rows[site]
+        uid, args = self.nodes[site]["attributes"]["value"][1:]
+        helper = self.nodes[uid]
+        attrs = helper["attributes"]
+        name = quote(attrs["name"])
+        module = ""
+        if self.module:
+            module = f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
+        values = {ref[1]: key for key, ref in args}
+        require(len(values) == len(args), "E_CAPTURE 새 함수의 입력을 구별하지 못했습니다.")
+        start, end = entry["valueRange"]
+        if raw.startswith(b"\xef\xbb\xbf"):
+            start, end = start+3, end+3
+        invariant(0 <= start < end <= len(raw))
+        original = raw[start:end]
+        # Change only reference suffixes the parser bound to a captured
+        # declaration. Strings and visually identical labels are untouched.
+        body, bound = original, len(original)
+        for first, last, old in sorted(entry["pinnedReads"], reverse=True):
+            lo, hi = first-entry["valueRange"][0], last-entry["valueRange"][0]
+            invariant(0 <= lo < hi <= bound and old in values and self.pinned)
+            body = body[:lo] + f'@"{values[old]}"'.encode() + body[hi:]
+            bound = lo
+        lines = []
+        def line(pos, text, key):
+            suffix = f' @id:"{key}"' if self.pinned else ""
+            lines.append(f"{self.number}{pos} {text}{suffix}")
+
+        line("", f"함수 {name}{module}", uid)
+        params = []
+        *inputs, out, ret = children(self.nodes, helper)
+        for i, (node, (key, ref)) in enumerate(zip(inputs, args, strict=True), 1):
+            invariant(node["id"] == key)
+            label = rows[ref[1]]["display"]
+            kind = type_text(node["attributes"]["type"], records)
+            line(f"-{i}", f"입력 {label} 종류:{kind}", key)
+            params.append(label + ":" + label + (f'@"{ref[1]}"' if not ref[1].startswith("$") else ""))
+        line(f"-{len(inputs)+1}", "출력 " + type_text(out["attributes"]["type"], records), out["id"])
+        line(f"-{len(inputs)+2}", "반환 " + body.decode(), ret["id"])
+        # Preserve later line numbers and the file's existing line endings.
+        breaks = b"".join(re.findall(rb"\r?\n[ \t]*", original))
+        pin = f'@"{uid}"' if self.pinned else ""
+        call = f"{name}{pin}(".encode() + breaks + (", ".join(params) + ")").encode()
+        nl = b"\r\n" if b"\r\n" in raw else b"\n"
+        addition = nl.join(s.encode() for s in lines)
+        edited = raw[:start] + call + raw[end:]
+        return edited + (nl if edited.endswith(b"\n") else nl*2) + addition + nl, call, addition
+
+
+class Application:
+    def __init__(self, files, prior):
+        self.files = files
+        self.view = prior.linked_app.view if prior else None
+        self.key = prior.linked_app.key if prior else None
+
+    def build(self, project, directory, image, args):
+        source = directory / self.files[0]
+        for file in self.files[1:]:
+            args.extend(["--source", directory / file])
+        report = json.loads(project.run("check-target", source, *args, "--json", "--edit-view"))
+        view = report["editView"]
+        require(view["format"] == "omnis-app-view/1" and report["buildable"] and
+                [r["file"] for r in report["sources"]] == self.files,
+                "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
+        key = report["inputKey"]
+        if directory == project.after:
+            self.verify(view)
+            self.info["inputKeys"] = dict(before=self.key, after=key)
+        self.view, self.key = view, key
+        project.run("build", source, image, *args, "--expect-inputs", key)
+        require(sha256(image.read_bytes()).hexdigest() == report["sha256"],
+                "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
+
+    def extract(self, project):
+        a = project.a
+        rows = {r["node"]["id"]: r for r in self.view["statements"]}
+        invariant(len(rows) == len(self.view["statements"]))
+        doc = dict(nodes=[r["node"] for r in rows.values()], packageId=None,
+                   roots=[k for k, r in rows.items() if "-" not in r["path"]])
+        doc = deepcopy(doc)
+        module, _, name = a.target.rpartition("::")
+        # Temporary position keys must never select a new target on a later revision.
+        local = [n for n in doc["nodes"] if (not a.app_file or rows[n["id"]]["file"] == a.app_file)
+                 and not (n["id"].startswith("$") and n["id"] == name)]
+        require(not a.item.startswith("$") or a.item not in rows,
+                "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
+        fn = function({"nodes": local}, name, module or None)
+        require(not self.view["effects"][fn["id"]], "E_EFFECT 파일·동시 작업과 관련된 함수는 옮길 수 없습니다.")
+        edit = SourceEdit(doc, fn, rows, self.files)
+        info = edit.extract(a.item, a.name, rows)
+        site = info["site"]
+        row = rows[site]
+        invariant(row["file"] == edit.file)
+        raw = (project.base / edit.file).read_bytes()
+        edited, call, addition = edit.render(raw, site, rows, self.view["records"])
+        self.expected = index(doc)
+        self.helper = self.expected[site]["attributes"]["value"][1]
+        self.added = edit.new
+        self.info = info
+        info.update(appFile=edit.file, line=row["line"], path=row["path"], addedIds=int(edit.pinned)*len(edit.new),
+                    preservedIds=sum(not k.startswith("$") for k in rows), helperPath=edit.number)
+        (project.after / edit.file).write_bytes(edited)
+        project.generated[edit.file] = sha256(edited).hexdigest()
+        project.saved.add(edit.file)
+        if a.show:
+            project.views[edit.file] = dict(removed=[], source=call.decode() + "\n\n" + addition.decode())
+        return info
+
+    def verify(self, checked):
+        # Reparse the real candidate with the original dependencies. No
+        # comparison by result alone can detect a retargeted equal-value call.
+        actual = {r["node"]["id"]: r for r in checked["statements"]}
+        require(len(actual) == len(checked["statements"]) and
+                {k: r["node"] for k, r in actual.items()} == self.expected,
+                "E_INVERSE 새 원문의 선언·참조·호출이 계획한 함수 분리와 다릅니다.")
+        for r in self.view["statements"]:
+            new = actual[r["node"]["id"]]
+            require(all(r.get(field) == new.get(field) for field in ("file", "line", "path", "inferred")),
+                    "E_SCOPE 기존 문장의 파일·위치·자료형이 달라졌습니다.")
+        require(all(actual[k]["file"] == self.info["appFile"] for k in self.added) and
+                actual[self.helper]["path"] == self.info["helperPath"],
+                "E_SCOPE 분리한 함수를 다른 파일이나 위치에서 찾았습니다.")
+        require(checked["effects"] == {**self.view["effects"], self.helper: []},
+                "E_EFFECT 함수 분리 후 파일·동시 작업의 효과가 달라졌습니다.")
+        # A failure in the lifted expression now names the helper's return.
+        # Keep both coordinates, including the real pins when present.
+        def position(row):
+            data = {k: row[k] for k in ("file", "path", "line")}
+            uid = row["node"]["id"]
+            if not uid.startswith("$"):
+                data["id"] = uid
+            return data
+
+        site = self.info["site"]
+        ret = self.expected[self.helper]["children"][-1]["id"]
+        old = next(r for r in self.view["statements"] if r["node"]["id"] == site)
+        self.info["movedValue"] = dict(before=position(old), after=position(actual[ret]))

@@ -247,6 +247,7 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
     return build_source(path,packed,lock_path,count,libs,(ExpectedInputs){0});
 }
 #include "region.inc"
+#include "front/app_view.inc"
 #include "target_report.inc"
 #include "targets/virt/build.inc"
 static int standalone_build(int argc,wchar_t **argv) {
@@ -269,11 +270,12 @@ static int standalone_build(int argc,wchar_t **argv) {
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
     const char *task_entry=NULL;
-    int json_seen=0;
+    int json_seen=0,edit_view=0;
     if(rv64&&first<argc&&wcsncmp(argv[first],L"--",2)) entry=utf8(argv[first++]);
     for(int i=first;i<argc;++i) {
         const wchar_t *arg=argv[i];
         if(inspect&&!wcscmp(arg,L"--json")&&!json_seen) { json_seen=1; continue; }
+        if(inspect&&!wcscmp(arg,L"--edit-view")&&!edit_view) { edit_view=1; continue; }
         if(inspect&&!wcscmp(arg,L"--fault")) {
             if(target_view.fault.expected||argc-i<3)
                 om_fail("E_ARGUMENT","--fault에는 빌드의 faultKey와 기기 오류 한 줄이 필요합니다.");
@@ -360,6 +362,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     }
     if(app_source_count && (circuit||rv64))
         om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
+    if(edit_view&&(!json_seen||!app_source_count))
+        om_fail("E_ARGUMENT","--edit-view에는 --source로 추가한 원문과 --json이 필요합니다.");
     if(expected.source && expected.multiple!=!!app_source_count)
         om_fail("E_ARGUMENT","검토 키에 맞는 단일 원문 또는 여러 원문을 지정하세요.");
     if(expected.source&&!expected.lock&&lock_path)
@@ -384,7 +388,12 @@ static int standalone_build(int argc,wchar_t **argv) {
        entry. Always invoke that entry for every expression in that mode. */
     prepare_commands=custom_generator?NULL:keep_expression;
     int packed=0;
+    if(edit_view) track_edit_fields=1;
     char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected);
+    if(edit_view) {
+        track_edit_fields=0;
+        checked_edit_view=application_view();
+    }
     if(rv64==5)
         target_view.fault.source=packed?loaded_revision:revision_hash(source,strlen(source));
     int sites=0,generated=generate_program(source,&sites);

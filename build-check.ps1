@@ -56,6 +56,9 @@ try {
     python -B -X utf8 -u tests/check_source_keys.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
     if ($LASTEXITCODE) { throw 'E_SOURCE_KEYS' }
     Write-Output "여러 원문과 앱별 판본 확인까지 경과 $($elapsed.Elapsed)"
+    python -B -X utf8 -u tests/check_app_refactor.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_APP_REFACTOR' }
+    Write-Output "여러 원문 구조 편집 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests
     $reference=Get-Content -Raw -LiteralPath ./docs/implementation/STORAGE-CHECK.json | ConvertFrom-Json

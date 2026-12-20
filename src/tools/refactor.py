@@ -17,6 +17,7 @@ from refactor_block import Block, NUMBER
 from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
+import refactor_app
 import refactor_tasks
 from refactor_inputs import InputChange, entry_policy
 import refactor_trace
@@ -45,6 +46,9 @@ def cli():
     p.add_argument("--also", action="append", nargs=3, default=[], metavar=("앱", "함수", "값"),
                    help="share에서 같은 계산을 공용 함수로 바꿀 곳. 기준 앱은 @main, 다른 앱은 원문 상대 경로")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
+    p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
+                   help="앱 내부 함수 분리 시 제작 순서대로 추가 원문을 지정합니다.")
+    p.add_argument("--app-file", help="여러 원문에서 함수를 분리할 파일 이름을 지정합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
@@ -113,6 +117,18 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    if a.app_file is not None and not a.extra_sources:
+        p.error("--app-file은 --source로 추가한 원문이 있는 앱에 사용합니다.")
+    if a.extra_sources:
+        if (a.source.suffix != ".omni" or any(f.suffix != ".omni" for f in a.extra_sources) or
+                a.action != "extract" or any(step[0] != "extract" for step in a.then)):
+            p.error("--source는 앱 원문 여러 개의 extract 단계에 사용합니다.")
+        if a.siblings or a.workspace or a.list_apps or a.task_case or a.require_virt:
+            p.error("--source는 한 앱에서 일반·파일 누적·표 예시로 검사하세요.")
+        if a.seen is not None:
+            p.error("E_STALE 여러 파일에는 단일 원문 조회 지문 대신 미리보기의 --expect를 사용하세요.")
+        if a.app_file is not None and a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
+            p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
     if a.run_memory is not None:
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")
@@ -314,6 +330,8 @@ class Project:
         self.declarations = {}  # original source rows, scoped to this immutable input snapshot
         require(a.source.suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
+        self.sources = [self.app, *(self.snapshot(path) for path in getattr(a, "extra_sources", []))]
+        self.linked_app = refactor_app.Application(self.sources, prior) if len(self.sources) > 1 else None
         if a.lock:
             require(a.source.suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
@@ -359,6 +377,8 @@ class Project:
                  Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
                  Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
                  Path(__file__).with_name("refactor_share.py"))
+        if self.linked_app:
+            tools += (Path(refactor_app.__file__),)
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -374,7 +394,8 @@ class Project:
         self.seen = digest(encode([self.app, self.lock, observed, list(self.tools.values())]))
         require(getattr(a, "seen", None) in (None, self.seen),
                 "E_STALE 조회한 프로그램이나 도구가 달라졌습니다. 다시 살펴보세요.")
-        self.basis = digest(encode([self.app, self.lock, self.checked, list(self.tools.values()), scan,
+        scope = [self.sources, a.app_file] if self.linked_app else self.app
+        self.basis = digest(encode([scope, self.lock, self.checked, list(self.tools.values()), scan,
                                     a.action, a.target, a.item, a.name, a.then, a.cases, self.probes, bindings,
                                     getattr(a, "also", []), sorted(self.kept),
                                     getattr(a, "fields", None), getattr(a, "request", None), getattr(a, "pick", None),
@@ -544,6 +565,8 @@ class Project:
             if args[0] == "check-target" and not error and proc.stdout:
                 issue = json.loads(proc.stdout).get("error", {})
                 error = f'{issue.get("code", "")} {issue.get("message", "")}'
+                if issue.get("file"):
+                    error += f' {issue["file"]}:{issue.get("line", "")} [{issue.get("path", "")}]'
             if "E_BATCH_EFFECT" in error:
                 raise Refusal("E_EFFECT 파일·동시 작업이 포함된 프로그램은 일괄 비교할 수 없습니다.")
             raise Refusal(f"E_CHECK {args[0]} 검사 중단\n{error}")
@@ -563,7 +586,10 @@ class Project:
             args += ["--lock", directory/lock]
             for package in self.libraries(directory, lock):
                 args += ["--library", package]
-        self.run("build", directory/app, image, *args)
+        if self.linked_app:
+            self.linked_app.build(self, directory, image, args)
+        else:
+            self.run("build", directory/app, image, *args)
         if app in self.kept:
             self.kept_images[directory][app] = digest(image.read_bytes())
         if getattr(self.a, "require_virt", False):
@@ -864,7 +890,9 @@ class Project:
             baseline = previous["consumers"]
         self.input_change = InputChange(self) if self.a.action in ("signature", "bundle", "reorder") else None
         share = Share(self) if self.a.action == "share" else None
-        if share:
+        if self.linked_app:
+            info = self.linked_app.extract(self)
+        elif share:
             info = share.apply(self)
         elif self.a.action == "move":
             info = self.move()
@@ -878,14 +906,14 @@ class Project:
             invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         for path, data in self.snapshots.items():
             key = self.keys[path]
-            if key not in self.saved and key not in self.locks and key not in self.copies:
+            if key not in self.saved and (self.linked_app or key not in self.locks) and key not in self.copies:
                 (self.after/key).write_bytes(data)
         for mirror, key in self.copies.items():
             (self.after/mirror).write_bytes((self.after/key).read_bytes())
             self.generated[mirror] = self.generated.get(key, self.checked[key])
         self.versions = {key: identity(json.loads((self.after/key).read_bytes())) for key in self.libs.values()}
         self.updated = {pair: key for key, pair in self.versions.items()}
-        if self.lock:
+        if self.lock and not self.linked_app:
             preserve_versions(self)
             for name, links in self.locks.items():
                 if name not in self.kept_locks:
@@ -1110,6 +1138,10 @@ def report_step(report):
             print(f'  {site["app"]} · {site["owner"]["name"]} {site["selector"]} [{site["site"]["path"]}]{forward}')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
+        if "appFile" in info:
+            moved = info["movedValue"]["after"]
+            print(f'옮긴 식  {info["appFile"]}:{info["line"]} [{info["path"]}] → '
+                  f'{moved["file"]}:{moved["line"]} [{moved["path"]}]')
     else:
         if report["operation"] == "signature":
             print(f'{info["function"]}({", ".join(info["inputs"])}) → {info["helper"]}({", ".join(info["order"])})')
@@ -1163,6 +1195,8 @@ def prepare(original):
         nxt.name = step[3] if len(step) >= 4 else None
         nxt.more = step[4:]
         nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
+        if project.linked_app:
+            nxt.extra_sources = [project.after/name for name in project.sources[1:]]
         if project.lock:
             nxt.lock = project.after/project.lock
             if project.scope:

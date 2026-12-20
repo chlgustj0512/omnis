@@ -262,6 +262,7 @@ static int target_ready(size_t bytes,const char *sha) {
         target_heading(1);
         target_field("faultKey",target_view.fault.key);
         target_field("inputKey",checked_app_key);
+        if(checked_edit_view) printf(",\"editView\":%s",checked_edit_view);
         if(checked_app_files.length) printf(",\"sources\":[%s]",checked_app_files.data);
         if(target_view.rv64==5) target_entries(1);
         if(!target_view.circuit) target_states(1);

@@ -200,8 +200,11 @@ class Edit:
         self.new = set()
         self.module = fn["attributes"].get("module")
 
+    def new_id(self, kind):
+        return str(uuid.uuid4())
+
     def add(self, kind, attrs, ids=()):
-        uid = str(uuid.uuid4())
+        uid = self.new_id(kind)
         invariant(uid not in self.nodes and uid != self.doc["packageId"])
         node = dict(id=uid, kind=kind, attributes=attrs, children=links(ids))
         if kind in ("record", "function"):
@@ -224,6 +227,9 @@ class Edit:
         invariant({k: n for k, n in restored.items() if k not in self.new} == index(self.original))
         invariant([k for k in self.doc["roots"] if k not in self.new] == self.original["roots"])
 
+    def inferred_type(self, node, checked_types):
+        return checked_type(self.nodes, checked_types.get(node["id"], {}))
+
     def extract(self, selector, name, checked_types):
         """Lift one initializer or return, passing free reads in first-use order."""
         scope = list(descend(self.nodes, self.fn))
@@ -242,7 +248,7 @@ class Edit:
             declared = node["attributes"].get("type")
             if declared:
                 return declared
-            return checked_type(self.nodes, checked_types.get(node["id"], {}))
+            return self.inferred_type(node, checked_types)
 
         def lift(expr):
             ordinary(expr)

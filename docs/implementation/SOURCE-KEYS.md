@@ -64,7 +64,7 @@ python -B -X utf8 tests/check_source_keys.py --exe build/first/omnis.exe --fault
 python -B -X utf8 tests/check_linked_sources.py --exe build/first/omnis.exe
 ```
 
-첫 검사에 `--previous` 뒤 직전판 실행기 경로를 주면 세 원문으로 제작한 실행 파일도 직접 비교한다. [단일 원문 검사](../../tests/check_input_key.py)에서는 일반 실행, 시험 보드, 가상 기기 일반·작업, 회로의 다섯 출력이 직전판과 같았다. 여러 원문을 한 번에 구조 변경하고 사본으로 저장하는 기능은 남아 있다.
+첫 검사에 `--previous` 뒤 직전판 실행기 경로를 주면 세 원문으로 제작한 실행 파일도 직접 비교한다. [단일 원문 검사](../../tests/check_input_key.py)에서는 일반 실행, 시험 보드, 가상 기기 일반·작업, 회로의 다섯 출력이 직전판과 같았다. 후속 [여러 원문의 함수 분리](APP-EXTRACT.md)는 이 키로 원본과 사본을 각각 대조한다.
 
 ## 10-3-4-57-4 · 이번 검사에서 결과를 받은 시점
 

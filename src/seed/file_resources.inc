@@ -8,6 +8,16 @@ static HANDLE file_grants[MAX_FILE_GRANTS];
 static struct { HANDLE handle; unsigned serial; int generation,grant; } file_leases[TASK_SLOTS];
 static int file_generation;
 
+/* A synchronous read borrows the destination. It must not allocate from
+   the VM: an empty or failed read releases the most recent reservation.
+   A nonzero error excludes data. Zero bytes without error means end. */
+typedef struct { unsigned count, error; } FileRead;
+#if defined(OMNIS_TEST_FILE_READS) && !defined(OMNIS_LOCAL_VM_EXPORT)
+#include "file_read_probe.inc"
+#else
+#include "file_read_windows.inc"
+#endif
+
 static const char *file_error_text(int code) {
     static const char *const names[]={"","읽기구역없음","읽기공간부족","읽기열기실패",
         "읽기표만료","파일위치범위밖","파일읽기실패","파일닫기실패","읽기소유구역아님","파일인수구역없음","조각예산부족","조각길이범위밖"};
@@ -34,14 +44,22 @@ static DWORD file_release_grants(void) {
     }
     return failure;
 }
+static int file_close_lease(unsigned slot,unsigned *error) {
+    /* Revoke every alias before calling the host, including at fatal exit.
+       On failure quarantine the slot. The numeric handle might have been
+       reused, so neither the scheduler nor exit cleanup may retry it. */
+    file_leases[slot].serial=0;
+    if(!file_host_close(file_leases[slot].handle,error)) return 0;
+    file_leases[slot].handle=NULL;
+    return 1;
+}
 static void file_exit_grants(void) {
     /* A fatal evaluator diagnostic can bypass the cooperative scheduler.
        Release still-owned native leases before the host grants. A failed
        close has already been reported and its slot must not be retried. */
     for(unsigned k=0;k<TASK_SLOTS;++k) if(file_leases[k].serial) {
-        file_leases[k].serial=0;
-        if(!CloseHandle(file_leases[k].handle)) fprintf(stderr,"E_FILE_CLOSE (Win32 %lu)\n",GetLastError());
-        else file_leases[k].handle=NULL;
+        unsigned error;
+        if(!file_close_lease(k,&error)) fprintf(stderr,"E_FILE_CLOSE (Win32 %u)\n",error);
     }
     DWORD failure=file_release_grants();
     if(failure) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",failure);
@@ -144,15 +162,6 @@ static void chunk_pressure_event(const char *event,CoreMachine *actor,unsigned t
 /* The scheduler does not yield between a read and trace_file_read.
    Record the reservation before EOF or a failed host call releases it. */
 static size_t review_chunk_held,review_chunk_reserved;
-#endif
-/* A synchronous read borrows the destination. It must not allocate from
-   the VM: an empty or failed read releases the most recent reservation.
-   A nonzero error excludes data. Zero bytes without error means end. */
-typedef struct { unsigned count, error; } FileRead;
-#if defined(OMNIS_TEST_FILE_READS) && !defined(OMNIS_LOCAL_VM_EXPORT)
-#include "file_read_probe.inc"
-#else
-#include "file_read_windows.inc"
 #endif
 static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer,unsigned capacity,CoreMachine *actor) {
     if(!file_live(reader)) return file_error(t,FILE_EXPIRED,0);
@@ -318,15 +327,11 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
 static void file_finish(CoreMachine *m) {
     unsigned slot=m->file_slot-1;
     core_require(slot<TASK_SLOTS&&file_leases[slot].handle&&file_leases[slot].serial==m->serial);
-    file_leases[slot].serial=0; /* Every language alias expires, including on failure. */
-    if(CloseHandle(file_leases[slot].handle)) {
-        file_leases[slot].handle=NULL;
+    unsigned error;
+    if(file_close_lease(slot,&error)) {
         m->result=(Value){.type=m->wait_type,.tag=V_OK,.inline_type=TY_BOOLEAN,.boolean=1};
         task_event("file-close",m->serial,m->serial);
     } else {
-        /* The slot is quarantined. Retrying an uncertain close can affect
-           another resource if the host reused the numeric handle. */
-        DWORD error=GetLastError();
         Type reason=types[m->wait_type].second;
         m->result=(Value){.type=m->wait_type,.tag=V_ERR,.inline_type=types[reason].first,
                           .boolean=FILE_CLOSE_FAILED,.length=error};

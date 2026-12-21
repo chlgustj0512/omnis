@@ -3,10 +3,12 @@ import argparse
 from contextlib import ExitStack
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from check_fold_refactor import reject
 from check_reader_handoff import DATA, examples
@@ -16,7 +18,7 @@ from refactor_fold import Pinned
 import refactor_tasks
 from refactor_trace import capture
 from source_fixture import fixed_id, pin
-from test_file_handoff import fn, programs
+from test_file_handoff import DEMO, SRC, branches, fn, programs, result
 from test_file_sites import forms
 
 
@@ -141,30 +143,38 @@ def adversarial(suite):
     data = run(exe, "audit-tasks", image, "--review-files", *opts)
     assert DATA.name not in data
     events = [json.loads(s) for s in data.splitlines() if s]
+    check_history(events, image, "main", 32, [
+        ("capture", {"filePositions": [2]}),
+        ("file-open", {"grant": 2}),
+        ("file-receiver", {"to": 999}),
+        ("file-move", {"reader": 3}),
+        ("file-move", {"nextReader": 1}),
+        ("file-close", {"owner": 0}),
+        ("file-read", {"offset": 1}),
+        ("file-read", {"readSha256": "0" * 64}),
+        ("result", {"fileEffects": 0}),
+        ("file-read", None), ("file-move", None), ("file-close", None)
+    ])
+
+
+def check_history(events, image, entry, quantum, mutations):
     with ExitStack() as stack:
         file = Pinned.open(DATA, stack)
 
         def parse(rows):
             body = b"\n".join(json.dumps(r).encode() for r in rows)
-            refactor_tasks.review(body, digest(image), "main", ["file:data"], 32, BUDGET, False, pins={1: file})
+            refactor_tasks.review(body, digest(image), entry, ["file:data"], quantum, BUDGET, False, pins={1: file})
 
         parse(events)
-        for kind, update in [
-            ("capture", {"filePositions": [2]}),
-            ("file-open", {"grant": 2}),
-            ("file-receiver", {"to": 999}),
-            ("file-move", {"reader": 3}),
-            ("file-move", {"nextReader": 1}),
-            ("file-close", {"owner": 0}),
-            ("file-read", {"offset": 1}),
-            ("file-read", {"readSha256": "0" * 64}),
-            ("result", {"fileEffects": 0}),
-            ("file-read", None), ("file-move", None), ("file-close", None)
-        ]:
+        for kind, update in mutations:
             copy = deepcopy(events)
             item = next(r for r in copy if r["event"] == kind)
             if update:
-                item.update(update)
+                for key, value in update.items():
+                    if value is None:
+                        del item[key]
+                    else:
+                        item[key] = value
             else:
                 copy.remove(item)
             try:
@@ -173,6 +183,74 @@ def adversarial(suite):
                 assert "E_TASK_RESULT" in str(e)
             else:
                 raise AssertionError((kind, update))
+
+
+def close_failure(suite, probe):
+    home, exe = suite.home, suite.exe
+    source = DEMO.read_text(encoding="utf8")
+    src = home/"인계.omni"
+    raw = pin(source, "close-review", 0, True).encode()
+    src.write_bytes(raw)
+    image = src.with_suffix(".obc")
+    run(exe, "build", src, image)
+    args = ["주함수", "--read-file", DATA]
+    failed = "성공(실패(작업중단(하위작업실패)))"
+    assert run(exe, "run", image, *args) == f"성공(성공(있음({DATA.read_bytes()[0]})))"
+    for q in QUANTA:
+        rows = [json.loads(line) for line in run(probe, "audit-tasks", image, "--review-files",
+                                                *args, "--task-quantum", q).splitlines()]
+        # From the source: receiver starts sender, which opens one reader.
+        # Only the receiver still owns its cleanup when the host refuses it.
+        assert [(r["ticket"], r["outcome"]) for r in rows if r["event"] == "finish"] == [
+            (2, "done"), (3, "failed"), (1, "child-failed")]
+        close, = [r for r in rows if r["event"] == "file-close"]
+        assert close == dict(event="file-close", ticket=3, owner=1, grant=1, reader=2,
+                             state="error", code="close_failed", osCode=31)
+        assert rows[-1]["value"] == failed and rows[-1]["cleanupFailures"] == 1
+        assert rows[-1]["unreadFailures"] == rows[-1]["unsettledMemberFailures"] == 0
+        check_history(rows, image, "주함수", q, [
+            ("file-close", {"owner": 2}), ("file-close", {"reader": 1}),
+            ("file-close", {"osCode": None}), ("read", {"first": False}),
+            ("read", {"settled": True}), ("result", {"cleanupFailures": 42}),
+            ("result", {"cleanupFailures": True}), ("result", {"unreadFailures": 1}),
+            ("result", {"tasks": 1, "scopes": 1}), ("result", {"distinctRead": 1, "unread": 1}),
+            ("result", {"outcomes": dict(rows[-1]["outcomes"], done=2, failed=0)}),
+            ("result", {"refusals": dict(rows[-1]["refusals"], budget=True)}),
+        ])
+
+    # Ask the receiver for its actual issue list independently of the audit.
+    main = fn(9, "main", SRC, result("option<list<task.issue>>", "task.start_error"), [
+        "const g value:propagate(task.scope(호출자(원본:src)))",
+        branches("task.wait(g)", ("실패(e)", ["return ok(task.issues(g))"]), ("성공(v)", ["return ok(none)"]))])
+    issues = home/"issues.omni"
+    issues.write_bytes((source.split("\n4 함수 주함수")[0] + "\n" + main).encode())
+    assert run(probe, "run", issues, "main", "--read-file", DATA) == (
+        "성공(있음([정리문제(3, 실행실패(파일닫기실패(Win32 31)))]))")
+
+    _, report = Suite(home, probe).edit("인계사본", src, "reorder", "준비", "--order", "받을곳", "원본",
+                                       "--task-case", "주함수", "file:data", "--task-file", "data", DATA, "--usage")
+    assert src.read_bytes() == raw and {r["quantum"] for r in report["results"]} == set(QUANTA)
+    for r in report["results"]:
+        history = r["tasks"]["files"]
+        assert (r["value"], history["moves"], history["reads"], history["failures"]) == (failed, 1, 1, 1)
+
+    for name, text, _ in programs():
+        if name not in ("revoked-alias", "close-order", "receiver-cancel"):
+            continue
+        path = home/(name + ".omni")
+        path.write_bytes(pin(text, name, 0, True).encode())
+        obc = path.with_suffix(".obc")
+        run(exe, "build", path, obc)
+        rows = [json.loads(line) for line in run(probe, "audit-tasks", obc, "--review-files",
+                                                "main", "--read-file", DATA).splitlines()]
+        check_history(rows, obc, "main", 32, [])
+        closed = [(r["ticket"], r["state"]) for r in rows if r["event"] == "file-close"]
+        assert closed == ([(5, "error"), (4, "ok"), (2, "ok")] if name == "close-order" else [(3, "error")])
+        if name == "revoked-alias":
+            assert [(r["event"], r.get("code")) for r in rows if r.get("reader") == 1 and r["state"] == "error"] == [
+                ("file-read", "expired"), ("file-move", "expired")]
+        if name == "receiver-cancel":
+            assert rows[-1]["value"] == "성공(실패(작업중단(취소)))" and rows[-1]["cleanupFailures"] == 1
 
 
 def inputs(suite):
@@ -344,10 +422,15 @@ def linked(suite):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--fault-exe", type=Path)
     parser.add_argument("--previous", type=Path, help="이전 실행기로 제작 결과와 기존 동작도 대조")
     args = parser.parse_args()
     with TemporaryDirectory() as directory:
         suite = Suite(Path(directory), args.exe.resolve())
+        if args.fault_exe:
+            with patch.dict(os.environ, OMNIS_TEST_FAIL_LEASE_CLOSE="1"):
+                close_failure(suite, args.fault_exe.resolve(strict=True))
+            print("인계 후 닫기 실패 · 수신 구역의 정리 문제, 이전 표 만료, 취소·나머지 정리, 집계와 이력 대조")
         adversarial(suite)
         inputs(suite)
         linked(suite)

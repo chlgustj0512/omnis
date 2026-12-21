@@ -120,8 +120,6 @@ class Files:
     def __init__(self, pins, chunks, journal):
         self.pins = pins
         self.chunks = chunks
-        self.scopes = {0: 0}
-        self.parent = {}
         self.receivers = set()
         self.reserved = {}
         self.issued = {}
@@ -129,18 +127,6 @@ class Files:
         self.closed = {}
         self.events = Groups(journal)
         self.reads = self.total = self.moves = self.failures = 0
-
-    def admit(self, row):
-        ticket, actor, owner = row["ticket"], row["actor"], row["owner"]
-        valid(self.scopes[actor] == owner)
-        if row["operation"] == "file.close":
-            valid(owner > 0)
-            self.reserved[ticket] = actor, owner, row["site"]
-        elif row["operation"] == "task.start":
-            self.scopes[ticket] = owner
-        else:
-            self.scopes[ticket] = ticket
-            self.parent[ticket] = owner
 
     def link(self, kind, serial_no, workers):
         if kind == "grant":
@@ -217,15 +203,17 @@ class Files:
         err = r.get("code")
         valid((state == "error") == ("code" in r) and (not err or isinstance(err, str)))
         valid(state in (("data", "end", "error", "park") if event == "file-read" else ("ok", "error")))
-        if "osCode" in r:
-            valid(err in ("open_failed", "read_failed", "close_failed"))
+        if err == "close_failed":
+            valid(event == "file-close" and serial(r, "osCode") <= 0xffffffff)
+        elif "osCode" in r:
+            valid(err in ("open_failed", "read_failed"))
             serial(r, "osCode")
         close = event == "file-close"
         who = r["owner"] if close else r["actor"]
         valid(type(who) is int and who >= 0 and who not in h.finished)
         actor = h.workers[who]
         site = None if close else h.sites[r["site"]]
-        owner = who if close else self.scopes[who]
+        owner = who if close else h.scope(who)
         if event != "file-read":
             valid(type(r["owner"]) is int and r["owner"] == owner)
         item = dict(event=event, site=site, owner=h.workers[owner], state=state, code=err, osCode=r.get("osCode"))
@@ -267,9 +255,9 @@ class Files:
                 if state == "ok":
                     valid(live and owner == owning and serial(r, "ticket") == ticket
                           and destination not in h.finished)
-                    ancestor = self.parent[owner]
+                    ancestor = h.admissions[owner].owner
                     while ancestor and ancestor != destination:
-                        ancestor = self.parent[ancestor]
+                        ancestor = h.admissions[ancestor].owner
                     valid(ancestor == destination)
                     item["issued"] = self.issue(r, ticket, destination, grant, identity[1],
                                                 h.workers, identity[2] + 1)

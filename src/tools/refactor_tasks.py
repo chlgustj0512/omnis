@@ -1,6 +1,7 @@
 """Check real task boundaries without treating dispatch order as program identity."""
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
 from hashlib import file_digest, sha256
@@ -123,6 +124,21 @@ class InputSlots:
         self.checks.append(sample)
 
 
+@dataclass(slots=True)
+class Admission:
+    """A task can be read outside its scope without settling the owner's failure."""
+    operation: str
+    owner: int
+    read: bool = False
+    settled: bool = False
+
+
+def check_counts(row, expected):
+    valid(isinstance(row, dict))
+    for name, value in expected.items():
+        valid(type(row[name]) is int and row[name] == value)
+
+
 class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
@@ -135,6 +151,7 @@ class History:
         self.units = {}
         self.reached = self.alignment = None
         self.workers = {0: "root"}
+        self.admissions = [Admission("root", 0)]
         self.cells = {}
         self.sequence = Counter()
         self.counts = Counter()
@@ -149,6 +166,10 @@ class History:
         self.opened = {}
         self.direct = set()
         self.refs = 0
+
+    def scope(self, actor):
+        task = self.admissions[actor]
+        return actor if task.operation in ("task.scope", "task.cleanup") else task.owner
 
     def identity(self, uid, unit, path, file=None, line=None, *, entry=False):
         valid(type(unit) is int and unit >= 0)
@@ -253,6 +274,7 @@ class History:
         self.counts[event] += 1
         if event in ("finish", "returned"):
             ticket = r["ticket"]
+            valid(type(ticket) is int and ticket >= 0)
             actor = self.workers[ticket]
             valid(ticket not in self.finished)
             if event == "returned":
@@ -268,7 +290,9 @@ class History:
                 self.records[actor].append(["finish", outcome])
             return
 
-        actor = self.workers[r["actor"]]
+        who = r["actor"]
+        valid(type(who) is int and who >= 0 and who not in self.finished)
+        actor = self.workers[who]
         if event == "seal":
             k = r["channel"]
             cell = self.cells[k]
@@ -284,6 +308,8 @@ class History:
             return
         if event in ("admit", "deny"):
             operation = r["operation"]
+            owner = self.scope(who)
+            valid(type(r["owner"]) is int and r["owner"] == owner)
             closer = operation == "file.close"
             valid(operation in ("task.start", "task.scope", "task.cleanup")
                   or (closer and self.files and event == "admit"))
@@ -291,28 +317,75 @@ class History:
                 ticket = r["ticket"]
                 valid(type(ticket) is int and ticket == len(self.workers))
                 valid(closer or (type(r["frameLimit"]) is int and 1 <= r["frameLimit"] <= 64))
+                valid(owner or operation in ("task.start", "task.scope"))
+                self.admissions.append(Admission(operation, owner))
+                self.counts[operation] += 1
                 child = self.workers[ticket] = self.born("task", actor, site)
                 self.started_at[child] = site
-                if self.files:
-                    self.files.admit(r)
+                if closer:
+                    self.files.reserved[ticket] = who, owner, r["site"]
             else:
                 child = r["reason"]
+                valid(child in ("capacity", "budget", "no-scope"))
+                self.counts[child] += 1
             item = [self.workers[r["owner"]], operation, None if closer else self.sites[r["target"]], child]
         elif event == "input":
             item = [self.workers[r["ticket"]] if r["ticket"] else None, r["parameter"], self.value(r)]
         elif event in ("read", "park", "request"):
             ticket = r["ticket"]
+            valid(type(ticket) is int and ticket > 0)
             peer = self.workers[ticket]
+            task = self.admissions[ticket]
+            valid(task.operation in ("task.start", "task.scope"))
             if event == "park":
+                valid(ticket not in self.finished)
                 return  # Resuming the same instruction is not a second read.
             if event == "read":
                 valid(self.finished[ticket] == r["outcome"])
+                settle = bool(task.owner and task.owner == self.scope(who) and
+                              r["outcome"] != "done" and not task.settled)
+                valid(r["first"] is (not task.read) and r["settled"] is settle)
+                task.read = True
+                task.settled |= settle
                 item = [peer, r["outcome"], r["settled"]]
             else:
+                valid(type(r["accepted"]) is bool)
+                self.counts["accepted"] += r["accepted"]
                 item = [peer, r["accepted"]]
         else:
             valid(False)
         self.records[actor].append([event, site, item])
+
+    def check_totals(self, end):
+        c = self.counts
+        outcomes = Counter(self.finished.values())
+        totals = dict(distinctRead=0, unread=0, unreadFailures=0, unreadRootFailures=0,
+                      settledMembers=0, unsettledMemberFailures=0, cleanupFailures=0)
+        # A cleanup has no waitable ticket. Its failure is reported only
+        # through the responsible scope, including after a reader transfer.
+        for ticket, result in self.finished.items():
+            task = self.admissions[ticket]
+            failed = result != "done"
+            if task.operation in ("file.close", "task.cleanup"):
+                totals["cleanupFailures"] += failed
+                continue
+            totals["distinctRead" if task.read else "unread"] += 1
+            if failed and not task.read:
+                totals["unreadFailures"] += 1
+                totals["unreadRootFailures"] += not task.owner
+            if failed and task.owner:
+                totals["settledMembers" if task.settled else "unsettledMemberFailures"] += 1
+        check_counts(end, dict(**totals, started=c["admit"], denied=c["deny"], reads=c["read"],
+                               requests=c["request"], accepted=c["accepted"], parks=c["park"],
+                               tasks=c["task.start"], scopes=c["task.scope"], cleanups=c["task.cleanup"],
+                               fileClosers=c["file.close"]))
+        for key, expected in (
+            ("outcomes", dict(done=outcomes["done"], failed=outcomes["failed"], cancelled=outcomes["cancelled"],
+                              resource=outcomes["resource"], childFailed=outcomes["child-failed"])),
+            ("refusals", dict(capacity=c["capacity"], budget=c["budget"], noScope=c["no-scope"])),
+        ):
+            check_counts(end[key], expected)
+            valid(len(end[key]) == len(expected))
 
     def summary(self, head, end):
         c = self.counts
@@ -327,8 +400,7 @@ class History:
             file_calls = self.files.total
         valid(end["reviewEvents"] == file_calls + sum(c[k] for k in ("admit", "deny", "finish", "read", "request",
                                                         "park", "input", "connection", "seal")) + self.refs)
-        for k, label in (("deny", "denied"), ("read", "reads"), ("request", "requests"), ("park", "parks")):
-            valid(c[k] == end[label])
+        self.check_totals(end)
         valid(c["sent"] == c["delivered"] + len(self.pending))
         # The scheduler may interleave independent histories differently.
         entry = self.identity(head.get("entryId"), head["entryUnit"], head["entryPath"],

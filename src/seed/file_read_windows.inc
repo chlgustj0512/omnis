@@ -19,3 +19,10 @@ static FileRead file_host_read(HANDLE handle,uint64_t offset,unsigned char *buff
     }
     return (FileRead){.count=count};
 }
+/* Only the duplicated reader is closed here. The input grant has its
+   own lifetime, independent of any task that borrowed it. */
+static int file_host_close(HANDLE handle,unsigned *error) {
+    if(CloseHandle(handle)) return 1;
+    *error=GetLastError();
+    return 0;
+}

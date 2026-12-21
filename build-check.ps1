@@ -105,7 +105,7 @@ try {
     if ($LASTEXITCODE) { throw 'E_ROWS_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_task_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TASK_REFACTOR_TEST' }
-    python -B -X utf8 -u tests/check_task_file_refactor.py --exe $runner
+    python -B -X utf8 -u tests/check_task_file_refactor.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
     if ($LASTEXITCODE) { throw 'E_TASK_FILE_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_task_limits.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_TASK_LIMIT_TEST' }

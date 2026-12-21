@@ -129,12 +129,6 @@ static void stream_publish(FILE_RENAME_INFO *dest,DWORD size,uint64_t left,const
     stream_io.stage=NULL;
     if(!CloseHandle(file)) om_fail("E_STREAM_CLOSE","사본 확정 후 닫기 실패. verify-stream으로 대조하세요.");
 }
-static Value stream_result(Value result,const char *phase,uint64_t chunk) {
-    if(result.tag==V_ERR)
-        om_fail("E_STREAM_RESULT","%s (%llu) %s",phase,(unsigned long long)chunk,unwrap(result).text);
-    core_require(result.tag==V_OK);
-    return unwrap(result);
-}
 /* A chunk carries its byte length. Only text uses text_bytes. For a
    computed sequence, visit the checked values in order regardless of the
    list representation. Never publish an in-memory Value array as bytes. */
@@ -163,14 +157,20 @@ static int stream_command(int argc,wchar_t **argv) {
     DriverKind mode=argc>=2?file_driver(argv[1]):DRIVER_NONE;
     if(!stream_driver(mode)) {
         if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help")))
-            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--out 새파일 --expect 확인표] [--arg 값 ...]");
+            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
+                 "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)");
         return -1;
     }
     SetConsoleOutputCP(CP_UTF8);
     if(atexit(cleanup)||atexit(file_exit_grants)||atexit(stream_cleanup))
         om_fail("E_RESOURCE","파일 정리를 준비할 수 없습니다.");
     int first=mode==STREAM_PLAN?8:12;
-    if(argc<first||argc%2||wcscmp(argv[6],L"--read-file")||!*argv[7]||(argc-first)/2>MAX_PARAMS||
+    int review=mode==STREAM_PLAN&&argc>first&&!wcscmp(argv[first],L"--review-stream");
+    if(review) {
+        ++first;
+        if(argc>first&&!wcscmp(argv[first],L"--usage")) { ++first; fold_measure(); }
+    }
+    if(argc<first||(argc-first)%2||wcscmp(argv[6],L"--read-file")||!*argv[7]||(argc-first)/2>MAX_PARAMS||
        (mode!=STREAM_PLAN&&(wcscmp(argv[8],L"--out")||!*argv[9]||wcscmp(argv[10],L"--expect")||
            wcslen(argv[11])!=64||wcsspn(argv[11],L"0123456789abcdef")!=64)))
         om_fail("E_ARGUMENT","원본, 새 파일, 확인표, 인자 순서를 확인하세요.");
@@ -223,14 +223,21 @@ static int stream_command(int argc,wchar_t **argv) {
             om_fail("E_STREAM_COPY","원본과 구별되는 사본이 필요합니다.");
     }
     Value args[MAX_PARAMS]={0};
+    fold_observe(FOLD_BEGIN,0);
     prepare_entry(entries[0],1,args,literals);
     GcRoot keep; gc_push(&keep,args,MAX_PARAMS);
     fold_entry_room(entries[0],0);
-    Value initial=stream_result(fold_call_slots(entries[0],args,slots),"start",0);
+    const char *phase="start";
+    Value result=fold_call_slots(entries[0],args,slots);
+    fold_observe(FOLD_START,0);
+    if(result.tag==V_ERR) goto report;
+    core_require(result.tag==V_OK);
     memset(args,0,sizeof(args));
-    args[0]=initial;
+    args[0]=unwrap(result);
+    phase="step";
     do {
         stream_cancel();
+        fold_observe(FOLD_BEGIN,chunks);
         gc_safe();
         DWORD n=left<FOLD_CHUNK_BYTES?(DWORD)left:FOLD_CHUNK_BYTES;
         fold_entry_room(entries[1],n?n:1);
@@ -240,14 +247,30 @@ static int stream_command(int argc,wchar_t **argv) {
         left-=n; ++chunks;
         args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=n};
         args[2]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
-        Value pair_value=stream_result(fold_call_slots(entries[1],args,(int[]){0,1,2}),"step",chunks);
+        fold_observe(FOLD_READ,chunks);
+        result=fold_call_slots(entries[1],args,(int[]){0,1,2});
+        if(result.tag==V_ERR) {
+            fold_observe(FOLD_STEP,chunks);
+            goto report;
+        }
+        core_require(result.tag==V_OK);
+        Value pair_value=unwrap(result);
         args[0]=pair_value.storage->items[0];
         core_require(pair_value.storage->items[1].type==output);
         written=stream_write_value(mode,pair_value.storage->items[1],written);
         args[1]=(Value){0};
+        fold_observe(FOLD_STEP,chunks);
     } while(left);
+    phase="finish";
+    fold_observe(FOLD_BEGIN,chunks);
     fold_entry_room(entries[2],0);
-    Value summary=stream_result(fold_call(entries[2],args),"finish",chunks);
+    result=fold_call(entries[2],args);
+    fold_observe(FOLD_FINISH,chunks);
+report:
+    core_require(result.tag==V_ERR||result.tag==V_OK);
+    Value summary=unwrap(result);
+    if(result.tag==V_ERR&&!review)
+        om_fail("E_STREAM_RESULT","%s (%llu) %s",phase,(unsigned long long)chunks,summary.text);
     gc_pop(&keep);
     fold_collect_result(summary);
     stream_cancel();
@@ -260,10 +283,20 @@ static int stream_command(int argc,wchar_t **argv) {
     int len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/1\",\"imageSha256\":\"%s\","
         "\"callSha256\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\",\"outputSha256\":\"%s\","
         "\"inputBytes\":%llu,\"outputBytes\":%llu,\"chunks\":%llu,\"summary\":",image,config,location,before,after,
-        (unsigned long long)length,(unsigned long long)written,(unsigned long long)chunks);
+        (unsigned long long)(length-left),(unsigned long long)written,(unsigned long long)chunks);
     core_require(len>0&&(size_t)len<sizeof(header));
     Buffer plan={0};
     append(&plan,header); json_string(&plan,summary.text); append(&plan,"}");
+    /* Only application results reach this point. An early error describes
+       the consumed input and accepted output prefixes, never a save ticket. */
+    if(review) {
+        if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","원본 닫기 실패.");
+        printf("{\"format\":\"omnis-stream-review/1\",\"phase\":\"%s\",\"status\":\"%s\",\"plan\":%s",
+               phase,result.tag==V_ERR?"err":"ok",plan.data);
+        if(fold_usage.enabled) fold_usage_emit(equal(phase,"finish"));
+        if(puts("}")==EOF||fflush(stdout)||ferror(stdout)) om_fail("E_IO","처리 결과를 출력할 수 없습니다.");
+        return 0;
+    }
     char *ticket=revision_hash(plan.data,plan.length);
     if(mode!=STREAM_PLAN&&!equal(ticket,utf8(argv[11])))
         om_fail("E_STREAM_STALE","원본이나 변경 조건이 다릅니다. 미리보기부터 다시 실행하세요.");

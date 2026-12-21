@@ -1,0 +1,130 @@
+"""Read-only transformation cases through real builds and the checked editor."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+
+from check_fold_refactor import reject
+from check_refactor import SHOP, Suite, digest, refactor, run
+from check_stream_bytes import APPS, ENTRIES, LIB, LOCK, SWAP, built, program, swap
+
+
+def output(row, phase, status, expected):
+    record = row["result"]
+    assert (record["phase"], record["status"]) == (phase, status)
+    plan = record["plan"]
+    assert plan["outputBytes"] == len(expected)
+    assert plan["outputSha256"] == sha256(expected).hexdigest()
+    return plan
+
+
+def audio(suite):
+    home, exe = suite.home, suite.exe
+    raw = bytes(range(256))*2 + b"\x00\xff\x80\x01"
+    data, empty = home/"원본 소리.pcm", home/"빈.pcm"
+    data.write_bytes(raw)
+    empty.write_bytes(b"")
+    src = home/SWAP.name
+    src.write_bytes(SWAP.read_bytes())
+    image = built(exe, src)
+    inputs = [image, *ENTRIES, "--read-file", data]
+    ordinary = json.loads(run(exe, "plan-stream", *inputs, "--arg", 3))
+    before = {path: digest(path) for path in home.iterdir()}
+    observed = json.loads(run(exe, "plan-stream", *inputs, "--review-stream", "--arg", 3))
+    assert observed["plan"] == ordinary["plan"] and "ticket" not in observed
+    for action in ("save-stream", "verify-stream"):
+        run(exe, action, *inputs, "--out", home/"금지", "--expect", ordinary["ticket"],
+            "--review-stream", "--arg", 3, error="E_ARGUMENT")
+    run(exe, "plan-stream", *inputs, "--arg", 4, error="E_PARTIAL_FRAME")
+    base = [src, "extract", "좌우교환", "너비", "표본너비"]
+    case = ["--stream-case", *ENTRIES]
+    good = [*base, *case, data, 3]
+    args = [*good, *case, data, 4, *case, data, 0, *case, empty, 3, "--run-memory", "4MiB", "--usage"]
+    preview = json.loads(run(*suite.tool, *args))
+    assert data.name not in json.dumps(preview, ensure_ascii=False)
+    assert before == {path: digest(path) for path in home.iterdir()}
+    rows = preview["results"]
+    assert len(rows) == 8
+    for a, b in zip(rows[::2], rows[1::2]):
+        assert dict(a, runLimitBytes=4194304) == b
+    assert output(rows[0], "finish", "ok", swap(raw, 3))["chunks"] == 2
+    assert output(rows[2], "finish", "err", swap(raw[:512], 4))["summary"] == "E_PARTIAL_FRAME"
+    assert output(rows[4], "start", "err", b"")["summary"] == "E_SAMPLE_WIDTH"
+    assert output(rows[6], "finish", "ok", b"")["chunks"] == 1
+    expected = ["--expect", preview["basis"]]
+    data.write_bytes(raw[::-1])
+    suite.edit("달라진 파일", *args, *expected, error="E_STALE")
+    data.write_bytes(raw)
+    suite.edit("달라진 조건", *args[:-4], 2, *args[-3:], *expected, error="E_STALE")
+    suite.edit("비용 증가", *good, "--no-growth", error="E_GROWTH")
+    suite.edit("한도 부족", *good, "--run-memory", 1, error="E_RESOURCE")
+    suite.edit("혼합", *good, "--case", "준비", 3, error="E_CASE")
+    suite.edit("다른 앱", *base, "--app-stream-case", src.name, *ENTRIES, data, 3, error="--workspace")
+    dest, report = suite.edit("안전한 분리", *args, *expected)
+    assert report["results"] == rows and (dest/src.name).read_bytes() != src.read_bytes()
+    assert not list(dest.rglob("*.pcm")) and all(digest(path) == h for path, h in before.items())
+
+    class WrongBytes(refactor.Project):
+        def build(self, directory, image, app, lock):
+            if directory == self.after:
+                # Same size and summary, two-byte samples instead of three.
+                (directory/app).write_bytes(src.read_bytes().replace("값:이전.표본길이".encode(), "값:2".encode()))
+            super().build(directory, image, app, lock)
+
+    assert swap(raw, 2) != swap(raw, 3)
+    reject(suite, WrongBytes, good, "E_BEHAVIOR", "result.plan.outputSha256")
+    for key in ("callSha256", "inputSha256", "imageSha256", "sourcePathSha256", "outputSha256", "chunks"):
+        class BadEvidence(refactor.Project):
+            def run(self, *params, **kwargs):
+                raw = super().run(*params, **kwargs)
+                if params[0] == "plan-stream":
+                    reply = json.loads(raw)
+                    reply["plan"][key] = "invalid" if key == "outputSha256" else "0"*64
+                    return json.dumps(reply)
+                return raw
+        reject(suite, BadEvidence, good, "E_FOLD_RESULT")
+
+
+def heights(suite):
+    entries = ["내보내기준비", "높이내보내기", "내보내기완료"]
+    args = [APPS/"높이내보내기.omni", "extract", "누적", "길이", "조각길이계산",
+            "--source", APPS/"지형.omni", "--app-file", "지형.omni", "--lock", LOCK, "--library", LIB]
+    good = b"P5 2 1 65535 \x00\xff\x80\x01"
+    bad = b"xx" + bytes(1024)
+    for name, value in (("정상", good), ("오류", bad)):
+        path = suite.home/(name+".pgm")
+        path.write_bytes(value)
+        args += ["--stream-case", *entries, path]
+    _, report = suite.edit("지형 분리", *args)
+    first, second = report["results"]
+    output(first, "finish", "ok", b"\xff\x00\x01\x80")
+    error = output(second, "step", "err", b"")
+    assert error["summary"].startswith("E_PGM_MAGIC ") and error["inputBytes"] == 512
+    assert error["inputSha256"] == sha256(bad[:512]).hexdigest()
+    assert second["inputSha256"] == sha256(bad).hexdigest()
+
+
+def consumer(suite):
+    work, other = suite.home/"연결", "변환.omni"
+    shutil.copytree(SHOP, work)
+    shutil.copyfile(work/"가게.lock", work/"변환.lock")
+    source = program("list<unsigned<8>>", "[0,128,255]").replace("ok(0)", "ok(가격::차감(원가:10,할인:4))")
+    (work/other).write_bytes(source.encode())
+    data = suite.home/"두 조각.bin"
+    data.write_bytes(bytes(513))
+    _, report = suite.edit("공용 분리", work/"가게.omni", "extract", "가격::차감", "중간", "계산한값",
+                           "--siblings", "--app-stream-case", other, "begin", "transform", "finish", data)
+    output(report["consumers"][other][0], "finish", "ok", b"\0\x80\xff"*2)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    with TemporaryDirectory() as folder:
+        suite = Suite(Path(folder), parser.parse_args().exe.resolve(strict=True))
+        audio(suite)
+        heights(suite)
+        consumer(suite)
+        print("변환 구조 편집 · 소리·지형·연결 앱 출력 대조, 세 단계 실패 보존, 같은 길이·요약의 다른 바이트 거절")

@@ -93,6 +93,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_fold_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_FOLD_REFACTOR_TEST' }
+    python -B -X utf8 -u tests/check_stream_refactor.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_STREAM_REFACTOR_TEST' }
     python -B -X utf8 -u tests/check_share.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_SHARE' }
     python -B -X utf8 -u tests/check_rows_refactor.py --exe $runner

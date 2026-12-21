@@ -78,6 +78,18 @@ class Pinned:
             require(file_digest(self.stream, "sha256").hexdigest() == self.fingerprint,
                     "E_STALE 비교할 입력 파일의 내용이 달라졌습니다.")
 
+    def prefix(self, length):
+        if length == self.size:
+            return self.fingerprint
+        self.stream.seek(0)
+        result = sha256()
+        while length:
+            block = self.stream.read(min(length, 1 << 16))
+            require(block, "E_STALE 비교할 입력 파일이 짧아졌습니다.")
+            result.update(block)
+            length -= len(block)
+        return result.hexdigest()
+
 
 class Table(NamedTuple):
     mode: str
@@ -93,6 +105,13 @@ class Table(NamedTuple):
         return flags
 
 
+class Stream(NamedTuple):
+    values: tuple[str, ...]
+
+    def options(self):
+        return [part for value in self.values for part in ("--arg", value)]
+
+
 def specifications(args):
     for spec in args.fold_case:
         yield None, *spec, None
@@ -103,12 +122,17 @@ def specifications(args):
                 "E_CASE 표 예시에 시작 누적 완료 csv|tsv 파일과 필요한 시작 인자(최대 15개)를 지정하세요.")
         app, start, step, finish, mode, filename, *values = parts
         yield app, start, step, finish, filename, Table(mode, args.row_bytes or 1048576, tuple(values))
+    for parts in [*((None, *spec) for spec in args.stream_case), *args.app_stream_case]:
+        require(5 <= len(parts) <= 21,
+                "E_CASE 변환 예시에 시작 변환 완료 파일과 필요한 시작 인자(최대 16개)를 지정하세요.")
+        app, start, step, finish, filename, *values = parts
+        yield app, start, step, finish, filename, Stream(tuple(values))
 
 
 def pin_cases(args, stack):
     """One lifetime for all stages, including interactive review and final rename."""
     pins, cases, review = {}, [], []
-    for number, (app, start, step, finish, filename, table) in enumerate(specifications(args), 1):
+    for number, (app, start, step, finish, filename, spec) in enumerate(specifications(args), 1):
         entries = [normalize("NFC", s) for s in (start, step, finish)]
         require(all(entries) and filename, "E_CASE 시작·누적·완료 함수와 파일을 지정하세요.")
         path = absolute(filename)
@@ -119,22 +143,22 @@ def pin_cases(args, stack):
             except Refusal as exc:
                 raise Refusal(f"{exc} (파일 예시 {number})") from None
         pin = pins[key]
-        cases.append((app, entries, pin, table))
+        cases.append((app, entries, pin, spec))
         review.append([app, entries, pin.identity, pin.size, pin.fingerprint])
-        if table:
-            review[-1].append(table)
+        if spec:
+            review[-1].append(spec)
     args.fold_cases = cases
     args.fold_key = sha256(encode(review)).hexdigest() if review else None
 
 
 def bind(args, main, workspace, consumers):
     cases = {}
-    for app, entries, pin, table in getattr(args, "fold_cases", []):
+    for app, entries, pin, spec in getattr(args, "fold_cases", []):
         name = main
         if app is not None:
             name = workspace.option(app, ".omni") if workspace else app
             require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
-        cases.setdefault(name, []).append((entries, pin, table))
+        cases.setdefault(name, []).append((entries, pin, spec))
     return cases
 
 
@@ -152,7 +176,7 @@ def visible_fields(pairs):
 
 
 def valid_memory(test):
-    require(test, "E_FOLD_RESULT 표 실행 한도 또는 출력 포함 실행 최고치가 빠졌거나 다릅니다.")
+    require(test, "E_FOLD_RESULT 파일 실행 한도 또는 출력 포함 실행 최고치가 빠졌거나 다릅니다.")
 
 
 def run_bytes(row, valid):
@@ -186,6 +210,38 @@ def check_result(data, size):
             "E_FOLD_RESULT 파일 실행의 단계·결과·읽은 길이를 확인할 수 없습니다.")
 
 
+def fingerprint(s):
+    return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+
+
+def check_stream(data, pin, spec, entries, image_hash):
+    phase, status, plan = data.get("phase"), data.get("status"), data.get("plan")
+    require(set(data) == {"format", "phase", "status", "plan"} and data["format"] == "omnis-stream-review/1"
+            and status in ("ok", "err") and isinstance(plan, dict)
+            and set(plan) == {"format", "imageSha256", "callSha256", "sourcePathSha256", "inputSha256",
+                              "outputSha256", "inputBytes", "outputBytes", "chunks", "summary"}
+            and plan["format"] == "omnis-stream/1" and isinstance(plan["summary"], str),
+            "E_FOLD_RESULT 변환 결과의 형식이 다르거나 확인표가 포함됐습니다.")
+    used, output, count = plan["inputBytes"], plan["outputBytes"], plan["chunks"]
+    # Empty streams still issue one last chunk. A rejected chunk contributes no output.
+    total = max(1, (pin.size + 511) // 512)
+    require(all(type(n) is int and n >= 0 for n in (used, output, count))
+            and used == min(pin.size, count * 512)
+            and ((phase == "finish" and count == total)
+                 or (phase == "start" and status == "err" and count == output == 0)
+                 or (phase == "step" and status == "err" and 1 <= count <= total and (count > 1 or not output)))
+            and output < 1 << 63 and fingerprint(plan["outputSha256"])
+            and (output or plan["outputSha256"] == sha256(b"").hexdigest()),
+            "E_FOLD_RESULT 변환 단계와 조각 수 또는 출력 길이·지문이 맞지 않습니다.")
+    request = "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in [*entries, *spec.values])
+    require(plan["imageSha256"] == image_hash and plan["inputSha256"] == pin.prefix(used)
+            and plan["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest()
+            and plan["callSha256"] == sha256(request.encode()).hexdigest(),
+            "E_FOLD_RESULT 변환 프로그램·입력·호출 조건이 다릅니다.")
+    # Each side must match its own locked build. A valid edit may change the build.
+    del plan["imageSha256"]
+
+
 def check_table(data, size, table, entries):
     review = data.get("review")
     root, phase = data.get("root"), data.get("phase")
@@ -199,9 +255,6 @@ def check_table(data, size, table, entries):
             and ((phase == "finish" and used == size)
                  or (root["tag"] == "err" and ((phase == "start" and not rows) or (phase == "step" and rows)))),
             "E_FOLD_RESULT 표 실행의 단계·행·열·결과·읽은 길이를 확인할 수 없습니다.")
-
-    def fingerprint(s):
-        return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
 
     request = sha256(b"".join(s.encode("utf8")+b"\0" for s in [*entries, *table.values])).hexdigest()
     require(isinstance(review, dict) and review.get("format") == "omnis-row-review/1"
@@ -237,29 +290,35 @@ def difference(old, new, path=""):
     return None
 
 
-def budgets(cases, row_limit):
-    for entries, pin, table in cases:
-        yield entries, pin, table, None
-        if table and row_limit is not None:
-            yield entries, pin, table, row_limit
+def budgets(cases, run_limit):
+    for entries, pin, spec in cases:
+        yield entries, pin, spec, None
+        if spec and run_limit is not None:
+            yield entries, pin, spec, run_limit
 
 
-def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
+def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
-        for entries, pin, table, limit in budgets(cases, row_limit):
-            command = ["fold-rows" if table else "fold-file", image, *entries, "--read-file", pin.path]
-            if table:
-                command.extend(table.options())
+        for entries, pin, spec, limit in budgets(cases, run_limit):
+            transform = isinstance(spec, Stream)
+            driver = "plan-stream" if transform else "fold-rows" if spec else "fold-file"
+            command = [driver, image, *entries, "--read-file", pin.path]
+            if transform:
+                command.append("--review-stream")
+            elif spec:
+                command.extend(spec.options())
             if unbox:
-                require(not table and measure, "E_UNBOX 포장 생략 비교에는 파일 누적 측정이 필요합니다.")
+                require(not spec and measure, "E_UNBOX 포장 생략 비교에는 파일 누적 측정이 필요합니다.")
                 command.append("--unbox-inputs")
 
             memory = None
 
             def invoke(*options):
                 nonlocal memory
+                if transform:
+                    options = (*options, *spec.options())
                 pin.check()
                 if limit is None:
                     raw = run(*command, *options)
@@ -275,7 +334,7 @@ def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
 
             regular = invoke() if limit is not None and measure else None
             data = invoke("--usage") if measure else invoke()
-            if not table:
+            if not spec:
                 check_result(data, pin.size)
             if measure:
                 usage = data.pop("usage", None)
@@ -283,7 +342,7 @@ def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
                         "E_USAGE 파일 실행 측정 기록을 확인할 수 없습니다.")
                 frequency = usage.pop("ticksPerSecond", None)
                 times = [usage.get(k) for k in ("startTicks", "readTicks", "stepTicks")]
-                if data["phase"] == "finish":
+                if data.get("phase") == "finish":
                     times.append(usage.get("finishTicks"))
                 else:
                     require("finishTicks" in usage and usage["finishTicks"] is None,
@@ -292,13 +351,15 @@ def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
                         "E_USAGE 단계별 실행 시간이 없습니다.")
                 samples.append(dict(usage, ticks=sum(times)))
                 if regular is not None:
-                    require(not difference(regular, data), "E_FOLD_RESULT 표 측정 실행과 일반 실행 결과가 다릅니다.")
+                    require(not difference(regular, data), "E_FOLD_RESULT 파일 측정 실행과 일반 실행 결과가 다릅니다.")
                     heap = usage.get("gcPeakBytes")
                     valid_memory(type(heap) is int and 0 <= heap <= memory[1])
                     samples[-1]["runPeakBytes"] = memory[1]
-            if table:
+            if transform:
+                check_stream(data, pin, spec, entries, image_hash)
+            elif spec:
                 traced = invoke("--review-rows")
-                check_table(traced, pin.size, table, entries)
+                check_table(traced, pin.size, spec, entries)
                 review = traced.pop("review")
                 require(not difference(data, traced), "E_FOLD_RESULT 표 추적 실행과 일반 실행 결과가 다릅니다.")
                 data["review"] = review
@@ -307,7 +368,7 @@ def execute(run, image, cases, measure, *, unbox=False, row_limit=None):
                         inputSha256=pin.fingerprint, result=data)
             if limit is not None:
                 field = difference(results[-1], case)
-                require(not field, f"E_FOLD_RESULT 표 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")
+                require(not field, f"E_FOLD_RESULT 파일 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")
                 case["runLimitBytes"] = memory[0]
             results.append(case)
         stream.seek(0)

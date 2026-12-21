@@ -76,6 +76,10 @@ def cli():
     p.add_argument("--app-rows-case", action="append", nargs="+", default=[], metavar="앱과표예시",
                    help="추가 앱의 상대 경로와 표 예시. 파일은 명령 실행 폴더 기준")
     p.add_argument("--row-bytes", type=int, help="모든 표 예시에 적용할 한 행의 바이트 한도 (1~1048576)")
+    p.add_argument("--stream-case", action="append", nargs="+", default=[], metavar="변환예시",
+                   help="시작 변환 완료 입력파일 [시작인자 ...]. 사본 없이 출력과 실패를 비교합니다.")
+    p.add_argument("--app-stream-case", action="append", nargs="+", default=[], metavar="앱과변환예시",
+                   help="추가 앱의 상대 경로와 변환 예시. 파일은 명령 실행 폴더 기준")
     p.add_argument("--task-case", action="append", nargs="+", default=[], metavar="함수와인자",
                    help="동시 작업의 전달값과 완료·취소를 대조할 함수와 인자. 예시마다 반복")
     p.add_argument("--app-task-case", action="append", nargs="+", default=[], metavar="앱과작업예시",
@@ -90,7 +94,7 @@ def cli():
                    help="파일 작업 예시에서 조각을 보관할 바이트 한도 (0~134217728). 예산마다 반복")
     p.add_argument("--usage", action="store_true", help="예시별 실행 명령 수, 관리 메모리, 회수 횟수와 실행 시간 비교")
     p.add_argument("--run-memory", action="append", metavar="크기",
-                   help="일반·파일 누적·표·작업 예시를 모든 단계에서 같은 실행 한도로 검사. 표·작업은 기본 조건도 대조 (예: 16KiB)")
+                   help="일반·파일 누적·표·변환·작업 예시를 모든 단계에서 같은 실행 한도로 검사. 표·변환·작업은 기본 조건도 대조 (예: 16KiB)")
     p.add_argument("--unbox-inputs", action="store_true", help="정수·판정·논리 입력 묶음의 별도 할당을 생략하는 실험을 기본 실행과 대조")
     p.add_argument("--no-growth", action="store_true", help="최종본에서 명령 수, 관리 메모리·조각 보관 최고치 또는 회수 횟수가 늘어난 예시가 있으면 저장 중단")
     p.add_argument("--then", action="append", nargs="+", default=[], metavar="추가변경",
@@ -134,7 +138,7 @@ def cli():
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")
         if a.action in ("explore", "assist") or a.list_apps:
-            p.error("E_CASE --run-memory는 일반·파일 누적·표·작업 예시의 구조 변경 검사에서만 지원합니다.")
+            p.error("E_CASE --run-memory는 일반·파일 누적·표·변환·작업 예시의 구조 변경 검사에서만 지원합니다.")
         a.run_memory = a.run_memory[0]
     a.usage = a.usage or a.no_growth or a.unbox_inputs
     if a.usage and a.action in ("explore", "assist"):
@@ -193,8 +197,9 @@ def cli():
         p.error("--pair에는 --workspace가 필요합니다.")
     if (a.keep_app or a.list_apps) and (not a.workspace or a.action in ("guide", "assist", "explore")):
         p.error("E_KEEP --keep-app과 --list-apps는 --workspace로 구조 변경을 지정할 때 사용합니다.")
-    if a.list_apps and (a.out or a.expect or a.show or a.usage or a.cases or a.app_case
-                        or a.fold_case or a.app_fold_case or a.rows_case or a.app_rows_case
+    files = a.fold_case or a.rows_case or a.stream_case
+    app_files = a.app_fold_case or a.app_rows_case or a.app_stream_case
+    if a.list_apps and (a.out or a.expect or a.show or a.usage or a.cases or a.app_case or files or app_files
                         or a.task_case or a.app_task_case or a.require_virt):
         p.error("E_SCOPE --list-apps는 연결 조회 전용입니다. 실행 예시나 저장 옵션은 빼세요.")
     if a.chunk_bytes:
@@ -204,7 +209,7 @@ def cli():
     if a.task_case or a.app_task_case:
         if a.action in ("explore", "assist") or a.unbox_inputs:
             p.error("E_CASE 작업 예시는 구조 편집과 guide에서 사용하며 --unbox-inputs를 받지 않습니다.")
-        if a.task_case and (a.cases or a.fold_case or a.rows_case):
+        if a.task_case and (a.cases or files):
             p.error("E_CASE 같은 앱에는 작업 예시만 지정하세요.")
         if a.app_task_case and not (a.workspace or a.siblings):
             p.error("--app-task-case에는 --workspace 또는 --siblings가 필요합니다.")
@@ -222,17 +227,15 @@ def cli():
     a.task_key = refactor_tasks.key(a)
     if a.row_bytes is not None and (not (a.rows_case or a.app_rows_case) or not 1 <= a.row_bytes <= 1048576):
         p.error("E_CASE --row-bytes는 표 예시와 함께 1~1048576바이트로 지정하세요.")
-    if a.app_rows_case and not (a.workspace or a.siblings):
-        p.error("--app-rows-case에는 --workspace 또는 --siblings가 필요합니다.")
-    if a.fold_case or a.app_fold_case or a.rows_case or a.app_rows_case:
+    if files or app_files:
         if a.action in ("explore", "assist"):
             p.error("파일 예시는 구조 편집과 guide에서 사용합니다.")
-        if a.unbox_inputs and (a.rows_case or a.app_rows_case):
-            p.error("E_CASE 표 예시에는 --unbox-inputs를 사용할 수 없습니다.")
-        if (a.fold_case or a.rows_case) and a.cases:
+        if a.unbox_inputs and (a.rows_case or a.app_rows_case or a.stream_case or a.app_stream_case):
+            p.error("E_CASE 표·변환 예시에는 --unbox-inputs를 사용할 수 없습니다.")
+        if files and a.cases:
             p.error("E_CASE 같은 앱에는 --case와 파일 예시를 함께 지정할 수 없습니다.")
-        if a.app_fold_case and not (a.workspace or a.siblings):
-            p.error("--app-fold-case에는 --workspace 또는 --siblings가 필요합니다.")
+        if app_files and not (a.workspace or a.siblings):
+            p.error("--app-fold-case, --app-rows-case, --app-stream-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
         p.error("--app-case에는 --workspace 또는 --siblings가 필요합니다.")
     if (a.siblings or a.workspace) and not a.lock:
@@ -286,7 +289,7 @@ def cli():
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
         p.error("--library에는 --lock이 필요합니다.")
-    a.cases = [] if a.fold_case or a.rows_case or a.task_case else a.cases or [["주함수"]]
+    a.cases = [] if files or a.task_case else a.cases or [["주함수"]]
     a.target, a.item = normalize("NFC", a.target), normalize("NFC", a.item)
     if a.name:
         a.name = normalize("NFC", a.name)
@@ -557,7 +560,7 @@ class Project:
         if streaming:
             cmd.insert(4, "--stream")
         if review_limit is not None:
-            invariant(review_limit == limit and args[0] in ("run", "audit-tasks", "fold-rows"))
+            invariant(review_limit == limit and args[0] in ("run", "audit-tasks", "fold-rows", "plan-stream"))
             cmd[1:1] = ["--run-memory", review_limit]
             if args[0] != "audit-tasks":
                 cmd.insert(1, "--memory-stats")
@@ -664,7 +667,7 @@ class Project:
         if app in self.folds:
             invariant(not cases)
             results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure,
-                                                   row_limit=getattr(self.a, "run_memory", None))
+                                                   run_limit=getattr(self.a, "run_memory", None))
             if measure:
                 usage = checked_usage({"usage": usage}, len(results))
                 if getattr(self.a, "unbox_inputs", False):
@@ -1326,10 +1329,18 @@ def display_report(report):
                               f'공간 부족 {chunks["refusals"]}회')
             if "callbacks" in case:
                 record = case["result"]
-                status = "성공" if record["root"]["tag"] == "ok" else "실패"
+                tag = record["status"] if "plan" in record else record["root"]["tag"]
+                status = "성공" if tag == "ok" else "실패"
                 phase = {"start": "시작", "step": "누적", "finish": "마무리"}[record["phase"]]
-                if "review" in record:
-                    limit = f' 실행 한도 {case["runLimitBytes"]}바이트' if "runLimitBytes" in case else ""
+                limit = f' 실행 한도 {case["runLimitBytes"]}바이트' if "runLimitBytes" in case else ""
+                if "plan" in record:
+                    plan = record["plan"]
+                    if record["phase"] == "step":
+                        phase = "변환"
+                    print(f'{app} 변환 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
+                          f'{plan["inputBytes"]}/{case["inputBytes"]}바이트 읽음  ·  '
+                          f'출력 {plan["outputBytes"]}바이트 지문 일치 (사본 없음)')
+                elif "review" in record:
                     print(f'{app} 표 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
                           f'{record["columns"]}열 · 자료 {record["rows"]}행  ·  '
                           f'{record["bytesConsumed"]}/{case["inputBytes"]}바이트 처리  ·  칸 사용과 상태 일치')

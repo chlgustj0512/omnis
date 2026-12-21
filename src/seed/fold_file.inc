@@ -43,9 +43,28 @@ static void fold_begin(void) {
 #endif
     gc_begin();
 }
+#ifdef OMNIS_FOLD_BUDGET
+static void fold_chunk_time(uint64_t chunks,uint64_t ticks) {
+    if(chunks==1||ticks>fold_usage.worst) {
+        fold_usage.worst=ticks; fold_usage.worst_chunk=chunks;
+    }
+}
+#endif
 static void fold_collect_result(Value result) {
 #ifdef OMNIS_FOLD_BUDGET
-    if(core_limited_run()) collect_returned(result);
+    if(!core_limited_run()) return;
+    uint64_t before=fold_usage.collection;
+    collect_returned(result);
+    if(!fold_usage.enabled) return;
+    /* Input roots are gone. Charge just this collection to the last
+       callback, excluding I/O and teardown. A row fold may fail in start. */
+    uint64_t tail=fold_usage.collection-before;
+    if(fold_usage.last_phase==FOLD_START) fold_usage.start+=tail;
+    else if(fold_usage.last_phase==FOLD_FINISH) fold_usage.finish+=tail;
+    else if(fold_usage.last_phase==FOLD_STEP) {
+        fold_usage.step+=tail;
+        fold_chunk_time(fold_usage.last_chunk,fold_usage.last_chunk_ticks+tail);
+    }
 #else
     (void)result;
 #endif
@@ -84,12 +103,13 @@ static void fold_observe(FoldPhase phase,uint64_t chunks) {
         fold_usage.last_read=ticks;
         return;
     }
+    fold_usage.last_phase=phase;
     if(phase==FOLD_STEP) {
         if(ticks<fold_usage.last_read) om_fail("E_CLOCK","조각 실행 시간이 거꾸로 갔습니다.");
         fold_usage.step+=ticks-fold_usage.last_read;
-        if(chunks==1||ticks>fold_usage.worst) {
-            fold_usage.worst=ticks; fold_usage.worst_chunk=chunks;
-        }
+        fold_usage.last_chunk=chunks;
+        fold_usage.last_chunk_ticks=ticks;
+        fold_chunk_time(chunks,ticks);
     } else if(phase==FOLD_START) fold_usage.start=ticks;
     else fold_usage.finish=ticks;
     if(UINT64_MAX-fold_usage.instructions<obc_dispatches)

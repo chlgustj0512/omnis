@@ -267,6 +267,19 @@ def stream(suite):
     src = table(suite, "긴 표.omni", PROGRAM)
     image = src.with_suffix(".obc")
     run(suite.exe, "build", src, image)
+    # Under a split budget these tiny inputs collect once, after the last
+    # callback. A failed header has neither a step nor a finish to charge.
+    for phase, text, value in (("start", "오류", "머리"), ("step", "가격\n중단", "본문"),
+                               ("finish", "가격\nA", "3")):
+        sample = table(suite, phase + ".csv", text)
+        args = ["fold-rows", image, *CALLS, "--read-file", sample, "--arg", "2"]
+        row = json.loads(run(suite.exe, "--run-memory", "16KiB", *args, "--usage"))
+        usage = row.pop("usage")
+        assert row == json.loads(run(suite.exe, *args))
+        assert row["phase"] == phase and row["root"]["payload"]["value"] == value
+        assert usage["collections"] == 1 and usage["collectionTicks"] <= usage[phase + "Ticks"], usage
+        assert (usage["finishTicks"] is not None) == (phase == "finish")
+        assert usage["maxChunkTicks"] == usage["readTicks"] + usage["stepTicks"], usage
     path = table(suite, "긴 표.csv", "가격,판매\n" + "A,A\nB,B\n"*4096)
     args = [suite.exe, "fold-rows", image, *CALLS, "--read-file", path, "--arg", "2"]
     for extra in [("--usage", "--review-rows"), ("--review-rows", "--review-rows"),

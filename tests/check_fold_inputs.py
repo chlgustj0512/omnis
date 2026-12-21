@@ -174,7 +174,13 @@ def limited(exe, image, data, size, expected, unbox=False):
     usage = body.pop("usage")
     finish = usage["finishTicks"]
     assert (finish is not None) == (body["phase"] == "finish")
-    assert usage["collectionTicks"] <= usage["startTicks"] + usage["stepTicks"] + (finish or 0)
+    assert usage["collectionTicks"] <= usage["startTicks"] + usage["stepTicks"] + (finish or 0), usage
+    if usage["collections"] == 1:
+        # The only collection releases the returned frames. It belongs to
+        # the last phase even if a malformed input prevented finish.
+        assert usage["collectionTicks"] <= usage[body["phase"] + "Ticks"], usage
+    if body["chunks"] == 1:
+        assert usage["maxChunkTicks"] == usage["readTicks"] + usage["stepTicks"], usage
     assert not refactor.refactor_fold.difference(expected, body)
     return True
 

@@ -203,6 +203,7 @@ class InputChange(TaskChecks):
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
             self.order = list(a.order or [n["name"] for n in self.args if n["name"] not in (a.drop or [])])
+        self.forward = None
         self.apps.update(project.dependents(self.file))
 
     def check_order(self, edit, info):
@@ -252,6 +253,8 @@ class InputChange(TaskChecks):
             expected = [by_name[n] for n in self.order]
         scope(actual == expected)
         self.seal = edit.input_digest
+        wrapper = edit.fn["children"][-1]["id"]
+        self.forward = tuple(self.pair[0] + "/" + uid for uid in (wrapper, helper["id"], self.uid))
         if not self.bundle:
             info["canReorder"] = (not info["dropped"] and not edit.original["extensions"]
                                   and not self.policy["protectPosition"])

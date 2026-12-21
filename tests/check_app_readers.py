@@ -14,7 +14,8 @@ from check_reader_choices import dynamic
 from check_reader_scopes import REPLY, SRC
 from check_refactor import ROOT, Suite, digest, refactor, run
 from check_target import inspect
-from source_fixture import fixed_id, pin
+from check_workspace import tree
+from source_fixture import append_driver, fixed_id, pin
 from test_file_handoff import fn
 
 sys.path.insert(0, str(ROOT/"experiments/ai_view"))
@@ -451,6 +452,45 @@ def cleanup_evidence(suite):
     print("정리 순서 · 두 앱 원문에서 인계·읽기·정리 위치 확인, 입력 순서 변경 2건 보존, 근거 변조 거절, 순서 미확인 2건 구분")
 
 
+def document_diagnostics(suite, depth, caller, functions):
+    # The same reader and wrapper, as one unpinned source, a package and
+    # a locked application using that package. Both task schedules end alike.
+    root = suite.home/f"depth{depth}"
+    root.mkdir()
+    entry = ["--task-case", "주함수", "file:원본", "--task-file", "원본", DATA]
+    source = save(root/"single.omni", append_driver(functions, caller))
+    exported = re.sub(r"^(\d+ function fetch\d+)$", r"\1 module:Read visibility:public", functions, flags=re.M)
+    library = save(root/"module.omni", append_driver(exported, caller.replace("fetch1(", "Read::fetch1(")))
+    package = root/"reader.ons"
+    run(suite.exe, "pack", package, library)
+    app = save(root/"app.omni", caller.replace("fetch1(", "A::fetch1("))
+    run(suite.exe, "lock", root/"app.lock", package, "Read", "A")
+    both = ["--workspace", root, "--app-task-case", package.name, "주함수", "file:원본"]
+    baseline = tree(root)
+    for path, prefix, extra in [(source, "", []), (package, "Read::", []), (app, "A::", both)]:
+        args = [path, "signature", prefix+"fetch1", "forward", "--drop", "unused", *entry, *extra]
+        label = f"check-{depth}-{path.name}"
+        if depth != 11:
+            suite.edit(label, *args, error="E_READER_SCOPE")
+            continue
+        _, report = suite.edit(label, *args)
+        expected = [dict(entry="주함수", findings=1, conditional=0, unexpandedCalls=0, unexpandedLoops=0)]
+        assert report["change"]["readerChecks"] == expected
+        assert [r["value"] for r in report["results"]] == ['실패("expired")'] * 2
+        if extra:
+            assert report["change"]["consumerChecks"][package.name]["readerChecks"] == expected
+
+            class WrongRevision(refactor.Project):
+                def run(self, *cmd, **opts):
+                    data = super().run(*cmd, **opts)
+                    if cmd[0] == "review-readers-linked":
+                        data["units"][1]["revision"] = "0"*64
+                    return data
+
+            reject(suite, WrongRevision, args, "E_READER")
+    assert tree(root) == baseline
+
+
 def preserve_diagnostics(suite):
     # A wrapper may cross the analyzer's call-depth boundary even when
     # both programs still return the same error with the same file events.
@@ -464,7 +504,9 @@ def preserve_diagnostics(suite):
     for depth in (11, 12, 13):
         chain = [fn(i, "fetch"+str(i), [*SRC, ("unused", "integer")] if i == 1 else SRC,
                     REPLY, [f"return fetch{i+1}(src:src)"]) for i in range(1, depth)]
-        save(worker, "".join(chain)+fn(depth, "fetch"+str(depth), SRC, REPLY, ["return file.open_read(src)"]))
+        functions = "".join(chain)+fn(depth, "fetch"+str(depth), SRC, REPLY, ["return file.open_read(src)"])
+        save(worker, functions)
+        document_diagnostics(suite, depth, caller, functions)
         original = review(exe, "review-readers", app, "2", "--app-file", app.name, "--source", worker)
         if depth == 13:
             # There is already a gap. The wrapper shifts it from fetch13 to
@@ -506,6 +548,7 @@ def preserve_diagnostics(suite):
         else:
             suite.edit("진단 누락", *edit, error="E_READER_SCOPE")
     print("수명 진단 보존 · 만료 결과가 같은 11단계 허용, 다른 사용 위치와 12단계에서의 검사 축소 거절")
+    print("단일 원문·패키지·연결 앱 · 같은 만료 경고 유지, 12·13단계의 검사 축소와 다른 판본 증거 거절")
 
 
 if __name__ == "__main__":

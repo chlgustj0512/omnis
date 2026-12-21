@@ -150,6 +150,8 @@ class TaskOrigins:
                 "E_READER 읽기표 진단 위치가 검사한 원문과 다릅니다.")
         return row[3]
 
+
+class ReaderCheck:
     def finding(self, hit):
         # Ignore intermediate forwarding calls. Retain the observed use,
         # the actual move or acquisition, and the enclosing task scope.
@@ -185,10 +187,10 @@ class TaskOrigins:
             result.append((site, index, target))
         return tuple(result)
 
-
-class ReaderCheck:
-    def __init__(self, origins, data):
-        self.evidence = {group: sorted(map(origins.finding, data[group])) for group in ("findings", "conditional")}
+    def __init__(self, origins, data, forward=None):
+        self.reader_site = origins.reader_site
+        self.forward = forward or origins.forward
+        self.evidence = {group: sorted(map(self.finding, data[group])) for group in ("findings", "conditional")}
         self.counts = {k: data.get(k, 0) for k in ("unexpandedCalls", "unexpandedLoops")}
         if data.get("unresolvedOrders"):
             self.counts["unresolvedOrders"] = data["unresolvedOrders"]
@@ -198,26 +200,106 @@ class ReaderCheck:
         for row in data.get("limits", []):
             count, path = row["count"], row["path"]
             require(path and type(count) is int and count > 0, "E_READER 미분석 경로 또는 횟수가 잘못되었습니다.")
-            key = row["reason"], origins.limit_path(path)
+            key = row["reason"], self.limit_path(path)
             self.limits[key] += count
             end = path[-1]
             category = "unexpandedCalls" if "target" in end else "unexpandedLoops"
             totals["unresolvedOrders" if row["reason"] == "cleanup-order" else category] += count
             site = end["site"]
-            file = site.get("appFile") or f'패키지 {site["unit"]}'
-            self.places[key] = f'{file} {site["path"]}'
+            file = site.get("appFile") or (f'패키지 {site["unit"]}' if site["unit"] else "")
+            self.places[key] = f'{file} {site["path"]}'.strip()
         require(totals == Counter(self.counts),
                 "E_READER_SCOPE 미분석 경로와 합계가 일치하지 않습니다. 실행기 판본을 확인하세요.")
 
-    def compare(self, before, name):
+    def compare(self, before, app, name):
         for key, count in self.limits.items():
             require(count <= before.limits[key],
-                    f"E_READER_SCOPE {name} · {self.places[key]}에서 읽기표 검사가 멈춘 경로가 늘었습니다 "
+                    f"E_READER_SCOPE {app} · {name} · {self.places[key]}에서 읽기표 검사가 멈춘 경로가 늘었습니다 "
                     f"({key[0]}, {before.limits[key]} → {count}).")
         require(before.evidence == self.evidence,
-                f"E_READER_CHANGE {name} · 읽기표 만료 진단이나 인계 위치가 달라졌습니다.")
+                f"E_READER_CHANGE {app} · {name} · 읽기표 만료 진단이나 인계 위치가 달라졌습니다.")
         counts = {group: len(items) for group, items in self.evidence.items()}
         return dict(entry=name, **counts, **self.counts)
+
+
+class DocumentSites:
+    """A packed program or one consumer with a checked lock and fixed library IDs."""
+    def __init__(self, packages):
+        self.packages = packages
+        self.forward = None
+
+    def reader_site(self, site):
+        unit, uid = site["unit"], site.get("id")
+        require(type(unit) is int and unit in self.packages, "E_READER 읽기표 검사의 모듈이 다릅니다.")
+        if self.packages[unit] is not None:
+            require(uid, "E_READER 패키지 안의 진단 위치에 고정 ID가 필요합니다.")
+            return self.packages[unit] + "/" + uid
+        return uid or "app/" + site["path"]
+
+
+def document_report(project, directory, app, lock, entry):
+    """Use the exact package used for the task trace, including IDs assigned on pack."""
+    source = directory / app
+    if lock:
+        libs = project.libraries(directory, lock)
+        raw = (directory / lock).read_bytes()
+        links = json.loads(raw)["imports"]
+        pairs = sorted({identity(row) for row in links})
+        data = project.run("review-readers-linked", entry.removeprefix("app/"), directory / lock, source, *libs)
+        consumer, *units = data["units"]
+        require(consumer["kind"] == "consumer" and
+                consumer["sourceTextSha256"] == sha256(source.read_bytes().removeprefix(b"\xef\xbb\xbf")).hexdigest() and
+                data["lockSha256"] == sha256(raw).hexdigest() and
+                units == [dict(kind="package", packageId=k, revision=v) for k, v in pairs],
+                "E_READER 읽기표 검사와 실행의 원문·잠금·패키지 판본이 다릅니다.")
+        packages = dict(enumerate([None, *(k for k, _ in pairs)]))
+    else:
+        if source.suffix == ".omni":
+            source, expected = project.packed_sources[directory]
+        else:
+            expected = project.checked[app]
+            if directory == project.after:
+                expected = project.generated.get(app, expected)
+        data = project.run("review-readers", source, entry)
+        raw = source.read_bytes()
+        require(sha256(raw).hexdigest() == expected, "E_STALE 읽기표를 검사한 패키지가 달라졌습니다.")
+        pair = identity(json.loads(raw))
+        require(identity(data) == pair, "E_READER 읽기표 검사와 실행의 패키지 판본이 다릅니다.")
+        packages = {0: pair[0]}
+    sites = DocumentSites(packages)
+    focus = data["selected"]
+    prefix = packages.get(focus["unit"])
+    require(data["analysis"] == "reader-after-handoff" and focus["kind"] == "function" and
+            sites.reader_site(focus) == (prefix + "/" + entry if prefix else entry),
+            "E_READER 읽기표 검사와 실행의 시작 함수가 다릅니다.")
+    return sites, data
+
+
+def reader_checks(project, app, lock, results):
+    """One comparison per actual file entry, across inputs, quanta and limits."""
+    linked = project.linked_apps.get(app)
+
+    def review(directory, entry):
+        if linked:
+            return linked.reader_review(project, directory, entry)
+        return document_report(project, directory, app, lock, entry)
+
+    checks = []
+    entries = {r["tasks"]["entryId"]: r["entry"] for r in results if "files" in r["tasks"]}
+    for entry, name in entries.items():
+        key = app, entry
+        before = project.reader_reports.get(key)
+        if before is None:
+            before = ReaderCheck(*review(project.base, entry))
+        sites, data = review(project.after, entry)
+        change = project.input_change
+        # Only this step's verified wrapper is transparent. The following
+        # step compares against the actual new call path, not a rewritten one.
+        forward = change.forward if change and app in change.apps else None
+        after = ReaderCheck(sites, data, forward)
+        checks.append(after.compare(before, app, name))
+        project.reader_reports[key] = ReaderCheck(sites, data) if forward else after
+    return checks
 
 
 class Application:
@@ -231,7 +313,6 @@ class Application:
         self.key = previous.key if previous else None
         self.inputs = None
         self.origins = previous.origins if previous else None
-        self.readers = previous.readers.copy() if previous else {}
         self.pending_sites = previous.pending_sites if previous else False
 
     def lock(self, project):
@@ -288,7 +369,8 @@ class Application:
         require(sha256(image.read_bytes()).hexdigest() == expected,
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
 
-    def reader_review(self, project, directory, key, entry):
+    def reader_review(self, project, directory, entry):
+        key = self.info["inputKeys"]["before" if directory == project.base else "after"]
         origins = project.task_images[directory][self.name][2]
         # Select the root from the real execution, not an unqualified
         # function name or a path copied from another document.
@@ -303,20 +385,7 @@ class Application:
         require(data["format"] == "omnis-app-readers/1" and data["inputKey"] == key and
                 origins.reader_site(data["selected"]) == entry,
                 "E_READER 작업 실행과 읽기표 검사의 판본 또는 시작 함수가 다릅니다.")
-        return ReaderCheck(origins, data)
-
-    def verify_readers(self, project, results):
-        # Each root is checked once per revision, across all input files,
-        # scheduling quanta, memory limits and consecutive edits.
-        entries = {r["tasks"]["entryId"]: r["entry"] for r in results if "files" in r["tasks"]}
-        keys = self.info["inputKeys"]
-        for uid, name in entries.items():
-            before = self.readers.get(uid)
-            if before is None:
-                before = self.reader_review(project, project.base, keys["before"], uid)
-            after = self.reader_review(project, project.after, keys["after"], uid)
-            self.info.setdefault("readerChecks", []).append(after.compare(before, name))
-            self.readers[uid] = after
+        return origins, data
 
     def document(self, checked=None):
         statements = (checked or self.view)["statements"]

@@ -335,8 +335,9 @@ class Project:
         self.verified_app_edits = {}
         self.views = {}
         self.usage = {self.base: {}, self.after: {}}
-        # Keep only the verified image locations for replay on a failed
-        # comparison. Later steps compare with the preceding candidate.
+        self.reader_reports = prior.reader_reports.copy() if prior else {}
+        # Later steps use the preceding candidate's checked diagnostics and
+        # image locations. Only a failed comparison needs trace replay.
         self.task_images = {self.base: prior.task_images[prior.after] if prior else {}, self.after: {}}
         self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
@@ -386,7 +387,7 @@ class Project:
         self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or
                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
-        self.source_package = None
+        self.packed_sources = {}
         self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
         if getattr(a, "require_virt", False):
             require(set(self.tasks) == {self.app, *self.case_locks},
@@ -620,7 +621,7 @@ class Project:
         if streaming:
             return refactor_trace.capture(cmd)
         proc = subprocess.run(cmd, capture_output=True, timeout=90)
-        if args[0] == "review-readers" and not proc.stderr and proc.returncode in (0, 1):
+        if args[0] in ("review-readers", "review-readers-linked") and not proc.stderr and proc.returncode in (0, 1):
             # A confirmed expired reader is a diagnostic, not a command failure.
             data = json.loads(proc.stdout, object_pairs_hook=refactor_fold.visible_fields)
             require(isinstance(data["findings"], list) and proc.returncode == int(bool(data["findings"])),
@@ -756,12 +757,13 @@ class Project:
     def read(self, file):
         path = self.base/file
         if path.suffix == ".omni":
-            path = self.work/"base.ons"
-            if self.source_package is not None:
-                require(self.source_package == digest(path.read_bytes()), "E_STALE 원본의 고정 ID가 달라졌습니다.")
+            if self.base in self.packed_sources:
+                path, expected = self.packed_sources[self.base]
+                require(expected == digest(path.read_bytes()), "E_STALE 원본의 고정 ID가 달라졌습니다.")
             else:
+                path = self.work/"base.ons"
                 self.run("pack", path, self.base/file)
-                self.source_package = digest(path.read_bytes())
+                self.packed_sources[self.base] = path, digest(path.read_bytes())
         raw = path.read_bytes()
         doc = json.loads(raw)
         # Confirm byte-for-byte compatibility with this compiler's canonical serializer.
@@ -773,6 +775,8 @@ class Project:
         raw = serialize(doc)
         package = self.work/"new.ons" if path.suffix == ".omni" else path
         package.write_bytes(raw)
+        if package != path:
+            self.packed_sources[self.after] = package, digest(raw)
         # The native reader must accept and reproduce the complete new tree, including IDs.
         source = path if package != path else self.work/f"check-{len(self.saved)}.omni"
         self.run("unpack", package, source, "--lang", "ko", "--compact")
@@ -780,7 +784,7 @@ class Project:
         self.run("pack", again, source)
         require(again.read_bytes() == raw, "E_ROUNDTRIP 새 패키지가 다시 저장할 때 달라집니다.")
         if self.a.show:
-            old_path = self.base/file if file.endswith(".ons") else self.work/"base.ons"
+            old_path = self.base/file if file.endswith(".ons") else self.packed_sources[self.base][0]
             old = json.loads(old_path.read_bytes())
             self.views[file] = self.changed_view(old, doc, package)
         self.generated[file] = digest(path.read_bytes())
@@ -1013,18 +1017,23 @@ class Project:
             self.verified_app_edits = dict(share.edits)
         consumers = self.check_consumers(self.after, "after")
         invariant(baseline.keys() == consumers.keys())
+        extra = {name: self.linked_apps[name].info for name in self.groups}
         for app, original in baseline.items():
             compare_cases(self, app, original, consumers[app])
-            if app in self.linked_apps and app in self.tasks:
-                self.linked_apps[app].verify_readers(self, consumers[app])
+            if app in self.tasks:
+                checks = refactor_app.reader_checks(self, app, self.case_locks[app], consumers[app])
+                if checks:
+                    extra.setdefault(app, {})["readerChecks"] = checks
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
         if self.task_checks:
             self.task_checks.verify(self, info)
-        if self.linked_app and self.app in self.tasks:
-            self.linked_app.verify_readers(self, after)
-        if self.groups:
-            info["consumerChecks"] = {name: self.linked_apps[name].info for name in self.groups}
+        if self.app in self.tasks:
+            checks = refactor_app.reader_checks(self, self.app, self.lock, after)
+            if checks:
+                info["readerChecks"] = checks
+        if extra:
+            info["consumerChecks"] = extra
         files = manifest(self.after)
         verify_kept(self, files)
         # Equal sample values alone cannot authorize extra edits to a consumer.
@@ -1261,8 +1270,11 @@ def report_step(report):
         if info["forwardedSites"]:
             print(f'작업의 정체성과 계산·실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
-    for row in info.get("readerChecks", []):
-        print(f'{row["entry"]} · 읽기표 사전 검사 유지 · 만료 {row["findings"]}건 · 조건부 {row["conditional"]}건'
+    reviews = [("", row) for row in info.get("readerChecks", [])]
+    for app, checks in info.get("consumerChecks", {}).items():
+        reviews.extend((app+" · ", row) for row in checks.get("readerChecks", []))
+    for app, row in reviews:
+        print(f'{app}{row["entry"]} · 읽기표 사전 검사 유지 · 만료 {row["findings"]}건 · 조건부 {row["conditional"]}건'
               f' · 펼치지 못한 호출 {row["unexpandedCalls"]}건 · 반복 {row["unexpandedLoops"]}건'
               + (f' · 정리 순서 미확인 {row["unresolvedOrders"]}건' if row.get("unresolvedOrders") else ''))
     for app, samples in info.get("bindingChecks", {}).items():

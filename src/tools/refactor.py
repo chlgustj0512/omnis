@@ -939,16 +939,19 @@ class Project:
             invariant(self.saved == set(info["changedSources"]))
         else:
             invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
+        # Only changes to a locked package require a new lock. Source-only
+        # edits of a multi-file app preserve the original lock bytes.
+        refresh = self.lock and (not self.linked_app or not self.saved.isdisjoint(self.libs.values()))
         for path, data in self.snapshots.items():
             key = self.keys[path]
-            if key not in self.saved and (self.linked_app or key not in self.locks) and key not in self.copies:
+            if key not in self.saved and (not refresh or key not in self.locks) and key not in self.copies:
                 (self.after/key).write_bytes(data)
         for mirror, key in self.copies.items():
             (self.after/mirror).write_bytes((self.after/key).read_bytes())
             self.generated[mirror] = self.generated.get(key, self.checked[key])
         self.versions = {key: identity(json.loads((self.after/key).read_bytes())) for key in self.libs.values()}
         self.updated = {pair: key for key, pair in self.versions.items()}
-        if self.lock and not self.linked_app:
+        if refresh:
             preserve_versions(self)
             for name, links in self.locks.items():
                 if name not in self.kept_locks:
@@ -1175,6 +1178,9 @@ def report_step(report):
             print(f'  {site["app"]} · {site["owner"]["name"]} {site["selector"]} [{site["site"]["path"]}]{forward}')
     elif report["operation"] == "extract":
         print(f'{info["function"]} → {info["helper"]}  입력 {", ".join(info["captured"]) or "없음"}')
+        if "packageFile" in info:
+            print(f'연결 패키지  {info["alias"]} · {info["packageFile"]}  '
+                  f'{info["beforeRevision"][:12]} → {info["afterRevision"][:12]} · 앱 원문 유지')
         if "appFile" in info:
             moved = info["movedValue"]["after"]
             print(f'옮긴 식  {info["appFile"]}:{info["line"]} [{info["path"]}] → '

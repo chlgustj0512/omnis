@@ -6,11 +6,12 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from check_refactor import CLI, ROOT, Refusal, Suite, digest, refactor, run
+from check_fold_refactor import reject
+from check_refactor import CLI, ROOT, Refusal, Suite, digest, read, refactor, run
 from check_rows_refactor import PROGRAM, sample, table
 from check_linked_sources import TOOLS, READER, LOCKS, build, link, receipts, sources
 from check_linked_units import helper, main
-from check_upgrade_contracts import package, lock
+from check_upgrade_contracts import CURRENT, package, lock
 from check_target import inspect
 from source_fixture import fixed_id, pin
 from test_channels import fn
@@ -179,6 +180,62 @@ def fault(suite):
     print("옮긴 식 위치 · 실제 0 나눗셈 오류의 파일·줄·구조번호를 변경 전후에 대조")
 
 
+def packages(suite):
+    home, exe = suite.home, suite.exe
+    first, second = home/"주문.omni", home/"요금.omni"
+    first.write_bytes(main("price() + B::처리(1)").encode())
+    second.write_bytes(fn(1, "price", [], "integer", ["return A::처리(1)"]).encode())
+    left = package(exe, home, "왼쪽", CURRENT, key="left")
+    right = package(exe, home, "오른쪽", CURRENT, key="right")
+    manifest = home/"둘.lock"
+    run(exe, "lock", manifest, left, "M", "A", right, "M", "B")
+    flags = ["--source", second, "--lock", manifest, "--library", right, "--library", left]
+    args = [first, "extract", "A::처리", "@return", "fee", *flags, "--case", "main"]
+    view = json.loads(run(*suite.tool, first, "explore", "A::처리", "--callers", *flags))
+    assert view["file"] == left.name and view["target"] == "A::처리"
+    assert [row["caller"] for row in view["incoming"]] == ["price"]
+    suite.edit("파일 밖", *args, "--app-file", second.name, error="E_SCOPE")
+    suite.edit("별명 누락", first, "extract", "처리", "@return", "fee", *flags, "--case", "main", error="E_MISSING")
+    dest, report = suite.edit("두 패키지", *args, "--then", "extract", "price", "@return", "amount")
+    a, b = report["steps"]
+    assert set(a["changed"]) == {manifest.name, left.name} and b["changed"] == [second.name]
+    assert a["change"]["inputKeys"]["after"] == b["change"]["inputKeys"]["before"]
+    assert a["results"] == b["results"] and a["results"][0]["value"] == "14"
+    assert digest(first) == digest(dest/first.name) and digest(right) == digest(dest/right.name)
+    links = {r["alias"]: r for r in read(dest/manifest.name)["imports"]}
+    assert links["B"]["revision"] == read(right)["revision"]
+    assert links["A"]["revision"] == read(dest/left.name)["revision"] != read(left)["revision"]
+    copied = [dest/p.name if isinstance(p, Path) else p for p in flags]
+    def lookup(target):
+        return json.loads(run(*suite.tool, dest/first.name, "explore", target, *copied, "--callers"))
+    helper, = lookup("A::처리")["calls"]
+    assert helper == "A::fee" and lookup(helper)["incoming"][0]["caller"] == "A::처리"
+
+    class Redirect(refactor.Project):
+        def execute(self, directory, image):
+            if directory == self.after:
+                path = directory/second.name
+                path.write_bytes(path.read_bytes().replace(b"A::", b"B::"))
+                other = self.work/"redirect.obc"
+                run(exe, "build", directory/first.name, other, "--source", path,
+                    *self.library_args(directory, self.lock))
+                assert run(exe, "run", other, "main") == "14"
+            return super().execute(directory, image)
+
+    reject(suite, Redirect, args, "E_INVERSE")
+    # A valid replacement with the same names, IDs and return value is still another revision.
+    old = json.loads(run(*suite.tool, *args))
+    replacement = package(exe, home, "새판", CURRENT.replace("return 7", "return 3+4"), key="left")
+    assert read(replacement)["packageId"] == read(left)["packageId"]
+    left.write_bytes(replacement.read_bytes())
+    updated = home/"새판.lock"
+    run(exe, "lock", updated, left, "M", "A", right, "M", "B")
+    manifest.write_bytes(updated.read_bytes())
+    suite.edit("다른 조회 판본", *args, "--seen", view["seen"], error="E_STALE")
+    suite.edit("다른 저장 판본", *args, "--expect", old["basis"], error="E_STALE")
+    print("연결 패키지 · 별명으로 같은 이름·값 구별, 연속 편집과 변경 범위, 같은 출력의 잘못된 연결·이전 판본 거절")
+
+
 def negative(suite):
     home, exe = suite.home, suite.exe
     first, second = home/"begin.omni", home/"work.omni"
@@ -230,4 +287,5 @@ if __name__ == "__main__":
         row_limit(suite)
         effects(suite)
         fault(suite)
+        packages(suite)
         negative(suite)

@@ -169,16 +169,20 @@ def incoming(project, file, doc, fn, rows):
         yield from walk(other, root)
 
 
+def function_source(project, file, root):
+    # Render the original numbering, including nested jump destinations.
+    lines = project.run("show", project.base/file, "--lang", "ko", "--compact").decode("utf8").splitlines()
+    selected = [line for line in lines if line.partition(" ")[0].partition("-")[0] == root]
+    require(selected, "E_SOURCE 선택한 함수의 원문을 확인할 수 없습니다.")
+    return "\n".join(selected)
+
+
 def detail(project):
     file, doc, path, fn = project.subject()
     rows = json.loads(project.run("locate", path, "--type"))["statements"]
     root = function_root(project, file, fn, rows)
     require(root, "E_RANGE 동명 함수의 원문 번호를 구별할 수 없습니다. 고정 ID가 있는 패키지를 사용하세요.")
-    # Render the original numbering, including nested jump destinations.
-    lines = project.run("show", project.base/file, "--lang", "ko", "--compact").decode("utf8").splitlines()
-    selected = [line for line in lines if line.partition(" ")[0].partition("-")[0] == root]
-    require(selected, "E_SOURCE 선택한 함수의 원문을 확인할 수 없습니다.")
-    result = dict(target=project.a.target, file=file, source="\n".join(selected))
+    result = dict(target=project.a.target, file=file, source=function_source(project, file, root))
     if getattr(project.a, "callers", False):
         result["incoming"] = list(incoming(project, file, doc, fn, rows))
     if project.a.choices:

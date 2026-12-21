@@ -7,7 +7,8 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from check_fold_refactor import reject
-from check_refactor import SHOP, Suite, digest, refactor, run
+from check_refactor import SHOP, Suite, digest, named, read, refactor, run
+from check_source_keys import snapshot
 from check_stream_bytes import APPS, ENTRIES, LIB, LOCK, SWAP, built, program, swap
 
 
@@ -89,21 +90,63 @@ def audio(suite):
 
 def heights(suite):
     entries = ["내보내기준비", "높이내보내기", "내보내기완료"]
-    args = [APPS/"높이내보내기.omni", "extract", "누적", "길이", "조각길이계산",
-            "--source", APPS/"지형.omni", "--app-file", "지형.omni", "--lock", LOCK, "--library", LIB]
+    source, reader = APPS/"높이내보내기.omni", APPS/"지형.omni"
+    flags = ["--source", reader, "--lock", LOCK, "--library", LIB]
+    before = {p: digest(p) for p in (source, reader, LOCK, LIB)}
+    cases = []
     good = b"P5 2 1 65535 \x00\xff\x80\x01"
     bad = b"xx" + bytes(1024)
-    for name, value in (("정상", good), ("오류", bad)):
+    for name, value in (("정상", good), ("오류", bad), ("잘림", good[:-1])):
         path = suite.home/(name+".pgm")
         path.write_bytes(value)
-        args += ["--stream-case", *entries, path]
-    _, report = suite.edit("지형 분리", *args)
-    first, second = report["results"]
+        cases += ["--stream-case", *entries, path]
+    _, report = suite.edit("지형 분리", source, "extract", "누적", "길이", "조각길이계산",
+                           *flags, "--app-file", reader.name, *cases)
+    first, second, short = report["results"]
     output(first, "finish", "ok", b"\xff\x00\x01\x80")
     error = output(second, "step", "err", b"")
     assert error["summary"].startswith("E_PGM_MAGIC ") and error["inputBytes"] == 512
     assert error["inputSha256"] == sha256(bad[:512]).hexdigest()
     assert second["inputSha256"] == sha256(bad).hexdigest()
+    assert output(short, "finish", "err", b"\xff\x00")["summary"].startswith("E_MAP_SHORT ")
+
+    # Follow a checked call from the app to its locked package, then select
+    # the actual package declaration without passing an answer ID up front.
+    caller = json.loads(run(*suite.tool, source, "explore", "누적", *flags))
+    target, = [name for name in caller["calls"] if "::" in name]
+    view = json.loads(run(*suite.tool, source, "explore", target, *flags, "--choices", "--callers",
+                          "--seen", caller["seen"]))
+    assert target == view["target"] == "바이트::정수읽기" and not view["executed"]
+    assert (view["incoming"][0]["file"], view["incoming"][0]["caller"]) == (reader.name, "누적")
+    old = read(LIB)
+    assert view["id"] == named(old, "정수읽기")["id"] and view["revision"] == old["revision"]
+    site, = [r for r in view["choices"] if r["captured"] == ["앞"] and r["kind"] == "const"]
+    args = [source, "extract", target, site["selector"], "조각앞길이", *flags, *cases, "--seen", view["seen"]]
+    preview = json.loads(run(*suite.tool, *args))
+    dest, saved = suite.edit("연결 분리", *args, "--expect", preview["basis"])
+    assert saved["results"] == preview["results"] == report["results"]
+    assert set(saved["changed"]) == {LIB.name, LOCK.name} and saved["change"]["site"] == site["id"]
+    new = read(dest/LIB.name)
+    prior, after = ({n["id"]: n for n in d["nodes"]} for d in (old, new))
+    assert prior.keys() < after.keys()
+    assert [k for k in prior if prior[k] != after[k]] == [site["id"]]
+    helper = named(new, "조각앞길이")
+    assert helper["attributes"]["visibility"] == "package"
+    assert after[site["id"]]["attributes"]["value"][:2] == ["call", helper["id"]]
+    assert new["packageId"] == old["packageId"] and new["revision"] != old["revision"]
+    assert saved["change"]["afterRevision"] == read(dest/LOCK.name)["imports"][0]["revision"] == new["revision"]
+    assert all(digest(p) == h for p, h in before.items())
+    assert all(digest(dest/p.name) == before[p] for p in (source, reader))
+    keys = saved["change"]["inputKeys"]
+    # The app documents are identical. Only the lock component of the key changes.
+    documents, _ = snapshot([source, reader])
+    assert keys == dict(before=f"v2.{documents}.{digest(LOCK)}", after=f"v2.{documents}.{digest(dest/LOCK.name)}")
+    build = [suite.exe, "build", dest/source.name, suite.home/"판본.obc",
+             *(dest/p.name if isinstance(p, Path) else p for p in flags), "--expect-inputs"]
+    run(*build, keys["before"], error="E_INPUT_LOCK")
+    assert not build[3].exists()
+    run(*build, keys["after"])
+    print("여러 원문 패키지 분리 · 지형 호출에서 선언까지 조회, 고정 ID와 두 원문 유지, 출력·변환 실패·마무리 실패 대조")
 
 
 def consumer(suite):

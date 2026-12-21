@@ -4,10 +4,10 @@ from copy import deepcopy
 import json
 
 from refactor_app import SourceEdit, type_text
-from refactor_explore import expressions_in
+from refactor_explore import expressions_in, function_source
 from refactor_inline import call_index
 from refactor_intent import mentions
-from refactor_ops import Refusal, children, descend, index, invariant, label, require
+from refactor_ops import Edit, Refusal, children, descend, index, invariant, label, require
 from refactor_scope import identity
 
 
@@ -146,10 +146,11 @@ def listing(project, rows, doc, nodes, external):
     return result
 
 
-def choices(app, fn, rows, scope, limit=40):
+def choices(fn, rows, scope, effects, *, files=None, records=(), limit=40):
     """Try the actual extraction rule on just the selected tree. No generated
     source, file writes or fabricated stable IDs leave this query."""
     options, omitted = [], {}
+    facts = rows if files else {n["id"]: rows[n["id"]]["type"] for n in scope}
     candidates = [n for n in scope if n["kind"] in ("return", "const", "var")]
     for node in candidates[:limit]:
         uid = node["id"]
@@ -159,10 +160,12 @@ def choices(app, fn, rows, scope, limit=40):
         # Do not promote a position to a selector when several returns or
         # shadowed declarations would cause the real editor to refuse.
         try:
-            require(not app.view["effects"][fn["id"]], "E_EFFECT")
-            doc = dict(nodes=deepcopy(scope), roots=[fn["id"]], packageId=None)
-            trial = SourceEdit(doc, doc["nodes"][0], rows, app.files)
-            info = trial.extract(selector, "검토용_" + fn["attributes"]["name"], rows)
+            require(not effects, "E_EFFECT")
+            # Package inference resolves nominal types through record declarations.
+            doc = dict(nodes=deepcopy(scope) + list(records), roots=[fn["id"]], packageId=None)
+            owner = doc["nodes"][0]
+            trial = SourceEdit(doc, owner, rows, files) if files else Edit(doc, owner)
+            info = trial.extract(selector, "검토용_" + fn["attributes"]["name"], facts)
             require(info["site"] == uid, "E_AMBIGUOUS")
         except Refusal as error:
             reason = str(error).split()[0]
@@ -173,6 +176,40 @@ def choices(app, fn, rows, scope, limit=40):
     return dict(choices=options, omitted=omitted, truncated=len(candidates)>limit)
 
 
+def callers(rows, doc, nodes, uid):
+    sites, _ = call_index(doc, nodes, uid)
+    return [dict(caller=label(nodes[owner]), calls=count, **location(rows[site]))
+            for owner, uses in sites.items() for site, count in uses.items()]
+
+
+def package_detail(project, app_rows, app_doc, app_nodes):
+    file, doc, path, fn = project.subject()
+    uid = fn["id"]
+    nodes = index(doc)
+    positions = json.loads(project.run("locate", path, "--type"))["statements"]
+    rows = {r["id"]: dict(r, file=file, node=nodes[r["id"]]) for r in positions}
+    records = [nodes[k] for k in doc["roots"] if nodes[k]["kind"] == "record"]
+    # Show the aliases accepted by the editor even on a second hop to a
+    # package helper. Inference and trial edits still use the original tree.
+    aliases = {link["module"]: alias for alias, link in project.imports.items()
+               if identity(link) == identity(doc)}
+    display = nodes.copy()
+    for key in doc["roots"]:
+        attrs = nodes[key]["attributes"]
+        if attrs.get("module") in aliases:
+            display[key] = dict(nodes[key], attributes=dict(attrs, module=aliases[attrs["module"]]))
+    view = dict(records={r["id"]: label(display[r["id"]]) for r in records})
+    data = describe(display[uid], rows, display, view, {})
+    data.update(packageId=doc["packageId"],
+                revision=doc["revision"], source=function_source(project, file, rows[uid]["path"]),
+                effects=project.effects(path, uid))
+    if project.a.callers:
+        data["incoming"] = callers(app_rows, app_doc, app_nodes, uid) + callers(rows, doc, display, uid)
+    if project.a.choices:
+        data.update(choices(fn, rows, list(descend(nodes, fn)), data["effects"], records=records))
+    return data
+
+
 def detail(project, rows, doc, nodes, external):
     app, a = project.linked_app, project.a
     fn = app.select(a, rows, doc)
@@ -180,11 +217,9 @@ def detail(project, rows, doc, nodes, external):
     data = describe(fn, rows, nodes, app.view, external)
     data.update(source=source_text(project, rows, scope), effects=app.view["effects"][fn["id"]])
     if a.callers:
-        sites, _ = call_index(doc, nodes, fn["id"])
-        data["incoming"] = [dict(caller=label(nodes[owner]), calls=count, **location(rows[site]))
-                            for owner, uses in sites.items() for site, count in uses.items()]
+        data["incoming"] = callers(rows, doc, nodes, fn["id"])
     if a.choices:
-        data.update(choices(app, fn, rows, scope))
+        data.update(choices(fn, rows, scope, data["effects"], files=app.files))
     return data
 
 
@@ -192,8 +227,11 @@ def explore_app(project):
     app, a = project.linked_app, project.a
     app.inspect(project, project.base, project.library_args(project.base, project.lock))
     rows, doc = app.document()
-    lookup = detail if a.target else listing
-    data = lookup(project, rows, doc, index(doc), library_names(project))
+    if app.package_alias(project):
+        data = package_detail(project, rows, doc, index(doc))
+    else:
+        lookup = detail if a.target else listing
+        data = lookup(project, rows, doc, index(doc), library_names(project))
     project.freshness()
     if a.json:
         report = dict(operation="explore", seen=project.seen, compilerCalls=project.commands,

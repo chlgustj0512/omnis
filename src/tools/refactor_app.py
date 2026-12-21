@@ -7,6 +7,7 @@ import re
 
 from refactor_inputs import TaskChecks
 from refactor_ops import Edit, children, descend, function, index, invariant, require
+from refactor_scope import identity
 from refactor_share import quote
 
 
@@ -141,7 +142,7 @@ class TaskOrigins:
     def reader_site(self, site):
         unit = site["unit"]
         if unit:
-            # The application edit preserves all package revisions and slots.
+            # Relocking preserves the package slot and existing declaration IDs.
             return f'lib/{unit}/{site["id"]}'
         row = self.sites.get((site["appFile"], site["path"]))
         require(row and (row[0], row[2]) == (site.get("id"), site["kind"]),
@@ -248,6 +249,14 @@ class Application:
         if directory == project.after:
             if self.inputs:
                 self.inputs.verify(project, view)
+            elif "packageFile" in self.info:
+                # A private helper may change the dependency's revision, never
+                # the application's resolved references, types, sites or effects.
+                require(view == self.view, "E_INVERSE 패키지 편집으로 앱의 선언·참조·자료형 또는 효과가 달라졌습니다.")
+                package, revision = project.versions[self.info["packageFile"]]
+                require(package == self.info["packageId"] and revision != self.info["beforeRevision"]
+                        and key != self.key, "E_REVISION 분리한 패키지와 앱의 새 판본을 확인하지 못했습니다.")
+                self.info["afterRevision"] = revision
             else:
                 self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
@@ -308,8 +317,25 @@ class Application:
                  and not (n["id"].startswith("$") and n["id"] == name)]
         return function({"nodes": local}, name, module or None)
 
+    def package_alias(self, project):
+        # The compiler rejects local modules shadowing an import during
+        # inspect. Never widen a file-scoped or unqualified selection.
+        alias = project.a.target.rpartition("::")[0]
+        if alias in project.imports:
+            require(not project.a.app_file, "E_SCOPE --app-file로 한정한 원문 밖의 패키지는 선택할 수 없습니다.")
+            return alias
+
     def extract(self, project):
         a = project.a
+        alias = self.package_alias(project)
+        if alias:
+            link = project.imports[alias]
+            file = project.libs[identity(link)]
+            self.info = project.edit_function()
+            invariant(project.saved == {file})
+            self.info.update(packageFile=file, alias=alias, packageId=link["packageId"],
+                             beforeRevision=link["revision"])
+            return self.info
         rows, doc = self.document()
         doc = deepcopy(doc)
         fn = self.select(a, rows, doc)

@@ -16,7 +16,8 @@ concurrency:
 jobs:
   checkout-and-build:
     runs-on: windows-2025
-    timeout-minutes: 60
+    # Includes both tool downloads. Run 133 hit 60 min during the guest checks.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -28,9 +29,13 @@ jobs:
           if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'E_COMMIT' }
           Write-Output "Commit $env:GITHUB_SHA"
           $zip = Join-Path $env:RUNNER_TEMP 'zig.zip'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           Invoke-WebRequest -Uri 'https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip' -OutFile $zip -MaximumRetryCount 2
           if ((Get-FileHash -LiteralPath $zip).Hash -ne 'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428') { throw 'E_ZIG_ARCHIVE' }
-          Expand-Archive -LiteralPath $zip -DestinationPath .tools
+          Write-Output "Zig download and verification $($timer.Elapsed)"
+          $timer.Restart()
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $PWD '.tools'))
+          Write-Output "Zig extraction $($timer.Elapsed)"
       - name: Verify independent RISC-V emulator
         shell: pwsh
         run: |

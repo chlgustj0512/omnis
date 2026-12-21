@@ -19,6 +19,8 @@ from refactor_ops import index, move_module, serialize
 APPS = ROOT / "examples/media"
 LIB = ROOT / "src/stdlib/binary/바이트.ons"
 LOCK = APPS / "바이트.lock"
+WRITER = LIB.with_name("바이트쓰기.ons")
+OUTPUT_LOCK = APPS / "정수변환.lock"
 ENTRIES = ["시작", "누적", "완료"]
 
 
@@ -324,11 +326,71 @@ PROBE = """1 묶음 검사
 """
 
 
+def check_writer(exe, home):
+    from check_refactor import run
+
+    fresh, lock, image = (home/("writer."+suffix) for suffix in ("ons", "lock", "obc"))
+    run(exe, "pack", fresh, WRITER.with_suffix(".omni"))
+    assert declarations(exe, fresh) == declarations(exe, WRITER)
+    run(exe, "lock", lock, LIB, "바이트", "바이트", WRITER, "바이트쓰기", "출력")
+    assert lock.read_bytes() == OUTPUT_LOCK.read_bytes()
+    run(exe, "build", WRITER, image)
+    name = "바이트쓰기::정수쓰기"
+    for path in (WRITER.with_suffix(".omni"), WRITER, image):
+        assert run(exe, "run", path, name, "--arg", -129, "--arg", 2,
+                   "--arg", "참", "--arg", "참") == "성공([255, 127])"
+    run(exe, "run", image, name, "--arg", 1, "--arg", 1, "--arg", "모름", "--arg", "거짓", error="E_TYPE")
+    return image
+
+
+def check_encoding(exe, image, observed):
+    from check_refactor import digest, run
+
+    name = "바이트쓰기::정수쓰기"
+    rows = []
+
+    def add(value, width, big, signed, expected):
+        args = [str(value), str(width), "참" if big else "거짓", "참" if signed else "거짓"]
+        result = f'실패("{expected}")' if isinstance(expected, str) else f"성공({list(expected)})"
+        rows.append((args, result))
+
+    # The first group must reproduce the original bytes at every split.
+    for value, raw, big, signed in observed:
+        add(value, len(raw), big, signed, raw)
+    for width in range(1, 9):
+        for signed in (False, True):
+            end = 1 << (8*width - int(signed))
+            low = -end if signed else 0
+            for big in (False, True):
+                for value in (low-1, low, low+1, -1, 0, 1, end-2, end-1, end, 10**90, -10**90):
+                    try:
+                        raw = value.to_bytes(width, "big" if big else "little", signed=signed)
+                    except OverflowError:
+                        raw = "E_BYTE_RANGE"
+                    add(value, width, big, signed, raw)
+    for width in (-1, 0, 9, 10**30):
+        add(0, width, False, False, "E_BYTE_WIDTH")
+    key = digest(image)
+    for i in range(0, len(rows), 64):
+        batch = rows[i:i+64]
+        command = [exe, "run-many", image, "--expect", key]
+        for args, _ in batch:
+            command += ["--case", name]
+            for value in args:
+                command += ["--arg", value]
+        reply = json.loads(run(*command))
+        assert reply["imageSha256"] == key and len(reply["results"]) == len(batch)
+        for (args, expected), actual in zip(batch, reply["results"]):
+            assert actual["entry"] == name and actual["args"] == args
+            assert actual["value"] == expected, (args, expected, actual)
+    print(f"바이트 쓰기 · 읽기 경계 {len(observed)}건 복원, 별도 정수 범위·거절 {len(rows)-len(observed)}건 대조")
+
+
 def check_widths(exe, home, data):
     source = home / "probe.omni"
     source.write_bytes(PROBE.encode())
     image = build(exe, source, home / "probe.obc")
-    count = 0
+    observed = []
     for width in range(1, 9):
         for mode in range(4):
             order, signed = ("big" if mode & 1 else "little"), mode >= 2
@@ -345,7 +407,7 @@ def check_widths(exe, home, data):
                 assert unpack_field(value["payload"]) == int.from_bytes(number, order, signed=signed)
                 assert unpack_field(f["위치"]) == 512 - first + width
                 assert f["꼬리"]["list"] == []
-                count += 1
+                observed.append((unpack_field(value["payload"]), number, order == "big", signed))
     for width, first, mode, code, where in [
         (0, 1, 0, "E_BYTE_WIDTH", 511), (9, 1, 0, "E_BYTE_WIDTH", 511),
         (2, 0, 0, "E_BYTE_OFFSET", 512), (4, 1, 4, "E_BYTE_PREFIX", 511),
@@ -353,7 +415,8 @@ def check_widths(exe, home, data):
     ]:
         raw = bytes([width, first, mode]).ljust(512, b"x")
         check_case(exe, image, data, raw, (code, where, "step"))
-    return count
+    check_encoding(exe, check_writer(exe, home), observed)
+    return len(observed)
 
 
 

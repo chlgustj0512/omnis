@@ -9,6 +9,7 @@
 | [WAV 녹음 좌우 교환](#10-3-4-64-5--wav-녹음의-좌우-바꾸기) | 스테레오 정수 PCM 녹음 | 소리만 좌우를 바꾸고 앞뒤 구간과 머리말을 보존한다. |
 | [좌우 교환](../../examples/media/좌우교환.omni) | 머리말 없이 왼쪽과 오른쪽 표본이 번갈아 나오는 원시 음향 자료. 한쪽 표본당 1~4바이트를 지정한다. | 표본 안의 바이트 순서를 보존하고 좌우만 교환한다. WAV 파일이나 압축 음원을 그대로 주면 안 된다. |
 | [지형 높이 내보내기](../../examples/media/높이내보내기.omni) | [기존 지형 프로그램](../../examples/media/지형.omni)에서 읽는 P5 그림 한 장 | 한 점당 2바이트씩 낮은 자리부터 저장한다. 8비트의 255는 그대로 255다. 높이값을 0~65,535 범위로 다시 환산하지 않는다. 가로와 세로, 상한 정보는 원본에서 따로 보관한다. |
+| [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 두 통로 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
 
 ## 10-3-4-64-1 · 바로 실행해 보기
 
@@ -108,7 +109,7 @@ python -B -X utf8 tests/check_stream_bytes.py --exe $exe --large
 
 - 입력은 [RIFF](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-) 안에 `WAVE`, `fmt ` 한 개와 그 뒤의 `data` 한 개가 있는 정수 PCM 두 통로다. 8·16·24·32비트 표본을 통째로 옮긴다. `fmt ` 길이 16 또는 18의 형식 번호 1을 받으며, 18이면 추가 길이는 0이어야 한다. [Microsoft 기본 형식 설명](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatex)보다 넓게, 이 구조로 저장된 24·32비트도 받아들인다. 기존 진폭 분석은 16바이트 형식 정보와 8·16비트 표본으로 유지한다.
 - [확장 형식](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible)은 길이 40, 추가 길이 22, 앞쪽 좌우 배치 3, 유효 비트 수 1~표본 크기, PCM 식별자 전체를 검사한다. 나머지 채널 배치, 압축과 부동소수점은 거절한다. 머리말·채움·부가 정보는 원래 바이트를 유지한다. 부가 정보에 든 채널별 이름이나 최댓값은 다시 계산하지 않는다.
-- 기존 `시작 누적 완료`와 `준비 좌우교환 완료` 및 `구간시작`·`머리읽기`의 입력은 유지했다. 두 앱이 `누적`과 `녹음끝검사`를 같이 쓴다. `머리.추적`을 비워 두면 기존 진폭을 계산한다. `교환준비`가 빈 구간을 넣으면 소리의 시작부터 끝 직전까지의 위치만 추적한다. 이 상태에서 진폭을 요청하면 `E_WAV_MODE`로 거절한다.
+- 기존 `시작 누적 완료`와 `준비 좌우교환 완료` 및 `구간시작`·`머리읽기`의 입력은 유지했다. 두 앱이 `누적`과 `녹음끝검사`를 같이 쓴다. `머리.추적`을 비워 두면 기존 진폭을 계산한다. `교환준비`가 빈 구간을 넣으면 소리의 시작부터 끝 직전까지의 위치와 확장 형식의 유효 비트 수를 추적한다. 이 상태에서 진폭을 요청하면 `E_WAV_MODE`로 거절한다.
 
 저장소 루트에서 `$exe`는 제작한 실행기, `$src`는 원본 WAV의 경로다. 새 폴더에 저장한 뒤 실제 사본을 다시 대조한다.
 
@@ -164,3 +165,46 @@ if ($LASTEXITCODE) { throw '편집 실패' }
 - [두 단계 분리](../../tests/check_wav_channels.py)에서 한쪽 출력만 달라진 두 후보와 잘린 파일의 실패 이유만 바뀐 후보를 거절했다. [파일 작업](../../tests/check_linked_inputs.py)에서는 앱과 단독 실행의 읽기표 인계를 따로 확인했다. 단독 예시가 읽기를 검증하지 못하면 중단했다.
 
 [직전판](https://github.com/chlgustj0512/omnis/commit/bcbebb3e8e32dd48ea5a55abe88841ae51af3e49)에서 각각 편집할 때와 비교했다. WAV 4,778바이트와 원시 음향 1,200바이트 및 각각 마지막 바이트가 빠진 파일을 기본·1MiB 한도로 한 단계씩 미리 봤다. 전체 검사 중 Windows에서 예열 뒤 순서를 교대해 5회 측정했다. 따로 실행한 두 편집기의 합과 통합 한 번의 시간 중앙값은 4.84초와 4.28초, 실행기 호출은 41회와 36회였다. 편집기 프로세스만의 최고 상주량 중앙값은 순차 실행 중 큰 쪽 39,993,344바이트와 통합 40,599,552바이트였다. 자식 프로세스는 제외했다. 편집 후 각 예시의 출력·실패·실행 명령 수와 한도를 둔 관리 메모리 최고치는 같았다. 다른 작업이나 AI의 성공당 비용으로 일반화하지 않는다.
+
+## 10-3-4-64-7 · 정수를 다시 쓰는 두 앱
+
+[읽기](../../src/stdlib/binary/바이트.omni)와 [쓰기](../../src/stdlib/binary/바이트쓰기.omni)는 [새 잠금](../../examples/media/정수변환.lock)에서 함께 쓴다. 읽기만 쓰던 앱의 잠금과 두 기존 예제의 입구를 유지한다. `출력::정수쓰기(수치:-129,너비:2,큰쪽먼저:참,부호있음:참)`은 `성공([255, 127])`이다. 1~8바이트, 두 순서, 부호 없음 또는 2의 보수를 지원한다. 너비가 틀리면 `E_BYTE_WIDTH`, 값이 안 들어가면 `E_BYTE_RANGE`를 돌려준다. 조용히 자르거나 반올림하지 않는다.
+
+- [높이변환](../../examples/media/높이변환.omni)은 P5의 높이를 그대로 저장한다. 표본마다 출력할 바이트 수와 큰 자리부터 쓸지를 정한다. 파일의 상한이 65535여도 실제 높이가 모두 255 이하면 한 바이트로 줄일 수 있다. 기존과 같이 머리말 없는 자료가 나온다.
+- [녹음음량](../../examples/media/녹음음량.omni)은 5절의 두 통로 정수 PCM 파일을 받는다. 배율은 0~65536 중 정수로 지정한다. 0은 무음, 128은 진폭 절반, 256은 원음이다. [8비트의 중심은 128](https://learn.microsoft.com/en-us/windows/win32/multimedia/devices-and-data-types)이고 16·24·32비트는 0이다. 진폭에 배율/256을 곱해 유효 자리 단위로 가장 가깝게 반올림한다. 정확히 중간이면 0에서 먼 쪽을 고른다. 넘치면 사본을 만들지 않는다.
+- [확장 형식](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible)에서 실제 소리가 32비트 중 위 24비트라면 아래 8비트는 0으로 유지한다. 빈 자리에 값이 있으면 `E_PCM_PADDING`으로 거절한다. 소리 앞뒤의 바이트는 그대로 둔다. 별도 기록된 최댓값이나 검사값은 다시 계산하지 않는다.
+
+저장소 루트에서 `$exe`와 `$src`를 실행기와 원본 WAV 경로로 둔다. 지형은 `$src`를 P5 경로로 바꾸고 `$audio = $false`로 고른다.
+
+```powershell
+$audio = $true
+$work = New-Item -ItemType Directory -Path (Join-Path build "변환-$([guid]::NewGuid())")
+$image = Join-Path $work '변환.obc'
+if ($audio) {
+    $app = '녹음음량'
+    $reader = '녹음'
+    $fn = @('음량준비', $app, '음량완료')
+    $options = @('--arg', 128)
+    $dst = Join-Path $work '절반.wav'
+} else {
+    $app = '높이변환'
+    $reader = '지형'
+    $fn = @('변환준비', $app, '변환완료')
+    $options = @('--arg', 4, '--arg', '거짓')
+    $dst = Join-Path $work '높이.bin'
+}
+& $exe build "examples/media/$app.omni" $image --source "examples/media/$reader.omni" `
+    --lock examples/media/정수변환.lock --library src/stdlib/binary/바이트.ons `
+    --library src/stdlib/binary/바이트쓰기.ons
+if ($LASTEXITCODE) { throw '제작 실패' }
+$review = & $exe plan-stream $image @fn --read-file $src @options | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
+& $exe save-stream $image @fn --read-file $src --out $dst --expect $review.ticket @options
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream $image @fn --read-file $src --out $dst --expect $review.ticket @options
+if ($LASTEXITCODE) { throw '재검사 실패' }
+```
+
+[정수 검사](../../tests/check_binary_stream.py)는 조각 경계 144건의 원래 바이트와 별도로 계산한 정수 범위·거절 356건을 대조한다. [파일 검사](../../tests/check_integer_output.py)는 파이썬의 정수 변환과 나눗셈의 나머지로 구한 사본, 입력 오류와 인자 변경 후 미저장을 확인한다. 잘린 지형은 2바이트로 시험한다. 1바이트로 줄이면 앞에 있는 258에서 이미 거절돼 끝의 잘림까지 도달하지 않는다.
+
+Windows 실행 한도 1MiB에서 [직전판](https://github.com/chlgustj0512/omnis/commit/a2da46573e7cb5b7648e88957d36860453c912d0)과 같은 1초·48kHz·16비트 두 통로의 분석 결과와 관리 메모리 최고치 528,256바이트를 확인했다. `유효비트`를 소리 구간을 추적할 때만 보관한다. `maps()`의 머리말 511바이트인 지형을 16비트 작은 자리부터 내보내면 전용판과 선택판의 출력이 같았다. 미리보기 7회 중앙값은 예열 뒤 교대로 34.16ms와 36.91ms, 관리 메모리 최고치는 561,480바이트와 593,632바이트였다. 선택판은 검증한 조각을 다시 해석한다. 기존 전용판을 유지한다. 실시간 처리와 기기에서의 저장은 확인 범위 밖이다.

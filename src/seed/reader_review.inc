@@ -140,7 +140,7 @@ struct ReaderReview {
     ReaderOutput returned[2];       /* separate success and execution error */
     ReaderState *entry,*on_success,*on_failure,*interruptions;
     Node *member;
-    int depth;
+    int depth,level; /* full call path and nested analysis depth */
     Function *fn; ReaderSummary *summaries;
     Buffer *out,conditional; int findings,candidates;
     unsigned serial,activation;

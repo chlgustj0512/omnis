@@ -452,6 +452,32 @@ def cleanup_evidence(suite):
     print("정리 순서 · 두 앱 원문에서 인계·읽기·정리 위치 확인, 입력 순서 변경 2건 보존, 근거 변조 거절, 순서 미확인 2건 구분")
 
 
+def forwarding_limits(suite):
+    source = suite.home/"limits-delegation.omni"
+
+    def inspect(chain):
+        return review(suite.exe, "review-readers", save(source, chain), "1")
+
+    def link(i, callee, before=()):
+        return fn(i, f"link{i}", SRC, "integer", [*before, f"return link{callee}(src:src)"])
+
+    plain = "".join(link(i, i+1) for i in range(1, 20))
+    cycle, = inspect(plain+link(20, 4))["limits"]
+    assert cycle["reason"] == "recursion"
+    assert [edge["target"]["name"] for edge in cycle["path"]] == [f"link{i}" for i in range(2, 21)]+["link4"]
+    work = "".join(link(i, i+1, ["const marker value:1"]) for i in range(1, 20))
+    leaf = fn(20, "link20", SRC, "integer", ["return 0"])
+    deep, = inspect(work+leaf)["limits"]
+    assert deep["reason"] == "call-depth" and deep["path"][-1]["target"]["name"] == "link14"
+    # A long straight path still draws on the same total call budget.
+    driver = loop("times count:64", loop("times count:64", "const value2 value:link2(src:src)"))
+    code = fn(1, "driver", SRC, "integer", [driver, "return 0"])
+    budget = inspect(code + "".join(link(i, i+1) for i in range(2, 20)) + leaf)
+    assert all(row["reason"] == "call-budget" for row in budget["limits"])
+    assert 1 < budget["unexpandedCalls"] == sum(row["count"] for row in budget["limits"])
+    assert "unexpandedLoops" not in budget
+
+
 def document_diagnostics(suite, depth, caller, functions):
     # The same reader and wrapper, as one unpinned source, a package and
     # a locked application using that package. Both task schedules end alike.
@@ -470,7 +496,7 @@ def document_diagnostics(suite, depth, caller, functions):
     for path, prefix, extra in [(source, "", []), (package, "Read::", []), (app, "A::", both)]:
         args = [path, "signature", prefix+"fetch1", "forward", "--drop", "unused", *entry, *extra]
         label = f"check-{depth}-{path.name}"
-        if depth != 11:
+        if depth > 13:
             suite.edit(label, *args, error="E_READER_SCOPE")
             continue
         _, report = suite.edit(label, *args)
@@ -479,6 +505,9 @@ def document_diagnostics(suite, depth, caller, functions):
         assert [r["value"] for r in report["results"]] == ['실패("expired")'] * 2
         if extra:
             assert report["change"]["consumerChecks"][package.name]["readerChecks"] == expected
+
+            if depth != 11:
+                continue
 
             class WrongRevision(refactor.Project):
                 def run(self, *cmd, **opts):
@@ -497,44 +526,69 @@ def preserve_diagnostics(suite):
     exe, home = suite.exe, suite.home
     text = (ROOT/"examples/files/구역만료.omni").read_text(encoding="utf8")
     caller = text[text.index("2 함수"):].replace("파일준비(원본:원본)", "fetch1(src:원본,unused:0)")
-    app = save(home/"만료.omni", caller)
+    app = home/"만료.omni"
     worker = home/"발급단계.omni"
     edit = [app, "signature", "fetch1", "forward", "--source", worker, "--drop", "unused",
             "--task-case", "주함수", "file:원본", "--task-file", "원본", DATA]
-    for depth in (11, 12, 13):
-        chain = [fn(i, "fetch"+str(i), [*SRC, ("unused", "integer")] if i == 1 else SRC,
-                    REPLY, [f"return fetch{i+1}(src:src)"]) for i in range(1, depth)]
-        functions = "".join(chain)+fn(depth, "fetch"+str(depth), SRC, REPLY, ["return file.open_read(src)"])
+    for depth in (11, 12, 13, 64, 65):
+        inputs = [*SRC, ("unused", "integer")]
+        driver, first = caller, "return fetch2(src:src)"
+        if depth >= 64:
+            # Keep the tested execution short at the path limit. Both arms
+            # matter statically even though the example takes the short one.
+            inputs.append(("deep", "boolean"))
+            driver = caller.replace("unused:0", "unused:0,deep:false")
+            first = ("if deep\n@-1 then\n@-1-1 return fetch2(src:src)"
+                     "\n@-2 else\n@-2-1 return file.open_read(src)")
+        chain = [fn(1, "fetch1", inputs, REPLY, [first])]
+        chain.extend(fn(i, f"fetch{i}", SRC, REPLY, [f"return fetch{i+1}(src:src)"])
+                     for i in range(2, depth))
+        functions = "".join(chain)+fn(depth, f"fetch{depth}", SRC, REPLY, ["return file.open_read(src)"])
+        save(app, driver)
         save(worker, functions)
-        document_diagnostics(suite, depth, caller, functions)
+        document_diagnostics(suite, depth, driver, functions)
         original = review(exe, "review-readers", app, "2", "--app-file", app.name, "--source", worker)
-        if depth == 13:
-            # There is already a gap. The wrapper shifts it from fetch13 to
-            # fetch12, leaving both the diagnostic and the skip totals equal.
-            assert not original["findings"] and not original["conditional"] and original["unexpandedCalls"] == 1
-            previous, = original["limits"]
-            assert previous["path"][-1]["target"]["name"] == "fetch13"
-            assert previous["path"][-1]["site"]["path"] == "12-3"
+        if depth == 65:
+            # There is already a gap. The wrapper shifts it from fetch65 to
+            # fetch64, leaving both the diagnostic and the skip totals equal.
+            def partial(data):
+                # The short arm opens locally. The other arm goes past the
+                # path limit, so expiry is possible but not established.
+                assert not data["findings"] and data["unexpandedCalls"] == 1
+                warning, = data["conditional"]
+                assert warning["use"]["path"] == "2-3-2-1-2-1"
+                exit_site, = warning["scopeExits"]
+                assert exit_site["operation"] == "file.open_read"
+                cut, = data["limits"]
+                assert cut["reason"] == "call-depth" and len(cut["path"]) == 65
+                return cut
+
+            previous = partial(original)
+            assert previous["path"][-1]["target"]["name"] == "fetch65"
+            assert previous["path"][-1]["site"]["path"] == "64-3"
 
             class Capture(refactor.Project):
                 def run(self, *cmd, **options):
                     data = super().run(*cmd, **options)
                     if cmd[0] == "review-readers" and cmd[1].parent == self.after:
-                        assert not data["findings"] and not data["conditional"] and data["unexpandedCalls"] == 1
-                        current, = data["limits"]
-                        assert current["path"][-1]["target"]["name"] == "fetch12"
-                        assert current["path"][-1]["site"]["path"] == "11-3"
+                        current = partial(data)
+                        assert current["path"][-1]["target"]["name"] == "fetch64"
+                        assert current["path"][-1]["site"]["path"] == "63-3"
                     return data
 
-            reject(suite, Capture, edit, "E_READER_SCOPE", "발급단계.omni 11-3", "call-depth")
-            print("미분석 호출 1건 유지 · fetch13에서 fetch12로 검사 범위가 축소되면 저장 거절")
+            reject(suite, Capture, edit, "E_READER_SCOPE", "발급단계.omni 63-3", "call-depth")
+            print("미분석 호출 1건 유지 · fetch65에서 fetch64로 검사 범위가 축소되면 저장 거절")
             continue
         assert verdict(original) == "definite" and not original.get("unexpandedCalls")
-        if depth == 11:
-            _, report = suite.edit("진단 유지", *edit)
+        if depth < 64:
+            assert original["findings"][0]["scopeExits"][0]["acquire"]["path"] == f"{depth}-3"
+            _, report = suite.edit(f"진단 유지{depth}", *edit)
             assert all(row["value"] == '실패("expired")' for row in report["results"])
             assert report["change"]["readerChecks"] == [
                 dict(entry="주함수", findings=1, conditional=0, unexpandedCalls=0, unexpandedLoops=0)]
+
+            if depth != 13:
+                continue
 
             class WrongUse(refactor.Project):
                 def run(self, *cmd, **opts):
@@ -547,8 +601,8 @@ def preserve_diagnostics(suite):
             reject(suite, WrongUse, edit, "E_READER_CHANGE")
         else:
             suite.edit("진단 누락", *edit, error="E_READER_SCOPE")
-    print("수명 진단 보존 · 만료 결과가 같은 11단계 허용, 다른 사용 위치와 12단계에서의 검사 축소 거절")
-    print("단일 원문·패키지·연결 앱 · 같은 만료 경고 유지, 12·13단계의 검사 축소와 다른 판본 증거 거절")
+    print("읽기표 전달 · 11~13단계의 만료 위치 보존, 경로 한도에서 진단이 줄거나 미분석 위치가 바뀌면 거절")
+    print("단일 원문·패키지·연결 앱 · 서로 다른 판본의 진단과 검사 범위 축소 거절")
 
 
 if __name__ == "__main__":
@@ -562,6 +616,7 @@ if __name__ == "__main__":
         pinned(suite)
         cleanup_evidence(suite)
         linked(suite)
+        forwarding_limits(suite)
         preserve_diagnostics(suite)
         coverage_limits(suite)
         moved_limits(suite)

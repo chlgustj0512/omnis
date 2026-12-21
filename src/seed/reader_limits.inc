@@ -11,7 +11,9 @@ struct ReaderLimit {
     int depth;
     ReaderEdge path[];
 };
+typedef struct ReaderCall ReaderCall;
 struct ReaderWork {
+    ReaderCall *spare; /* detached delegation frames, shared across paths */
     int calls;
     unsigned loops,prefixes;
     size_t skipped,summarized,omitted,unordered;
@@ -24,7 +26,7 @@ static int reader_limit(ReaderReview *r,Node *site,Expr *call,const char *reason
     if(equal(reason,"cleanup-order")) ++w->unordered;
     else if(call) ++w->skipped; else ++w->summarized;
     if(!w->buckets) w->buckets=om_alloc(READER_LIMIT_ROWS*sizeof(*w->buckets));
-    ReaderEdge path[READER_DEPTH+1];
+    ReaderEdge path[MAX_DEPTH+1];
     path[r->depth]=(ReaderEdge){site,call};
     for(ReaderReview *p=r;p->parent;p=p->parent)
         path[p->depth-1]=(ReaderEdge){p->via,p->via_call};

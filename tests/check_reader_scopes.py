@@ -308,13 +308,18 @@ def compare(exe, previous, home, name, source, flags):
     return item
 
 
-def after_failure(fuel):
+def after_failure(fuel, relays=0):
     delay = [f"const step{i} value:{i}" for i in range(35)]
     worker = fn(1, "give", [("r", READER), DST], "result<text,file.error>", [
         "const fresh value:propagate(file.move_read(r,dst))", *delay, 'return ok("done")'])
     waited = branches("task.wait(job)", ("실패(why)", [read_value("r")]),
                       ("성공(value)", ['return err("unexpected success")']))
-    launched = branches(f"task.start(give(r:r,dst:dst),{fuel})", FAIL, ("성공(job)", [waited]))
+    name = "give"
+    for i in range(10, 10+relays):
+        worker += fn(i, f"pass{i}", [("r", READER), DST], "result<text,file.error>",
+                     [f"return {name}(dst:dst,r:r)"])
+        name = f"pass{i}"
+    launched = branches(f"task.start({name}(r:r,dst:dst),{fuel})", FAIL, ("성공(job)", [waited]))
     mid = fn(4, "middle", [*SRC, DST], "result<text,text>", [
         branches("file.open_read(src)", FAIL, ("성공(r)", [launched]))])
     top = fn(7, "outer", SRC, "result<text,text>", [
@@ -323,17 +328,21 @@ def after_failure(fuel):
     return worker + mid + top + root()
 
 
-def interrupted(exe, previous, work):
+def interrupted(exe, previous, work, relays=0):
     # Keep observable effects independent of static coverage. A failed wait
     # alone cannot tell us whether execution stopped before or after a move.
     work.mkdir()
     results = {}
-    for fuel in (0, 2, 32):
+    # Each forwarding prefix costs one statement, one call expression,
+    # two reference expressions and loads, then one call. The original
+    # transfer is instruction 8. No return has executed at that point.
+    edge = 7*relays+8
+    for fuel in ((edge-1, edge) if relays else (0, 2, 32)):
         source = work / f"interrupted-{fuel}.omni"
-        source.write_bytes(pin(after_failure(fuel), f"interrupted/{fuel}", 1, True).encode())
+        source.write_bytes(pin(after_failure(fuel, relays), f"interrupted/{fuel}", 1, True).encode())
         image = source.with_suffix(".obc")
         run(exe, "build", source, image)
-        answer = '성공(성공("expired"))' if fuel == 32 else '성공(성공("read"))'
+        answer = '성공(성공("expired"))' if fuel >= edge else '성공(성공("read"))'
         args = ["--read-file", DATA]
         assert run(exe, "run", image, *args) == run(exe, "run", source, *args) == answer
         rows = [json.loads(s) for s in run(exe, "trace-files", image, "--effects", *args).splitlines()]
@@ -344,7 +353,7 @@ def interrupted(exe, previous, work):
         moves = [r for r in rows if r["event"] == "file-move"]
         assert opened["ticket"] == closed["ticket"] and opened["nextReader"] == use["reader"]
         assert opened["state"] == closed["state"] == "ok"
-        if fuel == 32:
+        if fuel >= edge:
             move, = moves
             assert move["state"] == "ok" and move["owner"] == opened["owner"] != move["actor"]
             assert move["to"] == closed["owner"] and move["nextReader"] == closed["reader"]
@@ -396,6 +405,28 @@ def limits(exe, previous, work):
     return results
 
 
+def forwarding_examples(exe, work):
+    # Same inputs, reordered calls, different reader owners. The outer grant
+    # survives a nested scope. A successful move to the outer scope also survives.
+    tail = "".join(fn(i, f"via{i}", ARGS, REPLY, [
+        f"return via{i+1}(dst:dst,src:src,parent:parent)"]) for i in range(10, 25))
+    call = ["return via10(parent:parent,dst:dst,src:src)"]
+    choose = ("if isA(propagate(file.byte_at(parent,0)))\n@-1 then\n@-1-1 return ok(local)"
+              "\n@-2 else\n@-2-1 return ok(parent)")
+    for name, body, states in [
+        ("local", ["return ok(local)"], "x"),
+        ("parent", ["return ok(parent)"], "r"),
+        ("move", [MOVE, "return ok(sent)"], "r"),
+        ("choice", [choose], "xr"),
+    ]:
+        leaf = fn(25, "via25", ARGS, REPLY, UNDER+body)
+        source = program(call, extra=FLAG)+tail+leaf
+        compare(exe, None, work/("via-"+name), name, source, states)
+    stops = interrupted(exe, None, work/"delegated-stops", relays=15)
+    assert {k: v["diagnosis"] for k,v in stops.items()} == {"112":"clear", "113":"conditional"}
+    print("전달 함수 · 구역 만료·빌린 표·인계·조건부 사용, 112명령에서 정상 읽기와 113명령에서 인계 후 만료 확인")
+
+
 def context(exe, work):
     work.mkdir()
     source = work / "caller.omni"
@@ -427,7 +458,18 @@ def context(exe, work):
     chain = [fn(i, "fetch" + str(i), SRC, REPLY, [f"return fetch{i+1}(src:src)"]) for i in range(1, 16)]
     source.write_bytes(("".join(chain) + fn(16, "fetch16", SRC, REPLY, ["return file.open_read(src)"])).encode())
     report = review(exe, "review-readers", source, "1")
-    assert report["unexpandedCalls"] == 1 and not report["findings"] and not report["conditional"]
+    # Opening the file through delegates alone does not use an expired grant.
+    assert diagnosis(report) == "clear" and not report.get("limits")
+    # Keep every forwarding site in diagnostics that arise in the callee.
+    steps = [fn(i, f"layer{i}", ARGS, "result<text,text>", [
+        f"return {('outer' if i == 23 else 'layer'+str(i+1))}(parent:parent,src:src,dst:dst)"])
+             for i in range(8, 24)]
+    source.write_bytes(pin(child + caller + "".join(steps), "deep", 1, True).encode())
+    report = review(exe, "review-readers", source, "8")
+    assert diagnosis(report) == "definite"
+    hit, = report["findings"]
+    assert hit["function"]["id"] == fixed_id("deep/1/7")
+    assert [s["id"] for s in hit["via"]] == [fixed_id(f"deep/1/{i}-5") for i in range(8,24)]
 
 
 def target_check(exe, work, fixtures=(("구역만료", "2-3"), ("읽기인계", "1-2"))):
@@ -496,6 +538,7 @@ def main():
         targets = target_check(exe, work / "targets")
         stops = interrupted(exe, previous, work / "interrupted")
         budgets = limits(exe, previous, work / "budgets")
+        forwarding_examples(exe, work)
         context(exe, work / "context")
         linked(exe, previous, work / "linked")
         rows = [compare(exe, previous, work / name, name, src, flags) for name, src, flags in cases()]

@@ -74,7 +74,7 @@ static ReaderOrder *reader_signal(ReaderReview *cleanup,ReaderMove item) {
     Expr *input=reader_channel_success(edge)->left;
     if(input->kind!=EX_REF||input->ref.declaration->kind!=K_INPUT) return NULL;
     Node *receive=edge->kind==K_CASE?edge->parent:edge;
-    Expr *actual=reader_gate_argument(parent->work,issuer->call,receive,input,READER_DEPTH);
+    Expr *actual=reader_gate_argument(parent->work,issuer->call,receive,input,MAX_DEPTH);
     if(!actual) return NULL;
     Node *binding=actual->ref.declaration;
     Expr *open=reader_channel_success(binding);
@@ -185,10 +185,10 @@ static int reader_statements(Node *list) {
     for(Node *p=list;p;p=p->next) count+=1+reader_statements(p->child);
     return count;
 }
-static int reader_expand(ReaderReview *r,Function *fn,Node *site,Expr *call) {
+static int reader_expand(ReaderReview *r,Function *fn,Node *site,Expr *call,int level) {
     int *cost=&r->cost[fn-functions];
     if(!*cost) *cost=1+fn->slots+reader_statements(body_start(fn));
-    if(r->depth>=READER_DEPTH) return reader_limit(r,site,call,"call-depth");
+    if(level>READER_DEPTH||r->depth>=MAX_DEPTH) return reader_limit(r,site,call,"call-depth");
     if(r->work->calls<*cost) return reader_limit(r,site,call,"call-budget");
     for(ReaderReview *p=r;p;p=p->parent)
         if(p->fn==fn) return reader_limit(r,site,call,"recursion");
@@ -213,18 +213,39 @@ static int reader_task_budget(Expr *e,unsigned *fuel) {
     return *fuel>1;
 }
 
-static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
+/* An ordinary call can delegate to a callee without nesting the C walker.
+   Keep every checked binding, return, instruction tick and diagnostic site. */
+struct ReaderCall {
+    ReaderReview review;
+    ReaderFrame *frame;
+    ReaderCall *previous;
+};
+
+static int reader_delegate(ReaderReview *r,Node *body) {
+    if(!body||body->next||body->kind!=K_RETURN) return 0;
+    Expr *e=body->expr;
+    if(e->kind!=EX_CALL||r->summaries[e->fn].parameter||!reader_relevant(&functions[e->fn])) return 0;
+    for(int i=0;i<e->argc;++i) {
+        Expr *arg=e->arguments[i].value;
+        if(arg->kind!=EX_REF||arg->ref.declaration->kind!=K_INPUT) return 0;
+    }
+    return 1;
+}
+
+static int reader_enter(ReaderCall *slot,ReaderReview *r,ReaderFrame *f,Node *n,Expr *e,
+                        int level,ReaderFact *immediate) {
     int task=e->kind!=EX_CALL;
     Expr *call=task?e->left:e;
     Function *fn=&functions[call->fn];
     unsigned fuel=UINT_MAX;
     int budget=task?reader_task_budget(e->right,&fuel):1;
     int relevant=budget>0&&reader_relevant(fn);
-    int expand=relevant&&reader_expand(r,fn,n,call);
-    ReaderReview nested={.fn=fn,.parent=r,.via=n,.via_call=call,.zone=r->zone,.depth=r->depth+1,
+    int expand=relevant&&reader_expand(r,fn,n,call,level);
+    ReaderReview *nested=&slot->review;
+    *nested=(ReaderReview){.fn=fn,.level=level,.parent=r,.via=n,.via_call=call,.zone=r->zone,.depth=r->depth+1,
                          .work=r->work,.iteration=r->iteration,.in_bound=r->in_bound,
                          .branch=r->parent?r->branch:e,.focused=r->focused,.cost=r->cost};
-    ReaderFrame *frame=expand?reader_frame(&nested,NULL):NULL;
+    ReaderFrame *frame=expand?reader_frame(nested,NULL):NULL;
     /* Arguments run once, in caller order, even for a refused start. */
     for(int i=0;i<call->argc;++i) {
         Argument *arg=&call->arguments[i];
@@ -232,62 +253,69 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
         if(expand) frame->slots[fn->inputs[arg->slot]->slot]=v;
     }
     if(task) reader_expr(r,f,n,e->right);
-    if(!reader_step(f)) return (ReaderFact){0}; /* call or launch */
-    if(budget<0) return (ReaderFact){.known=V_ERR};
+    if(!reader_step(f)) return 0; /* call or launch */
+    if(budget<0) { immediate->known=V_ERR; return 0; }
     if(!budget&&e->kind!=EX_CLEANUP) {
         ReaderFact stopped={.known=V_ERR,.record=reader_record()};
         reader_store_field(stopped.record,NULL,V_ERR,(ReaderFact){.known=V_STOPPED});
         ReaderFact start=reader_wrap(r,e->type,V_OK,stopped);
         start.known=V_INVALID;
-        return start;
+        *immediate=start; return 0;
     }
-    if(!expand) return reader_identify(r,e->type,(ReaderFact){0});
+    if(!expand) { *immediate=reader_identify(r,e->type,(ReaderFact){0}); return 0; }
     if(e->kind==EX_SCOPE||e->kind==EX_CLEANUP) {
-        nested.zone=om_alloc(sizeof(ReaderZone));
-        *nested.zone=(ReaderZone){r->zone,n,e,r->branch};
+        nested->zone=om_alloc(sizeof(ReaderZone));
+        *nested->zone=(ReaderZone){r->zone,n,e,r->branch};
     }
     /* A task starts with its own fuel. Ordinary calls run on the same
        machine. Only members share the caller's ownership across a wait. */
     frame->fuel=task?fuel:f->fuel;
-    nested.member=task?(e->kind==EX_START?n:NULL):r->member;
-    frame->context=f->context; nested.entry=f->context.base;
+    nested->member=task?(e->kind==EX_START?n:NULL):r->member;
+    frame->context=f->context; nested->entry=f->context.base;
     if(e->kind!=EX_CLEANUP) frame->open=f->open;
-    nested.window=task?om_alloc(sizeof(ReaderWindow)):r->window;
-    nested.activation=++r->serial;
+    nested->window=task?om_alloc(sizeof(ReaderWindow)):r->window;
+    nested->activation=++r->serial;
     if(task) {
-        nested.window->site=n; nested.window->call=call;
-        nested.window->caller=r->activation;
-        if(e->kind==EX_CLEANUP) nested.window->pending=f->open;
+        nested->window->site=n; nested->window->call=call;
+        nested->window->caller=r->activation;
+        if(e->kind==EX_CLEANUP) nested->window->pending=f->open;
     }
-    nested.summaries=r->summaries;
-    nested.serial=r->serial; nested.out=r->out; nested.conditional=r->conditional;
-    nested.findings=r->findings; nested.candidates=r->candidates;
-    reader_body(&nested,frame,body_start(fn));
-    r->serial=nested.serial;
-    r->conditional=nested.conditional;
-    r->findings=nested.findings; r->candidates=nested.candidates;
+    nested->summaries=r->summaries;
+    nested->serial=r->serial; nested->out=r->out; nested->conditional=r->conditional;
+    nested->findings=r->findings; nested->candidates=r->candidates;
+    slot->frame=frame;
+    return 1;
+}
 
-    ReaderOutput *success=&nested.returned[0],*failure=&nested.returned[1];
+static ReaderFact reader_finish(ReaderReview *nested,ReaderFrame *f,Expr *e) {
+    ReaderReview *r=nested->parent;
+    Function *fn=nested->fn;
+    int task=e->kind!=EX_CALL;
+    r->serial=nested->serial;
+    r->conditional=nested->conditional;
+    r->findings=nested->findings; r->candidates=nested->candidates;
+
+    ReaderOutput *success=&nested->returned[0],*failure=&nested->returned[1];
     if(e->kind==EX_CLEANUP) return (ReaderFact){0};
-    if(!task&&(success->seen||failure->seen)) f->open=nested.exits;
-    if(r->member&&nested.interruptions)
-        r->interruptions=reader_apply(r->interruptions,nested.interruptions);
+    if(!task&&(success->seen||failure->seen)) f->open=nested->exits;
+    if(r->member&&nested->interruptions)
+        r->interruptions=reader_apply(r->interruptions,nested->interruptions);
     if(types[fn->result].family!=F_RESULT) {
-        reader_publish(&f->context,nested.on_success);
+        reader_publish(&f->context,nested->on_success);
         return success->value;
     }
     ReaderFact result={.record=reader_record()};
     /* A distinct scope cannot move a borrowed grant out of its parent.
        Ordinary members and synchronous calls share the caller's owner. */
     if(e->kind==EX_START||!task) {
-        result.on_success=nested.on_success;
-        if(nested.on_failure||nested.interruptions) {
+        result.on_success=nested->on_success;
+        if(nested->on_failure||nested->interruptions) {
             ReaderFailure *effects=om_alloc(sizeof(*effects));
             result.failure=effects;
-            effects->any=nested.on_failure;
+            effects->any=nested->on_failure;
             if(task) {
-                effects->failed=nested.on_failure;
-                effects->stopped=nested.interruptions;
+                effects->failed=nested->on_failure;
+                effects->stopped=nested->interruptions;
                 effects->any=failure->seen?reader_merge_states(effects->failed,effects->stopped):effects->stopped;
             }
         }
@@ -311,8 +339,8 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     /* A start, a wait, and a body's result are independent decisions.
        The task retains a wait-shaped payload for every alias of its ticket. */
     ReaderFact started=reader_wrap(r,e->type,V_OK,result);
-    ReaderWindow *window=nested.window;
-    if(e->kind==EX_START) window->moves=nested.interruptions;
+    ReaderWindow *window=nested->window;
+    if(e->kind==EX_START) window->moves=nested->interruptions;
     if(window->moves||window->uses||window->grants) {
         window->start=started.record;
         window->ticket=result.record;
@@ -321,4 +349,38 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     }
     started.known=V_INVALID;
     return started;
+}
+
+static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) {
+    ReaderCall first,*top=&first;
+    ReaderFact result={0};
+    int level=r->level+1;
+    if(!reader_enter(top,r,f,n,e,level,&result)) return result;
+    ReaderCall **spare=&r->work->spare;
+    for(;;) {
+        ReaderReview *at=&top->review;
+        ReaderFrame *frame=top->frame;
+        Node *body=body_start(at->fn);
+        if(!reader_delegate(at,body)) {
+            reader_body(at,frame,body);
+            break;
+        }
+        if(!reader_step(frame)||!reader_step(frame)) break; /* return statement and call expression */
+        ReaderCall *next=*spare;
+        if(next) *spare=next->previous; else next=om_alloc(sizeof(*next));
+        if(!reader_enter(next,at,frame,body,body->expr,level,&result)) {
+            next->previous=*spare; *spare=next;
+            if(reader_step(frame)) reader_return(at,frame,result,0);
+            break;
+        }
+        next->previous=top; top=next;
+    }
+    while(top!=&first) {
+        ReaderCall *up=top->previous;
+        result=reader_finish(&top->review,up->frame,top->review.via_call);
+        top->previous=*spare; *spare=top;
+        top=up;
+        if(reader_step(top->frame)) reader_return(&top->review,top->frame,result,0);
+    }
+    return reader_finish(&first.review,f,e);
 }

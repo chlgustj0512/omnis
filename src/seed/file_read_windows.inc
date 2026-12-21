@@ -1,0 +1,21 @@
+/* Read from the live open file, never a path or cached length.
+   The caller has checked the start and supplied a nonempty buffer. */
+static FileRead file_host_read(HANDLE handle,uint64_t offset,unsigned char *buffer,unsigned capacity) {
+    DWORD request=capacity;
+    if(request>(uint64_t)INT64_MAX-offset) {
+        /* The exclusive end would overflow a signed file position. Any
+           nonempty suffix here is strictly shorter than the buffer. */
+        LARGE_INTEGER size;
+        if(!GetFileSizeEx(handle,&size)) return (FileRead){.error=GetLastError()};
+        if(size.QuadPart<=(int64_t)offset) return (FileRead){0};
+        request=(DWORD)(size.QuadPart-(int64_t)offset);
+    }
+    OVERLAPPED at={0};
+    at.Offset=(DWORD)offset; at.OffsetHigh=(DWORD)(offset>>32);
+    DWORD count=0;
+    if(!ReadFile(handle,buffer,request,&count,&at)) {
+        DWORD error=GetLastError();
+        return (FileRead){.error=error==ERROR_HANDLE_EOF?0:error};
+    }
+    return (FileRead){.count=count};
+}

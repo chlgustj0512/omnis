@@ -1,0 +1,97 @@
+"""Check file read precedence, cleanup and host failure recovery on the real VM."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from check_file_range import chunk_request
+from check_refactor import run
+from check_virt_file import ERROR, some, with_reader
+from test_channels import match
+from test_file_handoff import OPEN, branches, leaf, outer, root
+
+
+def revoked():
+    # One still-open file. The alias used below has lost ownership.
+    stale = branches("file.read_chunk(r,-1,0)", ("실패(e)", ["return ok(file.error_code(e))"]),
+                     ("성공(v)", ['return ok("unexpected data")']))
+    return (leaf([OPEN, "const live value:propagate(file.move_read(r,dst))", stale])
+            + outer("leaf(src:src,dst:dst)", ["return ok(answer)"]) + root())
+
+
+def reread(offset):
+    # Continue with a different read after either a failed request or EOF.
+    second = match("file.read_chunk(r,1,3)", ERROR, [some("v", "return ok(file.chunk_length(item))")])
+    return with_reader([match(f"file.read_chunk(r,{offset},3)", [second], [second], "first", "problem")])
+
+
+def check(exe, fault, home):
+    raw = home/"bytes.bin"
+    data = b"A\0\xffZ"
+    raw.write_bytes(data)
+
+    def build(name, text):
+        source, image = home/(name+".omni"), home/(name+".obc")
+        source.write_bytes(text.encode())
+        run(exe, "build", source, image)
+        return image
+
+    def audit(tool, image, budget):
+        lines = run(tool, "audit-tasks", image, "--review-files", "main", "--read-file", raw, "--chunk-bytes", budget)
+        events = list(map(json.loads, lines.splitlines()))
+        opened, = [e for e in events if e["event"] == "file-open"]
+        closed, = [e for e in events if e["event"] == "file-close"]
+        assert opened["ticket"] == closed["ticket"] and closed["state"] == "ok"
+        assert events[-1]["fileClosers"] == 1 and not events[-1]["chunkParks"]
+        assert raw.read_bytes() == data
+        return events, [e for e in events if e["event"] == "file-read"]
+
+    stale = build("moved", revoked())
+    events, (read,) = audit(fault, stale, 0)
+    move, = [e for e in events if e["event"] == "file-move"]
+    close, = [e for e in events if e["event"] == "file-close"]
+    assert move["reader"] == read["reader"] and move["nextReader"] == close["reader"] != read["reader"]
+    assert move["to"] == close["owner"] and read["code"] == "expired"
+    assert read["invalidOffset"] == "-1" and read["maximum"] == "0" and "reservedBytes" not in read
+    assert events[-1]["value"] == '성공(성공("expired"))'
+
+    image = build("probe", chunk_request(3))
+    for budget in (0, 51):  # No retained byte, or one 48-byte header and three bytes.
+        events, (read,) = audit(fault, image, budget)
+        assert read["code"] == "read_failed" and read["osCode"] == 87 and read["reservedBytes"] == budget
+        assert not events[-1]["chunkRefusals"] and events[-1]["chunkPeakBytes"] == budget
+        with patch.dict(os.environ, OMNIS_TEST_HANDLE_EOF="1"):
+            events, (read,) = audit(fault, image, budget)
+            assert read["state"] == "end" and "osCode" not in read and not events[-1]["chunkRefusals"]
+            assert events[-1]["value"] == "성공(성공(-10))"
+            # End-of-file injection must have no effect on a production build.
+            events, (read,) = audit(exe, image, budget)
+            if budget:
+                assert read["state"] == "data" and read["readSha256"] == sha256(data[:3]).hexdigest()
+            else:
+                assert read["code"] == "chunk_budget" and events[-1]["chunkRefusals"] == 1
+
+    for offset, expected in [(0, "error"), (len(data), "end")]:
+        image = build(expected, reread(offset))
+        events, (first, second) = audit(fault, image, 51)
+        assert first["state"] == expected and first["ticket"] == second["ticket"]
+        assert first["reservedBytes"] == second["reservedBytes"] == events[-1]["chunkPeakBytes"] == 51
+        assert second["heldBytes"] == 0 and second["readSha256"] == sha256(data[1:]).hexdigest()
+        assert events[-1]["value"] == "성공(성공(3))"
+        # Check immediate release before a later allocation can trigger collection.
+        rows = run(fault, "trace-tasks", image, "main", "--read-file", raw, "--chunk-bytes", 51)
+        chunks = [e for e in map(json.loads, rows.splitlines()) if e["event"] == "file-read-chunk"]
+        assert [(e["state"], e["poolBytes"], e["bytes"]) for e in chunks] == [(expected, 0, 0), ("data", 51, 3)]
+    print("읽기 경계 · 만료·예산·운영체제 실패, 두 파일 끝 경로와 51바이트 회수 후 재사용 확인")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--fault-exe", type=Path, required=True)
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        check(args.exe.resolve(strict=True), args.fault_exe.resolve(strict=True), Path(tmp))

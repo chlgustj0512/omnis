@@ -140,7 +140,8 @@ def include_map(zig, stage, meta):
         names = {key for _, key in result[unit]}
         for shared in ("gates_front.inc", "core_execute.inc", "core_ir.inc"):
             assert "compiler/" + shared in names, (unit, shared)
-        assert {"seed/file_resources.inc", "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
+        assert {"seed/file_resources.inc", "seed/file_read_windows.inc",
+                "seed/reader_review.inc", "seed/fold_file.inc"} <= names, unit
         assert ("trace/memory_cli.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/entry_contract.inc" in names) == (unit == "compiler/compiler.c"), unit
         assert ("compiler/front/linked_value.inc" in names) == (unit == "compiler/compiler.c"), unit

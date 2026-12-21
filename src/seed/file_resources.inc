@@ -60,7 +60,7 @@ static Value file_grant(Type type,int index,const wchar_t *path) {
     file_open_grant(index,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
     return (Value){.type=type,.boolean=index+1};
 }
-static Value file_error(Type type,int code,DWORD os_error) {
+static Value file_error(Type type,int code,unsigned os_error) {
     return (Value){.type=type,.tag=V_ERR,.inline_type=types[type].second,.boolean=code,.length=os_error};
 }
 static Value file_new_reader(Type type,unsigned slot) {
@@ -145,7 +145,16 @@ static void chunk_pressure_event(const char *event,CoreMachine *actor,unsigned t
    Record the reservation before EOF or a failed host call releases it. */
 static size_t review_chunk_held,review_chunk_reserved;
 #endif
-static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer,DWORD capacity,CoreMachine *actor) {
+/* A synchronous read borrows the destination. It must not allocate from
+   the VM: an empty or failed read releases the most recent reservation.
+   A nonzero error excludes data. Zero bytes without error means end. */
+typedef struct { unsigned count, error; } FileRead;
+#if defined(OMNIS_TEST_FILE_READS) && !defined(OMNIS_LOCAL_VM_EXPORT)
+#include "file_read_probe.inc"
+#else
+#include "file_read_windows.inc"
+#endif
+static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer,unsigned capacity,CoreMachine *actor) {
     if(!file_live(reader)) return file_error(t,FILE_EXPIRED,0);
     unsigned slot=reader.length-1;
     uint64_t offset;
@@ -176,7 +185,7 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             capacity=1; probe=1;
         } else {
             size_t usable=free_bytes-sizeof(Allocation);
-            if(usable<capacity) capacity=(DWORD)usable;
+            if(usable<capacity) capacity=(unsigned)usable;
             buffer=om_alloc(capacity);
             reservation=allocations; chunk_pool.used+=reservation->bytes;
 #ifdef OMNIS_TASK_REVIEW
@@ -185,28 +194,8 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             if(chunk_pool.used>chunk_pool.peak) chunk_pool.peak=chunk_pool.used;
         }
     }
-    OVERLAPPED at={0};
-    at.Offset=(DWORD)offset; at.OffsetHigh=(DWORD)(offset>>32);
-    DWORD count=0,error=0,request=capacity;
-    HANDLE handle=file_leases[slot].handle;
-    /* A valid start can still put the exclusive end outside signed file
-       positions. Only then sample the live object, never the path or a
-       cached length. Keep the reservation and trace accounting unchanged. */
-    if(request>(uint64_t)INT64_MAX-offset) {
-        LARGE_INTEGER size;
-        if(!GetFileSizeEx(handle,&size)) {
-            error=GetLastError();
-            request=0;
-        } else {
-            /* Here any nonempty suffix is strictly shorter than capacity. */
-            request=size.QuadPart>(int64_t)offset?(DWORD)(size.QuadPart-(int64_t)offset):0;
-        }
-    }
-    if(request&&!ReadFile(handle,buffer,request,&count,&at)) {
-        error=GetLastError();
-        if(error==ERROR_HANDLE_EOF) error=0;
-        count=0;
-    }
+    FileRead read=file_host_read(file_leases[slot].handle,offset,buffer,capacity);
+    unsigned count=read.count,error=read.error;
     if(reservation&&!count) {
         /* Nothing is allocated between this reservation and the host result. */
         chunk_pool.used-=reservation->bytes;
@@ -218,7 +207,7 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
         return file_error(t,FILE_CHUNK_BUDGET,0);
     }
     if(task_trace&&actor) {
-        printf("{\"event\":\"file-read-chunk\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"bytes\":%lu,\"state\":\"%s\",\"osCode\":%lu",
+        printf("{\"event\":\"file-read-chunk\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"bytes\":%u,\"state\":\"%s\",\"osCode\":%u",
                task_actor,file_leases[slot].serial,(unsigned long long)offset,count,error?"error":count?"data":"end",error);
         if(managed) printf(",\"reservedBytes\":%zu,\"poolBytes\":%zu",count?sizeof(Allocation)+capacity:0,chunk_pool.used);
         puts("}");

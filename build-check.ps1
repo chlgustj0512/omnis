@@ -39,6 +39,8 @@ try {
     $virtArgs=@()
     if ($QemuPath) { $virtArgs=@('--qemu',(Get-Item -LiteralPath $QemuPath).FullName) }
     Write-Output "실행기 준비와 입력 확인 경과 $($elapsed.Elapsed)"
+    python -B -X utf8 -u tests/check_file_reads.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
+    if ($LASTEXITCODE) { throw 'E_FILE_READ_BOUNDARY' }
     python -B -X utf8 -u tests/check_output_budget.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_OUTPUT_BUDGET' }
     python -B -X utf8 -u tests/check_call_storage.py --exe $runner

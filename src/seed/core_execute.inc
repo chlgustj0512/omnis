@@ -313,7 +313,7 @@ static int file_trace,file_effect_trace;
 static unsigned file_observations,file_cap_events;
 static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int receiver,Value result);
 static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number offset,const Number *limit,Value result);
-static Value file_read_at(Type type,Value reader,Number offset,unsigned char *buffer,DWORD capacity,CoreMachine *actor);
+static Value file_read_at(Type type,Value reader,Number offset,unsigned char *buffer,unsigned capacity,CoreMachine *actor);
 static Value file_read_chunk(Type type,Value reader,Number offset,const Number *limit,CoreMachine *actor);
 static int task_audit,audit_events,audit_responsibility,audit_require_read,audit_passes;
 static void audit_arguments(CoreMachine *actor,CoreInst *inst,int pc,Value *args,unsigned spawn);

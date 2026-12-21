@@ -30,7 +30,7 @@ typedef struct VirtIO {
     VcText *text;
     int lists,list_shift,list_take,list_copy,list_limit,list_report,list_printed;
     int list_peers,list_lend,list_back,list_refresh,list_admit;
-    int tickets,reserve,wait,extended,cancels,cancel,files,disk,moves,move;
+    int tickets,reserve,wait,extended,cancels,cancel,files,disk,moves,move,ordered_readers;
     int state_roots,state_workers,channel_choices;
     int scopes,signal,drain,events,issues,causes,symbol,start_error;
     int collect,scan,discard,retain,chain,reports;
@@ -493,6 +493,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         CoreInst *i=f->code+j;
         location(i->source); current_line=i->line;
         if(i->op==IR_FILE_MOVE) io->moves=1;
+        if(io->files && i->op==IR_CLEANUP) io->ordered_readers=1;
         vc_type(io,i->type);
         if(i->op==IR_CHANNEL && i->c<=CH_DIRECT) {
             int *max=i->c==CH_DIRECT?&io->direct_extra:&io->channel_extra;

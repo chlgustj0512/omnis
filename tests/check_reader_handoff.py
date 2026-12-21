@@ -16,15 +16,94 @@ from test_file_handoff import (DATA, DST, OPEN, READER, SRC, branches, fn, leaf,
                                result, root, start_wait, text_ok)
 
 
+def require(expr, name, body):
+    return branches(expr, ("실패(" + name + "Err)", ['return err("unexpected failure")']),
+                    ("성공(" + name + ")", body))
+
+
+def cleanup_order(moved, prior, later):
+    # A channel places the acquisition between two registration points.
+    # Waiting on the ticket retrieves the same handle, even after close.
+    args = [*SRC, ("gate", "channel.receive_end<boolean>")]
+    give = "return ok(reader)"
+    call = "task.start(worker(src:src,gate:gate))"
+    if moved:
+        args.append(DST)
+        give = require("file.move_read(reader,dst)", "adopted", ["return ok(adopted)"])
+        call = "task.scope(worker(src:src,gate:gate,dst:dst))"
+    acquire = require("file.open_read(src)", "reader", [give])
+    sender_cleanup = ""
+    if moved:
+        # A queued cleanup marks the lifetime but is not the owner.
+        sender_cleanup = fn(3, "finish", [], result("boolean", "text"), ["return ok(true)"])
+        acquire = require("task.cleanup(finish())", "saved", [acquire])
+    worker = fn(1, "worker", args, result(READER, "text"), [require("channel.receive(gate)", "arrived", [acquire])])
+    # Opening a reader during cleanup must not make an expired reader live again.
+    good = "return ok(true)"
+    require_closed = choose("closed", good, 'return err("closed too early")')
+    require_live = choose("closed", 'return err("read after close")', good)
+    observed = branches("file.byte_at(r,0)", ("실패(e)", [
+        choose('file.error_code(e) = "expired"', require_closed.replace("@", "@-1-1"), 'return err("wrong error")')]),
+        ("성공(v)", [choose("v = 있음(79)", require_live.replace("@", "@-1-1"), 'return err("wrong byte")')]))
+    previous = require("task.wait(t)", "r", [observed])
+    fresh = choose("first = 있음(79)", previous.replace("@", "@-1-1"), 'return err("fresh reader failed")')
+    inspect = fn(2, "inspect", [*SRC, ("t", "task<file.reader,text>"), ("closed", "boolean")],
+                 result("boolean", "text"), [require("file.open_read(src)", "own", [
+                     require("file.byte_at(own,0)", "first", [fresh])])])
+    ops = []
+    if prior:
+        ops.append(("task.cleanup(inspect(src:src,t:h,closed:true))", "earlier"))
+    ops.extend([("channel.send(channel.sender(gate),true)", "sent"), ("task.wait(h)", "done")])
+    if later:
+        ops.append(("task.cleanup(inspect(src:src,t:h,closed:false))", "later"))
+    body = "return ok(true)"
+    for expr, name in reversed(ops):
+        body = require(expr, name, [body])
+    start = require(call, "h", [body])
+    if moved:
+        start = require("file.receive_here()", "dst", [start])
+    parent = fn(7, "outer", SRC, result("boolean", "text"), [require("channel.open<boolean>()", "gate", [start])])
+    return worker + inspect + sender_cleanup + parent + root("boolean")
+
+
+def check_cleanup(exe, work, devices, qemu):
+    boots = 0
+    for moved in (False, True):
+        for prior, later in ((True, False), (False, True), (True, True)):
+            name = f"cleanup-{int(moved)}-{int(prior)}-{int(later)}"
+            source = cleanup_order(moved, prior, later)
+            doc = host(exe, work, name, source, "성공(성공(참))", DATA)
+            log = run(exe, "trace-files", doc.with_suffix(".obc"), "--effects", "--read-file", DATA)
+            rows = [json.loads(line) for line in log.splitlines()]
+            issued = "file-move" if moved else "file-open"
+            reader = next(r["nextReader"] for r in rows if r["event"] == issued)
+            events = [(r["event"], r.get("code", r["state"])) for r in rows
+                      if r["event"] in ("file-read", "file-close") and r["reader"] == reader]
+            # Registrations unwind in reverse order, including the implicit close.
+            expected = [("file-read", "data")] if later else []
+            expected.append(("file-close", "ok"))
+            if prior:
+                expected.append(("file-read", "expired"))
+            assert events == expected, (name, events)
+            for target, opts in devices.items():
+                image = work / f"{name}{target}.elf"
+                flags = (TARGET, target, "main", TRACE)
+                info = preview(exe, doc, *flags)
+                assert ("readerLeases" in info) == moved
+                run(exe, "build", doc, image, *flags)
+                assert digest(image) == info["sha256"]
+                if qemu:
+                    actual, _ = guest(qemu, image, opts)
+                    assert actual == "OK 01 0000000000000001", (name, target, actual)
+                    boots += 1
+    return boots
+
+
 def cancelled(moved):
     # Never use a delay to order cancellation against a move. Acknowledge
     # the chosen point, then wait on a second channel which is never sent.
     args = [("r", READER), DST, ("ack", "channel.send_end<boolean>"),
             ("gate", "channel.receive_end<boolean>")]
-
-    def require(expr, name, body):
-        return branches(expr, ("실패(" + name + "Err)", ['return err("unexpected failure")']),
-                        ("성공(" + name + ")", body))
 
     move = "file.move_read(r,dst)"
     done = ['return ok("unexpected completion")']
@@ -218,7 +297,7 @@ def check(exe, previous, qemu, work):
                 if name.startswith("cancel-"):
                     print(name, target, "read" if actual in renders(info, "early", text_ok("read")) else "expired")
                 boots += 1
-    return cases, boots
+    return cases, boots, check_cleanup(exe, work, devices, qemu)
 
 
 def main():
@@ -238,11 +317,12 @@ def main():
                 flags = (TARGET, target, "주함수", TRACE)
                 assert preview(exe, earlier, *flags)["sha256"] == preview(previous, earlier, *flags)["sha256"]
         check_binding(exe, work)
-        cases, boots = check(exe, previous, args.qemu, work)
+        cases, boots, cleanup_boots = check(exe, previous, args.qemu, work)
         assert cases == 34
         assert boots == (cases * 2 if args.qemu else 0)
-        print(f"기기 인계 · 원문 {cases}개 × Windows 3경로, 순서 미지정 2개와 한도 2개 별도, 중첩 작업표 거절 1개 추가,",
-              f"기기 부팅 {boots}회" if args.qemu else "기기 미실행")
+        assert cleanup_boots == (12 if args.qemu else 0)
+        print(f"기기 인계 · 원문 {cases}개와 정리 순서 6개 × Windows 3경로, 순서 미지정 2개와 한도 2개 별도, 중첩 작업표 거절 1개 추가,",
+              f"기기 부팅 {boots + cleanup_boots}회" if args.qemu else "기기 미실행")
 
 
 if __name__ == "__main__":

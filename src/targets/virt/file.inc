@@ -62,7 +62,7 @@ static void vf_error(RvEmit *e,int code) {
 /* Only images with an explicit move need distinct leases for two opens
    by the same scope. Keep this private table below the serial log. The
    guest receives the versioned slot number, never the owner address. */
-enum { VF_SLOTS=64, VF_STRIDE=32, VF_KEY=0, VF_OWNER, VF_SERIAL };
+enum { VF_SLOTS=64, VF_STRIDE=32, VF_KEY=0, VF_BINDING, VF_LIFETIME };
 #define VF_LEASES (VU_LOG-VF_SLOTS*VF_STRIDE)
 _Static_assert(VF_SLOTS==64 && VF_STRIDE==32 &&
                VI_END+VC_CAP*8*(2*VR_EXTRA+1)<=VF_LEASES,"reader table overlaps records");
@@ -73,21 +73,50 @@ static void vf_init_leases(RvEmit *e) {
     rv_addi(e,T0,0,0);
     int loop=e->pc;
     vc_sd(e,T0,VC_CELL,VF_KEY);
-    vc_sd(e,0,VC_CELL,VF_OWNER);
+    vc_sd(e,0,VC_CELL,VF_BINDING);
     rv_addi(e,T0,T0,1);
     rv_addi(e,VC_CELL,VC_CELL,VF_STRIDE);
     RV_OVER(RV_SAME,VC_CELL,T1,rv_j(e,0,loop));
+}
+
+/* A host close runs just before the newest cleanup already registered
+   at open or transfer. Immutable inputs need no scheduled close: the
+   lifetime ends when that cleanup leaves the queue, or at scope exit
+   if there was none. Newer cleanups can still borrow this reader. */
+static int vf_binding(RvEmit *e) {
+    if(!e->boot->tasks->io->ordered_readers) return VC_OWNER;
+    vc_ld(e,17,VC_OWNER,VS_DEFER);
+    RV_OVER(RV_DIFFERENT,17,0,rv_addi(e,17,VC_OWNER,0));
+    return 17;
+}
+
+/* vc_slot keeps the high bit free. A running cleanup may open readers
+   of its own without reviving the reader that expired on its entry.
+   Only queued bindings have negative keys. */
+static void vf_lifetime(RvEmit *e,int binding,int dest) {
+    vc_ld(e,dest,binding,VC_SERIAL);
+    if(!e->boot->tasks->io->ordered_readers) return;
+    vc_ld(e,14,binding,VT_DONE);
+    rv_addi(e,14,14,-VS_QUEUED);
+    RV_OVER(RV_DIFFERENT,14,0,rv_i(e,19,dest,4,dest,-1));
+}
+
+/* Resolve x17 only after validating the key against the current slot. */
+static void vf_resolve_owner(RvEmit *e,int key) {
+    if(e->boot->tasks->io->ordered_readers)
+        RV_OVER(RV_AT_LEAST,key,0,vc_ld(e,17,17,VS_OWNER));
 }
 
 /* Return the owner's context in x17 or zero. Completed owners release
    their immutable snapshot slots lazily. A recycled context must also
    match its issuing serial, even if it is active again. */
 static void vf_live_owner(RvEmit *e) {
-    vc_ld(e,17,VC_CELL,VF_OWNER);
+    vc_ld(e,17,VC_CELL,VF_BINDING);
     RvLocal unused=rv_when(e,RV_SAME,17,0);
-    vc_ld(e,T0,VC_CELL,VF_SERIAL);
-    vc_ld(e,T1,17,VC_SERIAL);
+    vc_ld(e,T0,VC_CELL,VF_LIFETIME);
+    vf_lifetime(e,17,T1);
     RvLocal reused=rv_when(e,RV_DIFFERENT,T0,T1);
+    vf_resolve_owner(e,T0);
     vc_ld(e,T0,17,VT_DONE);
     RvLocal live=rv_when(e,RV_SAME,T0,0);
     rv_addi(e,T1,0,VC_SLEEP);
@@ -109,9 +138,10 @@ static void vf_issue(RvEmit *e) {
     rv_addi(e,18,16,VF_SLOTS);
     rv_r(e,3,0,T0,18,16); /* unsigned carry */
     RV_OVER(RV_SAME,T0,0,vf_error(e,FILE_NO_ROOM));
-    vc_ld(e,T0,VC_OWNER,VC_SERIAL);
-    vc_sd(e,T0,VC_CELL,VF_SERIAL);
-    vc_sd(e,VC_OWNER,VC_CELL,VF_OWNER);
+    int binding=vf_binding(e);
+    vf_lifetime(e,binding,T0);
+    vc_sd(e,T0,VC_CELL,VF_LIFETIME);
+    vc_sd(e,binding,VC_CELL,VF_BINDING);
     vc_sd(e,18,VC_CELL,VF_KEY);
     vc_result(e,18,0);
 }
@@ -130,7 +160,7 @@ static void vf_open_slot(RvEmit *e) {
 }
 
 /* A valid lease names a live owner in this file root. Programs with
-   no move instruction keep the original scope-serial representation. */
+   no move instruction use a single lifetime key without a lease table. */
 static void vf_reader(RvEmit *e) {
     if(e->boot->tasks->io->moves) {
         rv_ld(e,16,A0);
@@ -151,12 +181,13 @@ static void vf_reader(RvEmit *e) {
     rv_li(e,17,VT_CONTEXT);
     rv_li(e,18,VC_GLOBAL);
     int scan=e->pc;
-    vc_ld(e,T0,17,VC_SERIAL);
+    vf_lifetime(e,17,T0);
     RvLocal found=rv_when(e,RV_SAME,T0,16);
     rv_addi(e,17,17,VT_STRIDE);
     RV_OVER(RV_SAME,17,18,rv_j(e,0,scan));
     vf_error(e,FILE_EXPIRED);
     rv_here(e,&found);
+    vf_resolve_owner(e,T0);
     vc_ld(e,T0,17,VC_ROOT);
     rv_ld(e,T1,VC_ROOT);
     RV_OVER(RV_SAME,T0,T1,vf_error(e,FILE_EXPIRED));
@@ -291,7 +322,7 @@ static void vf_request(RvEmit *e,CoreInst *i) {
         RV_OVER(RV_DIFFERENT,VC_OWNER,0,vf_error(e,FILE_NO_SCOPE));
         if(v->io->moves) vf_open_slot(e);
         else {
-            vc_ld(e,T0,VC_OWNER,VC_SERIAL);
+            vf_lifetime(e,vf_binding(e),T0);
             vc_result(e,T0,0);
         }
     } else if(i->op==IR_FILE_RECEIVE) {

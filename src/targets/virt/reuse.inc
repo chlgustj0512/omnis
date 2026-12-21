@@ -20,6 +20,8 @@ static void vc_slot(RvEmit *e) {
     vc_ld(e,T0,VC_BASE,VC_TASKS);
     rv_addi(e,T0,T0,1);
     RV_OVER(RV_DIFFERENT,T0,0,vc_failure(e,0)); /* never wrap a task serial */
+    /* vf_lifetime distinguishes queued and running uses of the same slot. */
+    if(v->io->ordered_readers) RV_OVER(RV_AT_LEAST,T0,0,vc_failure(e,0));
     vc_ld(e,27,VC_BASE,VC_SLOTS);
     rv_addi(e,T0,0,VT_MAX_TASKS);
     RvLocal full=rv_when(e,RV_SAME,27,T0);

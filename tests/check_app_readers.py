@@ -66,7 +66,7 @@ def compare(report, single, origins):
             else:
                 assert loc.pop("appFile") == origins[loc["id"]]
         assert value == single.get(key), (value, single.get(key))
-    for key in ("unexpandedCalls", "unexpandedLoops"):
+    for key in ("unexpandedCalls", "unexpandedLoops", "unresolvedOrders"):
         assert report.get(key) == single.get(key)
 
 
@@ -399,6 +399,58 @@ def linked_limits(suite):
     print("연결된 검사 범위 · 앱에서 패키지로 이어진 경로, 재사용과 재검사 비교")
 
 
+def cleanup_evidence(suite):
+    from check_reader_handoff import DATA as sample, cleanup_order
+    folder = suite.home/"cleanup"
+    folder.mkdir()
+    exe = suite.exe
+    source = cleanup_order(True, True, True)
+    key = "order"
+    helper, app = split(folder, pin(source, key, 1, True))
+    selection = [fixed_id(key + "/1/9")]
+    flags = ["--source", helper]
+    report = checked(exe, app, flags, selection, helper)
+    row, = report["findings"]
+    proof, = row["cleanupOrder"]
+    assert proof["register"]["appFile"] == app.name and proof["acquire"]["appFile"] == helper.name
+    compact = view(report)
+    overview = compact.overview()
+    assert overview["findings"][0]["cleanupOrder"][0]["path"] == proof["register"]["path"]
+    assert compact.detail(overview["report"], "findings", 0) == row
+
+    # Passing through a single-return wrapper preserves a direct argument
+    # even if the signature moves that endpoint to a different position.
+    for name, order in (("inspect", ["t", "src", "closed"]), ("worker", ["dst", "gate", "src"])):
+        edit = [app, "signature", name, "forward", "--order", *order, *flags,
+                "--task-case", "main", "file:input", "--task-file", "input", sample]
+        _, info = suite.edit("cleanup-" + name, *edit)
+        check, = info["change"]["readerChecks"]
+        assert check["findings"] == 1 and not check.get("unresolvedOrders")
+
+    class WrongRegistration(refactor.Project):
+        def run(self, *cmd, **kwargs):
+            data = super().run(*cmd, **kwargs)
+            if cmd[0] == "review-readers" and cmd[1].parent == self.after:
+                evidence, = data["findings"][0]["cleanupOrder"]
+                evidence["register"] = evidence["launch"]
+            return data
+
+    reject(suite, WrongRegistration, edit, "E_READER_CHANGE")
+    # Successful receipt does not constrain the order when the parent
+    # could already send. Arming a channel never proves receipt either.
+    gate = "task.cleanup(inspect(src:src,t:h,closed:true))"
+    send = "channel.send(channel.sender(gate),true)"
+    earlier = source.replace(gate, "PLACE").replace(send, gate).replace("PLACE", send)
+    for program in (earlier, source.replace("channel.receive(gate)", "channel.arm(gate)")):
+        helper, app = split(folder, pin(program, key, 1, True))
+        data = checked(exe, app, flags, selection, helper)
+        assert not data["findings"] and not data["conditional"]
+        assert view(data).overview()["unresolvedOrders"] == data["unresolvedOrders"] == 1
+        limit, = data["limits"]
+        assert limit["reason"] == "cleanup-order" and limit["path"][-1]["target"]["name"] == "inspect"
+    print("정리 순서 · 두 앱 원문에서 인계·읽기·정리 위치 확인, 입력 순서 변경 2건 보존, 근거 변조 거절, 순서 미확인 2건 구분")
+
+
 def preserve_diagnostics(suite):
     # A wrapper may cross the analyzer's call-depth boundary even when
     # both programs still return the same error with the same file events.
@@ -465,6 +517,7 @@ if __name__ == "__main__":
         expired_scope(suite)
         choices(suite)
         pinned(suite)
+        cleanup_evidence(suite)
         linked(suite)
         preserve_diagnostics(suite)
         coverage_limits(suite)

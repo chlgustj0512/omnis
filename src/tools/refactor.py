@@ -1200,7 +1200,8 @@ def report_step(report):
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
     for row in info.get("readerChecks", []):
         print(f'{row["entry"]} · 읽기표 사전 검사 유지 · 만료 {row["findings"]}건 · 조건부 {row["conditional"]}건'
-              f' · 펼치지 못한 호출 {row["unexpandedCalls"]}건 · 반복 {row["unexpandedLoops"]}건')
+              f' · 펼치지 못한 호출 {row["unexpandedCalls"]}건 · 반복 {row["unexpandedLoops"]}건'
+              + (f' · 정리 순서 미확인 {row["unresolvedOrders"]}건' if row.get("unresolvedOrders") else ''))
     for app, samples in info.get("bindingChecks", {}).items():
         for i, sample in enumerate(samples, 1):
             accepted = sum(sample["accepted"].values())

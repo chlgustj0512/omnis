@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from check_common_semantics import DISK, FILE, ICOUNT, TARGET, TRACE, device, guest, host, pack_disk, preview
 from check_reader_carry import loop
+from check_reader_lifetime import review
 from check_reader_scopes import FAIL, read_value
 from check_reader_stops import samples
 from check_refactor import digest, run
@@ -66,6 +67,32 @@ def cleanup_order(moved, prior, later):
     return worker + inspect + sender_cleanup + parent + root("boolean")
 
 
+def review_cleanup(exe, doc, name, source, rows, moved, prior):
+    sites = {r["site"]: r["id"] for r in rows if r["event"] == "site"}
+    expired = [r for r in rows if r.get("code") == "expired" and r["event"] == "file-read"]
+    assert len(expired) == int(prior)
+    for path, selection in ((doc.with_suffix(".omni"), []), (doc, [fixed_id(name + "/0/9")])):
+        report = review(exe, "review-readers", path, *selection)
+        assert not report["conditional"] and "limits" not in report
+        assert len(report["findings"]) == int(prior)
+        if not prior:
+            continue
+        hit, = report["findings"]
+        assert hit["code"] == "expired-reader" and not hit["transfers"] and "scopeExits" not in hit
+        assert hit["use"]["id"] == sites[expired[0]["site"]] and hit["operation"] == "file.byte_at"
+        proof, = hit["cleanupOrder"]
+        operation = "file.move_read" if moved else "file.open_read"
+        assert proof["operation"] == operation
+        event = next(r for r in rows if r["event"] == ("file-move" if moved else "file-open"))
+        assert proof["acquire"]["id"] == sites[event["site"]]
+        # Two callbacks can use exactly the same statement. Check which
+        # registration expired, even when the other one still reads data.
+        for key, part in (("register", "closed:true"), ("launch", "worker(src:src"),
+                          ("channel", "channel.open"), ("receive", "channel.receive(")):
+            line, = [s for s in source.splitlines() if part in s]
+            assert proof[key]["id"] == fixed_id(name + "/0/" + line.split()[0])
+
+
 def check_cleanup(exe, work, devices, qemu):
     boots = 0
     for moved in (False, True):
@@ -85,6 +112,7 @@ def check_cleanup(exe, work, devices, qemu):
             if prior:
                 expected.append(("file-read", "expired"))
             assert events == expected, (name, events)
+            review_cleanup(exe, doc, name, source, rows, moved, prior)
             for target, opts in devices.items():
                 image = work / f"{name}{target}.elf"
                 flags = (TARGET, target, "main", TRACE)

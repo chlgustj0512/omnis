@@ -3,11 +3,114 @@
 static ReaderFact reader_expr(ReaderReview *,ReaderFrame *,Node *,Expr *);
 static void reader_body(ReaderReview *,ReaderFrame *,Node *);
 
+/* A launch by itself does not order acquisition against registration.
+   A successful receive does when no sender for this fresh channel could
+   exist before registration. Check both prefixes by binding identity,
+   including arguments and nested expressions. Extra aliases, loops on
+   the relevant path and exhausted analysis budgets lose the proof. */
+typedef struct { Expr *only; int seen,other; } ReaderReferences;
+static void reader_count_reference(Expr *e,void *context) {
+    ReaderReferences *refs=context;
+    if(e->kind!=EX_REF||e->ref.declaration!=refs->only->ref.declaration) return;
+    if(e==refs->only) refs->seen=1; else refs->other=1;
+}
+static int reader_prefix(ReaderWork *work,Node *list,Node *stop,ReaderReferences *refs) {
+    for(Node *n=list;n;n=n->next) {
+        if(!work->prefixes) return -1;
+        --work->prefixes;
+        visit_expressions(n->expr,reader_count_reference,refs);
+        if(refs->other) return -1;
+        if(n==stop) return refs->seen?1:-1;
+        int result=reader_prefix(work,n->child,stop,refs);
+        if(result) return n->kind==K_LOOP?-1:result;
+    }
+    return 0;
+}
+static Expr *reader_channel_success(Node *n) {
+    Expr *e=NULL;
+    if(n->kind==K_CASE&&n->pattern->tag==V_OK) e=n->parent->expr;
+    if(n->kind==K_CONST&&n->expr->kind==EX_PROPAGATE) e=n->expr->left;
+    return e&&e->kind==EX_CHANNEL?e:NULL;
+}
+/* Follow a transparent chain of single-return calls in either argument
+   order. The same endpoint must be passed exactly once at each hop. */
+static Expr *reader_gate_argument(ReaderWork *work,Expr *call,Node *receive,Expr *input,int depth) {
+    Function *fn=&functions[call->fn];
+    Node *body=body_start(fn),*stop=receive;
+    int slot=reader_param(fn,input);
+    if(!slot) {
+        if(!depth||!body||body->next||body->kind!=K_RETURN||body->expr->kind!=EX_CALL) return NULL;
+        input=reader_gate_argument(work,body->expr,receive,input,depth-1);
+        if(!input||(slot=reader_param(fn,input))==0) return NULL;
+        stop=body;
+    }
+    ReaderReferences refs={.only=input};
+    if(reader_prefix(work,body,stop,&refs)!=1) return NULL;
+    for(int i=0;i<call->argc;i++) {
+        Argument *arg=&call->arguments[i];
+        if(arg->slot+1==slot&&arg->value->kind==EX_REF) return arg->value;
+    }
+    return NULL;
+}
+static ReaderOrder *reader_signal(ReaderReview *cleanup,ReaderMove item) {
+    ReaderReview *parent=cleanup->parent;
+    ReaderWindow *issuer=item.issuer;
+    if(parent->activation!=issuer->caller) return NULL;
+    /* Only a success arm, or a propagated result on the straight path
+       to the acquisition, guarantees receipt. A failed receive does not. */
+    Node *edge=NULL;
+    for(Node *n=item.statement;n&&n->parent&&!edge;n=n->parent) {
+        Expr *e=reader_channel_success(n);
+        if(n->kind==K_CASE&&e&&e->slot==CH_RECEIVE) edge=n;
+        if(n->parent->kind==K_MATCH) continue;
+        for(Node *s=n->parent->child;s&&s!=n&&!edge;s=s->next) {
+            if(!parent->work->prefixes) return NULL;
+            --parent->work->prefixes;
+            e=reader_channel_success(s);
+            if(s->kind==K_CONST&&e&&e->slot==CH_RECEIVE) edge=s;
+        }
+    }
+    if(!edge) return NULL;
+    Expr *input=reader_channel_success(edge)->left;
+    if(input->kind!=EX_REF||input->ref.declaration->kind!=K_INPUT) return NULL;
+    Node *receive=edge->kind==K_CASE?edge->parent:edge;
+    Expr *actual=reader_gate_argument(parent->work,issuer->call,receive,input,READER_DEPTH);
+    if(!actual) return NULL;
+    Node *binding=actual->ref.declaration;
+    Expr *open=reader_channel_success(binding);
+    if(!open||open->slot>CH_DIRECT) return NULL;
+    ReaderReferences outer={.only=actual};
+    if(reader_prefix(parent->work,body_start(parent->fn),cleanup->via,&outer)!=1) return NULL;
+    ReaderOrder *proof=om_alloc(sizeof(*proof));
+    *proof=(ReaderOrder){cleanup->via,binding->kind==K_CASE?binding->parent:binding,receive};
+    return proof;
+}
+
+static ReaderOrder *reader_cleanup_order(ReaderReview *r,ReaderMove item) {
+    if(!item.issuer) return NULL;
+    for(ReaderReview *c=r;c->parent;c=c->parent) {
+        if(c->zone->outer!=item.owner||c->zone==c->parent->zone||c->zone->start->kind!=EX_CLEANUP) continue;
+        for(ReaderOpen *p=c->window->pending;p;p=p->next) {
+            if(p->window!=item.issuer||p->waited) continue;
+            ReaderOrder *proof=reader_signal(c,item);
+            if(!proof&&(!c->parent->parent||r->focused||item.branch!=r->branch))
+                reader_limit(c->parent,c->via,c->via_call,"cleanup-order");
+            return proof;
+        }
+        break;
+    }
+    return NULL;
+}
+
 static ReaderFact reader_grant(ReaderReview *r,Node *n,Expr *e,ReaderZone *owner) {
     ReaderFact fresh=reader_identify(r,types[e->type].first,(ReaderFact){0});
     if(owner) {
         fresh.owners=reader_proof(r,n,e);
         fresh.owners->moves[0].owner=owner;
+        if(r->window) {
+            fresh.owners->moves[0].issuer=r->window;
+            r->window->grants=1;
+        }
     }
     ReaderFact result=reader_wrap(r,e->type,V_OK,fresh);
     result.known=V_INVALID; /* never assume that an acquisition succeeds */
@@ -150,6 +253,12 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     frame->context=f->context; nested.entry=f->context.base;
     if(e->kind!=EX_CLEANUP) frame->open=f->open;
     nested.window=task?om_alloc(sizeof(ReaderWindow)):r->window;
+    nested.activation=++r->serial;
+    if(task) {
+        nested.window->site=n; nested.window->call=call;
+        nested.window->caller=r->activation;
+        if(e->kind==EX_CLEANUP) nested.window->pending=f->open;
+    }
     nested.summaries=r->summaries;
     nested.serial=r->serial; nested.out=r->out; nested.conditional=r->conditional;
     nested.findings=r->findings; nested.candidates=r->candidates;
@@ -204,7 +313,7 @@ static ReaderFact reader_invoke(ReaderReview *r,ReaderFrame *f,Node *n,Expr *e) 
     ReaderFact started=reader_wrap(r,e->type,V_OK,result);
     ReaderWindow *window=nested.window;
     if(e->kind==EX_START) window->moves=nested.interruptions;
-    if(window->moves||window->uses) {
+    if(window->moves||window->uses||window->grants) {
         window->start=started.record;
         window->ticket=result.record;
         window->order=++r->serial;

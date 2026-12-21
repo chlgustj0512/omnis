@@ -23,6 +23,8 @@ typedef struct {
    or function declaration: the same function can run in several scopes. */
 typedef struct ReaderZone ReaderZone;
 struct ReaderZone { ReaderZone *outer; Node *site; Expr *start,*branch; };
+typedef struct ReaderWindow ReaderWindow;
+typedef struct { Node *registration,*channel,*receive; } ReaderOrder;
 typedef struct {
     Node *statement;
     Expr *expression;
@@ -30,6 +32,8 @@ typedef struct {
     Expr *branch;                  /* first call from the review root */
     Node *member;                  /* nearest shared task launch */
     int indexed;                   /* selected by a bound from the review root */
+    ReaderWindow *issuer;
+    ReaderOrder *order;
 } ReaderMove;
 typedef struct { int count; ReaderMove moves[]; } ReaderProof;
 typedef struct ReaderRecord ReaderRecord;
@@ -111,7 +115,6 @@ struct ReaderMerge {
    of the sorted set of possible counts. This is a join identity, not the
    spelling of the condition or a guess about the next invocation. */
 struct ReaderChoice { ReaderMerge *at; ReaderFact arms[2]; };
-typedef struct ReaderWindow ReaderWindow;
 typedef struct ReaderOpen ReaderOpen;
 typedef struct ReaderAccess ReaderAccess;
 typedef struct ReaderFrame ReaderFrame;
@@ -140,7 +143,7 @@ struct ReaderReview {
     int depth;
     Function *fn; ReaderSummary *summaries;
     Buffer *out,conditional; int findings,candidates;
-    unsigned serial;
+    unsigned serial,activation;
     ReaderFrame *spares;
     ReaderRecord **walk; int walk_capacity;
 };
@@ -253,10 +256,13 @@ static ReaderFrame *reader_frame(ReaderReview *r,ReaderFrame *source) {
     return f;
 }
 static void reader_recycle(ReaderReview *r,ReaderFrame *f) { f->next=r->spares; r->spares=f; }
-static int same_reader_move(ReaderMove a,ReaderMove b) { return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&a.branch==b.branch&&a.member==b.member&&a.indexed==b.indexed; }
+static int same_reader_move(ReaderMove a,ReaderMove b) {
+    return a.expression==b.expression&&a.statement==b.statement&&a.owner==b.owner&&
+           a.branch==b.branch&&a.member==b.member&&a.indexed==b.indexed&&a.issuer==b.issuer;
+}
 static ReaderProof *reader_proof(ReaderReview *r,Node *n,Expr *e) {
     ReaderProof *p=om_alloc(sizeof(*p)+sizeof(ReaderMove));
-    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch,r->member,r->in_bound}; return p;
+    p->count=1; p->moves[0]=(ReaderMove){n,e,NULL,r->branch,r->member,r->in_bound,NULL,NULL}; return p;
 }
 /* Both arguments contain evidence. Preserve distinct transfer locations. */
 static ReaderProof *reader_union(ReaderProof *a,ReaderProof *b) {
@@ -681,8 +687,9 @@ static void reader_write_operand(ReaderReview *r,Buffer *out,Expr *e,Expr *arg) 
         reader_write_path(out,callee);
     }
 }
+static ReaderOrder *reader_cleanup_order(ReaderReview *,ReaderMove);
 /* A caller only observes a scope's result after the scope has closed.
-   At a use, grants from the current scope or any ancestor are still live.
+   During cleanup a still-draining ancestor may already have closed a grant.
    A merged value is definite only when every alternative has expired. */
 static ReaderFact reader_lifetime(ReaderReview *r,ReaderFact v) {
     if(!v.owners||v.expired) return v;
@@ -692,7 +699,10 @@ static ReaderFact reader_lifetime(ReaderReview *r,ReaderFact v) {
         ReaderMove item=v.owners->moves[i];
         ReaderZone *p=r->zone;
         while(p&&p!=item.owner) p=p->outer;
-        if(p) { all=0; continue; }
+        if(p) {
+            item.order=reader_cleanup_order(r,item);
+            if(!item.order) { all=0; continue; }
+        }
         if(!closed) {
             closed=om_alloc(sizeof(*closed)+(size_t)v.owners->count*sizeof(ReaderMove));
             closed->count=0;
@@ -718,18 +728,19 @@ static void reader_visits(Buffer *out,ReaderIteration *v) {
     append(out,text);
 }
 static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op,ReaderProof *proof,int definite,int concurrent,int indexed,ReaderAccess *earlier) {
-    int exits=0,crosses=0,members=0;
+    int exits=0,crosses=0,members=0,orders=0;
     for(int k=0;k<proof->count;++k) {
         ReaderMove m=proof->moves[k];
-        if(m.owner) ++exits;
+        if(m.order) ++orders;
+        else if(m.owner) ++exits;
         if(m.member) ++members;
         indexed|=m.indexed;
-        if((m.owner?m.owner->branch:m.branch)!=r->branch) crosses=1;
+        if((m.owner&&!m.order?m.owner->branch:m.branch)!=r->branch) crosses=1;
     }
     /* An independent incident in a child belongs to its own pass. A
        caller-supplied count or subscript can instead select the grant
        or operation here. Do not carry that selection into unrelated uses. */
-    if(r->parent&&!crosses&&!indexed&&!r->in_bound&&!((exits||members)&&r->focused)) return;
+    if(r->parent&&!crosses&&!indexed&&!r->in_bound&&!((exits||members||orders)&&r->focused)) return;
     Buffer *out=definite?r->out:&r->conditional;
     int *count=definite?&r->findings:&r->candidates;
     if((*count)++) append(out,",");
@@ -767,7 +778,7 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
         printed=0;
         for(int k=0;k<proof->count;++k) {
             ReaderMove m=proof->moves[k];
-            if(!m.owner) continue;
+            if(!m.owner||m.order) continue;
             if(printed++) append(out,",");
             append(out,"{\"site\":"); write_location(out,m.owner->site,1);
             append(out,",\"body\":"); write_location(out,functions[m.owner->start->left->fn].node,1);
@@ -779,6 +790,23 @@ static void reader_finding(ReaderReview *r,Node *n,Expr *e,Expr *arg,ExprKind op
                     actual=r->summaries[step->fn].statement;
             }
             append(out,",\"acquire\":"); write_location(out,actual,1);
+            append(out,",\"operation\":"); json_string(out,m.expression->kind==EX_FILE_OPEN?"file.open_read":"file.move_read");
+            append(out,"}");
+        }
+        append(out,"]");
+    }
+    if(orders) {
+        append(out,",\"cleanupOrder\":[");
+        printed=0;
+        for(int k=0;k<proof->count;++k) {
+            ReaderMove m=proof->moves[k];
+            if(!m.order) continue;
+            if(printed++) append(out,",");
+            append(out,"{\"register\":"); write_location(out,m.order->registration,1);
+            append(out,",\"launch\":"); write_location(out,m.issuer->site,1);
+            append(out,",\"channel\":"); write_location(out,m.order->channel,1);
+            append(out,",\"receive\":"); write_location(out,m.order->receive,1);
+            append(out,",\"acquire\":"); write_location(out,m.statement,1);
             append(out,",\"operation\":"); json_string(out,m.expression->kind==EX_FILE_OPEN?"file.open_read":"file.move_read");
             append(out,"}");
         }
@@ -1002,7 +1030,7 @@ static int write_reader_review(Buffer *out,Node *selected) {
     if(selected) write_location(out,selected,1); else append(out,"null");
     append(out,",\"findings\":[");
     ReaderZone root={0};
-    ReaderWork work={.calls=65536,.loops=65536};
+    ReaderWork work={.calls=65536,.loops=65536,.prefixes=65536};
     ReaderReview r={.zone=&root,.work=&work,.summaries=reader_summaries(),.out=out,.focused=selected!=NULL,
                     .cost=om_alloc((size_t)function_count*sizeof(int))};
     for(int i=0;i<function_count;++i) if(!selected||functions[i].node==selected) {

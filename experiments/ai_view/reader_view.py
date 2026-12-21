@@ -34,7 +34,7 @@ class ReaderView:
         if files is not None:
             entry = self.report["selected"]
             result["selected"] = location(entry) if entry else None
-        for key in ("unexpandedCalls", "unexpandedLoops", "omittedLimits"):
+        for key in ("unexpandedCalls", "unexpandedLoops", "unresolvedOrders", "omittedLimits"):
             if key in self.report:
                 result[key] = self.report[key]
         if "limits" in self.report:
@@ -51,6 +51,8 @@ class ReaderView:
             result[group] = []
             for hit in self.report[group]:
                 row = {"use": location(hit["use"]), "operation": hit["operation"]}
+                if "cleanupOrder" in hit:
+                    row["cleanupOrder"] = [location(v["register"]) for v in hit["cleanupOrder"]]
                 if "iterations" in hit:
                     row["iterations"] = [dict(location(v["loop"]), visit=v["visit"]) for v in hit["iterations"]]
                 result[group].append(row)

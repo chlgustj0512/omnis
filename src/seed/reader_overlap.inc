@@ -18,6 +18,11 @@ struct ReaderWindow {
     ReaderRecord *start,*ticket;
     ReaderState *moves;
     ReaderAccess *uses;
+    unsigned caller;
+    Node *site;
+    Expr *call;
+    ReaderOpen *pending; /* tasks not yet joined when a cleanup was registered */
+    int grants;
 };
 struct ReaderOpen { ReaderWindow *window; ReaderOpen *next; int waited; };
 

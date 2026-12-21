@@ -157,7 +157,10 @@ class TaskOrigins:
                        for move in hit["transfers"])
         exits = sorted((site(item["site"]), site(item["body"]), site(item["acquire"]))
                        for item in hit.get("scopeExits", []))
-        return hit["operation"], site(hit["use"]), moves, exits, bool(hit.get("concurrent"))
+        orders = sorted((item["operation"], *(site(item[k]) for k in
+                         ("register", "launch", "channel", "receive", "acquire")))
+                        for item in hit.get("cleanupOrder", []))
+        return hit["operation"], site(hit["use"]), moves, exits, orders, bool(hit.get("concurrent"))
 
     def limit_path(self, path):
         result = []
@@ -185,6 +188,8 @@ class ReaderCheck:
     def __init__(self, origins, data):
         self.evidence = {group: sorted(map(origins.finding, data[group])) for group in ("findings", "conditional")}
         self.counts = {k: data.get(k, 0) for k in ("unexpandedCalls", "unexpandedLoops")}
+        if data.get("unresolvedOrders"):
+            self.counts["unresolvedOrders"] = data["unresolvedOrders"]
         self.limits, self.places = Counter(), {}
         require(not data.get("omittedLimits"), "E_READER_SCOPE 읽기표 검사의 일부 경로가 상세 기록에서 빠졌습니다.")
         totals = Counter()
@@ -194,11 +199,12 @@ class ReaderCheck:
             key = row["reason"], origins.limit_path(path)
             self.limits[key] += count
             end = path[-1]
-            totals["unexpandedCalls" if "target" in end else "unexpandedLoops"] += count
+            category = "unexpandedCalls" if "target" in end else "unexpandedLoops"
+            totals["unresolvedOrders" if row["reason"] == "cleanup-order" else category] += count
             site = end["site"]
             file = site.get("appFile") or f'패키지 {site["unit"]}'
             self.places[key] = f'{file} {site["path"]}'
-        require(all(totals[k] == v for k, v in self.counts.items()),
+        require(totals == Counter(self.counts),
                 "E_READER_SCOPE 미분석 경로와 합계가 일치하지 않습니다. 실행기 판본을 확인하세요.")
 
     def compare(self, before, name):

@@ -13,15 +13,16 @@ struct ReaderLimit {
 };
 struct ReaderWork {
     int calls;
-    unsigned loops;
-    size_t skipped,summarized,omitted;
+    unsigned loops,prefixes;
+    size_t skipped,summarized,omitted,unordered;
     int rows;
     ReaderLimit **buckets,*first,*last;
 };
 
 static int reader_limit(ReaderReview *r,Node *site,Expr *call,const char *reason) {
     ReaderWork *w=r->work;
-    if(call) ++w->skipped; else ++w->summarized;
+    if(equal(reason,"cleanup-order")) ++w->unordered;
+    else if(call) ++w->skipped; else ++w->summarized;
     if(!w->buckets) w->buckets=om_alloc(READER_LIMIT_ROWS*sizeof(*w->buckets));
     ReaderEdge path[READER_DEPTH+1];
     path[r->depth]=(ReaderEdge){site,call};
@@ -61,6 +62,9 @@ static void reader_count_call(Expr *e,void *context) {
 static void reader_write_limits(Buffer *out,ReaderWork *w) {
     if(!w->first) return;
     char s[128];
+    if(w->unordered) {
+        snprintf(s,sizeof(s),",\"unresolvedOrders\":%zu",w->unordered); append(out,s);
+    }
     if(w->summarized) {
         snprintf(s,sizeof(s),",\"unexpandedLoops\":%zu",w->summarized); append(out,s);
     }

@@ -54,6 +54,8 @@ def cli():
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
     p.add_argument("--pair", action="append", nargs=2, default=[], metavar=("잠금", "앱"),
                    help="이름이 다른 추가 앱과 잠금의 짝. 작업 폴더 기준 상대 경로")
+    p.add_argument("--app-sources", action="append", nargs="+", default=[], metavar="잠금과원문",
+                   help="추가 앱의 잠금과 원문을 제작 순서대로 지정. --workspace 기준 상대 경로. 앱 예시와 --keep-app에는 잠금 경로 사용")
     p.add_argument("--list-apps", action="store_true", help="실행 전에 작업 폴더에서 조사한 앱과 잠금만 표시")
     p.add_argument("--keep-app", action="append", default=[], metavar="앱",
                    help="원래 판본으로 함께 검사할 추가 앱의 작업 폴더 기준 상대 경로. 앱마다 반복")
@@ -121,6 +123,12 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    if a.app_sources and not a.workspace:
+        p.error("--app-sources에는 --workspace가 필요합니다.")
+    if a.app_sources or (a.workspace and a.extra_sources and a.action != "explore"):
+        if (a.action != "extract" or any(step[0] != "extract" for step in a.then)
+                or a.app_file or a.require_virt):
+            p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
     if a.app_file is not None and not a.extra_sources:
         p.error("--app-file은 --source로 추가한 원문이 있는 앱에 사용합니다.")
     if a.extra_sources:
@@ -128,8 +136,8 @@ def cli():
                 a.action not in ("extract", "explore", "reorder", "signature") or
                 any(step[0] not in ("extract", "reorder", "signature") for step in a.then)):
             p.error("--source는 앱 원문 여러 개의 explore, extract, reorder, signature 단계에 사용합니다.")
-        if a.siblings or a.workspace or a.list_apps or a.require_virt:
-            p.error("--source는 한 앱의 Windows 실행 예시로 검사하세요. --require-virt는 지원하지 않습니다.")
+        if a.siblings or a.require_virt:
+            p.error("--source의 Windows 연결 검사에는 --workspace를 쓰세요. --require-virt는 지원하지 않습니다.")
         if a.member is not None or a.new_name is not None:
             p.error("여러 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요.")
         if a.app_file is not None and a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
@@ -336,7 +344,11 @@ class Project:
         require(a.source.suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
         self.sources = [self.app, *(self.snapshot(path) for path in getattr(a, "extra_sources", []))]
-        self.linked_app = refactor_app.Application(self.sources, prior) if len(self.sources) > 1 else None
+        self.groups = self.scope.source_groups(getattr(a, "app_sources", [])) if self.scope else {}
+        self.linked_apps = {}
+        if len(self.sources) > 1:
+            self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
+        self.linked_app = self.linked_apps.get(self.app)
         if a.lock:
             require(a.source.suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
@@ -346,8 +358,7 @@ class Project:
                     if name not in self.locks:
                         self.snapshot(prior.after/name)
                         self.locks[name] = parse_links(name, (self.base/name).read_bytes())
-                    self.snapshot(prior.after/app)
-                    self.consumers[app] = (name, self.locks[name])
+                    self.add_consumer(app, name, prior.after)
             elif a.action == "explore":
                 if self.scope:
                     self.inventory_bytes = self.inventory()
@@ -360,11 +371,14 @@ class Project:
                         require(self.scope.option(path, ".omni") not in self.kept,
                                 f"E_KEEP 원문을 바꿀 앱을 유지할 수 없습니다. {path}")
             self.load_libraries(prior)
+        for name, files in self.groups.items():
+            invariant(name in self.consumers)
+            self.linked_apps[name] = refactor_app.Application(name, files, prior)
         self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.scope, self.consumers)
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
             a, self.app, self.scope, self.consumers, self.folds)
         self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
-        self.track_sites = (prior.track_sites if prior else bool(self.linked_app) or
+        self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or
                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.source_package = None
@@ -373,6 +387,8 @@ class Project:
             require(set(self.tasks) == {self.app, *self.consumers},
                     "E_CASE --require-virt는 각 앱의 시작 함수를 --task-case, --app-task-case로 지정해야 합니다.")
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
+        # A lookup can be followed by adding consumers of any source count.
+        # Use the same tool set for both fingerprints, including app checks.
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
                  Path(__file__).with_name("refactor_scope.py"), Path(__file__).with_name("refactor_block.py"),
                  Path(__file__).with_name("refactor_explore.py"), Path(__file__).with_name("refactor_intent.py"),
@@ -381,16 +397,16 @@ class Project:
                  Path(__file__).with_name("refactor_value.py"), Path(__file__).with_name("refactor_fold.py"),
                  Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
                  Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
-                 Path(__file__).with_name("refactor_share.py"))
-        if self.linked_app:
-            tools += (Path(refactor_app.__file__), Path(__file__).with_name("refactor_app_explore.py"),
-                      Path(__file__).with_name("refactor_app_inputs.py"))
+                 Path(__file__).with_name("refactor_share.py"), Path(refactor_app.__file__),
+                 Path(__file__).with_name("refactor_app_explore.py"), Path(__file__).with_name("refactor_app_inputs.py"))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
             locks, packages = self.inventory_bytes
             scan = [{k: digest(v) for k, v in locks.items()}, packages]
         bindings = {app: name for app, (name, _) in self.consumers.items()}
+        if self.groups:
+            bindings = [bindings, self.groups]  # File digests alone do not encode per-app order.
         observed = {file: self.checked[file] for file in self.sources}
         if self.lock:
             observed[self.lock] = self.checked[self.lock]
@@ -431,10 +447,24 @@ class Project:
             result[path.name] = path.read_bytes()
         return result, {}
 
+    def add_consumer(self, app, name, folder):
+        require(app != self.app and app not in self.consumers, f"E_PATH 추가 앱이 중복됐습니다. {app}")
+        for file in self.groups.get(app, [app]):
+            path = absolute(folder/file)
+            require(not path.is_symlink() and path.is_file(),
+                    f"E_CONSUMER {name}에 대응하는 {file} 원문이 필요합니다." +
+                    (" 이름이 다르면 --pair 또는 --app-sources로 지정하세요." if self.scope else ""))
+            if self.groups and path in self.keys:
+                # Shared inputs must not depend on which lock was visited first.
+                require(self.keys[path] == self.scope.key(path), f"E_PATH 원문 경로 표기가 다릅니다. {file}")
+            else:
+                self.snapshot(path)
+        self.consumers[app] = (name, self.locks[name])
+
     def find_consumers(self):
         self.inventory_bytes = self.inventory()
         locks, _ = self.inventory_bytes
-        pairs = {}
+        pairs = {name: [name] for name in self.groups}
         if self.scope:
             require(self.lock in locks and locks[self.lock] == (self.base/self.lock).read_bytes(),
                     "E_STALE 기준 잠금 파일의 이름과 내용을 확인하세요.")
@@ -468,12 +498,7 @@ class Project:
                 self.locks[name] = links
             pairs.pop(name, None)
             for app in apps:
-                path = folder/app
-                require(not path.is_symlink() and path.is_file(),
-                        f"E_CONSUMER {name}에 대응하는 {app} 원문이 필요합니다." +
-                        (" 이름이 다르면 --pair로 지정하세요." if self.scope else ""))
-                key = self.snapshot(path)
-                self.consumers[key] = (name, links)
+                self.add_consumer(app, name, folder)
         require(not pairs, "E_PAIR 확인 대상에 없는 잠금 파일입니다. " + ", ".join(pairs))
 
     def load_libraries(self, prior):
@@ -608,8 +633,8 @@ class Project:
 
     def build(self, directory, image, app, lock):
         args = self.library_args(directory, lock)
-        if self.linked_app:
-            self.linked_app.build(self, directory, image, args)
+        if app in self.linked_apps:
+            self.linked_apps[app].build(self, directory, image, args)
         else:
             self.run("build", directory/app, image, *args)
         if app in self.kept:
@@ -636,10 +661,10 @@ class Project:
             invariant(not cases)
             original = None
             origins = bool(lock)
-            if self.linked_app:
+            if app in self.linked_apps:
                 # The checked view covers every file and preserves record
                 # declarations, including those without a permanent ID.
-                origins = self.linked_app.origins
+                origins = self.linked_apps[app].origins
             elif lock:
                 # Linked task identities can use statement paths. Only share
                 # may replace an expression in-place without moving a site.
@@ -965,12 +990,16 @@ class Project:
         invariant(baseline.keys() == consumers.keys())
         for app, original in baseline.items():
             compare_cases(self, app, original, consumers[app])
+            if app in self.linked_apps and app in self.tasks:
+                self.linked_apps[app].verify_readers(self, consumers[app])
         after = self.execute(self.after, self.work/"after.obc")
         compare_cases(self, self.app, before, after)
         if self.task_checks:
             self.task_checks.verify(self, info)
         if self.linked_app and self.app in self.tasks:
             self.linked_app.verify_readers(self, after)
+        if self.groups:
+            info["consumerChecks"] = {name: self.linked_apps[name].info for name in self.groups}
         files = manifest(self.after)
         verify_kept(self, files)
         # Equal sample values alone cannot authorize extra edits to a consumer.
@@ -1270,8 +1299,9 @@ def prepare(original):
     report["packageCopies"] = original.copies
     if getattr(a, "run_memory", None) is not None:
         report["runMemory"] = a.run_memory
-    if original.kept:
+    if original.kept or (project.scope and project.linked_apps):
         report["appBindings"] = app_bindings(project, project.after)
+    if original.kept:
         report["keptImages"] = project.kept_images[project.after]
     if getattr(a, "usage", False):
         report["usage"] = dict(before=steps[0]["usage"]["before"], after=steps[-1]["usage"]["after"])
@@ -1299,7 +1329,7 @@ def display_report(report):
             print(f"[{i}/{len(steps)}]")
         report_step(step)
     print("변경 파일  " + (", ".join(report["changed"]) or "없음 · 모든 파일이 원본과 같습니다."))
-    if report.get("keptImages"):
+    if report.get("appBindings"):
         display_apps(report["appBindings"])
     print(f'실행 결과와 상태 {len(report["results"])}건 일치')
     if "runMemory" in report:
@@ -1364,6 +1394,8 @@ def display_report(report):
 def display_apps(bindings):
     for app, row in bindings.items():
         print(f'{app} · {row["lock"]} · ' + ("기존 판본 유지" if row["keep"] else "변경 대상"))
+        if "sources" in row:
+            print("  원문 순서  " + " → ".join(row["sources"]))
         for entry in row["imports"]:
             print(f'  {entry["alias"]} · {entry["file"]} · {entry["revision"][:12]}')
 

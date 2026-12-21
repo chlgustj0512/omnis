@@ -60,7 +60,7 @@ def affected(links, args):
 
 def kept_apps(args, workspace):
     paths = getattr(args, "keep_app", [])
-    names = {workspace.option(path, ".omni") for path in paths}
+    names = {workspace.app_key(path) for path in paths}
     require(len(names) == len(paths), "E_KEEP 같은 앱을 두 번 지정했습니다.")
     return names
 
@@ -85,6 +85,8 @@ def app_bindings(project, directory):
         links = parse_links(lock, (directory / lock).read_bytes())
         result[app] = dict(lock=lock, keep=app in project.kept,
                            imports=[dict(row, file=catalog[identity(row)]) for row in links.values()])
+        if app in project.linked_apps:
+            result[app]["sources"] = project.linked_apps[app].files
     return result
 
 
@@ -163,6 +165,22 @@ class Workspace:
                 f"E_PATH 작업 폴더 기준 {suffix} 상대 경로를 지정하세요. {text}")
         return path.as_posix()
 
+    def app_key(self, text):
+        # A group is named by its lock. Different apps may share their first
+        # source or even the entire ordered set of source files.
+        return self.option(text, ".lock" if Path(text).suffix == ".lock" else ".omni")
+
+    def source_groups(self, specs):
+        groups = {}
+        for spec in specs:
+            require(len(spec) >= 3, "E_PAIR --app-sources에는 잠금과 원문 두 개 이상이 필요합니다. 한 파일은 --pair를 쓰세요.")
+            name = self.option(spec[0], ".lock")
+            files = [self.option(f, ".omni") for f in spec[1:]]
+            require(name not in groups, f"E_PAIR 추가 앱의 잠금이 중복됐습니다. {name}")
+            require(len({Path(f) for f in files}) == len(files), f"E_PAIR 한 앱에 같은 원문이 두 번 있습니다. {name}")
+            groups[name] = files
+        return groups
+
     def inventory(self):
         # Never recurse through directory links and never take paths from a lock.
         # Include package bytes in the review fingerprint, even for duplicates.
@@ -195,7 +213,7 @@ def bind_cases(args, workspace, consumers, specialized=()):
     chosen = {}
     for spec in getattr(args, "app_case", []):
         require(len(spec) >= 2, "E_CASE 앱 경로와 실행할 함수 이름을 지정하세요.")
-        name = workspace.option(spec[0], ".omni") if workspace else spec[0]
+        name = workspace.app_key(spec[0]) if workspace else spec[0]
         require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
         require(name not in specialized, f"E_CASE {name}에 일반 예시와 파일·작업 예시를 함께 지정할 수 없습니다.")
         chosen.setdefault(name, []).append(spec[1:])

@@ -37,7 +37,7 @@ def bind(args, main, workspace, consumers, folds):
         app, entry, *values = spec
         name = main
         if app is not None:
-            name = workspace.option(app, ".omni") if workspace else app
+            name = workspace.app_key(app) if workspace else app
             require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
         require(name not in folds, f"E_CASE {name}에 작업 예시와 파일 예시를 함께 지정할 수 없습니다.")
         cases.setdefault(name, []).append((normalize("NFC", entry), values))

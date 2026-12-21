@@ -3,6 +3,7 @@ from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 import json
+from pathlib import Path
 import re
 
 from refactor_inputs import TaskChecks
@@ -220,14 +221,21 @@ class ReaderCheck:
 
 
 class Application:
-    def __init__(self, files, prior):
+    def __init__(self, name, files, prior):
+        previous = prior.linked_apps[name] if prior else None
+        self.name = name
         self.files = files
-        self.view = prior.linked_app.view if prior else None
-        self.key = prior.linked_app.key if prior else None
+        self.labels = [Path(file).name for file in files]
+        self.info = {}
+        self.view = previous.view if previous else None
+        self.key = previous.key if previous else None
         self.inputs = None
-        self.origins = prior.linked_app.origins if prior else None
-        self.readers = prior.linked_app.readers.copy() if prior else {}
-        self.pending_sites = prior.linked_app.pending_sites if prior else False
+        self.origins = previous.origins if previous else None
+        self.readers = previous.readers.copy() if previous else {}
+        self.pending_sites = previous.pending_sites if previous else False
+
+    def lock(self, project):
+        return project.lock if self.name == project.app else project.consumers[self.name][0]
 
     def inspect(self, project, directory, args):
         source = directory / self.files[0]
@@ -243,11 +251,20 @@ class Application:
                                         *(["--input-sites"] if self.pending_sites else [])))
         view = report["editView"]
         require(view["format"] == "omnis-app-view/1" and report["buildable"] and
-                [r["file"] for r in report["sources"]] == self.files,
+                [r["file"] for r in report["sources"]] == self.labels,
                 "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
         key = report["inputKey"]
+        if project.scope:
+            lock = self.lock(project)
+            expected = project.checked[lock]
+            if directory == project.after:
+                expected = project.generated.get(lock, expected)
+            require(key.endswith("." + expected), f"E_STALE {self.name}의 검토 키와 잠금 판본이 다릅니다.")
         if directory == project.after:
-            if self.inputs:
+            if self.name != project.app:
+                require(key.rpartition(".")[0] == self.key.rpartition(".")[0] and view == self.view,
+                        f"E_INVERSE {self.name}의 원문 순서·참조·자료형 또는 효과가 달라졌습니다.")
+            elif self.inputs:
                 self.inputs.verify(project, view)
             elif "packageFile" in self.info:
                 # A private helper may change the dependency's revision, never
@@ -260,7 +277,7 @@ class Application:
             else:
                 self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
-        if project.tasks:
+        if self.name in project.tasks:
             self.origins = TaskOrigins(view, self.origins, self.inputs)
         self.view, self.key = view, key
         return report["sha256"]
@@ -272,17 +289,17 @@ class Application:
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
 
     def reader_review(self, project, directory, key, entry):
-        origins = project.task_images[directory][project.app][2]
+        origins = project.task_images[directory][self.name][2]
         # Select the root from the real execution, not an unqualified
         # function name or a path copied from another document.
         pos = next((pos for pos, row in origins.sites.items()
                     if row[2] == "function" and row[3] == entry), None)
         require(pos, "E_READER 작업 시작 함수를 앱 원문에서 확인하지 못했습니다.")
         file, path = pos
-        args = ["--app-file", file, "--expect-inputs", key, *project.library_args(directory, project.lock)]
+        args = ["--app-file", file, "--expect-inputs", key, *project.library_args(directory, self.lock(project))]
         for source in self.files[1:]:
             args.extend(["--source", directory/source])
-        data = project.run("review-readers", directory/project.app, path, *args)
+        data = project.run("review-readers", directory/self.files[0], path, *args)
         require(data["format"] == "omnis-app-readers/1" and data["inputKey"] == key and
                 origins.reader_site(data["selected"]) == entry,
                 "E_READER 작업 실행과 읽기표 검사의 판본 또는 시작 함수가 다릅니다.")

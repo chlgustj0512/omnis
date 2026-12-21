@@ -156,7 +156,7 @@ def bind(args, main, workspace, consumers):
     for app, entries, pin, spec in getattr(args, "fold_cases", []):
         name = main
         if app is not None:
-            name = workspace.option(app, ".omni") if workspace else app
+            name = workspace.app_key(app) if workspace else app
             require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
         cases.setdefault(name, []).append((entries, pin, spec))
     return cases

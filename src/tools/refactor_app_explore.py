@@ -24,7 +24,9 @@ def source_text(project, rows, scope):
     Each file has its own numbering and physical order.
     """
     file = rows[scope[0]["id"]]["file"]
-    lines = (project.base/file).read_bytes().decode("utf-8-sig").split("\n")
+    app = project.linked_app
+    path = app.files[app.labels.index(file)]
+    lines = (project.base/path).read_bytes().decode("utf-8-sig").split("\n")
     starts = sorted(r["line"]-1 for r in rows.values() if r["file"] == file)
     ends = dict(zip(starts, [*starts[1:], len(lines)], strict=True))
     invariant(len(ends) == len(starts) and 0 <= starts[0] <= starts[-1] < len(lines))
@@ -219,7 +221,7 @@ def detail(project, rows, doc, nodes, external):
     if a.callers:
         data["incoming"] = callers(rows, doc, nodes, fn["id"])
     if a.choices:
-        data.update(choices(fn, rows, scope, data["effects"], files=app.files))
+        data.update(choices(fn, rows, scope, data["effects"], files=app.labels))
     return data
 
 

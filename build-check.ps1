@@ -59,6 +59,8 @@ try {
     Write-Output "여러 원문과 앱별 판본 확인까지 경과 $($elapsed.Elapsed)"
     python -B -X utf8 -u tests/check_app_refactor.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_APP_REFACTOR' }
+    python -B -X utf8 -u tests/check_app_consumers.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_APP_CONSUMERS' }
     Write-Output "여러 원문 구조 편집 확인까지 경과 $($elapsed.Elapsed)"
     python -B -X utf8 -u tests/check_app_explore.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_APP_EXPLORE' }

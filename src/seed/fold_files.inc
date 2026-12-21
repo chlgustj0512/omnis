@@ -39,7 +39,7 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
         lengths[i]=(uint64_t)length.QuadPart;
         total+=lengths[i];
     }
-    gc_begin();
+    fold_begin();
     Value args[4]={0},answer={0}; GcRoot keep;
     gc_push(&keep,args,4);
     args[0]=fold_call(entries[0],NULL);
@@ -50,6 +50,7 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
         args[2]=(Value){.type=TY_INTEGER,.number={.word=1,.sign=1,.n=(unsigned)index+1,.d=1}};
         do {
             DWORD wanted=(DWORD)(left<FOLD_CHUNK_BYTES?left:FOLD_CHUNK_BYTES);
+            fold_entry_room(entries[1],wanted?wanted:1);
             char *data=om_alloc(wanted?wanted:1);
             for(DWORD used=0;used<wanted;) {
                 DWORD got=0;
@@ -60,16 +61,19 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
             left-=wanted; read_total+=wanted; ++chunks;
             args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=wanted};
             args[3]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
-            steps=0; obc_dispatches=0;
-            answer=run_core_args(entries[1],args,(int[]){0,1,2,3});
+            answer=fold_call_slots(entries[1],args,(int[]){0,1,2,3});
             if(answer.tag==V_ERR) break;
             core_require(answer.tag==V_OK);
             args[0]=unwrap(answer); args[1]=(Value){0};
         } while(left);
         if(answer.tag==V_ERR) break;
     }
-    if(index==count) answer=fold_call(entries[2],args);
+    if(index==count) {
+        fold_entry_room(entries[2],0);
+        answer=fold_call(entries[2],args);
+    }
     gc_pop(&keep);
+    fold_collect_result(answer);
     DWORD failure=file_release_grants();
     if(failure) om_fail("E_FILE_GRANT_CLOSE","파일을 닫지 못했습니다 (Win32 %lu).",failure);
     if(answer.tag==V_ERR) {

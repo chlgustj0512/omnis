@@ -1,6 +1,6 @@
 /* The program receives data only. The host owns all paths, hashes and grants.
    Stage the complete byte stream under an exclusive handle. Never replace. */
-enum StreamAction { STREAM_PLAN, STREAM_SAVE, STREAM_VERIFY };
+#include "transform_contract.inc"
 static struct {
     BCRYPT_ALG_HANDLE alg;
     BCRYPT_HASH_HANDLE input,output,check;
@@ -88,7 +88,7 @@ static void stream_read(HANDLE file,char *s,DWORD size) {
         size-=got; s+=got;
     }
 }
-static void stream_emit(enum StreamAction mode,const char *s,DWORD n) {
+static void stream_emit(DriverKind mode,const char *s,DWORD n) {
     stream_feed(stream_io.output,s,n);
     if(mode==STREAM_PLAN) return;
     while(n) {
@@ -135,11 +135,10 @@ static Value stream_result(Value result,const char *phase,uint64_t chunk) {
     core_require(result.tag==V_OK);
     return unwrap(result);
 }
-#include "transform_contract.inc"
 /* A chunk carries its byte length. Only text uses text_bytes. For a
    computed sequence, visit the checked values in order regardless of the
    list representation. Never publish an in-memory Value array as bytes. */
-static uint64_t stream_write_value(enum StreamAction mode,Value emission,uint64_t written) {
+static uint64_t stream_write_value(DriverKind mode,Value emission,uint64_t written) {
     unsigned bytes=emission.type==TY_TEXT?text_bytes(emission):emission.length;
     if(bytes>INT64_MAX-written) om_fail("E_RESOURCE","출력 파일이 너무 큽니다.");
     if(sequence_type(emission.type)) {
@@ -161,10 +160,8 @@ static uint64_t stream_write_value(enum StreamAction mode,Value emission,uint64_
     return written+bytes;
 }
 static int stream_command(int argc,wchar_t **argv) {
-    enum StreamAction mode=STREAM_PLAN;
-    if(argc>=2&&!wcscmp(argv[1],L"save-stream")) mode=STREAM_SAVE;
-    else if(argc>=2&&!wcscmp(argv[1],L"verify-stream")) mode=STREAM_VERIFY;
-    else if(argc<2||wcscmp(argv[1],L"plan-stream")) {
+    DriverKind mode=argc>=2?file_driver(argv[1]):DRIVER_NONE;
+    if(!stream_driver(mode)) {
         if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help")))
             puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--out 새파일 --expect 확인표] [--arg 값 ...]");
         return -1;
@@ -228,29 +225,31 @@ static int stream_command(int argc,wchar_t **argv) {
     Value args[MAX_PARAMS]={0};
     prepare_entry(entries[0],1,args,literals);
     GcRoot keep; gc_push(&keep,args,MAX_PARAMS);
-    steps=0; obc_dispatches=0;
-    Value initial=stream_result(run_core_args(entries[0],args,slots),"start",0);
+    fold_entry_room(entries[0],0);
+    Value initial=stream_result(fold_call_slots(entries[0],args,slots),"start",0);
     memset(args,0,sizeof(args));
     args[0]=initial;
     do {
         stream_cancel();
         gc_safe();
         DWORD n=left<FOLD_CHUNK_BYTES?(DWORD)left:FOLD_CHUNK_BYTES;
+        fold_entry_room(entries[1],n?n:1);
         char *data=om_alloc(n?n:1);
         stream_read(input,data,n);
         stream_feed(stream_io.input,data,n);
         left-=n; ++chunks;
         args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=n};
         args[2]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
-        steps=0; obc_dispatches=0;
-        Value pair_value=stream_result(run_core_args(entries[1],args,(int[]){0,1,2}),"step",chunks);
+        Value pair_value=stream_result(fold_call_slots(entries[1],args,(int[]){0,1,2}),"step",chunks);
         args[0]=pair_value.storage->items[0];
         core_require(pair_value.storage->items[1].type==output);
         written=stream_write_value(mode,pair_value.storage->items[1],written);
         args[1]=(Value){0};
     } while(left);
+    fold_entry_room(entries[2],0);
     Value summary=stream_result(fold_call(entries[2],args),"finish",chunks);
     gc_pop(&keep);
+    fold_collect_result(summary);
     stream_cancel();
     if(stream_length(input)!=length) om_fail("E_STREAM_INPUT","원본 크기가 바뀌었습니다.");
     if(mode==STREAM_VERIFY&&stream_length(file_grants[1])!=written)

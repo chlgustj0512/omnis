@@ -1,7 +1,6 @@
 /* Read-only preflight. Share the verified image runtime with fold jobs.
    There is no data path, output path, or callback execution in this command. */
 #include "stream/transform_contract.inc"
-typedef enum { DRIVER_FILE, DRIVER_FILES, DRIVER_ROWS, DRIVER_STREAM } DriverKind;
 typedef struct {
     const char *key,*label;
 } DriverInput;
@@ -42,14 +41,10 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     }
     review_failure=&error;
     if(argc<7 || (argc-7)%2) om_fail("E_ARGUMENT","check-driver 프로그램 명령 시작 누적 완료 [--arg 값 ...] [--json]");
-    DriverKind kind;
-    if(equal(driver,"fold-file")) kind=DRIVER_FILE;
-    else if(equal(driver,"fold-files")) kind=DRIVER_FILES;
-    else if(equal(driver,"fold-rows")) kind=DRIVER_ROWS;
-    else if(equal(driver,"plan-stream")||equal(driver,"save-stream")||equal(driver,"verify-stream")) kind=DRIVER_STREAM;
-    else om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
+    DriverKind kind=file_driver(wide[3]);
+    if(kind==DRIVER_NONE) om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
     int count=(argc-7)/2,first=kind==DRIVER_ROWS;
-    if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && kind!=DRIVER_STREAM))
+    if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && !stream_driver(kind)))
         om_fail("E_ARGUMENT","시작 함수에 직접 전달할 입력 수를 확인하세요.");
     for(int k=0;k<count;k++) if(!equal(argv[7+2*k],"--arg"))
         om_fail("E_ARGUMENT","직접 전달하는 값마다 --arg를 지정하세요. 데이터 파일은 열지 않습니다.");
@@ -65,7 +60,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     int packed=0;
     if(obc_input(path,data,bytes)) load_obc(data,bytes);
     else {
-        if(kind==DRIVER_STREAM) om_fail("E_STREAM_PROGRAM","빌드된 프로그램이 필요합니다.");
+        if(stream_driver(kind)) om_fail("E_STREAM_PROGRAM","빌드된 프로그램이 필요합니다.");
         check_text_document(source_text(data,bytes),&packed);
         compile_core(-1);
     }
@@ -79,7 +74,9 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         case DRIVER_FILE: fold_file_signature(entries); break;
         case DRIVER_FILES: fold_files_signature(entries); break;
         case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
-        case DRIVER_STREAM: output=stream_signature(entries,count); break;
+        case STREAM_PLAN: case STREAM_SAVE: case STREAM_VERIFY:
+            output=stream_signature(entries,count); break;
+        case DRIVER_NONE: om_fail("E_INTERNAL","실행 명령을 확인하지 못했습니다.");
     }
     driver_phase="effects";
     fold_require_pure(entries,3);

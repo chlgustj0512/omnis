@@ -422,8 +422,9 @@ int wmain(int argc,wchar_t **argv) {
       if(argc>=3 && !wcscmp(argv[1],L"show")) return om_run_image(argc,argv);
       if(argc>=8 && (argc-5)%3==0 && !wcscmp(argv[1],L"patch")) return om_run_image(argc,argv);
     if(argc==2 && !wcscmp(argv[1],L"--version")) { puts("omnis-build/1"); return 0; }
-    if(argc>=2 && !wcscmp(argv[1],L"fold-file")) return om_run_image(argc,argv);
-    if(argc>=3 && (!wcscmp(argv[1],L"run") || !wcscmp(argv[1],L"trace-tasks") || !wcscmp(argv[1],L"check") || !wcscmp(argv[1],L"fold-rows") || !wcscmp(argv[1],L"fold-files"))) {
+    DriverKind driver=argc>=2?file_driver(argv[1]):DRIVER_NONE;
+    if(driver==DRIVER_FILE) return om_run_image(argc,argv);
+    if(argc>=3 && (!wcscmp(argv[1],L"run") || !wcscmp(argv[1],L"trace-tasks") || !wcscmp(argv[1],L"check") || driver==DRIVER_ROWS || driver==DRIVER_FILES)) {
         const wchar_t *extension=wcsrchr(argv[2],L'.');
         if(!extension || _wcsicmp(extension,L".obc"))
             om_fail("E_ARGUMENT","실행이나 검사에는 빌드한 .obc 파일을 지정하세요.");

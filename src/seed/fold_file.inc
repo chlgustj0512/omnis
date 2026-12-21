@@ -25,18 +25,36 @@ static void fold_require_pure(const int *entries,int entry_count) {
     }
 }
 
-static Value fold_call(int entry,const Value *values) {
-    static const int slots[]={0,1};
+/* Each callback gets fresh computation counters. The job's memory budget,
+   carried state and file ownership continue across callback boundaries. */
+static Value fold_call_slots(int entry,const Value *values,const int *slots) {
     steps=0; obc_dispatches=0;
     return run_core_args(entry,values,slots);
 }
+static Value fold_call(int entry,const Value *values) {
+    static const int slots[]={0,1};
+    return fold_call_slots(entry,values,slots);
+}
 
 typedef enum { FOLD_BEGIN, FOLD_START, FOLD_READ, FOLD_STEP, FOLD_FINISH } FoldPhase;
+static void fold_begin(void) {
 #ifdef OMNIS_FOLD_BUDGET
+    om_memory_begin(); /* One execution budget, even for multiple inputs. */
+#endif
+    gc_begin();
+}
+static void fold_collect_result(Value result) {
+#ifdef OMNIS_FOLD_BUDGET
+    if(core_limited_run()) collect_returned(result);
+#else
+    (void)result;
+#endif
+}
 /* The previous callback's frames are dead, but the next entry must allocate
    its first frame before the interpreter reaches a collection point. Only
    call here with the carried value rooted and no unrooted chunk or result. */
 static void fold_entry_room(int entry,DWORD chunk) {
+#ifdef OMNIS_FOLD_BUDGET
     if(!core_limited_run()) return;
     /* A failure before the first instruction belongs to this entry, not
        to the last statement executed by the preceding callback. */
@@ -44,7 +62,11 @@ static void fold_entry_room(int entry,DWORD chunk) {
     size_t bytes=core_frame_bytes(&core_functions[entry],NULL);
     if(chunk) bytes+=sizeof(Allocation)+chunk;
     if(bytes>available_bytes()) gc_collect();
+#else
+    (void)entry; (void)chunk;
+#endif
 }
+#ifdef OMNIS_FOLD_BUDGET
 static void fold_observe(FoldPhase phase,uint64_t chunks) {
     if(!fold_usage.enabled) return;
     if(phase==FOLD_BEGIN) {
@@ -130,14 +152,11 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     if(!GetFileSizeEx(file,&length)||length.QuadPart<0)
         om_fail("E_FILE_GRANT","누적 입력에는 크기가 있는 일반 파일을 지정하세요.");
     uint64_t total=(uint64_t)length.QuadPart,offset=0,chunks=0;
-#ifdef OMNIS_FOLD_BUDGET
 #ifdef OMNIS_FOLD_PACE
     fold_progress_prepare(total);
     pace_prepare(file,total);
 #endif
-    om_memory_begin(); /* One execution budget for start, all chunks and finish. */
-#endif
-    gc_begin();
+    fold_begin();
     Value args[2]={0},answer={0};
     GcRoot keep;
     gc_push(&keep,args,2);
@@ -155,9 +174,7 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
 #endif
         fold_observe(FOLD_BEGIN,chunks);
         DWORD wanted=(DWORD)(total-offset<FOLD_CHUNK_BYTES?total-offset:FOLD_CHUNK_BYTES);
-#ifdef OMNIS_FOLD_BUDGET
         fold_entry_room(entries[1],wanted);
-#endif
         char *data=om_alloc(wanted);
         DWORD used=0;
 #ifdef OMNIS_FOLD_PACE
@@ -202,13 +219,12 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     int completed=answer.tag!=V_ERR;
     if(completed) {
         fold_observe(FOLD_BEGIN,chunks);
-#ifdef OMNIS_FOLD_BUDGET
         fold_entry_room(entries[2],0);
-#endif
         answer=fold_call(entries[2],args);
         fold_observe(FOLD_FINISH,chunks);
     }
     gc_pop(&keep);
+    fold_collect_result(answer);
     DWORD error=file_release_grants();
     if(error) om_fail("E_FILE_GRANT_CLOSE","누적 입력을 닫지 못했습니다 (Win32 %lu).",error);
     Buffer out={0},scalar={0};

@@ -238,8 +238,7 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(row_review.enabled) row_review_start(argv,positions,args,count);
     fold_entry_room(entries[0],0);
 #endif
-    steps=0; obc_dispatches=0;
-    Value result=run_core_args(entries[0],args,slots);
+    Value result=fold_call_slots(entries[0],args,slots);
     row_after(&in,FOLD_START,phase,result);
     memset(args+1,0,(MAX_PARAMS-1)*sizeof(Value));
     while(result.tag==V_OK) {
@@ -274,9 +273,7 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     core_require(result.tag==V_OK||result.tag==V_ERR);
     if(result.tag==V_ERR) result.type=end->result;
     gc_pop(&keep);
-#ifdef OMNIS_ROW_REVIEW
-    if(core_limited_run()) collect_returned(result);
-#endif
+    fold_collect_result(result);
     DWORD error=file_release_grants();
     if(error) om_fail("E_FILE_GRANT_CLOSE","표 입력을 닫지 못했습니다 (Win32 %lu).",error);
     row_continue();

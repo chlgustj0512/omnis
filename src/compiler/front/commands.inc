@@ -1,4 +1,23 @@
 #include "turns.inc"
+
+/* One command vocabulary for routing, preflight and memory options.
+   Streams stay on the host. Folds enter the standalone image runtime. */
+typedef enum { DRIVER_NONE, DRIVER_FILE, DRIVER_FILES, DRIVER_ROWS,
+               STREAM_PLAN, STREAM_SAVE, STREAM_VERIFY } DriverKind;
+static DriverKind file_driver(const wchar_t *name) {
+    if(!wcscmp(name,L"fold-file")) return DRIVER_FILE;
+    if(!wcscmp(name,L"fold-files")) return DRIVER_FILES;
+    if(!wcscmp(name,L"fold-rows")) return DRIVER_ROWS;
+    if(!wcscmp(name,L"plan-stream")) return STREAM_PLAN;
+    if(!wcscmp(name,L"save-stream")) return STREAM_SAVE;
+    if(!wcscmp(name,L"verify-stream")) return STREAM_VERIFY;
+    return DRIVER_NONE;
+}
+#if defined(OMNIS_GENERATOR_EXPORT) || defined(OMNIS_BOOTSTRAP_NATIVE)
+static int stream_driver(DriverKind kind) {
+    return kind==STREAM_PLAN || kind==STREAM_SAVE || kind==STREAM_VERIFY;
+}
+#endif
 #ifdef OMNIS_GENERATOR_EXPORT
 #include "driver_contract.inc"
 #endif
@@ -11,12 +30,13 @@ int wmain(int argc,wchar_t **wargv) {
 #ifdef OMNIS_GENERATOR_EXPORT
     if(equal(argv[1],"check-driver")) return driver_contract(argc,argv,wargv);
 #endif
+    DriverKind driver=file_driver(wargv[1]);
     if(argc==2 && equal(argv[1],"--version")) { puts("omnis seed 0.23.0-dev"); return 0; }
 #ifdef OMNIS_ROWS_DRIVER
-    if(equal(argv[1],"fold-files")) return fold_files(argc,argv,wargv);
-    if(equal(argv[1],"fold-rows")) return fold_rows(argc,argv,wargv);
+    if(driver==DRIVER_FILES) return fold_files(argc,argv,wargv);
+    if(driver==DRIVER_ROWS) return fold_rows(argc,argv,wargv);
 #endif
-    if(equal(argv[1],"fold-file")) {
+    if(driver==DRIVER_FILE) {
         if(argc<8||!equal(argv[6],"--read-file")) { usage(); return 2; }
         int require_ok=0,measure=0;
         for(int k=8;k<argc;++k) {

@@ -178,21 +178,159 @@ def controls(w, exe):
     assert digest(SOURCE) == original and saved == (digest(package), digest(target))
 
 
+def file_drivers(w, exe):
+    from check_binary_stream import APPS, LIB, LOCK
+    from check_rows_refactor import CALLS, PROGRAM
+    from check_stream_bytes import ENTRIES, SWAP, built, program, swap
+    from test_fold_file import GENERIC, SIMPLE
+
+    def build(name, text):
+        src = w/(name+".omni")
+        src.write_text(text, encoding="utf8")
+        return built(exe, src)
+
+    def expect(cmd, *, dest=None):
+        # Every command owns exactly one run. Reject both before the first
+        # callback and during execution without leaving partial output.
+        before = set(w.iterdir())
+        for phase, runs in [("build", 0), ("run", 1)]:
+            _, row = trial(w, exe, ["--"+phase+"-memory", "1", *cmd], fail=True)
+            assert row["managed"]["runsStarted"] == runs and set(w.iterdir()) == before
+        default = run(exe, *cmd)
+        if dest:
+            expected = dest.read_bytes()
+            dest.unlink()
+        out, row = trial(w, exe, cmd)
+        assert json.loads(out) == json.loads(default)
+        assert row["managed"]["runsStarted"] == 1 and not row["managed"]["split"]
+        if dest:
+            assert dest.read_bytes() == expected
+            dest.unlink()
+        out, row = trial(w, exe, ["--build-memory", "2MiB", "--run-memory", "128KiB", *cmd])
+        info = row["managed"]
+        assert info["split"] and info["runsStarted"] == 1
+        assert info["buildPeakBytes"] > 0 and info["runPeakBytes"] > 0
+        assert json.loads(out) == json.loads(default)
+        if dest:
+            assert dest.read_bytes() == expected
+        assert set(w.iterdir()) == (before | {dest} if dest else before)
+        return json.loads(out)
+
+    data, empty, table = w/"audio.raw", w/"empty", w/"prices.csv"
+    raw = bytes(range(256))*60
+    data.write_bytes(raw)
+    empty.write_bytes(b"")
+    table.write_bytes("가격,이름\nA,x\n".encode())
+    single = build("one", SIMPLE)
+    expect(["fold-file", single, *GENERIC, "--read-file", data])
+    many = build("many", SIMPLE.replace("2-4 return", "2-6 return").replace(
+        "2-3 output", "2-3 input which type:integer\n2-4 input last0 type:boolean\n2-5 output"))
+    dst = w/"fold.txt"
+    multi = expect(["fold-files", many, *GENERIC, "--read-file", data,
+                    "--read-file", empty, "--write-text", dst], dest=dst)
+    assert multi["files"] == 2 and multi["chunks"] == 31 and dst.read_bytes() == b"done"
+    expect(["fold-rows", build("table", PROGRAM), *CALLS, "--read-file", table, "--arg", "2"])
+
+    def transform(image, entries, source, saved, wanted, args=()):
+        original = source.read_bytes()
+        params = [image, *entries, "--read-file", source]
+        plan = expect(["plan-stream", *params, *args])
+        tail = ["--out", saved, "--expect", plan["ticket"], *args]
+        for action in ("save", "verify"):
+            result = expect([action+"-stream", *params, *tail], dest=saved if action == "save" else None)
+            assert result["ticket"] == plan["ticket"] and result["plan"] == plan["plan"]
+            assert source.read_bytes() == original and saved.read_bytes() == wanted
+
+    transform(build("swap", SWAP.read_text(encoding="utf8")), ENTRIES, data, w/"saved.raw",
+              swap(raw, 3), ["--arg", "3"])
+    lines = w/"lines.bin"
+    lines.write_bytes(b"x"*511+b"\r\n\r")
+    text = build("lines", (ROOT/"src/stream/줄표시.omni").read_text(encoding="utf8"))
+    transform(text, ["준비", "줄표시", "완료"], lines, w/"tags.txt", b"CRLF\nCR\n")
+    height = w/"terrain.obc"
+    run(exe, "build", APPS/"높이내보내기.omni", height, "--source", APPS/"지형.omni",
+        "--lock", LOCK, "--library", LIB)
+    pgm = w/"test.pgm"
+    pgm.write_bytes(b"P5\n3 1\n65535\n\x01\x02\x80\x00\xff\xff")
+    transform(height, ["내보내기준비", "높이내보내기", "내보내기완료"], pgm, w/"height.raw",
+              b"\x02\x01\x00\x80\xff\xff")
+
+    # The copy has already received 30 chunks when the large summary needs
+    # more memory. It must remain unpublished even with a valid ticket.
+    late = build("late", program("file.chunk", "chunk").replace('"done"', '"'+4096*"a"+'"'))
+    inputs = [late, "begin", "transform", "finish", "--read-file", data]
+    ticket = json.loads(run(exe, "plan-stream", *inputs))["ticket"]
+    target = w/"late.bin"
+    save = ["save-stream", *inputs, "--out", target, "--expect", ticket]
+    before = set(w.iterdir())
+    code, out, err, _ = measure(w, exe, ["--run-memory", "4KiB", *save])
+    assert code == 3 and not out and b"[4-3] E_RESOURCE" in err and b"--run-memory" in err, err
+    assert set(w.iterdir()) == before and data.read_bytes() == raw
+    run(exe, "--run-memory", "32KiB", *save)
+    assert target.read_bytes() == raw
+    run(exe, "--memory-stats", "plan-stream-extra", *inputs, error="E_ARGUMENT")
+    run(exe, "--run-memory", "1MiB", "check-driver", late, "plan-stream",
+        "begin", "transform", "finish", error="E_ARGUMENT")
+
+
+def compare_files(w, baseline, exe):
+    """Paired runs include process launch. Only default, uninstrumented commands."""
+    from statistics import median
+    from check_stream_bytes import ENTRIES, SWAP
+    from test_fold_file import GENERIC, SIMPLE
+
+    rows = {}
+    data = w/"samples.raw"
+    data.write_bytes(bytes(range(256))*384)
+    small = w/"small.omni"
+    small.write_text(SIMPLE, encoding="utf8")
+    programs = [("stereo", SWAP, ENTRIES, ["--arg", "3"]),
+                ("endings", ROOT/"src/stream/줄표시.omni", ["준비", "줄표시", "완료"], []),
+                ("bytes", small, GENERIC, [])]
+    for name, src, calls, tail in programs:
+        image, prior = w/(name+".obc"), w/(name+"-old.obc")
+        run(exe, "build", src, image)
+        run(baseline, "build", src, prior)
+        assert image.read_bytes() == prior.read_bytes()
+        command = "fold-file" if name == "bytes" else "plan-stream"
+        cmd = [command, image, *calls, "--read-file", data, *tail]
+        expected = run(baseline, *cmd)
+        assert run(exe, *cmd) == expected
+        samples = {"before": [], "after": []}
+        for i in range(8):
+            pair = [("before", baseline), ("after", exe)]
+            for key, path in (reversed(pair) if i % 2 else pair):
+                out, row = trial(w, path, cmd, observe=False)
+                assert json.loads(out) == json.loads(expected)
+                samples[key].append(row["process"])
+        rows[name] = {key: {k: median(x[k] for x in runs) for k in runs[0]} for key, runs in samples.items()}
+    return rows
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise ValueError("assertions required")
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--file-baseline", type=Path, help="Compare default file jobs with a byte-stream runner")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="옴니스 예산 ") as folder:
         w = Path(folder)
         exe = args.exe.resolve(strict=True)
+        jobs = w/"drivers"
+        jobs.mkdir()
+        file_drivers(jobs, exe)
         boundaries(w, exe)
         controls(w, exe)
         results = large_cases(w, exe, args.baseline.resolve(strict=True) if args.baseline else None)
+        if args.file_baseline:
+            results["fileDrivers"] = compare_files(jobs, args.file_baseline.resolve(strict=True), exe)
         if args.json:
             print(json.dumps(results, indent=2))
         else:
+            if args.file_baseline:
+                print(json.dumps(results["fileDrivers"], indent=2))
+            print("파일 실행 예산 · 누적 3종과 변환 3종, 준비·실행 거절, 30조각 후 요약 실패와 사본 정리 확인")
             print("빌드·실행 예산 통과 · 130·150개 함수, 144MiB 보관과 분할, 고갈 후 재실행, 원본 보존")

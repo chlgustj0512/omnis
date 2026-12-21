@@ -4,6 +4,13 @@ import re
 import uuid
 
 
+def append_driver(source, driver):
+    """Append a test driver numbered from 1, with no numeric references or IDs."""
+    root = re.compile(r"(?m)^[0-9]+(?=[- \t])")
+    last = max(map(int, root.findall(source)), default=0)
+    return source + "\n" + root.sub(lambda match: str(last + int(match[0])), driver)
+
+
 def fixed_id(key):
     return str(uuid.UUID(bytes=hashlib.sha256(key.encode()).digest()[:16],version=4))
 

@@ -18,7 +18,7 @@ from check_virt_file import ERROR, match, some, with_reader
 from check_workspace import tree
 from refactor_fold import Pinned
 import refactor_tasks
-from source_fixture import pin
+from source_fixture import append_driver, pin
 from test_chunk_budget import cancel_parked_reader, counting_stream, retained
 from test_file_chunks import EXAMPLE, checksum, inputs
 from test_file_sites import forms
@@ -305,32 +305,32 @@ def edit_cases(suite, data):
 
 # Reuse the real parsers. Drive them with the actual number of bytes
 # consumed instead of assuming every chunk fills a fixed block.
-DRIVER = """10 함수 파일처리
-10-1 입력 원본 종류:파일.읽기권한
-10-2 출력 결과<{name},바이트::문제>
-10-3 변수 현재 종류:진행 값:시작()
-10-4 대조 값:파일.읽기열기(원본)
-10-4-1 경우 패턴:실패(사유)
-10-4-1-1 반환 실패(바이트::문제(코드:파일.오류코드(사유),위치:0,사유:"열기"))
-10-4-2 경우 패턴:성공(읽기표)
-10-4-2-1 변수 계속읽기 종류:판정 값:참
-10-4-2-2 반복 방식:동안 조건값:계속읽기
-10-4-2-2-1 대조 값:파일.조각읽기(읽기표,현재.바이트수)
-10-4-2-2-1-1 경우 패턴:실패(원인)
-10-4-2-2-1-1-1 반환 실패(바이트::문제(코드:파일.오류코드(원인),위치:현재.바이트수,사유:"읽기"))
-10-4-2-2-1-2 경우 패턴:성공(다음)
-10-4-2-2-1-2-1 대조 값:다음
-10-4-2-2-1-2-1-1 경우 패턴:없음
-10-4-2-2-1-2-1-1-1 바꾸기 대상:계속읽기 값:거짓
-10-4-2-2-1-2-1-2 경우 패턴:있음(조각)
-10-4-2-2-1-2-1-2-1 바꾸기 대상:현재 값:전파(누적(이전:현재,조각:조각))
-10-5 반환 완료(최종:현재)
+DRIVER = """1 함수 파일처리
+1-1 입력 원본 종류:파일.읽기권한
+1-2 출력 결과<{name},바이트::문제>
+1-3 변수 현재 종류:진행 값:시작()
+1-4 대조 값:파일.읽기열기(원본)
+1-4-1 경우 패턴:실패(사유)
+1-4-1-1 반환 실패(바이트::문제(코드:파일.오류코드(사유),위치:0,사유:"열기"))
+1-4-2 경우 패턴:성공(읽기표)
+1-4-2-1 변수 계속읽기 종류:판정 값:참
+1-4-2-2 반복 방식:동안 조건값:계속읽기
+1-4-2-2-1 대조 값:파일.조각읽기(읽기표,현재.바이트수)
+1-4-2-2-1-1 경우 패턴:실패(원인)
+1-4-2-2-1-1-1 반환 실패(바이트::문제(코드:파일.오류코드(원인),위치:현재.바이트수,사유:"읽기"))
+1-4-2-2-1-2 경우 패턴:성공(다음)
+1-4-2-2-1-2-1 대조 값:다음
+1-4-2-2-1-2-1-1 경우 패턴:없음
+1-4-2-2-1-2-1-1-1 바꾸기 대상:계속읽기 값:거짓
+1-4-2-2-1-2-1-2 경우 패턴:있음(조각)
+1-4-2-2-1-2-1-2-1 바꾸기 대상:현재 값:전파(누적(이전:현재,조각:조각))
+1-5 반환 완료(최종:현재)
 
-11 함수 주함수
-11-1 입력 원본 종류:파일.읽기권한
-11-2 출력 결과<결과<{name},작업사유<바이트::문제>>,작업.시작실패>
-11-3 상수 작업표 값:전파(작업.구역(파일처리(원본:원본)))
-11-4 반환 성공(작업.기다림(작업표))
+2 함수 주함수
+2-1 입력 원본 종류:파일.읽기권한
+2-2 출력 결과<결과<{name},작업사유<바이트::문제>>,작업.시작실패>
+2-3 상수 작업표 값:전파(작업.구역(파일처리(원본:원본)))
+2-4 반환 성공(작업.기다림(작업표))
 """
 
 
@@ -352,7 +352,7 @@ def media(suite):
         flags.extend(["--chunk-bytes", limit])
     for name, payload, _, _ in samples:
         src = apps / (name + ".omni")
-        code = (APPS / src.name).read_text(encoding="utf8") + "\n" + DRIVER.format(name=name)
+        code = append_driver((APPS / src.name).read_text(encoding="utf8"), DRIVER.format(name=name))
         src.write_bytes(pin(code, name, 0, True).encode())
         src.with_suffix(".lock").write_bytes(LOCK.read_bytes())
         for label, raw in [(name, payload), (name + "끝", payload[:-1])]:

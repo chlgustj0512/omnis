@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from check_binary_stream import APPS, ENTRIES, build, check_case, chunk, fmt, pcm, riff
 from check_refactor import digest
+from source_fixture import append_driver
 from test_channels import fn
 from test_fold_file import call, command, GENERIC, SIMPLE
 
@@ -205,23 +206,23 @@ def wave_edges(exe, home):
     # WAV normally aligns two-byte samples to even positions. Supply a one-byte
     # lead-in to the helper directly so that a valid sample straddles 511/512.
     extra = """
-90 함수 분할
-90-1 입력 이전 종류:진행
-90-2 입력 조각 종류:파일.바이트조각
-90-3 출력 결과<진행,바이트::문제>
-90-4 조건 값:이전.바이트수=0
-90-4-1 참일때
-90-4-1-1 상수 정보 값:묶음.복사(이전.정보,단계:"자료",너비:2,간격:2,남은:514)
-90-4-1-2 반환 표본구간(현재:묶음.복사(이전,정보:정보,바이트수:1),조각:조각,기준:0)
-90-4-2 거짓일때
-90-4-2-1 반환 표본구간(현재:이전,조각:조각,기준:이전.바이트수)
-91 함수 비교
-91-1 입력 최종 종류:진행
-91-2 출력 결과<정수,바이트::문제>
-91-3 반환 성공(최종.프레임수*65536+최종.최댓값)
+1 함수 분할
+1-1 입력 이전 종류:진행
+1-2 입력 조각 종류:파일.바이트조각
+1-3 출력 결과<진행,바이트::문제>
+1-4 조건 값:이전.바이트수=0
+1-4-1 참일때
+1-4-1-1 상수 정보 값:묶음.복사(이전.정보,단계:"자료",너비:2,간격:2,남은:514)
+1-4-1-2 반환 표본구간(현재:묶음.복사(이전,정보:정보,바이트수:1),조각:조각,기준:0)
+1-4-2 거짓일때
+1-4-2-1 반환 표본구간(현재:이전,조각:조각,기준:이전.바이트수)
+2 함수 비교
+2-1 입력 최종 종류:진행
+2-2 출력 결과<정수,바이트::문제>
+2-3 반환 성공(최종.프레임수*65536+최종.최댓값)
 """
     app = home / "cross.omni"
-    app.write_bytes((APPS / "녹음.omni").read_bytes() + extra.encode())
+    app.write_bytes(append_driver((APPS / "녹음.omni").read_text(encoding="utf8"), extra).encode())
     cross = build(exe, app, home / "cross.obc")
     data.write_bytes(b"x" + bytes(510) + struct.pack("<hh", -32513, 9))
     probe = command(exe, cross, ["시작", "분할", "비교"], data)

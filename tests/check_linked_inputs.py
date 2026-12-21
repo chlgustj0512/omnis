@@ -146,6 +146,39 @@ def linked(suite, qemu):
     assert wrong != baseline
     suite.edit("not-exercised", *reorder, *cases, error="E_COVERAGE")
     assert tree(root) == wrong
+    standalone_task(suite, source, order, memory, qemu)
+
+
+def standalone_task(suite, app, order, memory, qemu):
+    # The opened file crosses a task boundary both in module 0 (standalone)
+    # and in an imported module. Do not borrow coverage from the other run.
+    root = suite.home/"dual"
+    root.mkdir()
+    source = root/app.name
+    source.write_bytes(app.read_bytes())
+    helper = suite.home/"direct.omni"
+    helper.write_bytes((suite.home/"left.omni").read_bytes() + app.read_bytes().replace(b"A::leaf", b"Read::leaf"))
+    lib = root/"local.ons"
+    run(suite.exe, "pack", lib, helper)
+    run(suite.exe, "lock", source.with_suffix(".lock"), lib, "Read", "A")
+    before = tree(root)
+    args = [source, "signature", "A::leaf", "worker", "--order", *order, "--workspace", root,
+            "--task-file", "src", DATA, "--task-case", "main", "file:src", "--app-task-case", lib.name]
+    suite.edit("missing-file", *args, "noop", error="E_EFFECT")
+    dest, report = suite.edit("dual-task", *args, "main", "file:src", "--require-virt", "--usage")
+    checks = report["change"]["taskChecks"]
+    assert checks["apps"] == [lib.name, app.name] and named(read(lib), "leaf")["id"] in checks["functions"]
+    for rows in (report["results"], report["consumers"][lib.name]):
+        assert len(rows) == 2
+        for row in rows:
+            assert row["value"] == '성공(성공("stack"))' and row["tasks"]["files"]["moves"] == 1
+    image = suite.home/"direct.elf"
+    info = json.loads(run(suite.exe, "build", dest/lib.name, image, TARGET, FILE, "main", TRACE))
+    assert digest(image) == report["virtBuilds"]["after"][lib.name][0]["sha256"]
+    if qemu:
+        answer, _ = guest(qemu, image, options(memory))
+        assert answer == ok(13, symbol(info, "stack")), answer
+    assert tree(root) == before
 
 
 def scope_tests(suite):
@@ -168,6 +201,11 @@ def scope_tests(suite):
     baseline = tree(root)
     _, report = suite.edit("good", *reorder)
     assert report["results"][0]["value"] == "32" and set(report["changed"]) == {"west.ons", "main.lock"}
+    assert not report["consumers"]
+    case = ["Read::sum0", 11, 5, 1]
+    _, direct = suite.edit("standalone", *reorder, "--app-case", "west.ons", *case)
+    assert direct["consumers"]["west.ons"][0]["value"] == "17"
+    suite.edit("other-package", *reorder, "--app-case", "east.ons", *case, error="E_CASE")
 
     # Each injected error produces the correct numerical answer on this case.
     class WrongPackage(refactor.Project):
@@ -291,4 +329,4 @@ if __name__ == "__main__":
         tasks(suite, args.qemu)
         linked(suite, args.qemu)
         print("작업 입력 편집 · 동명 패키지·입력·본문·별명 오수정 거절, 앱 2개, 자식 작업과 연결 닫기,",
-              "판본 유지 포함 QEMU 부팅 17건" if args.qemu else "기기 실행 미검증")
+              "판본 유지·패키지 단독 실행 포함 QEMU 부팅 18건" if args.qemu else "기기 실행 미검증")

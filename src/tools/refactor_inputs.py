@@ -203,9 +203,7 @@ class InputChange(TaskChecks):
         self.fields = set(getattr(a, "fields", None) or [n["name"] for n in self.args]) if self.bundle else set()
         if not self.bundle:
             self.order = list(a.order or [n["name"] for n in self.args if n["name"] not in (a.drop or [])])
-        for app, (lock, _) in project.consumers.items():
-            if app not in project.kept and any(identity(row) == self.pair for row in self.locks[lock].values()):
-                self.apps[app] = lock
+        self.apps.update(project.dependents(self.file))
 
     def check_order(self, edit, info):
         # Independently reconstruct exactly the allowed edge change, using

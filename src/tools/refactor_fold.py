@@ -151,13 +151,10 @@ def pin_cases(args, stack):
     args.fold_key = sha256(encode(review)).hexdigest() if review else None
 
 
-def bind(args, main, workspace, consumers):
+def bind(args, main, resolve):
     cases = {}
     for app, entries, pin, spec in getattr(args, "fold_cases", []):
-        name = main
-        if app is not None:
-            name = workspace.app_key(app) if workspace else app
-            require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
+        name = main if app is None else resolve(app)
         cases.setdefault(name, []).append((entries, pin, spec))
     return cases
 

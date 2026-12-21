@@ -51,7 +51,7 @@ def cli():
     p.add_argument("--app-file", help="여러 원문에서 조회·수정할 범위를 한 파일로 제한합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
-    scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사")
+    scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사. 추가 앱 예시에 변경 대상 .ons를 지정하면 그 패키지도 단독 실행")
     p.add_argument("--pair", action="append", nargs=2, default=[], metavar=("잠금", "앱"),
                    help="이름이 다른 추가 앱과 잠금의 짝. 작업 폴더 기준 상대 경로")
     p.add_argument("--app-sources", action="append", nargs="+", default=[], metavar="잠금과원문",
@@ -349,6 +349,7 @@ class Project:
         if len(self.sources) > 1:
             self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
         self.linked_app = self.linked_apps.get(self.app)
+        targets = ()
         if a.lock:
             require(a.source.suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
@@ -363,7 +364,7 @@ class Project:
                 if self.scope:
                     self.inventory_bytes = self.inventory()
             elif self.scope or getattr(a, "siblings", False):
-                self.find_consumers()
+                targets = self.find_consumers()
             self.kept_locks = kept_locks(self.kept, self.consumers, self.lock)
             if self.kept:
                 for path, _, _ in getattr(a, "also", []):
@@ -374,17 +375,21 @@ class Project:
         for name, files in self.groups.items():
             invariant(name in self.consumers)
             self.linked_apps[name] = refactor_app.Application(name, files, prior)
-        self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.scope, self.consumers)
+        # Only explicitly requested library entry points run without a lock.
+        # Keep their original paths through a sequence, including module moves.
+        self.package_targets = prior.package_targets if prior else {self.libs[pair] for pair in targets}
+        self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.case_target)
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
-            a, self.app, self.scope, self.consumers, self.folds)
-        self.probes = bind_cases(a, self.scope, self.consumers, self.folds.keys() | self.tasks.keys())
+            a, self.app, self.case_target, self.folds)
+        self.probes = bind_cases(a, self.case_target, self.app, self.consumers, (*self.folds, *self.tasks))
+        self.case_locks = {name: self.consumers[name][0] if name in self.consumers else None for name in self.probes}
         self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or
                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.source_package = None
         self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
         if getattr(a, "require_virt", False):
-            require(set(self.tasks) == {self.app, *self.consumers},
+            require(set(self.tasks) == {self.app, *self.case_locks},
                     "E_CASE --require-virt는 각 앱의 시작 함수를 --task-case, --app-task-case로 지정해야 합니다.")
         self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
         # A lookup can be followed by adding consumers of any source count.
@@ -404,7 +409,7 @@ class Project:
         if self.inventory_bytes is not None:
             locks, packages = self.inventory_bytes
             scan = [{k: digest(v) for k, v in locks.items()}, packages]
-        bindings = {app: name for app, (name, _) in self.consumers.items()}
+        bindings = self.case_locks
         if self.groups:
             bindings = [bindings, self.groups]  # File digests alone do not encode per-app order.
         observed = {file: self.checked[file] for file in self.sources}
@@ -500,6 +505,7 @@ class Project:
             for app in apps:
                 self.add_consumer(app, name, folder)
         require(not pairs, "E_PAIR 확인 대상에 없는 잠금 파일입니다. " + ", ".join(pairs))
+        return target
 
     def load_libraries(self, prior):
         wanted = {identity(r) for links in self.locks.values() for r in links.values()}
@@ -542,9 +548,29 @@ class Project:
             require(self.libs.keys() == wanted, "E_REVISION 연결 패키지와 잠금 파일의 판본이 다릅니다.")
         require(wanted <= self.libs.keys(), "E_REVISION 필요한 판본이 누락됐습니다.")
 
+    def case_target(self, text):
+        if self.scope and Path(text).suffix == ".ons":
+            name = self.scope.option(text, ".ons")
+            # Resolve against the inspected, locked inputs. Never open a path
+            # supplied by a case or pick another revision by package ID alone.
+            require(self.copies.get(name, name) in self.package_targets,
+                    f"E_CASE 변경 대상 판본의 패키지가 아닙니다. {name}")
+            return name
+        name = self.scope.app_key(text) if self.scope else text
+        require(name in self.consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
+        return name
+
+    def dependents(self, file):
+        for app, lock in self.case_locks.items():
+            if lock is None:
+                if self.copies.get(app, app) == file:
+                    yield app, None
+            elif app not in self.kept and any(self.libs[identity(link)] == file for link in self.locks[lock].values()):
+                yield app, lock
+
     def check_consumers(self, directory, phase):
         results = {}
-        for i, (app, (lock, _)) in enumerate(self.consumers.items()):
+        for i, (app, lock) in enumerate(self.case_locks.items()):
             try:
                 results[app] = self.run_cases(directory, self.work/f"{phase}-{i}.obc", app, lock, self.probes[app])
             except Refusal as exc:
@@ -806,10 +832,9 @@ class Project:
             # corresponding task comparison, including its file inputs.
             checked_apps = [self.app]
             if effects and self.lock:
-                for app, (_, links) in self.consumers.items():
-                    if app not in self.kept and any(self.libs[identity(link)] == file for link in links.values()):
-                        require(app in self.tasks, f"E_EFFECT {app}에도 --app-task-case로 작업 예시를 지정하세요.")
-                        checked_apps.append(app)
+                for app, _ in self.dependents(file):
+                    require(app in self.tasks, f"E_EFFECT {app}에도 --app-task-case로 작업 예시를 지정하세요.")
+                    checked_apps.append(app)
             file_cases = all(refactor_task_files.inputs(a, args)
                              for app in checked_apps for _, args in self.tasks[app])
             allowed = ("task.", "channel.", "file.") if file_cases else ("task.", "channel.")
@@ -1299,7 +1324,7 @@ def prepare(original):
     report["packageCopies"] = original.copies
     if getattr(a, "run_memory", None) is not None:
         report["runMemory"] = a.run_memory
-    if original.kept or (project.scope and project.linked_apps):
+    if original.kept or (project.scope and (project.linked_apps or None in project.case_locks.values())):
         report["appBindings"] = app_bindings(project, project.after)
     if original.kept:
         report["keptImages"] = project.kept_images[project.after]
@@ -1393,6 +1418,9 @@ def display_report(report):
 
 def display_apps(bindings):
     for app, row in bindings.items():
+        if row.get("standalone"):
+            print(f'{app} · 단독 실행 · {row["revision"][:12]}')
+            continue
         print(f'{app} · {row["lock"]} · ' + ("기존 판본 유지" if row["keep"] else "변경 대상"))
         if "sources" in row:
             print("  원문 순서  " + " → ".join(row["sources"]))

@@ -11,7 +11,8 @@ from uuid import UUID
 import wave
 
 from check_binary_stream import APPS, LIB, chunk, declarations, fmt, pcm, riff
-from check_refactor import Suite, digest, run
+from check_fold_refactor import reject
+from check_refactor import Suite, digest, named, read, refactor, run, sub
 from check_stream_bytes import SWAP, check, driver
 from check_stream_refactor import output
 from check_workspace import tree
@@ -109,6 +110,89 @@ def edit(exe, home):
     assert set(report["changed"]) == {LOCK.name, CHANNELS.name}
     assert all(digest(p) == h for p, h in original.items()) and not list(dest.rglob("*.wav"))
     print("채널 패키지 편집 · 두 원문과 바이트 패키지 보존, 정상 출력과 잘린 녹음의 실패 직전까지 대조")
+    shared_edit(Suite(home, exe), src, cut, wanted)
+
+
+def shared_edit(suite, src, cut, wanted):
+    # One actual candidate is both the library of a multi-source WAV app
+    # and a standalone raw PCM program. Neither gets the other's entry points.
+    root = suite.home/"공유"
+    root.mkdir()
+    for path in (APP, READER, LOCK, LIB, CHANNELS):
+        (root/path.name).write_bytes(path.read_bytes())
+    original = tree(root)
+    pcm_file, short = suite.home/"정상.pcm", suite.home/"잘림.pcm"
+    pcm_file.write_bytes(bytes(range(6))*200)
+    short.write_bytes(pcm_file.read_bytes()[:-1])
+    expected = bytes([3, 4, 5, 0, 1, 2])*200
+    entry = ["준비", "좌우교환", "완료"]
+    app = [root/APP.name, "extract", "채널::구간교환", "길이", "구간길이",
+           "--workspace", root, "--source", root/READER.name,
+           "--stream-case", *ENTRIES, src, "--stream-case", *ENTRIES, cut]
+    both = [*app, "--app-stream-case", CHANNELS.name, *entry, pcm_file, 3,
+            "--app-stream-case", CHANNELS.name, *entry, short, 3]
+    more = ["--then", "extract", "채널::구간교환", "길이", "다음길이", "--usage"]
+    args = [*both, *more]
+    review = json.loads(run(*suite.tool, *args))
+    expected_basis = ["--expect", review["basis"]]
+    suite.edit("단독 누락", *app, *more, *expected_basis, error="E_STALE")
+    short.write_bytes(short.read_bytes()[:-1]+b"x")
+    suite.edit("예시 변경", *args, *expected_basis, error="E_STALE")
+    short.write_bytes(pcm_file.read_bytes()[:-1])
+    dest, report = suite.edit("함께 분리", *args, *expected_basis)
+    first, second = report["steps"]
+    assert first["after"] == second["before"] and report["after"] == tree(dest)
+    assert set(report["changed"]) == {CHANNELS.name, LOCK.name}
+    assert not report["consumerLocks"] and set(report["consumers"]) == {CHANNELS.name}
+    for step in (first, second):
+        good, bad = step["results"]
+        output(good, "finish", "ok", wanted)
+        assert output(bad, "finish", "err", wanted[:-1])["summary"].startswith("E_WAV_SHORT ")
+        raw, partial = step["consumers"][CHANNELS.name]
+        output(raw, "finish", "ok", expected)
+        assert output(partial, "finish", "err", expected[:-4])["summary"] == "E_PARTIAL_FRAME"
+    # Rebuild the standalone image from the delivered bytes, and check the
+    # linked application's lock against that very same package and revision.
+    package = read(dest/CHANNELS.name)
+    link, = [r for r in read(dest/LOCK.name)["imports"] if r["alias"] == "채널"]
+    assert report["appBindings"][CHANNELS.name] == dict(
+        standalone=True, packageId=package["packageId"], revision=package["revision"])
+    assert all(link[k] == package[k] for k in ("packageId", "revision"))
+    image = suite.home/"단독.obc"
+    run(suite.exe, "build", dest/CHANNELS.name, image)
+    assert digest(image) == report["usage"]["after"][CHANNELS.name]["imageSha256"]
+    for path, code in [(LIB.name, "E_CASE"), ("../"+CHANNELS.name, "E_PATH"),
+                       (str(root/CHANNELS.name), "E_PATH"), ("다른.ons", "E_CASE")]:
+        suite.edit("대상 밖", *app, "--app-stream-case", path, *entry, pcm_file, 3, error=code)
+    suite.edit("실행 혼합", *both, "--app-case", CHANNELS.name, "준비", 3, error="E_CASE")
+
+    # Both mutants preserve length and completion text. Only one use is wrong.
+    for fn, field, value, affected in (("좌우교환", "너비", "2", CHANNELS.name),
+                                      ("그대로", "위치", "0", APP.name)):
+        class WrongBytes(refactor.Project):
+            def write(self, file, doc):
+                node, = [n for n in sub(doc, named(doc, fn)) if n["attributes"].get("name") == field]
+                node["attributes"]["value"] = ["integer", value]
+                return super().write(file, doc)
+
+        reject(suite, WrongBytes, both, "E_BEHAVIOR", affected, "result.plan.outputSha256")
+
+    class WrongFailure(refactor.Project):
+        def write(self, file, doc):
+            failure, = [n["attributes"]["value"] for n in doc["nodes"] if n["kind"] == "return"
+                        and n["attributes"]["value"] == ["variant", "result<text,text>", "err",
+                                                          ["text", "E_PARTIAL_FRAME"]]]
+            failure[-1][-1] = "E_SAMPLE_WIDTH"
+            return super().write(file, doc)
+
+    reject(suite, WrongFailure, both, "E_BEHAVIOR", CHANNELS.name, "result.plan.summary")
+    assert tree(root) == original and not list(dest.rglob("*.pcm")) and not list(dest.rglob("*.wav"))
+    other = root/"다른판본.ons"
+    other.write_bytes((dest/CHANNELS.name).read_bytes())
+    current = read(root/CHANNELS.name)
+    assert current["packageId"] == package["packageId"] and current["revision"] != package["revision"]
+    suite.edit("같은 ID 다른 판본", *app, "--app-stream-case", other.name, *entry, pcm_file, 3, error="E_CASE")
+    print("패키지 단독·연결 · 같은 판본으로 두 단계 편집, 한쪽만 바뀐 출력 두 건과 실패 이유 변경 거절")
 
 
 def failures(exe, image, home, ticket):

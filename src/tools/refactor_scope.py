@@ -79,9 +79,13 @@ def kept_locks(apps, consumers, primary):
 def app_bindings(project, directory):
     """Report actual lock bindings, including packages present in more than one revision."""
     catalog = project.libs if directory == project.base else project.updated
-    locks = {project.app: project.lock, **{app: name for app, (name, _) in project.consumers.items()}}
+    locks = {project.app: project.lock, **project.case_locks}
     result = {}
     for app, lock in locks.items():
+        if lock is None:
+            package, revision = identity(json.loads((directory / app).read_bytes()))
+            result[app] = dict(standalone=True, packageId=package, revision=revision)
+            continue
         links = parse_links(lock, (directory / lock).read_bytes())
         result[app] = dict(lock=lock, keep=app in project.kept,
                            imports=[dict(row, file=catalog[identity(row)]) for row in links.values()])
@@ -209,15 +213,18 @@ class Workspace:
         return locks, packages
 
 
-def bind_cases(args, workspace, consumers, specialized=()):
+def bind_cases(args, resolve, main, consumers, specialized):
+    """Every linked consumer, plus only the explicitly selected package runs."""
     chosen = {}
     for spec in getattr(args, "app_case", []):
         require(len(spec) >= 2, "E_CASE 앱 경로와 실행할 함수 이름을 지정하세요.")
-        name = workspace.app_key(spec[0]) if workspace else spec[0]
-        require(name in consumers, f"E_CASE 검사 대상에 없는 앱입니다. {name}")
+        name = resolve(spec[0])
         require(name not in specialized, f"E_CASE {name}에 일반 예시와 파일·작업 예시를 함께 지정할 수 없습니다.")
         chosen.setdefault(name, []).append(spec[1:])
-    return {app: [] if app in specialized else chosen.get(app, [["주함수"]]) for app in consumers}
+    probes = {app: [["주함수"]] for app in consumers}
+    probes.update(chosen)
+    probes.update((app, []) for app in specialized if app != main)
+    return probes
 
 
 def manifest(folder):

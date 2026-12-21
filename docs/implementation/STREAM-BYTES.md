@@ -138,3 +138,29 @@ $dst
 첫 전체 검사에서 기존 녹음 분석의 [입력 묶음 시험](../../tests/check_fold_inputs.py)이 11,600바이트 한도에서 실패했다. 머리말을 읽는 중간 함수를 거치던 호출을 `누적`에서 직접 하도록 돌렸다. 실행기와 합격선을 유지한 채 기본·생략 두 경로 모두 시험한 10,496~16,384바이트의 19개 한도에서 끝났다. 직전판과 분석 출력 38건이 일치했다. 16비트 두 통로 48,000프레임 분석은 같은 1MiB 한도에서 21,669,680 → 21,667,250명령, 관리 메모리 최고 528,312 → 528,256바이트였다.
 
 두 번째 전체 검사는 [조각 편집 시험](../../tests/check_chunk_refactor.py)이 예제에 붙인 함수 번호 10·11이 새 선언과 겹쳐 중단됐다. 이 시험과 [실행 비용 시험](../../tests/check_execution_cost.py)은 [시험용 함수](../../tests/source_fixture.py)를 원문의 마지막 번호 뒤에 붙인다. 기존 번호로 복원한 시험 함수의 내용과 두 시험의 기대값은 그대로다.
+
+## 10-3-4-64-6 · 같은 패키지를 두 곳에서 검사하기
+
+`좌우교환.ons`는 원시 음향을 직접 처리하고 WAV 앱에도 함수를 제공한다. 별도 편집 두 번은 같은 요청으로도 서로 다른 패키지 지문을 만들었다. 이제 [편집기](../../src/tools/refactor.py)에서 `--workspace`의 추가 앱 예시에 변경 대상 `.ons`의 상대 경로를 주면 같은 후보를 단독으로도 검사한다. 아래는 위의 `$exe`와 `$src`, 양쪽 표본이 각각 3바이트인 원시 스테레오 파일 경로 `$pcm`을 쓴다.
+
+```powershell
+$folder = New-Item -ItemType Directory -Path (Join-Path build "채널편집-$([guid]::NewGuid())")
+$work = New-Item -ItemType Directory -Path (Join-Path $folder '원본')
+Copy-Item -LiteralPath examples/media/녹음좌우.omni, examples/media/녹음.omni, examples/media/녹음좌우.lock, examples/media/좌우교환.ons, src/stdlib/binary/바이트.ons -Destination $work
+$check = @('-B','-X','utf8','src/tools/refactor.py','--exe',$exe,'--json',
+    (Join-Path $work '녹음좌우.omni'),'extract','채널::구간교환','길이','구간길이',
+    '--workspace',$work,'--source',(Join-Path $work '녹음.omni'),
+    '--stream-case','교환준비','녹음좌우','교환완료',$src,
+    '--app-stream-case','좌우교환.ons','준비','좌우교환','완료',$pcm,'3')
+$review = python @check | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.basis) { throw '미리보기 실패' }
+$copy = Join-Path $folder '검증한사본'
+python @check --expect $review.basis --out $copy
+if ($LASTEXITCODE) { throw '편집 실패' }
+```
+
+- `--app-case`와 `--app-`로 시작하는 파일·표·변환·작업 예시에 공통으로 적용한다. 잠금이 고른 변경 대상과 내용이 같은 복사본도 받는다. 다른 판본·참고용 패키지·작업 폴더 밖 경로는 받지 않는다. 지정하지 않은 패키지를 단독으로 실행하지 않는다. `--list-apps`는 연결 조회 전용이다.
+- `results`는 앱, `consumers`의 `좌우교환.ons`는 단독 실행이다. `appBindings`에서 두 곳의 `packageId`와 `revision`을 확인한다. `consumerLocks`에는 실제 잠금이 있는 추가 앱만 나온다. 같은 실패도 비교에 통과할 수 있다. 저장하는 것은 편집한 프로그램이며 소리 파일을 쓰지는 않는다.
+- [두 단계 분리](../../tests/check_wav_channels.py)에서 한쪽 출력만 달라진 두 후보와 잘린 파일의 실패 이유만 바뀐 후보를 거절했다. [파일 작업](../../tests/check_linked_inputs.py)에서는 앱과 단독 실행의 읽기표 인계를 따로 확인했다. 단독 예시가 읽기를 검증하지 못하면 중단했다.
+
+[직전판](https://github.com/chlgustj0512/omnis/commit/bcbebb3e8e32dd48ea5a55abe88841ae51af3e49)에서 각각 편집할 때와 비교했다. WAV 4,778바이트와 원시 음향 1,200바이트 및 각각 마지막 바이트가 빠진 파일을 기본·1MiB 한도로 한 단계씩 미리 봤다. 전체 검사 중 Windows에서 예열 뒤 순서를 교대해 5회 측정했다. 따로 실행한 두 편집기의 합과 통합 한 번의 시간 중앙값은 4.84초와 4.28초, 실행기 호출은 41회와 36회였다. 편집기 프로세스만의 최고 상주량 중앙값은 순차 실행 중 큰 쪽 39,993,344바이트와 통합 40,599,552바이트였다. 자식 프로세스는 제외했다. 편집 후 각 예시의 출력·실패·실행 명령 수와 한도를 둔 관리 메모리 최고치는 같았다. 다른 작업이나 AI의 성공당 비용으로 일반화하지 않는다.

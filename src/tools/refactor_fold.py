@@ -96,6 +96,9 @@ class Table(NamedTuple):
     limit: int
     values: tuple[str, ...]
 
+    def request_hash(self, entries):
+        return sha256(b"".join(s.encode("utf8")+b"\0" for s in [*entries, *self.values])).hexdigest()
+
     def options(self):
         flags = ["--row-bytes", str(self.limit)]
         if self.mode == "tsv":
@@ -107,6 +110,10 @@ class Table(NamedTuple):
 
 class Stream(NamedTuple):
     values: tuple[str, ...]
+
+    def request_hash(self, entries):
+        request = "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in [*entries, *self.values])
+        return sha256(request.encode()).hexdigest()
 
     def options(self):
         return [part for value in self.values for part in ("--arg", value)]
@@ -249,8 +256,7 @@ def check_stream(data, selected, spec, entries, image_hash):
             and output < 1 << 63 and fingerprint(plan["outputSha256"])
             and (output or plan["outputSha256"] == sha256(b"").hexdigest()),
             "E_FOLD_RESULT 변환 단계와 조각 수 또는 출력 길이·지문이 맞지 않습니다.")
-    request = "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in [*entries, *spec.values])
-    require(plan["imageSha256"] == image_hash and plan["callSha256"] == sha256(request.encode()).hexdigest(),
+    require(plan["imageSha256"] == image_hash and plan["callSha256"] == spec.request_hash(entries),
             "E_FOLD_RESULT 변환 프로그램·호출 조건이 다릅니다.")
     for pin, row in zip(selected, inputs):
         require(pin.size == size and type(row["inputBytes"]) is int and row["inputBytes"] == used
@@ -275,9 +281,8 @@ def check_table(data, size, table, entries):
                  or (root["tag"] == "err" and ((phase == "start" and not rows) or (phase == "step" and rows)))),
             "E_FOLD_RESULT 표 실행의 단계·행·열·결과·읽은 길이를 확인할 수 없습니다.")
 
-    request = sha256(b"".join(s.encode("utf8")+b"\0" for s in [*entries, *table.values])).hexdigest()
     require(isinstance(review, dict) and review.get("format") == "omnis-row-review/1"
-            and review.get("separator") == table.mode and review.get("requestSha256") == request
+            and review.get("separator") == table.mode and review.get("requestSha256") == table.request_hash(entries)
             and type(review.get("rowBytes")) is int and review["rowBytes"] == table.limit
             and type(review.get("argumentCount")) is int and review["argumentCount"] == len(table.values)
             and type(review.get("cellUses")) is int and review["cellUses"] >= 0
@@ -316,11 +321,46 @@ def budgets(cases, run_limit):
             yield entries, selected, spec, run_limit
 
 
+def check_coverage(cases, files, run_limit):
+    """Match each completed invocation to its request. Never publish private pin identities."""
+    message = "E_COVERAGE 요청한 파일 예시와 실행 기록이 다릅니다."
+    requested = list(budgets(cases, run_limit))
+    require(len(files) == len(requested), message)
+    for index, (row, (entries, pins, spec, limit)) in enumerate(zip(files, requested)):
+        require(isinstance(row, dict) and row.get("entry") == entries[1] and row.get("callbacks") == entries,
+                message)
+        # An identical request can occur twice. Its second run still needs
+        # a separate receipt, including the runner's observed byte limit.
+        actual = row.get("runLimitBytes")
+        require(("runLimitBytes" in row) == (limit is not None)
+                and (limit is None or type(actual) is int)
+                and row.pop("_fileRun", None) == (index, tuple(p.identity for p in pins), limit, actual), message)
+        inputs = row.get("inputs", [row])
+        require(isinstance(inputs, list) and len(inputs) == len(pins) and
+                all(isinstance(r, dict) and type(r.get("inputBytes")) is int and r["inputBytes"] == p.size
+                    and r.get("inputSha256") == p.fingerprint for r, p in zip(inputs, pins)), message)
+        result = row.get("result")
+        require(isinstance(result, dict), message)
+        if isinstance(spec, Stream):
+            plan = result.get("plan")
+            require(isinstance(plan, dict) and plan.get("callSha256") == spec.request_hash(entries), message)
+            sources = plan.get("inputs", [plan])
+            require(isinstance(sources, list) and len(sources) == len(pins) and
+                    all(isinstance(r, dict) and r.get("sourcePathSha256") == sha256(str(p.path).encode()).hexdigest()
+                        for r, p in zip(sources, pins)), message)
+        elif isinstance(spec, Table):
+            review = result.get("review")
+            require(isinstance(review, dict) and review.get("requestSha256") == spec.request_hash(entries)
+                    and review.get("separator") == spec.mode and review.get("rowBytes") == spec.limit, message)
+        else:
+            require(result.get("format") == "omnis-fold-file/1", message)
+
+
 def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
-        for entries, selected, spec, limit in budgets(cases, run_limit):
+        for index, (entries, selected, spec, limit) in enumerate(budgets(cases, run_limit)):
             pin = selected[0]
             transform = isinstance(spec, Stream)
             driver = "plan-stream" if transform else "fold-rows" if spec else "fold-file"
@@ -388,15 +428,18 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                 require(not difference(data, traced), "E_FOLD_RESULT 표 추적 실행과 일반 실행 결과가 다릅니다.")
                 data["review"] = review
             # Include the full result tree (also for application errors), never timings.
-            case = dict(entry=entries[1], callbacks=entries, result=data)
+            case = dict(entry=entries[1], callbacks=list(entries), result=data)
             if len(selected) == 1:
                 case.update(inputBytes=pin.size, inputSha256=pin.fingerprint)
             else:
                 case["inputs"] = [dict(inputBytes=p.size, inputSha256=p.fingerprint) for p in selected]
-            if limit is not None:
-                field = difference(results[-1], case)
+            if limit is None:
+                unlimited = case.copy()
+            else:
+                field = difference(unlimited, case)
                 require(not field, f"E_FOLD_RESULT 파일 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")
                 case["runLimitBytes"] = memory[0]
+            case["_fileRun"] = (index, tuple(p.identity for p in selected), limit, memory[0] if memory else None)
             results.append(case)
         stream.seek(0)
         require(file_digest(stream, "sha256").hexdigest() == image_hash,

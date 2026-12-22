@@ -696,7 +696,7 @@ class Project:
 
     def check_drivers(self, directory, image, app, lock, measure):
         if app not in self.tasks:
-            return self.check_files(image, app, measure)
+            return self.checked_file_runs(image, app, measure)
         original = None
         origins = bool(lock)
         if app in self.linked_apps:
@@ -737,13 +737,12 @@ class Project:
                 checked_usage({"usage": usage}, len(results))
             if not mixed:
                 return results, usage
-            files, stats = self.check_files(image, app, measure)
+            files, stats = self.checked_file_runs(image, app, measure)
             if original:
-                raw, _ = self.check_files(original, app, False)
+                raw, _ = self.checked_file_runs(original, app, False)
                 require(not refactor_fold.difference(raw, files),
                         "E_FOLD_RESULT 고정 ID를 부여하기 전후의 파일 실행 결과가 다릅니다.")
 
-        self.check_file_coverage(app, files)
         require(usage["imageSha256"] == stats["imageSha256"] and usage["imageBytes"] == stats["imageBytes"],
                 "E_STALE 작업과 파일 예시에서 검사한 실행 파일이 다릅니다.")
         if measure:
@@ -767,13 +766,12 @@ class Project:
         require(expected == [(r["entry"], r["args"], r.get("chunkBytes"), r["quantum"], "runLimitBytes" in r)
                              for r in tasks], "E_COVERAGE 요청한 작업 예시와 실행 기록이 다릅니다.")
 
-    def check_file_coverage(self, app, files):
-        expected = [(entries, [(p.size, p.fingerprint) for p in pins], limit is not None)
-                    for entries, pins, _, limit in refactor_fold.budgets(self.folds[app], getattr(self.a, "run_memory", None))]
-        observed = [(r["callbacks"], [(p["inputBytes"], p["inputSha256"]) for p in r.get("inputs", [r])],
-                     "runLimitBytes" in r) for r in files]
-        require(expected == observed,
-                "E_COVERAGE 요청한 파일 예시와 실행 기록이 다릅니다.")
+    def checked_file_runs(self, image, app, measure):
+        # Check the assembled records, including the pre-ID image, before
+        # mixing drivers or comparing two potentially incomplete runs.
+        files, stats = self.check_files(image, app, measure)
+        refactor_fold.check_coverage(self.folds[app], files, getattr(self.a, "run_memory", None))
+        return files, stats
 
     def check_files(self, image, app, measure):
         results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure,

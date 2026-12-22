@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER
 from check_driver_inputs import built, driver, providers
-from check_fold_refactor import reject
+from check_fold_refactor import altered_files, reject
 from check_refactor import ROOT, Suite, digest, group, refactor, run
 from check_stream_bytes import ENTRIES, SWAP, program, swap
 from check_stream_refactor import output
@@ -309,6 +309,17 @@ def combined(suite, a, b, answer):
 
     reject(suite, Missing, mixed, "E_COVERAGE")
     reject(suite, Switched, mixed, "E_STALE")
+    # Same files and callbacks, two different start arguments. A failure
+    # in the application is a valid case and must not be erased.
+    for prefix in (edit, [*edit, *task]):
+        for tail in ([*stream[:-3], b, a, 3], [*stream[:-1], 1]):
+            pair = [*prefix, *stream, *tail]
+            rows = json.loads(run(*suite.tool, *pair))["results"][-2:]
+            assert len(rows) == 2 and rows[0]["result"] != rows[1]["result"]
+            assert all("_fileRun" not in row for row in rows)
+            for fault in ("omit", "repeat", "reverse", "result"):
+                reject(suite, altered_files(fault), pair, "E_COVERAGE")
+    reject(suite, altered_files("limit"), [*edit, *stream, *budget], "E_COVERAGE")
     print("같은 앱 · 개별 호출과 두 파일 변환, 한쪽 오답·누락·실행 파일 교체와 판본 변경 거절")
 
 

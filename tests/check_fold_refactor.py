@@ -122,6 +122,29 @@ def reject(suite, changed, args, *messages):
     assert not dest.exists()
 
 
+def altered_files(fault):
+    """Corrupt the assembled records after real execution on each side."""
+    class Altered(refactor.Project):
+        def check_files(self, image, app, measure):
+            rows, stats = super().check_files(image, app, measure)
+            assert len(rows) == 2
+            if fault == "omit":
+                rows.pop()
+            elif fault == "repeat":
+                rows[1] = rows[0].copy()
+            elif fault == "reverse":
+                rows.reverse()
+            elif fault == "limit":
+                rows[1]["runLimitBytes"] += 1
+            else:
+                assert fault == "result" and rows[0]["result"] != rows[1]["result"]
+                # Keep the slot and the input metadata intact. Only
+                # evidence from the actual runner can expose the swap.
+                rows[1]["result"] = rows[0]["result"]
+            return rows, stats
+    return Altered
+
+
 def files(suite):
     home = suite.home
     data = home/"입력 파일.txt"
@@ -154,6 +177,11 @@ def files(suite):
                *expected, error="E_STALE")
     other = home/"복제.txt"
     other.write_bytes(original)
+    for path in (data, other):
+        repeated = [*args, "--fold-case", *LINE, path]
+        rows = json.loads(run(*suite.tool, *repeated))["results"]
+        assert rows == [row, row] and "_fileRun" not in row
+        reject(suite, altered_files("repeat"), repeated, "E_COVERAGE")
     suite.edit("다른 경로", *entry, "--fold-case", *LINE, other, *expected, error="E_STALE")
     other.replace(data)
     suite.edit("다른 파일", *args, *expected, error="E_STALE")

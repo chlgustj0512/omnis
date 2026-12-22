@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from check_refactor import CLI, SHOP, Suite, digest, refactor, run
-from check_fold_refactor import reject
+from check_fold_refactor import altered_files, reject
 from check_refactor_guide import choose, save
 from check_workspace import tree
 
@@ -148,6 +148,8 @@ def limits(suite):
     more = table(suite, "세 종류.csv", "가격\nA\nB\nC")
     src = table(suite, "범위.omni", PROGRAM)
     args = [src, *EXTRACT, *sample(data)]
+    for other in (sample(data, 7), sample(data, mode="tsv")):
+        reject(suite, altered_files("result"), [*args, *other], "E_COVERAGE")
     swapped = PROGRAM.replace('대상=있음("중단")', '있음("중단")=대상')
     different = PROGRAM.replace('대상=있음("A")', '대상!=있음("B")')
 

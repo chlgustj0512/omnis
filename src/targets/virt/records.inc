@@ -8,6 +8,7 @@ _Static_assert(VR_ARG_WORDS>=8*VR_EXTRA && VR_ARG_WORDS<=256,"argument area over
 typedef struct VrWord {
     uint64_t *unknown; /* allocated only for types containing three-valued logic */
     uint16_t *offset;
+    unsigned refs; /* list lanes in the unpacked payload, low word first */
     int bits,options,visiting,height,chunk;
     Type leaf;
 } VrWord;
@@ -34,7 +35,11 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     if(w->bits) return w;
     w->visiting=1;
     w->leaf=t;
-    if(t==TY_BOOLEAN) w->bits=1;
+    if(vl_data(t)) {
+        w->bits=64;
+        w->refs=1;
+    }
+    else if(t==TY_BOOLEAN) w->bits=1;
     else if(t==TY_LOGIC) {
         static uint64_t bit=2;
         w->bits=2;
@@ -52,6 +57,9 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->options=inner->options+1;
         w->leaf=inner->leaf;
         w->chunk=inner->chunk;
+        w->refs=inner->refs;
+        if(w->refs && inner->options && vl_data(w->leaf))
+            om_fail("E_VIRT_CHANNEL","겹친 선택 안의 목록은 먼저 대조해 꺼내세요.");
         if(w->options>64)
             om_fail("E_VIRT_RECORD_WIDTH","선택 표시의 중첩은 이 기기에서 64단계까지 가능합니다.");
         if(w->bits<=VR_BITS) vr_append(w,inner,1);
@@ -63,19 +71,24 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
             VrWord *part=vr_plan(io,r->fields[j],depth+1);
             w->chunk|=part->chunk;
             if(part->height>=w->height) w->height=part->height+1;
+            /* A timer can stop outside a precise stack map. Keep every
+               reference intact in one word for that scan too. Presence
+               bits precede the payload and may use the preceding gap. */
+            if(part->refs) w->bits=((w->bits+part->options+63)/64)*64-part->options;
             if(w->bits+part->bits>VR_BITS)
                 om_fail("E_VIRT_RECORD_WIDTH","%s 묶음의 %d번째 칸까지 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
                         types[t].spelling,j+1,w->bits+part->bits,VR_BITS);
             w->offset[j]=(uint16_t)w->bits;
+            w->refs|=part->refs<<((w->bits+part->options)/64);
             vr_append(w,part,w->bits);
             w->bits+=part->bits;
         }
-    } else om_fail("E_VIRT_CHANNEL","이 기기의 묶음에는 고정 폭 정수, 비트열, 판정, 논리, 선택과 이들로 만든 묶음을 넣을 수 있습니다.");
+    } else om_fail("E_VIRT_CHANNEL","이 기기의 묶음에는 고정 폭 정수, 비트열, 판정, 논리, 선택과 이들로 만든 묶음을 넣을 수 있습니다. 작업 안에서는 단일 값 목록도 지원합니다.");
     if(w->bits>VR_BITS)
         om_fail("E_VIRT_RECORD_WIDTH","%s 값에 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
                 types[t].spelling,w->bits,VR_BITS);
     core_require(w->bits>0);
-    if(w->bits>io->max_bits) io->max_bits=w->bits;
+    if(!w->refs && w->bits>io->max_bits) io->max_bits=w->bits;
     w->visiting=0;
     return w;
 }
@@ -167,6 +180,8 @@ static void vr_pack(RvEmit *e,VrWord *words,Type t,int base,int count,const int 
     rv_set(e,base,started?T0:0);
 }
 static void vr_compare(RvEmit *e,VrWord *w,CoreInst *i,int base) {
+    if(w->refs)
+        om_fail("E_VIRT_LIST","목록을 담은 묶음은 칸을 꺼내 값으로 비교하세요.");
     if(w->chunk)
         om_fail("E_VIRT_FILE","조각을 포함한 묶음이나 선택 전체의 비교는 아직 지원하지 않습니다. 조각을 꺼내 직접 비교하세요.");
     int same=equal(i->primitive,"=");
@@ -207,6 +222,12 @@ static int vr_instruction(RvEmit *e,CoreInst *i,int h) {
     VrWord *words=e->boot->tasks->io->words;
     if(!words) return 0;
     switch(i->op) {
+        case IR_VARIANT: case IR_MAKE_VARIANT:
+            /* An absent payload must not retain a previous occupant. */
+            if(words[i->type].refs && (i->op==IR_VARIANT || i->a==V_NONE))
+                for(int j=1;j<=vr_extra(e->boot->tasks->io,i->type);j++)
+                    vr_set(e,h,j,0);
+            return 0;
         case IR_MAKE_RECORD: case IR_MAKE_COPY: {
             int copy=i->op==IR_MAKE_COPY;
             vr_pack(e,words,i->type,h-i->b-copy,i->b,i->arg_slots,copy);

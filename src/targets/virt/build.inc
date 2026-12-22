@@ -37,7 +37,7 @@ static void vr_manifest(const VirtIO *io) {
     int count=0;
     for(Type t=FIRST_COMPOUND;t<type_count;t++) {
         VrWord *w=io->words+t;
-        if(!w->bits || types[t].family!=F_RECORD) continue;
+        if(!w->bits || w->refs || types[t].family!=F_RECORD) continue;
         if(!count++) printf(",\"records\":{\"format\":\"%s\",\"tag\":%d,\"types\":[",
                             io->max_bits>64?"words/1":"word/1",VR_TAG);
         else putchar(',');

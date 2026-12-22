@@ -413,6 +413,7 @@ static void vt_kernel(RvEmit *e) {
         if(v->io) {
             vt_check_inputs(f,vt_mode(v,k+1));
             rv_declaration(rv_output_node(f),f->result);
+            vc_record_data(v->io,f->result);
             if(vf_private(f->result))
                 om_fail("E_VIRT_FILE","시작 작업은 읽기표나 인수권을 외부로 내보낼 수 없습니다. 구역 안에서 읽은 값을 반환하세요.");
             if(vc_shape(f->result)>VC_CHECKED) v->io->extended=1;

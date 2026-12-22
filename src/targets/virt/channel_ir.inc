@@ -23,6 +23,7 @@ typedef struct VirtIO {
     struct VrWord *words;
     struct VrSlot **frames;
     int max_bits,scratch,channel_extra,direct_extra,ticket_extra;
+    unsigned return_refs;
     VcRoots *roots,*tail,*pending;
     unsigned budget;
     int table,entries,table_bytes;
@@ -41,7 +42,6 @@ typedef struct VirtIO {
 enum { VF_OFFSET=24, VF_LENGTH=13, VF_BITS=VF_OFFSET+VF_LENGTH };
 #define VF_LIMIT (1u<<VF_OFFSET)
 _Static_assert(FILE_CHUNK_LIMIT==(1<<(VF_LENGTH-1)),"file slice encoding");
-#include "targets/virt/records.inc"
 static int vf_capability(Type t) {
     return types[t].family==F_FILE_READER||types[t].family==F_FILE_RECEIVER;
 }
@@ -54,6 +54,7 @@ static int vf_private(Type t) {
     return vf_capability(t);
 }
 #include "targets/virt/list_ir.inc"
+#include "targets/virt/records.inc"
 enum { VC_FUEL=3, VC_OFFER=4, VC_REASONS=CH_EMPTY+1 };
 
 static int vc_active(const RvEmit *e) { return e->boot&&e->boot->tasks&&e->boot->tasks->io; }
@@ -175,6 +176,14 @@ static Type vc_option_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
 }
+/* A record containing a list has a task-local stack map. None of the
+   wire formats, task tickets or result arms carries that map. Check the
+   same layout at every boundary, even under an inactive option. */
+static void vc_record_data(VirtIO *io,Type t) {
+    Type leaf=vc_option_leaf(t);
+    if(types[leaf].family==F_RECORD && vr_plan(io,leaf,0)->refs)
+        om_fail("E_VIRT_CHANNEL","목록을 담은 묶음은 같은 작업의 함수 안에서 사용하세요. 작업 간 전달이나 외부 출력, 결과형에는 목록을 따로 꺼내세요.");
+}
 static int vc_observed_scalar(Type t) {
     while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION)
         t=types[t].first;
@@ -210,6 +219,9 @@ static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
     if(!io->files&&vf_private(t))
         vc_reject();
+    if(channel_end(kind)||kind==F_TASK||kind==F_RESULT)
+        vc_record_data(io,types[t].first);
+    if(kind==F_RESULT) vc_record_data(io,types[t].second);
     if(io->files) {
         if(kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK) return;
         if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
@@ -219,12 +231,9 @@ static void vc_type(VirtIO *io,Type t) {
         }
     }
     if(kind==F_RECORD) (void)vr_plan(io,t,0);
-    if((channel_end(kind)||kind==F_TASK||kind==F_RESULT) && types[types[t].first].family==F_RECORD) {
-        (void)vr_plan(io,types[t].first,0);
-        if(kind==F_TASK && io->tickets) {
-            int n=vr_extra(io,types[t].first);
-            if(n>io->ticket_extra) io->ticket_extra=n;
-        }
+    if(kind==F_TASK && io->tickets && types[types[t].first].family==F_RECORD) {
+        int n=vr_extra(io,types[t].first);
+        if(n>io->ticket_extra) io->ticket_extra=n;
     }
     if(vc_word(t)||vc_error(t)||kind==F_START_ERROR||kind==F_STOP_REASON) return;
     if(kind==F_ISSUE || vi_list(t) || vi_report(t)) return;
@@ -400,6 +409,25 @@ static int vc_arguments(CoreInst *i) {
     if(vc_spawn_op(i->op)) return i->b+i->c;
     return i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
 }
+/* High words always live in the frame, even when the low word is in a
+   register. Use the same offsets as field extraction and function calls. */
+static void vc_keep(VirtIO *io,CoreFunction *f,Type t,int pos,int reg,
+                    uint32_t *regs,unsigned char *slots,int *count) {
+    unsigned refs=io->words?io->words[t].refs:0;
+    if(!refs) refs=vc_reference(t);
+    if(refs&1) {
+        if(reg) *regs|=UINT32_C(1)<<reg;
+        else {
+            core_require(*count<254);
+            slots[(*count)++]=(unsigned char)pos;
+        }
+    }
+    refs>>=1;
+    for(int n=1;refs;refs>>=1,n++) if(refs&1) {
+        core_require(*count<254 && io->frames);
+        slots[(*count)++]=(unsigned char)vr_slot(io->frames[f-core_functions],pos,n);
+    }
+}
 static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
                      CoreStackType *s,const uint32_t *live,const unsigned char *seq) {
     CoreInst *i=f->code+pc;
@@ -410,7 +438,7 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
     uint32_t regs=0;
     for(int j=0;j<f->slots;j++) {
         if(live && !(live[j/32]&(UINT32_C(1)<<(j%32)))) continue;
-        if(vc_reference(f->locals[j])) slots[count++]=(unsigned char)(1+j);
+        vc_keep(io,f,f->locals[j],1+j,0,&regs,slots,&count);
     }
     if(seq) for(int j=0;j<f->iterators;j++) if(seq[j]) {
         int slot=f->slots+j;
@@ -419,9 +447,8 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
     }
     for(;s;s=s->prev) {
         int j=s->depth-1;
-        if(j>=base || !vc_reference(s->type)) continue;
-        if(!call && j<4) regs|=UINT32_C(1)<<(VREG+j);
-        else slots[count++]=(unsigned char)(l->entry[0]+j);
+        if(j>=base) continue;
+        vc_keep(io,f,s->type,l->entry[0]+j,!call&&j<4?VREG+j:0,&regs,slots,&count);
     }
     /* While a spawn can still collect, keep additional grants alive in
        their original operands. Drop those roots once the child owns them. */
@@ -540,6 +567,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
             for(int n=0;n<i->b;n++) {
                 Type t=child->locals[n];
                 Family kind=types[t].family;
+                vc_record_data(io,t);
                 if(io->files && (kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK)) continue;
                 if(rv_checked(t)&&vc_argument_data(t)) continue;
                 if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))

@@ -13,6 +13,7 @@ static int vr_extra(VirtIO *io,Type t) {
 }
 static void vr_frame(VirtIO *io,CoreFunction *f,RvLayout *l,CoreStackType **entries) {
     if(!io->words) return;
+    io->return_refs|=io->words[f->result].refs>>1;
     int cells=l->entry[0]+f->stack_size;
     core_require(cells<=254);
     VrSlot slots[254]={0};
@@ -38,10 +39,12 @@ static void vr_frame(VirtIO *io,CoreFunction *f,RvLayout *l,CoreStackType **entr
     io->frames[f-core_functions]=map;
     l->frame=(size+1)/2*16;
 }
-static int vr_at(RvEmit *e,int pos,int n) {
-    VrSlot *map=e->boot->tasks->io->frames[e->layout-e->functions];
+static int vr_slot(VrSlot *map,int pos,int n) {
     core_require(map && n>0 && n<=map[pos].count);
     return map[pos].start+n-1;
+}
+static int vr_at(RvEmit *e,int pos,int n) {
+    return vr_slot(e->boot->tasks->io->frames[e->layout-e->functions],pos,n);
 }
 static void vr_move(RvEmit *e,int dst,int src,Type t) {
     int n=vr_extra(e->boot->tasks->io,t);
@@ -80,6 +83,7 @@ static void vr_exchange(RvEmit *e,Type t,int pos,int offset,int write) {
         } else {
             rv_i(e,3,T0,3,T1,byte);
             rv_sd(e,T0,frame);
+            if(io->words[t].refs&(1u<<j)) rv_fields(e,FORM_S,0,0,3,T1,0,byte);
         }
     }
 }

@@ -71,6 +71,19 @@ static void vc_mark_task(RvEmit *e,int ticket) {
     rv_addi(e,VC_POS,VC_FRAME,8);
     rv_addi(e,VC_STOP,VC_FRAME,8*VT_PC);
     vc_mark_words(e,VC_STOP,ticket);
+    /* A timer may interrupt between popping the callee and restoring
+       its high return words. The outgoing arguments still have a live
+       caller frame. Only the return can be solely in private scratch. */
+    if(ticket==VC_LIST && v->io->list_peers && v->io->return_refs) {
+        rv_r(e,0,32,VC_POS,VC_TOP,VC_SIZE);
+        rv_li(e,LEFT,v->io->return_refs);
+        int lane=e->pc;
+        rv_i(e,19,T0,7,LEFT,1);
+        RV_OVER(RV_SAME,T0,0,vc_ld(e,VC_ID,VC_POS,0); vl_mark(e));
+        rv_addi(e,VC_POS,VC_POS,8);
+        rv_i(e,19,LEFT,5,LEFT,1);
+        RV_OVER(RV_SAME,LEFT,0,rv_j(e,0,lane));
+    }
     vc_ld(e,VC_POS,VC_FRAME,SP);
     RV_OVER(RV_SAME,VC_POS,VC_TOP,vc_mark_words(e,VC_TOP,ticket));
     RvLocal scanned=rv_when(e,RV_SAME,0,0);

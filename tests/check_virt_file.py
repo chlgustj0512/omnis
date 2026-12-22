@@ -277,7 +277,12 @@ def suite(exe, home, qemu):
         for data, same in [(inputs(8192), True), (inputs(8191) + b"\0", False), (inputs(8191), False)]:
             check(both, data, same == (op == "="))
 
+    # A list of grants cannot become local record data merely because
+    # the task has a file input and may use a reader directly.
+    hidden = ("1 record Hidden0\n1-1 field items type:list<file.reader>\n" +
+              with_reader(["const box0 value:Hidden0(items:[r])", "return ok(list.length(box0.items))"]))
     for src, flags, reason in [
+            (hidden, [FILE, "main"], "E_VIRT_CHANNEL"),
             (OTHER, [FILE, "other"], "E_VIRT_FILE"),
             (NO_SCOPE, [FILE, "main", FILE, "main"], "E_ARGUMENT"),
             (NO_SCOPE, ["--task", "main"], "E_ENTRY"),
@@ -330,7 +335,7 @@ def suite(exe, home, qemu):
         assert digest(image) == info["sha256"]
         boots += 1
         rejected += 1
-    assert (builds, normal, rejected, boots) == (22, 34, 13 if qemu else 6, 43 if qemu else 0)
+    assert (builds, normal, rejected, boots) == (22, 34, 14 if qemu else 7, 43 if qemu else 0)
     print(f"기기 파일 입력 · 실행 파일 {builds}개 재현, 일반 실행 {normal}건, 거부 {rejected}건, "
           + (f"QEMU 부팅 {boots}건" if qemu else "기기 미지정"))
 

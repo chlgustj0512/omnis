@@ -290,6 +290,23 @@ def invalid_cases():
            fn(2, "main", [], "result<boolean,channel.error>",
               ["const r value:propagate(channel.open<boolean>())",
                "const w value:Hidden(h:r)", "return channel.close(w.h)"])), "E_VIRT_CHANNEL"
+    # A local list handle has no wire representation. A record must not
+    # smuggle it into the public result, a channel, a task or bit equality.
+    decl = "1 record Local0\n1-1 field data0 type:list<integer>\n"
+    values = "Local0(data0:[1,2])"
+    yield decl + fn(2, "main", [], "Local0", ["return " + values]), "E_VIRT_CHANNEL"
+    yield decl + fn(2, "main", [], "boolean", [f"return {values}={values}"]), "E_VIRT_LIST"
+    yield decl + fn(2, "main", [], "result<boolean,channel.error>", [
+        "const rx value:propagate(channel.open<Local0>())", "return channel.close(rx)"]), "E_CHANNEL_TYPE"
+    worker = fn(2, "worker", [("row0", "Local0")], "result<integer,text>",
+                ["return ok(list.length(row0.data0))"])
+    yield decl + worker + fn(3, "main", [], "result<integer,task.start_error>", [
+        f"const h value:propagate(task.start(worker(row0:{values})))", "return ok(1)"]), "E_VIRT_CHANNEL"
+    yield decl + fn(2, "main", [], "result<Local0,text>", [f"return ok({values})"]), "E_VIRT_CHANNEL"
+    fields = "".join(f"1-{i+1} field f{i} type:list<integer>\n" for i in range(17))
+    args = ",".join(f"f{i}:[]" for i in range(17))
+    yield "1 record Large0\n" + fields + fn(2, "main", [], "integer", [
+        f"const row0 value:Large0({args})", "return list.length(row0.f0)"]), "E_VIRT_RECORD_WIDTH"
 
 
 def execution_counts(qemu, path, info, expected, *, boot_options=ICOUNT):
@@ -548,7 +565,7 @@ def suite(exe, home, qemu, demo):
     for tree in (recursive(False), recursive(True), mutual(), layers(129)):
         reject(tree, "E_VIRT_CHANNEL")
     reject(layers(129), "E_VIRT_CHANNEL", ("warm", "main"))
-    assert (builds, vm, denied) == (52, 41, 12), (builds, vm, denied)
+    assert (builds, vm, denied) == (52, 41, 18), (builds, vm, denied)
     assert (boots, results) == ((53, 428) if qemu else (0, 0)), (boots, results)
     print(f"기기 묶음 · 파일 {builds}개 재현, 일반 실행 {vm}건, 거부 {denied}건과 원본 보존, "
           + (f"QEMU 부팅 {boots}건, 작업 결과 {results}개, 192가지 폭의 저장과 추출, 고정 ID와 선택값 대조 통과"

@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_refactor import digest, run
-from check_virt import boot
+from check_virt import EX, boot
 from check_virt_channels import ok
 from check_virt_file import some
 from check_virt_input import ICOUNT as SERIAL_CLOCK, stream
@@ -97,6 +97,61 @@ def faulty(n=2000):
         f"loop mode:times count:{n}\n@-1 set target:x value:x+1", f"return 10%(x-{n})"])
 
 
+def corrected():
+    # Run the real example unchanged as an ordinary function. Its value is
+    # the first operand while a later argument forces collection in a callee.
+    source = (EX / "collections/득점정정.omni").read_text("utf8")
+    consume = fn(4, "verify0", [("k", "integer"), ("pair0", "득점기록")], "boolean", [
+        "const changed value:record.copy(pair0,정정:없음)",
+        "return (k=0) and (pair0.원본=[5,7]) and (pair0.정정=있음([5,8]))"
+        " and (changed.원본=[5,7]) and (changed.정정=없음)"])
+    return source + churn(300, 3) + consume + fn(5, "main", [], "boolean", [
+        "return verify0(pair0:주함수(),k:make0())"])
+
+
+def nested_lists():
+    # A flag precedes the handles. Neither padding nor the option tag
+    # may split a handle across two collector words.
+    return ("1 record Pair0\n1-1 field src type:list<integer>\n1-2 field dst type:option<list<integer>>\n"
+            "2 record Outer0\n2-1 field valid type:boolean\n2-2 field row0 type:Pair0\n"
+            "2-3 field tail type:signed<16>\n" +
+            fn(3, "change0", [("x", "Outer0")], "option<Outer0>", [
+                "loop mode:times count:300\n@-1 const tmp value:[9,8]",
+                "return some(record.copy(x,row0:record.copy(x.row0,dst:some([5,9]))))"]) +
+            fn(4, "main", [], "boolean", [
+                "const old0 value:Outer0(tail:-21,row0:Pair0(dst:some([]),src:[5,7]),valid:true)",
+                "const y value:change0(x:old0)",
+                "loop mode:times count:300\n@-1 const tmp value:[9,8]",
+                some("y", "return (old0.row0.dst=some([])) and (item.row0.dst=some([5,9]))"
+                     " and (item.row0.src=[5,7]) and item.valid and (integer.widen(item.tail)=-21)",
+                     none="return false")]))
+
+
+def returning_lists(width, repeat):
+    # On the way out of the recursion, high words can be live only in
+    # private return storage at the exact instant a peer starts a scan.
+    fields = "".join(f"1-{j+1} field f{j} type:list<integer>\n" for j in range(width))
+    args = ",".join(f"f{j}:[{j+1}]" for j in range(width))
+    valid = " and ".join(f"(p.f{j}=[{j+1}])" for j in range(width))
+    make = fn(2, "make0", [("depth0", "integer")], "Batch0", [
+        choose("depth0=0", f"return Batch0({args})", "return make0(depth0:depth0-1)")])
+    body = fn(3, "main", [], "boolean", ["var good type:boolean value:true",
+        f"loop mode:times count:{repeat}\n@-1 const p value:make0(depth0:24)"
+        f"\n@-2 set target:good value:good and {valid}", "return good"])
+    return "1 record Batch0\n" + fields + make + body + fn(4, "churn", [], "integer", [
+        "loop mode:times count:1600\n@-1 const tmp value:[9,8]", "return 42"])
+
+
+def grouped_limit():
+    decl = "1 record Pool0\n" + "".join(f"1-{j+1} field f{j} type:list<integer>\n" for j in range(16))
+    vals = ",".join(f"f{j}:[{j+1}]" for j in range(16))
+    lines = [f"const p{i} value:Pool0({vals})" for i in range(4)] + ["const extra value:[42]"]
+    expr = "+".join(f"list.length(p.f{j})" for j in range(16))
+    size = fn(2, "size0", [("p", "Pool0")], "integer", ["return " + expr])
+    used = "+".join(f"size0(p:p{i})" for i in range(4))
+    return decl + size + fn(3, "main", [], "integer", lines + [f"return list.length(extra)+{used}"])
+
+
 def suite(exe, folder, qemu):
     total = 0
 
@@ -122,6 +177,15 @@ def suite(exe, folder, qemu):
             return
         return scan_count(rows), counts(rows), rows
 
+    for program in (corrected(), nested_lists(), returning_lists(16, 3)):
+        result = check(program, ["main"], "참", [ok(1, 1)])
+        if qemu:
+            assert result[1][3] > 0
+    for us in (103, 137, 251):
+        result = check(returning_lists(8, 75), ["main"] + ["churn"]*9, "참",
+                       [ok(1, 1)] + [ok(0, 42)]*9, us=us)
+        if qemu:
+            assert result[1][0] == 9*1600 + 2*8*75 and result[1][3] > 0
     for depth, extra in [(0, 0), (16, 0), (60, 0), (60, 8), (54, 32)]:
         value = (depth + 1) * (extra + 1)
         result = check(recursive(depth, extra) + peer(), ["main", "peer"], str(value),
@@ -177,15 +241,19 @@ def suite(exe, folder, qemu):
                 assert result[1] == (601, 0, 0, 9, 0)
     # All 64 live cells must still fail at the 65th make, even after
     # temporarily giving another task its private memory window.
-    total += 1
-    src, image, info = build(exe, folder, "full", exhausted(65) + peer(5000, 2), ["main", "peer"])
-    assert run(exe, "run", src, "main") == "65"
-    if qemu:
-        rows = boot(qemu, image, b"", 6, options=ICOUNT, max_output=16384).decode().splitlines()
-        failed, other = tasks_only(rows)
-        assert failed.startswith("OMNIS TASK 01 ERR 05 ") and other == f"OMNIS TASK 02 {ok(0, 5000)}"
-        assert int(failed.split()[-1], 16) == info["channels"]["sites"][-1]["pc"]
-        assert counts(rows) == (64, 0, 0, 1, 0) and scan_count(rows) > 0
+    for name, code, start in (("full", exhausted(65), 2), ("grouped", grouped_limit(), 4)):
+        total += 1
+        src, image, info = build(exe, folder, name, code + peer(5000, start), ["main", "peer"])
+        assert run(exe, "run", src, "main") == "65"
+        if qemu:
+            rows = boot(qemu, image, b"", 6, options=ICOUNT, max_output=16384).decode().splitlines()
+            failed, other = tasks_only(rows)
+            assert failed.startswith("OMNIS TASK 01 ERR 05 ") and other == f"OMNIS TASK 02 {ok(0, 5000)}"
+            site = info["channels"]["sites"][-1]
+            assert int(failed.split()[-1], 16) == site["pc"] and site["operation"] == "list.make"
+            if name == "grouped":
+                assert "const extra value:[42]" in code.splitlines()[site["line"]-1]
+            assert counts(rows) == (64, 0, 0, 1, 0) and scan_count(rows) > 0
     print(f"목록 회수 검사 · 일반 실행 {total}건, " +
           (f"QEMU 부팅 {total}건, 재귀·자리 재사용·취소·오류 위치 확인" if qemu else "기기 미지정"))
 

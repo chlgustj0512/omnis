@@ -1,10 +1,12 @@
 /* A list is a flat sequence of checked scalar values. The reference
-   travels in one word. Supporting a list must never make it eligible
-   for a fixed-size channel or a packed record. */
+   travels in one word. A local record can retain this word, but that
+   does not make it eligible for a fixed-size channel. */
 enum { VL_COUNT=13, VL_MAX=4096, VL_TAG=17 };
+static int vl_data(Type t) {
+    return types[t].family==F_LIST && (types[t].first==TY_INTEGER||channel_scalar(types[t].first));
+}
 static int vl_list(Type t) {
-    return types[t].family==F_LIST && (types[t].first==TY_INTEGER||channel_scalar(types[t].first)||
-                                      vf_capability(types[t].first));
+    return vl_data(t) || (types[t].family==F_LIST && vf_capability(types[t].first));
 }
 static int vl_result(Type t) {
     while(types[t].family==F_RESULT) t=types[t].first;
@@ -100,4 +102,3 @@ static int vl_position(RvEmit *e,CoreFunction *f,int k) {
     RvLayout *l=e->layout;
     return k+(l->shadow?l->shadow+1+f->slots:l->frame/8-f->iterators);
 }
-static void vl_length(RvEmit *e,int reg) { vr_slice(e,reg,6,VL_COUNT,0); }

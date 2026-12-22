@@ -1,3 +1,5 @@
+static void vl_length(RvEmit *e,int reg) { vr_slice(e,reg,6,VL_COUNT,0); }
+
 /* ECALL returns at the original timer deadline. No expression, including
    an element of a literal, is evaluated a second time. */
 static int vl_instruction(RvEmit *e,CoreInst *i,int h) {

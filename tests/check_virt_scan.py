@@ -5,13 +5,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_refactor import digest, run
-from check_virt import EX, boot
+from check_target import inspect
+from check_virt import EX, TARGET, boot
 from check_virt_channels import ok
-from check_virt_file import some
+from check_virt_file import ARG, FILE, options, pack, some
 from check_virt_input import ICOUNT as SERIAL_CLOCK, stream
 from check_virt_latency import build, gaps, tasks_only
 from check_virt_lists import counts, exhausted, root
-from check_virt_tasks import ICOUNT
+from check_virt_tasks import ICOUNT, TRACE
 from test_channels import choose, fn, match
 
 
@@ -157,19 +158,57 @@ def failed_score():
                 match("z", ["return (e.원본=[5,7]) and (e.정정=some([5,8]))"], ["return false"])]))
 
 
-def returning_lists(width, repeat, checked=False):
+def lookup(kind, case, file):
+    source = (EX / "collections/득점정정.omni").read_text("utf8")
+    t = f"result<option<득점기록>,{kind}>"
+    read = case == "failed" and kind == "file.error"
+    body = ["return ok(some(주함수()))"]
+    if case == "missing":
+        body = ["return ok(none)"]
+    elif case == "failed":
+        if read:
+            body.insert(0, "const r value:propagate(file.open_read(inputFile))")
+        elif kind == "channel.error":
+            body[:0] = ["const rx value:propagate(channel.open<boolean>())",
+                        "const v value:propagate(channel.recover(rx))"]
+        else:
+            body = ['return err("실패")' if kind == "text" else "return err(77)"]
+    get = fn(3, "find0", ARG if read else [], t, body)
+    forward = fn(4, "pass0", [("x", t)], t, ["const y value:propagate(x)", "return ok(y)"])
+    # Even the inactive error arm must compile without a file device.
+    failure = {"text": 'e="실패"', "integer": "e=77",
+               "channel.error": 'channel.error_code(e)="still_open"',
+               "file.error": 'file.error_code(e)="scope_required"'}[kind]
+    failed = choose(failure, "return 3", "return -1")
+    if kind == "file.error":
+        failed = some("file.os_code(e)", "return -2", none=failed.replace("@", "@-1-1"))
+    found = choose("(item.원본=[5,7]) and (item.정정=some([5,8]))", "return 1", "return -3")
+    arg = "inputFile:inputFile" if read else ""
+    return source + get + forward + fn(5, "main", ARG if file else [], "integer", [
+        f"const answer value:pass0(x:find0({arg}))",
+        "loop mode:times count:300\n@-1 const tmp value:[9,8]",
+        match("answer", [failed], [some("v", found, none="return 2")])])
+
+
+def returning_lists(width, repeat, *, checked=False, optional=False):
     # On the way out of the recursion, high words can be live only in
     # private return storage at the exact instant a peer starts a scan.
     fields = "".join(f"1-{j+1} field f{j} type:list<integer>\n" for j in range(width))
     args = ",".join(f"f{j}:[{j+1}]" for j in range(width))
     valid = " and ".join(f"(p.f{j}=[{j+1}])" for j in range(width))
     value = f"Batch0({args})"
-    make = fn(2, "make0", [("depth0", "integer")], "result<Batch0,text>" if checked else "Batch0", [
-        choose("depth0=0", f"return ok({value})" if checked else "return "+value,
-               "return make0(depth0:depth0-1)")])
     verify = f"set target:good value:good and {valid}"
-    step = (match("make0(depth0:24)", ["return false"], [verify], ok="p").replace("@", "@-1")
-            if checked else "const p value:make0(depth0:24)\n@-2 "+verify)
+    kind = "Batch0"
+    if optional:
+        kind, value = f"option<{kind}>", f"some({value})"
+        verify = some("v", verify, name="p", none="return false")
+    if checked or optional:
+        kind, value = f"result<{kind},text>", f"ok({value})"
+        step = match("make0(depth0:24)", ["return false"], [verify], ok="v" if optional else "p").replace("@", "@-1")
+    else:
+        step = "const p value:make0(depth0:24)\n@-2 "+verify
+    make = fn(2, "make0", [("depth0", "integer")], kind, [
+        choose("depth0=0", "return "+value, "return make0(depth0:depth0-1)")])
     body = fn(3, "main", [], "boolean", ["var good type:boolean value:true",
         f"loop mode:times count:{repeat}\n@-1 "+step, "return good"])
     return "1 record Batch0\n" + fields + make + body + fn(4, "churn", [], "integer", [
@@ -198,15 +237,25 @@ def grouped_limit(reuse=False):
 
 def suite(exe, folder, qemu):
     total = 0
+    raw, blob = folder / "data.bin", folder / "device.bin"
+    raw.write_bytes(b"abc")
+    pack(raw, blob)
 
-    def check(program, tasks, host, values, *, us=100, trace=True, fault=False):
+    def check(program, tasks, host, values, *, us=100, trace=True, fault=False, file=False):
         nonlocal total
         total += 1
-        src, image, info = build(exe, folder, str(total), program, tasks, us, trace)
-        assert run(exe, "run", src, tasks[0]) == host
+        flags, clock, devices = (), ICOUNT, ()
+        if file:
+            flags, clock, devices = ("--read-file", raw), options(blob), (FILE, tasks[0])
+        src, image, info = build(exe, folder, str(total), program, tasks[1:] if file else tasks,
+                                 us, trace, devices=devices)
+        assert run(exe, "run", src, tasks[0], *flags) == host
+        if tasks == ["main"] and trace:
+            target = inspect(exe, src, TARGET, FILE if file else "--task", "main", "--slice-us", us, TRACE)
+            assert target["sha256"] == info["sha256"]
         if not qemu:
             return
-        rows = boot(qemu, image, b"", 6 if fault else 0, options=ICOUNT, max_output=16384).decode().splitlines()
+        rows = boot(qemu, image, b"", 6 if fault else 0, options=clock, max_output=16384).decode().splitlines()
         got = tasks_only(rows)
         if fault:
             failed = got.pop()
@@ -234,13 +283,28 @@ def suite(exe, folder, qemu):
     result = check(failed_score(), ["main"], "참", [ok(1, 1)])
     if qemu:
         assert result[1] == (304, 0, 1, 4, 2)
+    for kind in ("text", "integer", "channel.error", "file.error"):
+        for case, value, file in (("found", 1, False), ("found", 1, True), ("missing", 2, False),
+                                  ("failed", 3, kind == "file.error")):
+            result = check(lookup(kind, case, file), ["main"], str(value), [ok(0, value)], file=file)
+            if qemu:
+                assert result[1] == ((304, 0, 1, 4, 2) if value == 1 else (300, 0, 0, 4, 0))
+    get = fn(1, "find0", [], "result<option<list<integer>>,text>", ["return ok(some([5,7]))"])
+    check(get + fn(2, "main", [], "boolean", [
+        "const z value:find0()", "loop mode:times count:300\n@-1 const tmp value:[7,2]",
+        match("z", ["return false"], [some("v", "return item=[5,7]", none="return false")])]),
+        ["main"], "참", [ok(1, 1)])
     result = check(grouped_limit(reuse=True), ["main"], "64", [ok(0, 64)])
     if qemu:
         assert result[1] == (80, 0, 0, 1, 0)
-    result = check(returning_lists(8, 75, checked=True), ["main"] + ["churn"]*9, "참",
-                   [ok(1, 1)] + [ok(0, 42)]*9, us=137)
-    if qemu:
-        assert result[1][0] == 9*1600 + 2*8*75 and result[1][3] > 0
+    for optional in (False, True):
+        result = check(returning_lists(8, 75, checked=True, optional=optional), ["main"] + ["churn"]*9, "참",
+                       [ok(1, 1)] + [ok(0, 42)]*9, us=137)
+        if qemu:
+            assert result[1][0] == 9*1600 + 2*8*75 and result[1][3] > 0
+            counters = [row.split()[3:] for row in result[2] if row.startswith("OMNIS SCHED ")]
+            assert len(counters) == 10
+            assert all(len(pair) == 2 and min(int(n, 16) for n in pair) > 0 for pair in counters)
     for us in (103, 137, 251):
         result = check(returning_lists(8, 75), ["main"] + ["churn"]*9, "참",
                        [ok(1, 1)] + [ok(0, 42)]*9, us=us)

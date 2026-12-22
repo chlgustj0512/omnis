@@ -11,9 +11,10 @@ from check_linked_inputs import channel, child, package
 from check_refactor import ROOT, Suite, digest, named, read, refactor, run, sub
 from check_target import inspect
 from check_task_states import cancel_blocked
+from check_virt_file import some
 from check_workspace import tree
 from source_fixture import pin
-from test_channels import fn
+from test_channels import choose, fn, match
 
 
 def compare(original, after, name, order, info):
@@ -162,6 +163,37 @@ def tasks(suite, qemu):
     invalid = package(suite, full.replace("10000", "-1"), "denied")
     suite.edit("denied", invalid, "reorder", "take0", "--order", *order,
                "--task-case", "main", error="E_COVERAGE")
+
+
+def lookup(suite, qemu):
+    # Reuse the same function for a hit, a miss, an error and a hit.
+    # The digits must survive propagation, collection and a signature edit.
+    source = (ROOT/"examples/collections/득점정정.omni").read_text("utf8")
+    kind = "result<option<득점기록>,text>"
+    miss = choose("n=2", "return ok(none)", 'return err("실패")')
+    source += fn(3, "find0", [("n", "integer"), ("target0", "integer")], kind, [
+        choose("n=target0", "return ok(some(주함수()))", miss.replace("@", "@-2-1"))])
+    source += fn(4, "pass0", [("x", kind)], kind, ["const y value:propagate(x)", "return ok(y)"])
+    hit = choose("(item.원본=[5,7]) and (item.정정=some([5,8]))", "return 1", "return 0")
+    source += fn(5, "val0", [("n", "integer")], "integer", [
+        "const a value:pass0(x:find0(n:n,target0:1))", "loop mode:times count:150\n@-1 const tmp value:[9,8]",
+        match("a", [choose('e="실패"', "return 3", "return -1")], [some("v", hit, none="return 2")])])
+    source += fn(6, "main", [], "integer", ["return 1000*val0(n:1)+100*val0(n:2)+10*val0(n:3)+val0(n:1)"])
+    path = package(suite, source, "score0")
+    saved = digest(path)
+    tail = ["--order", "target0", "n", "--task-case", "main", "--require-virt"]
+    suite.edit("blocked", path, "reorder", "find0", *tail, error="E_ENTRY")
+    dest, report = suite.edit("split", path, "signature", "find0", "lookup0", *tail)
+    old, new = read(path), read(dest/path.name)
+    assert digest(path) == saved and {r["id"] for r in old["nodes"]} <= {r["id"] for r in new["nodes"]}
+    for doc, name, order in ((old, "find0", ["n", "target0"]), (new, "find0", ["n", "target0"]),
+                             (new, "lookup0", ["target0", "n"])):
+        args = sub(doc, named(doc, name))[:2]
+        assert [r["attributes"]["name"] for r in args] == order
+    assert named(old, "find0")["id"] == named(new, "find0")["id"]
+    for item, phase in [(path, "before"), (dest/path.name, "after")]:
+        assert run(suite.exe, "run", item, "main") == "1231"
+        machine(suite, qemu, item, report, phase, ok(0, 1231))
 
 
 def tamper(suite, args):
@@ -344,10 +376,11 @@ if __name__ == "__main__":
         suite = Suite(Path(tmp), args.exe.resolve())
         example(suite, args.qemu)
         tasks(suite, args.qemu)
+        lookup(suite, args.qemu)
         ordinary(suite)
         failure(suite, args.qemu)
         linked(suite, args.qemu)
         if args.measure:
             measure(suite)
         print("입력 순서 재배치 · 위치 인자 보호, 오류 위치, 취소·한도·닫기, 오수정 거절, 두 앱 대조,",
-              "QEMU 부팅 16건" if args.qemu else "기기 실행 미검증")
+              "QEMU 부팅 18건" if args.qemu else "기기 실행 미검증")

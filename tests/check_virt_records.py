@@ -598,11 +598,14 @@ def suite(exe, home, qemu, demo):
             match("z", ['return e="outer"' if index == 0 else "return false"], [inner])])
         check(score+get+body, [ok(1, 1)], values=["참"])
 
-    def reject(src, error, roots=("main",), at=None):
-        nonlocal denied
+    def reject(src, error, roots=("main",), at=None, host=None):
+        nonlocal denied, vm
         path = home / "invalid.omni"
         path.write_bytes(src.encode())
         dest = path.with_suffix(".elf")
+        if host is not None:
+            assert run(exe, "run", path, "main") == host
+            vm += 1
         if at:
             report = inspect(exe, path, TARGET, *request(roots), error=error)
             assert report["phase"] == "target" and report["error"]["path"] == at, report
@@ -622,6 +625,25 @@ def suite(exe, home, qemu, demo):
         root = fn(3, "main", [], "result<integer,task.start_error>", [
             "const h value:propagate(task.start(worker()))", "return ok(1)"])
         reject(decl+worker+root, "E_VIRT_CHANNEL", at="3-2")
+    kind = "result<option<Local0>,text>"
+    for value, host in (("ok(some("+values+"))", "성공(있음(Local0(data0: [1, 2])))"),
+                        ("ok(none)", "성공(없음)"), ('err("skip")', '실패("skip")')):
+        reject(decl+fn(2, "main", [], kind, ["return "+value]), "E_VIRT_CHANNEL", at="2-1", host=host)
+        worker = fn(2, "worker", [], kind, ["return "+value])
+        root = fn(3, "main", [], "result<integer,task.start_error>", [
+            "const h value:propagate(task.start(worker()))", "return ok(1)"])
+        reject(decl+worker+root, "E_VIRT_CHANNEL", at="3-2", host="성공(1)")
+    worker = fn(2, "worker", [("x", kind)], "result<integer,text>",
+                [match("x", ["return ok(0)"], ["return ok(1)"])])
+    root = fn(3, "main", [], "result<integer,task.start_error>", [
+        f"const p type:{kind} value:ok(none)", "const h value:task.start(worker(x:p))",
+        match("p", [], []), match("h", ["return ok(1)"], ["return ok(2)"])])
+    reject(decl+worker+root, "E_VIRT_CHANNEL", at="3-3", host="성공(2)")
+    for kind in ("result<option<file.reader>,text>", "result<option<file.reader>,file.error>",
+                 "result<option<list<list<integer>>>,text>"):
+        get = fn(1, "find0", [], kind, ["return ok(none)"])
+        root = fn(2, "main", [], "integer", [match("find0()", ["return 0"], ["return 1"])])
+        reject(get+root, "E_VIRT_CHANNEL", at="1-1")
     worker = fn(2, "worker", [("x", "result<Local0,text>")], "result<integer,text>",
                 [match("x", ["return ok(0)"], ["return ok(list.length(v.data0))"])])
     root = fn(3, "main", [], "result<integer,task.start_error>", [
@@ -633,7 +655,7 @@ def suite(exe, home, qemu, demo):
     reject(layers(129), "E_VIRT_CHANNEL", ("warm", "main"))
     reject(list_layers(128), "E_VIRT_LIST")
     run(exe, "run", home / "invalid.omni", "main", error="E_RESOURCE")
-    assert (builds, vm, denied) == (61, 50, 23), (builds, vm, denied)
+    assert (builds, vm, denied) == (61, 57, 33), (builds, vm, denied)
     assert (boots, results) == ((62, 437) if qemu else (0, 0)), (boots, results)
     print(f"기기 묶음 · 파일 {builds}개 재현, 일반 실행 {vm}건, 거부 {denied}건과 원본 보존, "
           + (f"QEMU 부팅 {boots}건, 작업 결과 {results}개, 192가지 폭의 저장과 추출, 고정 ID와 선택값 대조 통과"

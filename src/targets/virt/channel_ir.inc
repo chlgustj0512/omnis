@@ -163,12 +163,15 @@ static void vc_reject_type(Type t) {
 static int vc_error(Type t) {
     return t==TY_TEXT || types[t].family==F_CHANNEL_ERROR || types[t].family==F_FILE_ERROR;
 }
+static int vc_failure_leaf(Type t) {
+    return vc_error(t)||types[t].family==F_START_ERROR||t==TY_INTEGER;
+}
 static int vc_failure_type(Type t) {
     for(int n=0;types[t].family==F_TASK_REASON;n++) {
         if(n>=31) om_fail("E_RV_DEPTH","가상 기기의 작업 사유는 31단계까지 전달할 수 있습니다.");
         t=types[t].first;
     }
-    return vc_error(t)||types[t].family==F_START_ERROR||t==TY_INTEGER;
+    return vc_failure_leaf(t);
 }
 /* Local choices travel as a payload word and a distinct tag word.
    The type constructor bounds the nesting depth. Record fields and
@@ -194,8 +197,17 @@ static int vc_observed_scalar(Type t) {
         t=types[t].first;
     return t==TY_INTEGER||truth_type(t)||machine_scalar(t);
 }
-static int vc_state_value(Type t) {
+static int vc_report_state(Type t) {
     return (types[t].family==F_OPTION||types[t].family==F_OBSERVATION) && vc_observed_scalar(t);
+}
+/* The local tag and frame layout do not depend on the origin of an
+   error. Validate the actual payload recursively in vc_type. This does
+   not grant access to a device, a task ticket or a channel endpoint. */
+static int vc_local_state(Type t) {
+    if(vc_report_state(t)) return 1;
+    if(types[t].family!=F_OPTION) return 0;
+    Type leaf=vc_option_leaf(t);
+    return types[leaf].family==F_RECORD || types[leaf].family==F_FILE_CHUNK || vl_data(leaf);
 }
 /* The extra register transports a discriminant, never an access grant.
    Even an inactive arm must not hide a ticket, endpoint, file handle,
@@ -210,7 +222,7 @@ static int vc_argument_data(Type t) {
     default: return vc_error(t)||t==TY_INTEGER||truth_type(t)||machine_scalar(t);
     }
 }
-static int vc_returnable(Type t) { return vc_word(t)||vc_state_value(t); }
+static int vc_returnable(Type t) { return vc_word(t)||vc_report_state(t); }
 /* A child may return a checked capability to its waiter. Never expose
    its private word as a root result, scalar, or channel payload. */
 static int vc_worker_value(Type t) {
@@ -226,14 +238,7 @@ static void vc_type(VirtIO *io,Type t) {
         vc_reject();
     if(channel_end(kind)||kind==F_TASK)
         vc_record_data(io,types[t].first);
-    if(io->files) {
-        if(kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK) return;
-        if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
-           types[types[t].first].family==F_OPTION) {
-            vc_type(io,types[t].first);
-            return;
-        }
-    }
+    if(io->files && (kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK)) return;
     if(kind==F_RECORD) (void)vr_plan(io,t,0);
     if(kind==F_TASK && io->tickets && types[types[t].first].family==F_RECORD) {
         int n=vr_extra(io,types[t].first);
@@ -257,11 +262,6 @@ static void vc_type(VirtIO *io,Type t) {
         if(types[item].family==F_OPTION) (void)vr_plan(io,item,0);
         return;
     }
-    if(kind==F_RESULT && types[types[t].second].family==F_CHANNEL_ERROR &&
-       types[types[t].first].family==F_OPTION && channel_shape(types[t].first)) {
-        vc_type(io,types[t].first);
-        return;
-    }
     if(kind==F_TASK && vc_worker_value(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
     if(vc_wait_result(t)) {
@@ -270,10 +270,16 @@ static void vc_type(VirtIO *io,Type t) {
         vc_type(io,types[t].first);
         return;
     }
-    if(kind==F_RESULT && vc_state_value(types[t].first) &&
-       (vc_error(types[t].second)||types[t].second==TY_INTEGER||types[types[t].second].family==F_START_ERROR)) {
-        vc_type(io,types[t].first);
-        return;
+    if(kind==F_RESULT && vc_failure_leaf(types[t].second)) {
+        Type value=types[t].first;
+        /* Keep the existing file service's private option payloads
+           confined to its enabled profile. */
+        int file_reply=io->files && types[types[t].second].family==F_FILE_ERROR &&
+                       types[value].family==F_OPTION;
+        if(vc_local_state(value) || file_reply) {
+            vc_type(io,value);
+            return;
+        }
     }
     if(kind==F_RESULT && types[types[t].first].family==F_RESULT) {
         for(int n=0;types[types[t].first].family==F_RESULT;n++) {
@@ -347,7 +353,7 @@ enum { VC_STATE_TAG=18, VC_READER_TAG=19 };
 static int vc_state_layout(Type t) {
     int prefix=0;
     while(types[t].family==F_RESULT) { prefix++; t=types[t].first; }
-    if(!vc_state_value(t)) return 0;
+    if(!vc_report_state(t)) return 0;
     int end=prefix;
     while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION) {
         end++;
@@ -649,19 +655,19 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     }
     if(io->lists && vl_instruction(e,i,h)) return 1;
     if(vr_instruction(e,i,h)) return 1;
-    if(io->files) {
-        if(i->op==IR_FILE_CODE) return 1; /* file errors are text symbols */
-        if(i->op==IR_FILE_OS_CODE) {
-            state_flag(e,flags+h-1,variants[V_NONE].side);
-            rv_set(e,h-1,0);
-            return 1;
-        }
-        if(i->op==IR_CHUNK_LENGTH) {
-            rv_get(e,T0,h-1);
-            vr_slice(e,T0,0,VF_LENGTH,0);
-            rv_set(e,h-1,T0);
-            return 1;
-        }
+    /* Inspecting an error needs no file access. Guest errors already
+       carry a text symbol and have no host OS code. */
+    if(i->op==IR_FILE_CODE) return 1;
+    if(i->op==IR_FILE_OS_CODE) {
+        state_flag(e,flags+h-1,variants[V_NONE].side);
+        rv_set(e,h-1,0);
+        return 1;
+    }
+    if(io->files && i->op==IR_CHUNK_LENGTH) {
+        rv_get(e,T0,h-1);
+        vr_slice(e,T0,0,VF_LENGTH,0);
+        rv_set(e,h-1,T0);
+        return 1;
     }
     if(i->op==IR_CONST && i->type==TY_TEXT) {
         rv_li(e,T0,(unsigned)vc_symbol(io,i->literal->text,0));

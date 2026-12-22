@@ -7,10 +7,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from check_app_explore import lookup
+from check_fold_refactor import reject
 from check_linked_sources import APPS, LOCKS, READER, TOOLS, build, link, receipts, sources
-from check_linked_units import main
+from check_linked_units import helper, main
 from check_refactor import CLI, Refusal, Suite, digest, refactor, run
 from check_target import inspect
+from check_upgrade_contracts import lock, package
 from source_fixture import fixed_id, pin
 from test_channels import fn
 
@@ -158,7 +160,34 @@ def drop(suite):
     print("입력 제거 · 첫·중간·마지막과 중첩 호출, 사용 중인 입력 거절, 미사용 입력을 계산하는 도중의 실패 보존")
 
 
-def fixed(suite):
+def single_order(suite, links):
+    # Two possible failures reveal evaluation order. A discarded value
+    # can also fail, so its caller must still use the original entry.
+    app = suite.home/"순서.omni"
+    params = [("x", "integer"), ("y", "integer"), ("tag", "integer")]
+    app.write_bytes((main("price(x:13,y:4,tag:0)") +
+                     fn(2, "first", [], "integer", ["return 1%0"]) +
+                     fn(3, "second", [], "integer", ["return 2%0"]) +
+                     fn(4, "price", params, "integer", ["return x-y"]) +
+                     fn(5, "calls", [], "integer", ["return price(x:first(),y:second(),tag:0)"]) +
+                     fn(6, "dropped", [], "integer", ["return price(x:5,y:7,tag:second())"])).encode())
+    dest, report = suite.edit("계산 순서", app, "extract", "price", "@return", "diff",
+                              "--then", "signature", "price", "core", "--order", "y", "x", "--drop", "tag",
+                              *links, "--case", "main")
+    first, second = report["steps"]
+    assert first["change"]["inputKeys"]["after"] == second["change"]["inputKeys"]["before"]
+    assert second["change"]["forwardedSites"] == ["$0/6-2"] and report["changed"] == [app.name]
+    assert report["results"][0]["value"] == "9"
+    assert "core(x:first(),y:second())" in (dest/app.name).read_text(encoding="utf8")
+    for folder in (suite.home, dest):
+        image = folder/"순서.obc"
+        run(suite.exe, "build", folder/app.name, image, *links)
+        run(suite.exe, "run", image, "calls", error="순서.omni:6 [2-2] E_ZERO_DIVIDE")
+        run(suite.exe, "run", image, "dropped", error="순서.omni:9 [3-2] E_ZERO_DIVIDE")
+    print("한 원문 입력 · 첫 실패와 제거할 값의 실패 위치 보존, 잘못된 동명 함수 선택 거절")
+
+
+def fixed(suite, links):
     first, other = suite.home/"client.omni", suite.home/"score.omni"
     def uid(path):
         return fixed_id("fees/1/"+path)
@@ -186,6 +215,24 @@ def fixed(suite):
     rows = {r["node"]["id"]: r for r in view["statements"]}
     assert all(uid("4"+i) in rows for i in ("","-1","-2","-3","-4"))
     assert rows[uid("4-4")]["path"] != "4-4" and rows[uid("4-1")]["path"] == "4-1"
+    # Both declarations give 7. A wrong selection still produces 14 and
+    # even a perfect inverse of the wrong edit would agree with its plan.
+    app = suite.home/"locked.omni"
+    app.write_bytes(first.read_bytes()+other.read_bytes())
+    args = [app, "signature", uid("4"), "compute", *links, "--app-file", app.name, *flags[2:]]
+    saved, single = suite.edit("한 원문 고정", *args)
+    assert single["results"] == report["results"] and single["changed"] == [app.name]
+    assert single["change"]["helper"] == "L::compute"
+    assert single["change"]["functionId"] == uid("4") and right.encode() in (saved/app.name).read_bytes()
+
+    def wrong(a, rows, doc):
+        return next(n for n in doc["nodes"] if n["id"] == uid("5"))
+
+    with patch.object(refactor.refactor_app.Application, "select", staticmethod(wrong)):
+        reject(suite, refactor.Project, args, "E_SCOPE")
+        reject(suite, refactor.Project, [app, "signature", "L::fee", *args[3:]], "E_SCOPE")
+    suite.edit("없는 별명", app, "signature", "Wrong::fee", *args[3:], error="E_ALIAS")
+    suite.edit("범위 밖 입력", app, "signature", "A::make", *args[3:], error="E_SCOPE")
     print("고정 입력 · 선언과 본문 ID 유지, 다른 모듈의 동명 호출 보존, 바뀐 입력·호출·읽기 참조 재검사")
 
 
@@ -271,7 +318,10 @@ if __name__ == "__main__":
         suite = Suite(Path(tmp), args.exe.absolute())
         real_apps(suite)
         private(suite)
-        fixed(suite)
+        lib = package(suite.exe, suite.home, "record", helper(1))
+        links = ["--lock", lock(suite.exe, lib), "--library", lib]
+        fixed(suite, links)
+        single_order(suite, links)
         drop(suite)
         guards(suite)
         positions(suite)

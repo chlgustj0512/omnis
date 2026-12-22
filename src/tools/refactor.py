@@ -134,19 +134,16 @@ def cli():
                 or a.app_file or a.require_virt):
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
     if a.app_file is not None:
-        if not a.extra_sources and (not a.lock or a.workspace or a.siblings or a.action not in ("explore", "extract")):
-            p.error("E_SCOPE 단일 원문의 --app-file은 --lock으로 연결한 한 앱의 explore, extract에 사용합니다.")
+        if not a.extra_sources and (not a.lock or a.workspace):
+            p.error("E_SCOPE 단일 원문의 --app-file은 --lock으로 연결한 한 앱에 사용합니다.")
         if a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
             p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
-    if a.extra_sources:
-        if (a.source.suffix != ".omni" or any(f.suffix != ".omni" for f in a.extra_sources) or
-                a.action not in ("extract", "explore", "reorder", "signature") or
-                any(step[0] not in ("extract", "reorder", "signature") for step in a.then)):
-            p.error("--source는 앱 원문 여러 개의 explore, extract, reorder, signature 단계에 사용합니다.")
-        if a.siblings or a.require_virt:
-            p.error("--source의 Windows 연결 검사에는 --workspace를 쓰세요. --require-virt는 지원하지 않습니다.")
-        if a.member is not None or a.new_name is not None:
-            p.error("여러 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요.")
+    if a.extra_sources or a.app_file:
+        if any(f.suffix != ".omni" for f in [a.source, *a.extra_sources]):
+            p.error("--source와 --app-file은 앱 원문(.omni)에 사용합니다.")
+        problem = refactor_app.view_option_error(a)
+        if problem:
+            p.error(f"E_SCOPE {problem}")
     if a.run_memory is not None:
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")

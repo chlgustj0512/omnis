@@ -164,8 +164,9 @@ def local_edit(suite, a, b, answer, bad):
     assert [c["caller"] for c in view["incoming"]] == ["표본결합"]
     scope = ["--app-file", APP.name, "--seen", view["seen"]]
     case = ["--multi-stream-case", *SOUND, 2, a, b, 3]
-    args = [APP, "extract", "표본계산", "합", "소리합", *FLAGS, *case,
-            "--multi-stream-case", *MAP, 2, a, b, 3, "--multi-stream-case", *SOUND, 2, *bad, 2]
+    probes = [*FLAGS, *case, "--multi-stream-case", *MAP, 2, a, b, 3,
+              "--multi-stream-case", *SOUND, 2, *bad, 2]
+    args = [APP, "extract", "표본계산", "합", "소리합", *probes]
     preview = json.loads(run(*suite.tool, *args, "--seen", view["seen"]))
     assert preview["changed"] == [APP.name] and preview["change"]["path"] == "5-5-1-1"
     dest, result = suite.edit("앱계산", *args, *scope, "--then", "extract", "표본계산", "차이", "지형차")
@@ -187,9 +188,43 @@ def local_edit(suite, a, b, answer, bad):
         suite.edit("잘못된 별명", APP, "extract", target, "합", "소리합", *FLAGS, *case, error="E_ALIAS")
     suite.edit("앱밖", APP, "extract", "바이트::정수읽기", "앞길이", "이월길이",
                *FLAGS, *case, *scope, error="E_SCOPE")
+    local_inputs(suite, probes, view["seen"], result["results"])
     assert all(digest(p) == stamp for p, stamp in originals.items())
     assert all(digest(dest/p.name) == originals[p] for p in (LIB, WRITER, OUTPUT_LOCK))
     print("한 원문 편집 · 합과 차이 분리, 음향·지형·범위 오류, 잠금과 두 패키지 보존, 별명 오타 거절")
+
+
+def local_inputs(suite, probes, seen, expected):
+    order = ["--order", "설정", "둘째값", "첫값"]
+    suite.edit("외부 순서", APP, "reorder", "표본계산", *order, *probes, error="E_ENTRY")
+    cmd = [APP, "signature", "표본계산", "내부계산", *order, *probes, "--seen", seen]
+    dest, report = suite.edit("입력 교환", *cmd)
+    info = report["change"]
+    assert report["changed"] == [APP.name] and info["changedSources"] == [APP.name]
+    assert info["entryContract"]["protectPosition"] and info["retainedEntry"]
+    assert info["inputs"] == ["설정", "첫값", "둘째값"] and info["order"] == order[1:]
+    assert info["callers"] == ["표본결합"] and info["locations"][0]["path"] == "7-10-6-2-1-2-1"
+    assert report["results"] == expected
+    for p in (LIB, WRITER, OUTPUT_LOCK):
+        assert digest(dest/p.name) == digest(p)
+    # Exercise the unchanged external position contract separately from
+    # the migrated named call. A commutative sum would hide a swapped pair.
+    for side, source in (("before", APP), ("after", dest/APP.name)):
+        key = info["inputKeys"][side]
+        assert key == f"v1.{digest(source)}.{digest(OUTPUT_LOCK)}"
+        image = suite.home/(side+".obc")
+        run(suite.exe, "build", source, image, *FLAGS, "--expect-inputs", key)
+        def evaluate(name, sound, x, y):
+            state = f"진행(너비:2,음향:{sound},기준:0,첫꼬리:[],둘째꼬리:[])"
+            return run(suite.exe, "run", image, name, "--arg", state, "--arg", x, "--arg", y)
+
+        delta = "성공(" + str(list((2-23).to_bytes(3, "little", signed=True))) + ")"
+        assert evaluate("표본계산", "거짓", 23, 2) == delta
+        assert evaluate("표본계산", "참", 32767, 1) == '실패("E_BYTE_RANGE")'
+        if side == "after":
+            assert evaluate("내부계산", "거짓", 2, 23) == delta
+    suite.edit("다른 입력 요청", *cmd[:-2], "--expect", report["basis"], "--app-file", APP.name, error="E_STALE")
+    print("잠근 한 원문 · 기존 입구와 새 입력 순서, 24비트 음향·지형, 16비트 범위 오류와 판본 대조")
 
 
 def editor(suite):

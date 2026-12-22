@@ -1,4 +1,4 @@
-# 10-3-4-60 · 여러 파일에서 함수 입력 바꾸기
+# 10-3-4-60 · 연결한 앱에서 함수 입력 바꾸기
 
 [직전판 ce7f49c](https://github.com/chlgustj0512/omnis/commit/ce7f49c4722cfb43b1e841f7312198c15a86b3a7) · [계산 찾기](APP-EXPLORE.md) · [변경 도구](../../src/tools/refactor_app_inputs.py) · [재현 검사](../../tests/check_app_inputs.py)
 
@@ -81,9 +81,29 @@ $measured.usage | ConvertTo-Json -Depth 25
 
 ## 10-3-4-60-4 · 확인 범위
 
+**잠근 패키지와 한 원문**　[표본결합](../../examples/media/표본결합.omni)에서 기존 함수는 첫값, 둘째값 순으로 받고 새 내부 함수는 둘째값, 첫값 순으로 받는다. 아래 미리보기에서 기존 함수에 23, 2를 보내면 지형 높이 차이 −21을 나타내는 `[235, 255, 255]`를 받는다. 파일 기능을 포함한 앱이라 개별 실행을 검사하는 `--task-case`를 쓴다.
+
+```powershell
+$app = 'examples/media/표본결합.omni'
+$link = @('--lock','examples/media/정수변환.lock','--library','src/stdlib/binary/바이트.ons',
+          '--library','src/stdlib/binary/바이트쓰기.ons','--exe','build/first/omnis.exe')
+$state = '진행(너비:2,음향:거짓,기준:0,첫꼬리:[],둘째꼬리:[])'
+$edit = & ./refactor.ps1 $app signature 표본계산 내부계산 --order 설정 둘째값 첫값 @link `
+    --task-case 표본계산 $state 23 2 --json | ConvertFrom-Json -Depth 100
+if ($LASTEXITCODE -or !$edit.basis) { throw '입력 변경 검사 실패' }
+$edit.changed
+$edit.results[0].value
+```
+
+- [편집기](../../src/tools/refactor_app.py)는 한 파일과 여러 파일에 같은 선택 범위 검사를 쓴다. 패키지 입력 변경은 별명으로 별도 요청한다. [동명 함수 시험](../../tests/check_app_inputs.py)에서 선택기를 일부러 바꿔 `L::fee` 대신 `R::fee`를 수정해도 합계 14와 역변환 검사가 통과했다. 요청한 소속·이름 또는 고정 ID와 파일 범위를 컴파일러가 확인한 선언에 대조해 이 오답을 거절한다. 두 인자가 모두 실패할 때의 첫 오류와 제거할 인자에서 발생하는 오류도 보존한다.
+- [두 원본 시험](../../tests/check_aligned_streams.py)은 앱 안의 이름 호출과 외부 순서 호출을 따로 확인한다. `reorder`로 외부 입력을 바꾸면 `E_ENTRY`다. [파일 인계](../../tests/check_app_tasks.py)에서 직접 변경이 허용되는 함수는 실제 권한과 수신자 연결도 검사한다.
+- [직전판](https://github.com/chlgustj0512/omnis/commit/afd789baee658952fbb033775ca6a965ecfc4b79)에 무관한 함수 하나를 두 번째 파일로 추가한 경우와 새 단일 원문에서 `samples(3, True)` 581쌍으로 각각 세 번 미리 봤다. 변경된 앱 원문은 바이트까지 같았다. 다른 검사와 병행한 시간 중앙값은 각각 2.147초, 2.306초였다. 모두 컴파일러 8회 호출, 음향 처리 771,039명령, 관리 메모리 최고치 1,694,406바이트였다. 단일 원문의 실행 파일은 변경 전 13,130바이트, 후 13,226바이트다. 내부 호출은 새 함수로 바로 가고 기존 외부 입구를 거치면 전달 호출이 한 번 늘어난다.
+
+**여러 원문으로 만든 두 앱**
+
 - 정산 앱은 세 호출, 비용 검산 앱은 정산 코드를 포함한 다섯 호출을 바꿨다. 따로 만든 두 사본의 검사다. 공유하는 세 호출을 두 번 세어 독립적인 여덟 곳으로 계산하지 않는다. 정상 합계·선택 없음·단위 오류·열 누락과 기존 명령행 호출을 검사했다.
 - 내부 재배치는 같은 모듈의 다른 파일에서 두 번 부르는 뺄셈으로 확인했다. 호출 파일은 바이트까지 같았다. 번호 사이 간격과 기존 고정 ID, 파일 맨 앞의 UTF-8 표식, 줄바꿈을 확인했다.
-- 이 절의 측정은 Windows 일반 실행, 파일 누계·표 예시가 대상이다. 다른 앱, 문자열로 만든 호출, 기기 실행, 모든 입력에서의 동등성은 보증하지 않는다. 이 두 앱은 [AI 편집 평가](AI-EDIT-PLAN.md)에 사용할 새 과제에서 제외한다.
+- 두 앱의 측정은 Windows 일반 실행, 파일 누계·표 예시가 대상이다. 다른 앱, 문자열로 만든 호출, 기기 실행, 모든 입력에서의 동등성은 보증하지 않는다. 이 문서의 개발 예시는 [AI 편집 평가](AI-EDIT-PLAN.md)에 사용할 새 과제에서 제외한다.
 
 ```powershell
 python -B -X utf8 tests/check_app_inputs.py --exe $exe

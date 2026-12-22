@@ -305,21 +305,32 @@ def reader_checks(project, app, lock, results):
     return checks
 
 
+APP_EDITS = ("extract", "signature", "reorder")
+
+
+def view_option_error(a):
+    """Apply the same scope rules whether the app was explicit or inferred."""
+    if (a.action != "explore" and a.action not in APP_EDITS) or any(s[0] not in APP_EDITS for s in a.then):
+        return "앱 원문은 explore, extract, reorder, signature 단계에서 조회·편집하세요."
+    if a.siblings or a.require_virt:
+        return "앱 원문 편집은 Windows에서 검사합니다. --siblings와 --require-virt는 지원하지 않습니다."
+    if a.member is not None or a.new_name is not None:
+        return "앱 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요."
+
+
 def single_app_view(a, imports):
     """Keep package-only inquiries and workspace edits on their existing path."""
     if getattr(a, "workspace", None) or getattr(a, "siblings", False):
         return False
-    if a.action not in ("explore", "extract"):
+    if a.action != "explore" and a.action not in APP_EDITS:
         return False
     steps = [(a.action, a.target), *(step[:2] for step in a.then)]
     local = any(target and target.rpartition("::")[0] not in imports
-                for op, target in steps if op in ("explore", "extract"))
+                for op, target in steps if op == "explore" or op in APP_EDITS)
     if not (a.app_file or local):
         return False
-    require(all(op == "extract" for op, _ in steps) or a.action == "explore",
-            "E_SCOPE 단일 연결 앱의 함수 분리는 extract 단계끼리만 연결하세요.")
-    require(not a.require_virt and a.member is None and a.new_name is None,
-            "E_SCOPE 연결 앱 내부 함수는 Windows 예시와 explore --choices로 검토하세요.")
+    problem = view_option_error(a)
+    require(not problem, f"E_SCOPE {problem}")
     return True
 
 
@@ -427,6 +438,23 @@ class Application:
                  and not (n["id"].startswith("$") and n["id"] == name)]
         return function({"nodes": local}, name, module or None)
 
+    def edit_target(self, a, rows, doc):
+        # A valid edit of a different declaration can pass both the inverse
+        # check and every example. Bind the request to the compiler's row.
+        fn = self.select(a, rows, doc)
+        uid = fn["id"]
+        row = rows[uid]
+        attrs = row["node"]["attributes"]
+        names = {attrs["name"]}
+        if not uid.startswith("$"):
+            names.add(uid)
+        if "module" in attrs:
+            names |= {attrs["module"] + "::" + name for name in names}
+        require(fn == row["node"] and fn["kind"] == "function" and a.target in names
+                and (not a.app_file or a.app_file == row["file"]),
+                "E_SCOPE 요청한 앱 함수와 검사한 원문의 선언이 다릅니다.")
+        return fn
+
     def package_alias(self, project):
         # The compiler rejects local modules shadowing an import during
         # inspect. Never widen a file-scoped or unqualified selection.
@@ -448,7 +476,7 @@ class Application:
             return self.info
         rows, doc = self.document()
         doc = deepcopy(doc)
-        fn = self.select(a, rows, doc)
+        fn = self.edit_target(a, rows, doc)
         require(not a.item.startswith("$") or a.item not in rows,
                 "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
         edit = SourceEdit(doc, fn, rows, self.files)

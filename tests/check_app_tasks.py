@@ -65,6 +65,17 @@ def handoff(suite):
     checks = saved["change"]["bindingChecks"][worker.name]
     assert len(checks) == 4 and all(c["arguments"] == 2 and c["accepted"] == {"$1/3-3-2-1": 1}
                                     and c["rawSha256"] != c["alignedSha256"] for c in checks)
+    # The original single file also permits a direct change. Check the
+    # actual read grant and receiver at both scheduling intervals.
+    single = ROOT/"examples/files/읽기인계.omni"
+    _, reordered = suite.edit("한 원문 직접", single, "reorder", "준비", *flags[2:],
+                              "--lock", OUTPUT_LOCK, "--library", LIB, "--library", WRITER, "--no-growth")
+    assert reordered["changed"] == [single.name] and not reordered["change"]["entryContract"]["protectPosition"]
+    bindings = reordered["change"]["bindingChecks"][single.name]
+    assert len(bindings) == 2 and all(c["accepted"] == {"$0/3-3-2-1": 1} and
+                                      c["rawSha256"] != c["alignedSha256"] for c in bindings)
+    assert all(r["value"] == "성공(성공(있음(79)))" and r["tasks"]["files"]["moves"] == 1
+               for r in reordered["results"])
     wrapped = [worker, "signature", "준비", "실행", *flags]
     dest, report = suite.edit("전달", *wrapped, "--usage")
     assert audit(suite, dest/worker.name, dest/app.name, data) == ([0, 1], before[1], "2-4")

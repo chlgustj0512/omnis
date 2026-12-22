@@ -150,9 +150,11 @@ def rekey(node, ids):
 class LinkedInputs:
     def __init__(self, project):
         self.app = project.linked_app
+        require(not self.app.package_alias(project),
+                "E_SCOPE 패키지 입력 변경은 앱 원문 편집과 분리해 패키지 별명으로 요청하세요.")
         self.rows, self.doc = self.app.document()
         self.old = index(self.doc)
-        fn = self.app.select(project.a, self.rows, self.doc)
+        fn = self.app.edit_target(project.a, self.rows, self.doc)
         self.uid = fn["id"]
         self.params = [n for n in children(self.old, fn) if n["kind"] == "input"]
         self.policy = policy(project, project.base, fn, self.params)

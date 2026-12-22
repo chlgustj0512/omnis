@@ -231,15 +231,15 @@ def file_drivers(w, exe):
     assert multi["files"] == 2 and multi["chunks"] == 31 and dst.read_bytes() == b"done"
     expect(["fold-rows", build("table", PROGRAM), *CALLS, "--read-file", table, "--arg", "2"])
 
-    def transform(image, entries, source, saved, wanted, args=()):
-        original = source.read_bytes()
-        params = [image, *entries, "--read-file", source]
+    def transform(image, entries, source, saved, wanted, args=(), extra=()):
+        originals = {p: p.read_bytes() for p in (source, *extra)}
+        params = [image, *entries, *(arg for p in (source, *extra) for arg in ("--read-file", p))]
         plan = expect(["plan-stream", *params, *args])
         tail = ["--out", saved, "--expect", plan["ticket"], *args]
         for action in ("save", "verify"):
             result = expect([action+"-stream", *params, *tail], dest=saved if action == "save" else None)
             assert result["ticket"] == plan["ticket"] and result["plan"] == plan["plan"]
-            assert source.read_bytes() == original and saved.read_bytes() == wanted
+            assert all(p.read_bytes() == raw for p, raw in originals.items()) and saved.read_bytes() == wanted
 
     transform(build("swap", SWAP.read_text(encoding="utf8")), ENTRIES, data, w/"saved.raw",
               swap(raw, 3), ["--arg", "3"])
@@ -255,19 +255,29 @@ def file_drivers(w, exe):
     transform(height, ["내보내기준비", "높이내보내기", "내보내기완료"], pgm, w/"height.raw",
               b"\x02\x01\x00\x80\xff\xff")
 
-    # The copy has already received 30 chunks when the large summary needs
-    # more memory. It must remain unpublished even with a valid ticket.
-    late = build("late", program("file.chunk", "chunk").replace('"done"', '"'+4096*"a"+'"'))
-    inputs = [late, "begin", "transform", "finish", "--read-file", data]
-    ticket = json.loads(run(exe, "plan-stream", *inputs))["ticket"]
-    target = w/"late.bin"
-    save = ["save-stream", *inputs, "--out", target, "--expect", ticket]
-    before = set(w.iterdir())
-    code, out, err, _ = measure(w, exe, ["--run-memory", "4KiB", *save])
-    assert code == 3 and not out and b"[4-3] E_RESOURCE" in err and b"--run-memory" in err, err
-    assert set(w.iterdir()) == before and data.read_bytes() == raw
-    run(exe, "--run-memory", "32KiB", *save)
-    assert target.read_bytes() == raw
+    other = w/"other.raw"
+    other.write_bytes(raw[::-1])
+    callbacks = ["begin", "transform", "finish"]
+    aligned = build("aligned", program("file.chunk", "chunk2", sources=2))
+    transform(aligned, callbacks, data, w/"aligned.raw", raw[::-1], extra=[other])
+
+    # Both layouts have emitted 30 chunks when the summary needs more
+    # memory. Neither may publish a partial copy even with a valid ticket.
+    for n, value, wanted in [(1, "chunk", raw), (2, "chunk2", raw[::-1])]:
+        text = program("file.chunk", value, sources=n).replace('"done"', '"'+4096*"a"+'"')
+        late = build(f"late{n}", text)
+        inputs = [late, *callbacks, "--read-file", data]
+        if n == 2:
+            inputs.extend(["--read-file", other])
+        ticket = json.loads(run(exe, "plan-stream", *inputs))["ticket"]
+        target = w/f"late{n}.bin"
+        save = ["save-stream", *inputs, "--out", target, "--expect", ticket]
+        before = set(w.iterdir())
+        code, out, err, _ = measure(w, exe, ["--run-memory", "4KiB", *save])
+        assert code == 3 and not out and b"[4-3] E_RESOURCE" in err and b"--run-memory" in err, err
+        assert set(w.iterdir()) == before and data.read_bytes() == raw and other.read_bytes() == raw[::-1]
+        run(exe, "--run-memory", "32KiB", *save)
+        assert target.read_bytes() == wanted
     run(exe, "--memory-stats", "plan-stream-extra", *inputs, error="E_ARGUMENT")
     run(exe, "--run-memory", "1MiB", "check-driver", late, "plan-stream",
         "begin", "transform", "finish", error="E_ARGUMENT")
@@ -332,5 +342,5 @@ if __name__ == "__main__":
         else:
             if args.file_baseline:
                 print(json.dumps(results["fileDrivers"], indent=2))
-            print("파일 실행 예산 · 누적 3종과 변환 3종, 준비·실행 거절, 30조각 후 요약 실패와 사본 정리 확인")
+            print("파일 실행 예산 · 누적 3종과 변환 3종, 준비·실행 거절, 원본 1·2개에서 30조각 후 요약 실패와 사본 정리 확인")
             print("빌드·실행 예산 통과 · 130·150개 함수, 144MiB 보관과 분할, 고갈 후 재실행, 원본 보존")

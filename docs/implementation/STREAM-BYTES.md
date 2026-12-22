@@ -10,6 +10,7 @@
 | [좌우 교환](../../examples/media/좌우교환.omni) | 머리말 없이 왼쪽과 오른쪽 표본이 번갈아 나오는 원시 음향 자료. 한쪽 표본당 1~4바이트를 지정한다. | 표본 안의 바이트 순서를 보존하고 좌우만 교환한다. WAV 파일이나 압축 음원을 그대로 주면 안 된다. |
 | [지형 높이 내보내기](../../examples/media/높이내보내기.omni) | [기존 지형 프로그램](../../examples/media/지형.omni)에서 읽는 P5 그림 한 장 | 한 점당 2바이트씩 낮은 자리부터 저장한다. 8비트의 255는 그대로 255다. 높이값을 0~65,535 범위로 다시 환산하지 않는다. 가로와 세로, 상한 정보는 원본에서 따로 보관한다. |
 | [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 두 통로 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
+| [여러 원본의 표본 합치기](#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기) | 같은 길이의 원시 음향 또는 높이 자료 두 개 | 소리의 합 또는 지형 높이의 변화량을 저장한다. |
 
 ## 10-3-4-64-1 · 바로 실행해 보기
 
@@ -208,3 +209,45 @@ if ($LASTEXITCODE) { throw '재검사 실패' }
 [정수 검사](../../tests/check_binary_stream.py)는 조각 경계 144건의 원래 바이트와 별도로 계산한 정수 범위·거절 356건을 대조한다. [파일 검사](../../tests/check_integer_output.py)는 파이썬의 정수 변환과 나눗셈의 나머지로 구한 사본, 입력 오류와 인자 변경 후 미저장을 확인한다. 잘린 지형은 2바이트로 시험한다. 1바이트로 줄이면 앞에 있는 258에서 이미 거절돼 끝의 잘림까지 도달하지 않는다.
 
 Windows 실행 한도 1MiB에서 [직전판](https://github.com/chlgustj0512/omnis/commit/a2da46573e7cb5b7648e88957d36860453c912d0)과 같은 1초·48kHz·16비트 두 통로의 분석 결과와 관리 메모리 최고치 528,256바이트를 확인했다. `유효비트`를 소리 구간을 추적할 때만 보관한다. `maps()`의 머리말 511바이트인 지형을 16비트 작은 자리부터 내보내면 전용판과 선택판의 출력이 같았다. 미리보기 7회 중앙값은 예열 뒤 교대로 34.16ms와 36.91ms, 관리 메모리 최고치는 561,480바이트와 593,632바이트였다. 선택판은 검증한 조각을 다시 해석한다. 기존 전용판을 유지한다. 실시간 처리와 기기에서의 저장은 확인 범위 밖이다.
+
+## 10-3-4-64-8 · 여러 원본에서 같은 위치의 표본 합치기
+
+[표본결합](../../examples/media/표본결합.omni)은 머리말 없는 두 파일을 받는다. 작은 자리부터 저장한 표본을 한 쌍씩 처리한다. 파일 길이가 같아도 표본 속도·통로 순서나 지형의 가로·세로가 같다는 보장은 없다. 사용 전에 두 입력의 배치가 맞는지 확인한다.
+
+| 시작 함수 | 입력 한 칸 | 출력 한 칸 |
+|---|---|---|
+| `음향준비` | 부호 있는 2·3·4바이트 정수 PCM(소리 표본) | 두 값의 정확한 합. 같은 너비를 넘으면 `E_BYTE_RANGE`로 거절 |
+| `지형준비` | 부호 없는 1~7바이트 높이 | 둘째 높이에서 첫째를 뺀 값. 음수까지 담도록 한 바이트 넓힌 부호 있는 정수 |
+
+저장소 루트에서 `$exe`는 실행기 경로다. 아래 예제는 16비트 소리 표본 둘씩을 더한다. 결과는 300과 −300이다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "결합-$([guid]::NewGuid())")
+$image = Join-Path $work '표본결합.obc'
+$a = Join-Path $work '첫째.pcm'
+$b = Join-Path $work '둘째.pcm'
+$dst = Join-Path $work '합.pcm'
+[IO.File]::WriteAllBytes($a, [byte[]](100,0,156,255))
+[IO.File]::WriteAllBytes($b, [byte[]](200,0,56,255))
+& $exe build examples/media/표본결합.omni $image --lock examples/media/정수변환.lock `
+    --library src/stdlib/binary/바이트.ons --library src/stdlib/binary/바이트쓰기.ons
+if ($LASTEXITCODE) { throw '제작 실패' }
+$fn = @('음향준비','표본결합','결합완료')
+& $exe check-driver $image plan-stream @fn --stream-inputs 2 --arg 2
+if ($LASTEXITCODE) { throw '호출 형식 오류' }
+$call = @($image) + $fn + @('--read-file',$a,'--read-file',$b)
+$review = & $exe plan-stream @call --arg 2 | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
+$copy = @('--out',$dst,'--expect',$review.ticket,'--arg',2)
+& $exe save-stream @call @copy
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @call @copy
+if ($LASTEXITCODE -or ([IO.File]::ReadAllBytes($dst) -join ',') -ne '44,1,212,254') { throw '사본 불일치' }
+```
+
+- [검사와 실행](../../src/stream/transform_contract.inc)은 같은 규칙을 쓴다. 처리 함수의 입력은 상태, 지정한 순서의 원본별 조각, 공통 끝 여부다. 현재 함수 입력 16칸 중 두 칸을 제외한 최대 14개 원본을 받는다. `check-driver`의 `--stream-inputs` 기본값은 1이다. [실행](../../src/stream/transform.inc)에서는 `--read-file`을 반복한다. 길이가 다르면 `E_STREAM_LENGTH`로 시작 전에 거절한다. 매번 파일당 최대 512바이트를 읽고 빈 파일들도 마지막 빈 조각을 한 번 받는다. 앱은 각 조각의 경계에 걸친 표본을 이어 붙인다. 끝에서 잘린 표본은 `E_PARTIAL_SAMPLE`로 거절한다.
+- 한 파일의 계획과 확인표는 `omnis-stream/1`을 유지한다. 여러 파일의 `omnis-stream/2`는 `inputs`에 경로 지문·내용 지문·읽은 길이를 순서대로 담는다. `chunks`는 함께 처리한 횟수다. 대조할 사본은 모든 원본과 다른 파일이어야 한다.
+- [편집기](../../src/tools/refactor_fold.py)에는 `--multi-stream-case 음향준비 표본결합 결합완료 2 첫째.pcm 둘째.pcm 2`를 준다. 앞의 2는 원본 수, 뒤의 2는 표본 너비다. 다른 앱은 `--app-multi-stream-case` 뒤에 앱 경로부터 준다. 실패 직전까지 읽은 각 원본의 지문과 별도로 전체 파일도 검증한다.
+- [재현 검사](../../tests/check_aligned_streams.py)에 `--exe 새실행기 --previous 직전실행기`를 주면 [직전판](https://github.com/chlgustj0512/omnis/commit/d50cf38d22244ed062f1c1c08d59245a99929b98)의 글자·바이트 확인표로 새 실행기가 저장하고 직전판이 대조한다. [예산 검사](../../tests/check_memory_budget.py)는 원본 1개와 2개에서 30조각을 내보낸 뒤 최종 요약의 메모리 부족으로 실패할 때 사본이 남지 않는지 확인한다.
+
+Windows에서 `samples(3, …)`를 반복해 원본당 48,000표본으로 맞췄다. 실행 한도 1MiB로 282회 처리해 저장하고 다시 읽은 결과가 독립 계산과 일치했다. 전체 검사 중 `--review-stream --usage`를 한 번 예열한 뒤 3회 측정했다. 프로세스 실행 시간 중앙값은 소리 합산 790ms, 지형 차이 803ms였고 관리 메모리 최고치는 564,776바이트와 676,944바이트였다. 실시간 음향 장치 처리와 가상 기기 저장은 검증하지 않았다.

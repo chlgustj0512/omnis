@@ -72,18 +72,21 @@ static void fold_collect_result(Value result) {
 /* The previous callback's frames are dead, but the next entry must allocate
    its first frame before the interpreter reaches a collection point. Only
    call here with the carried value rooted and no unrooted chunk or result. */
-static void fold_entry_room(int entry,DWORD chunk) {
+static void fold_entry_buffers(int entry,DWORD chunk,int buffers) {
 #ifdef OMNIS_FOLD_BUDGET
     if(!core_limited_run()) return;
     /* A failure before the first instruction belongs to this entry, not
        to the last statement executed by the preceding callback. */
     location(functions[entry].node);
     size_t bytes=core_frame_bytes(&core_functions[entry],NULL);
-    if(chunk) bytes+=sizeof(Allocation)+chunk;
+    if(chunk) bytes+=(sizeof(Allocation)+chunk)*(size_t)buffers;
     if(bytes>available_bytes()) gc_collect();
 #else
-    (void)entry; (void)chunk;
+    (void)entry; (void)chunk; (void)buffers;
 #endif
+}
+static void fold_entry_room(int entry,DWORD chunk) {
+    fold_entry_buffers(entry,chunk,1);
 }
 #ifdef OMNIS_FOLD_BUDGET
 static void fold_observe(FoldPhase phase,uint64_t chunks) {

@@ -15,7 +15,8 @@ SWAP = ROOT/"examples/media/좌우교환.omni"
 ENTRIES = ["준비", "좌우교환", "완료"]
 
 
-def program(kind, expr, prefix=""):
+def program(kind, expr, prefix="", *, sources=1):
+    chunks = "".join(f"3-{i+1} input chunk{i} type:file.chunk\n" for i in range(2, sources+1))
     return f"""1 record Step
 1-1 field state type:integer
 1-2 field data type:{kind}
@@ -25,9 +26,9 @@ def program(kind, expr, prefix=""):
 3 function transform
 3-1 input seen type:integer
 3-2 input chunk type:file.chunk
-3-3 input last type:boolean
-3-4 output result<Step,text>
-{prefix}3-9 return ok(Step(state:seen+1,data:{expr}))
+{chunks}3-{sources+2} input last type:boolean
+3-{sources+3} output result<Step,text>
+{prefix}3-{max(9, sources+4)} return ok(Step(state:seen+1,data:{expr}))
 4 function finish
 4-1 input count type:integer
 4-2 output result<text,text>

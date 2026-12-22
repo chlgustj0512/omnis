@@ -82,6 +82,10 @@ def cli():
                    help="시작 변환 완료 입력파일 [시작인자 ...]. 사본 없이 출력과 실패를 비교합니다.")
     p.add_argument("--app-stream-case", action="append", nargs="+", default=[], metavar="앱과변환예시",
                    help="추가 앱의 상대 경로와 변환 예시. 파일은 명령 실행 폴더 기준")
+    p.add_argument("--multi-stream-case", action="append", nargs="+", default=[], metavar="다중변환예시",
+                   help="시작 변환 완료 원본수 파일1 파일2 ... [시작인자 ...]. 원본 길이는 같아야 합니다.")
+    p.add_argument("--app-multi-stream-case", action="append", nargs="+", default=[], metavar="앱과다중변환예시",
+                   help="추가 앱의 상대 경로와 다중 변환 예시")
     p.add_argument("--task-case", action="append", nargs="+", default=[], metavar="함수와인자",
                    help="동시 작업의 전달값과 완료·취소를 대조할 함수와 인자. 예시마다 반복")
     p.add_argument("--app-task-case", action="append", nargs="+", default=[], metavar="앱과작업예시",
@@ -205,8 +209,10 @@ def cli():
         p.error("--pair에는 --workspace가 필요합니다.")
     if (a.keep_app or a.list_apps) and (not a.workspace or a.action in ("guide", "assist", "explore")):
         p.error("E_KEEP --keep-app과 --list-apps는 --workspace로 구조 변경을 지정할 때 사용합니다.")
-    files = a.fold_case or a.rows_case or a.stream_case
-    app_files = a.app_fold_case or a.app_rows_case or a.app_stream_case
+    streams = a.stream_case or a.multi_stream_case
+    app_streams = a.app_stream_case or a.app_multi_stream_case
+    files = a.fold_case or a.rows_case or streams
+    app_files = a.app_fold_case or a.app_rows_case or app_streams
     if a.list_apps and (a.out or a.expect or a.show or a.usage or a.cases or a.app_case or files or app_files
                         or a.task_case or a.app_task_case or a.require_virt):
         p.error("E_SCOPE --list-apps는 연결 조회 전용입니다. 실행 예시나 저장 옵션은 빼세요.")
@@ -238,12 +244,12 @@ def cli():
     if files or app_files:
         if a.action in ("explore", "assist"):
             p.error("파일 예시는 구조 편집과 guide에서 사용합니다.")
-        if a.unbox_inputs and (a.rows_case or a.app_rows_case or a.stream_case or a.app_stream_case):
+        if a.unbox_inputs and (a.rows_case or a.app_rows_case or streams or app_streams):
             p.error("E_CASE 표·변환 예시에는 --unbox-inputs를 사용할 수 없습니다.")
         if files and a.cases:
             p.error("E_CASE 같은 앱에는 --case와 파일 예시를 함께 지정할 수 없습니다.")
         if app_files and not (a.workspace or a.siblings):
-            p.error("--app-fold-case, --app-rows-case, --app-stream-case에는 --workspace 또는 --siblings가 필요합니다.")
+            p.error("--app-fold-case, --app-rows-case, --app-stream-case, --app-multi-stream-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
         p.error("--app-case에는 --workspace 또는 --siblings가 필요합니다.")
     if (a.siblings or a.workspace) and not a.lock:

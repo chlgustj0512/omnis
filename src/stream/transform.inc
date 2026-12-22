@@ -1,10 +1,16 @@
 /* The program receives data only. The host owns all paths, hashes and grants.
    Stage the complete byte stream under an exclusive handle. Never replace. */
 #include "transform_contract.inc"
+_Static_assert(STREAM_INPUTS+1<=MAX_FILE_GRANTS,"reserve a separate verification grant");
+typedef struct {
+    BCRYPT_HASH_HANDLE hash;
+    const char *location;
+} StreamSource;
 static struct {
     BCRYPT_ALG_HANDLE alg;
-    BCRYPT_HASH_HANDLE input,output,check;
-    HANDLE stage;
+    StreamSource sources[STREAM_INPUTS];
+    BCRYPT_HASH_HANDLE output,check;
+    HANDLE stage,copy;
 } stream_io;
 
 static void stream_cleanup(void) {
@@ -13,7 +19,8 @@ static void stream_cleanup(void) {
         SetFileInformationByHandle(stream_io.stage,FileDispositionInfo,&drop,sizeof(drop));
         CloseHandle(stream_io.stage);
     }
-    if(stream_io.input) BCryptDestroyHash(stream_io.input);
+    for(int i=0;i<STREAM_INPUTS;i++)
+        if(stream_io.sources[i].hash) BCryptDestroyHash(stream_io.sources[i].hash);
     if(stream_io.output) BCryptDestroyHash(stream_io.output);
     if(stream_io.check) BCryptDestroyHash(stream_io.check);
     if(stream_io.alg) BCryptCloseAlgorithmProvider(stream_io.alg,0);
@@ -99,7 +106,7 @@ static void stream_emit(DriverKind mode,const char *s,DWORD n) {
         } else {
             char check[8192];
             used=n<sizeof(check)?n:(DWORD)sizeof(check);
-            stream_read(file_grants[1],check,used);
+            stream_read(stream_io.copy,check,used);
             if(memcmp(check,s,used)) om_fail("E_STREAM_MISMATCH","사본 내용이 일치하지 않습니다.");
         }
         s+=used; n-=used;
@@ -153,26 +160,94 @@ static uint64_t stream_write_value(DriverKind mode,Value emission,uint64_t writt
     } else if(bytes) stream_emit(mode,emission.text,bytes);
     return written+bytes;
 }
+/* One round consumes the same interval in every source. Never invent
+   trailing samples, truncate a longer source or expose host paths. */
+static uint64_t stream_open_inputs(wchar_t **paths,int sources) {
+    uint64_t length=0;
+    for(int i=0;i<sources;i++) {
+        wchar_t *absolute=stream_absolute(paths[2*i]);
+        char *name=utf8(absolute);
+        stream_io.sources[i].location=revision_hash(name,strlen(name));
+        HANDLE file=file_open_grant(i,absolute,FILE_SHARE_READ);
+        uint64_t size=stream_length(file);
+        if(i&&size!=length)
+            om_fail("E_STREAM_LENGTH","원본 1과 %d의 바이트 수가 다릅니다.",i+1);
+        length=size;
+        stream_begin_hash(&stream_io.sources[i].hash);
+    }
+    return length;
+}
+static void stream_open_copy(int sources,const wchar_t *path) {
+    stream_io.copy=file_open_grant(sources,path,FILE_SHARE_READ);
+    BY_HANDLE_FILE_INFORMATION a,b;
+    if(!GetFileInformationByHandle(stream_io.copy,&b))
+        om_fail("E_STREAM_COPY","사본을 확인할 수 없습니다.");
+    for(int i=0;i<sources;i++)
+        if(!GetFileInformationByHandle(file_grants[i],&a)||
+           (a.dwVolumeSerialNumber==b.dwVolumeSerialNumber&&a.nFileIndexHigh==b.nFileIndexHigh&&a.nFileIndexLow==b.nFileIndexLow))
+            om_fail("E_STREAM_COPY","모든 원본과 구별되는 사본이 필요합니다.");
+}
+
+/* Keep the exact single-source serialization: existing preview tickets are
+   hashes of these bytes. Version 2 binds each ordered path and consumed prefix. */
+static void stream_plan(Buffer *plan,int sources,const char *image,const char *config,
+                        uint64_t used,uint64_t written,uint64_t chunks,const char *summary,char after[65]) {
+    char before[65],header[768];
+    stream_digest(stream_io.output,after);
+    int len;
+    if(sources==1) {
+        stream_digest(stream_io.sources[0].hash,before);
+        len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/1\",\"imageSha256\":\"%s\","
+            "\"callSha256\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\",\"outputSha256\":\"%s\","
+            "\"inputBytes\":%llu,\"outputBytes\":%llu,\"chunks\":%llu,\"summary\":",image,config,
+            stream_io.sources[0].location,before,after,(unsigned long long)used,(unsigned long long)written,
+            (unsigned long long)chunks);
+    } else {
+        len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/2\",\"imageSha256\":\"%s\","
+                     "\"callSha256\":\"%s\",\"inputs\":[",image,config);
+        core_require(len>0&&(size_t)len<sizeof(header));
+        append(plan,header);
+        for(int i=0;i<sources;i++) {
+            StreamSource *source=stream_io.sources+i;
+            stream_digest(source->hash,before);
+            len=snprintf(header,sizeof(header),"%s{\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\","
+                         "\"inputBytes\":%llu}",i?",":"",source->location,before,(unsigned long long)used);
+            core_require(len>0&&(size_t)len<sizeof(header));
+            append(plan,header);
+        }
+        len=snprintf(header,sizeof(header),"],\"outputSha256\":\"%s\",\"outputBytes\":%llu,"
+                     "\"chunks\":%llu,\"summary\":",after,(unsigned long long)written,(unsigned long long)chunks);
+    }
+    core_require(len>0&&(size_t)len<sizeof(header));
+    append(plan,header); json_string(plan,summary); append(plan,"}");
+}
+
 static int stream_command(int argc,wchar_t **argv) {
     DriverKind mode=argc>=2?file_driver(argv[1]):DRIVER_NONE;
     if(!stream_driver(mode)) {
         if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help")))
-            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
+            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 같은길이원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
                  "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)");
         return -1;
     }
     SetConsoleOutputCP(CP_UTF8);
     if(atexit(cleanup)||atexit(file_exit_grants)||atexit(stream_cleanup))
         om_fail("E_RESOURCE","파일 정리를 준비할 수 없습니다.");
-    int first=mode==STREAM_PLAN?8:12;
+    int sources=0,tail=6;
+    while(tail+1<argc&&!wcscmp(argv[tail],L"--read-file")) {
+        if(!*argv[tail+1]||sources>=STREAM_INPUTS)
+            om_fail("E_ARGUMENT","원본마다 파일 이름을 지정하세요 (최대 %d개).",STREAM_INPUTS);
+        sources++; tail+=2;
+    }
+    int first=tail+(mode==STREAM_PLAN?0:4);
     int review=mode==STREAM_PLAN&&argc>first&&!wcscmp(argv[first],L"--review-stream");
     if(review) {
         ++first;
         if(argc>first&&!wcscmp(argv[first],L"--usage")) { ++first; fold_measure(); }
     }
-    if(argc<first||(argc-first)%2||wcscmp(argv[6],L"--read-file")||!*argv[7]||(argc-first)/2>MAX_PARAMS||
-       (mode!=STREAM_PLAN&&(wcscmp(argv[8],L"--out")||!*argv[9]||wcscmp(argv[10],L"--expect")||
-           wcslen(argv[11])!=64||wcsspn(argv[11],L"0123456789abcdef")!=64)))
+    if(!sources||argc<first||(argc-first)%2||(argc-first)/2>MAX_PARAMS||
+       (mode!=STREAM_PLAN&&(wcscmp(argv[tail],L"--out")||!*argv[tail+1]||wcscmp(argv[tail+2],L"--expect")||
+           wcslen(argv[tail+3])!=64||wcsspn(argv[tail+3],L"0123456789abcdef")!=64)))
         om_fail("E_ARGUMENT","원본, 새 파일, 확인표, 인자 순서를 확인하세요.");
     const char *path=utf8(argv[2]);
     tool_document_location(path);
@@ -183,7 +258,8 @@ static int stream_command(int argc,wchar_t **argv) {
     open_standalone_checker(NULL,NULL);
     load_obc(program,size);
     Buffer params={0};
-    int entries[3],slots[MAX_PARAMS]={0};
+    int entries[3],slots[MAX_PARAMS];
+    for(int i=0;i<MAX_PARAMS;i++) slots[i]=i;
     for(int i=0;i<3;++i) {
         char *name=utf8(argv[i+3]);
         entries[i]=find_callable(name);
@@ -191,7 +267,7 @@ static int stream_command(int argc,wchar_t **argv) {
     }
     Function *start=&functions[entries[0]],*step=&functions[entries[1]];
     int count=(argc-first)/2;
-    Type output=stream_signature(entries,count);
+    Type output=stream_signature(entries,count,sources);
     fold_require_pure(entries,3);
     Expr *literals[MAX_PARAMS]={0};
     for(int i=0;i<count;++i) {
@@ -199,29 +275,17 @@ static int stream_command(int argc,wchar_t **argv) {
         char *value=utf8(argv[first+2*i+1]);
         json_string(&params,value); append(&params,"\n");
         literals[i]=entry_data(value,start->inputs[i]->declared);
-        slots[i]=i;
     }
     char *config=revision_hash(params.data,params.length);
-    wchar_t *source=stream_absolute(argv[7]);
-    char *src=utf8(source);
-    char *location=revision_hash(src,strlen(src));
-    HANDLE input=file_open_grant(0,source,FILE_SHARE_READ);
-    uint64_t length=stream_length(input),left=length,chunks=0,written=0;
     if(BCryptOpenAlgorithmProvider(&stream_io.alg,BCRYPT_SHA256_ALGORITHM,NULL,0))
         om_fail("E_RESOURCE","파일 지문을 준비할 수 없습니다.");
-    stream_begin_hash(&stream_io.input);
+    uint64_t length=stream_open_inputs(argv+7,sources),left=length,chunks=0,written=0;
     stream_begin_hash(&stream_io.output);
     if(!SetConsoleCtrlHandler(stream_interrupt,TRUE)) om_fail("E_STREAM_CANCELLED","취소 처리를 준비할 수 없습니다.");
     DWORD dest_size=0;
     FILE_RENAME_INFO *dest=NULL;
-    if(mode==STREAM_SAVE) dest=stream_stage(argv[9],&dest_size);
-    if(mode==STREAM_VERIFY) {
-        HANDLE copy=file_open_grant(1,argv[9],FILE_SHARE_READ);
-        BY_HANDLE_FILE_INFORMATION a,b;
-        if(!GetFileInformationByHandle(input,&a)||!GetFileInformationByHandle(copy,&b)||
-           (a.dwVolumeSerialNumber==b.dwVolumeSerialNumber&&a.nFileIndexHigh==b.nFileIndexHigh&&a.nFileIndexLow==b.nFileIndexLow))
-            om_fail("E_STREAM_COPY","원본과 구별되는 사본이 필요합니다.");
-    }
+    if(mode==STREAM_SAVE) dest=stream_stage(argv[tail+1],&dest_size);
+    if(mode==STREAM_VERIFY) stream_open_copy(sources,argv[tail+1]);
     Value args[MAX_PARAMS]={0};
     fold_observe(FOLD_BEGIN,0);
     prepare_entry(entries[0],1,args,literals);
@@ -240,15 +304,17 @@ static int stream_command(int argc,wchar_t **argv) {
         fold_observe(FOLD_BEGIN,chunks);
         gc_safe();
         DWORD n=left<FOLD_CHUNK_BYTES?(DWORD)left:FOLD_CHUNK_BYTES;
-        fold_entry_room(entries[1],n?n:1);
-        char *data=om_alloc(n?n:1);
-        stream_read(input,data,n);
-        stream_feed(stream_io.input,data,n);
+        fold_entry_buffers(entries[1],n?n:1,sources);
+        for(int i=0;i<sources;i++) {
+            char *data=om_alloc(n?n:1);
+            stream_read(file_grants[i],data,n);
+            stream_feed(stream_io.sources[i].hash,data,n);
+            args[1+i]=(Value){.type=step->inputs[1+i]->declared,.text=data,.length=n};
+        }
         left-=n; ++chunks;
-        args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=n};
-        args[2]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
+        args[sources+1]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
         fold_observe(FOLD_READ,chunks);
-        result=fold_call_slots(entries[1],args,(int[]){0,1,2});
+        result=fold_call_slots(entries[1],args,slots);
         if(result.tag==V_ERR) {
             fold_observe(FOLD_STEP,chunks);
             goto report;
@@ -258,7 +324,7 @@ static int stream_command(int argc,wchar_t **argv) {
         args[0]=pair_value.storage->items[0];
         core_require(pair_value.storage->items[1].type==output);
         written=stream_write_value(mode,pair_value.storage->items[1],written);
-        args[1]=(Value){0};
+        for(int i=1;i<=sources;i++) args[i]=(Value){0};
         fold_observe(FOLD_STEP,chunks);
     } while(left);
     phase="finish";
@@ -274,19 +340,13 @@ report:
     gc_pop(&keep);
     fold_collect_result(summary);
     stream_cancel();
-    if(stream_length(input)!=length) om_fail("E_STREAM_INPUT","원본 크기가 바뀌었습니다.");
-    if(mode==STREAM_VERIFY&&stream_length(file_grants[1])!=written)
+    for(int i=0;i<sources;i++) if(stream_length(file_grants[i])!=length)
+        om_fail("E_STREAM_INPUT","원본 %d의 크기가 바뀌었습니다.",i+1);
+    if(mode==STREAM_VERIFY&&stream_length(stream_io.copy)!=written)
         om_fail("E_STREAM_MISMATCH","사본 길이가 일치하지 않습니다.");
-    char before[65],after[65],header[768];
-    stream_digest(stream_io.input,before);
-    stream_digest(stream_io.output,after);
-    int len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/1\",\"imageSha256\":\"%s\","
-        "\"callSha256\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\",\"outputSha256\":\"%s\","
-        "\"inputBytes\":%llu,\"outputBytes\":%llu,\"chunks\":%llu,\"summary\":",image,config,location,before,after,
-        (unsigned long long)(length-left),(unsigned long long)written,(unsigned long long)chunks);
-    core_require(len>0&&(size_t)len<sizeof(header));
+    char after[65];
     Buffer plan={0};
-    append(&plan,header); json_string(&plan,summary.text); append(&plan,"}");
+    stream_plan(&plan,sources,image,config,length-left,written,chunks,summary.text,after);
     /* Only application results reach this point. An early error describes
        the consumed input and accepted output prefixes, never a save ticket. */
     if(review) {
@@ -298,7 +358,7 @@ report:
         return 0;
     }
     char *ticket=revision_hash(plan.data,plan.length);
-    if(mode!=STREAM_PLAN&&!equal(ticket,utf8(argv[11])))
+    if(mode!=STREAM_PLAN&&!equal(ticket,utf8(argv[tail+3])))
         om_fail("E_STREAM_STALE","원본이나 변경 조건이 다릅니다. 미리보기부터 다시 실행하세요.");
     if(mode==STREAM_SAVE) stream_publish(dest,dest_size,written,after);
     if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","원본 닫기 실패. 사본이 있으면 다시 대조하세요.");

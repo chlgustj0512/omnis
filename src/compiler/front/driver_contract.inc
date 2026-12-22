@@ -4,14 +4,14 @@
 typedef struct {
     const char *key,*label;
 } DriverInput;
-static DriverInput driver_input(DriverKind kind,int phase,int slot) {
+static DriverInput driver_input(DriverKind kind,int phase,int slot,int sources) {
     if(!phase) {
         if(kind==DRIVER_ROWS && !slot) return (DriverInput){"header","표 머리글"};
         return (DriverInput){"argument","--arg"};
     }
     if(!slot) return (DriverInput){"state","직전 상태"};
     if(kind==DRIVER_ROWS) return (DriverInput){"row","표 한 행"};
-    if(slot==1) return (DriverInput){"chunk","파일 조각"};
+    if(slot<=sources) return (DriverInput){"chunk","파일 조각"};
     if(kind==DRIVER_FILES && slot==2) return (DriverInput){"file-number","파일 순번 (1부터)"};
     return (DriverInput){"last","해당 파일의 마지막 조각 여부"};
 }
@@ -40,13 +40,22 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         return equal(error.code,"E_RESOURCE")?3:2;
     }
     review_failure=&error;
-    if(argc<7 || (argc-7)%2) om_fail("E_ARGUMENT","check-driver 프로그램 명령 시작 누적 완료 [--arg 값 ...] [--json]");
+    if(argc<7 || (argc-7)%2) om_fail("E_ARGUMENT","check-driver 프로그램 명령 시작 누적 완료 [--stream-inputs 원본수] [--arg 값 ...] [--json]");
     DriverKind kind=file_driver(wide[3]);
     if(kind==DRIVER_NONE) om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
-    int count=(argc-7)/2,first=kind==DRIVER_ROWS;
+    int arg=7,sources=1;
+    if(stream_driver(kind)&&argc>arg&&equal(argv[arg],"--stream-inputs")) {
+        const char *value=argv[arg+1];
+        size_t n=strlen(value);
+        if(!n||n>2||value[0]=='0'||strspn(value,"0123456789")!=n)
+            om_fail("E_ARGUMENT","변환 원본 수는 양의 정수로 지정하세요.");
+        sources=atoi(value);
+        arg+=2;
+    }
+    int count=(argc-arg)/2,first=kind==DRIVER_ROWS;
     if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && !stream_driver(kind)))
         om_fail("E_ARGUMENT","시작 함수에 직접 전달할 입력 수를 확인하세요.");
-    for(int k=0;k<count;k++) if(!equal(argv[7+2*k],"--arg"))
+    for(int k=0;k<count;k++) if(!equal(argv[arg+2*k],"--arg"))
         om_fail("E_ARGUMENT","직접 전달하는 값마다 --arg를 지정하세요. 데이터 파일은 열지 않습니다.");
     driver_phase="program";
     const char *path=argv[2];
@@ -75,14 +84,14 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         case DRIVER_FILES: fold_files_signature(entries); break;
         case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
         case STREAM_PLAN: case STREAM_SAVE: case STREAM_VERIFY:
-            output=stream_signature(entries,count); break;
+            output=stream_signature(entries,count,sources); break;
         case DRIVER_NONE: om_fail("E_INTERNAL","실행 명령을 확인하지 못했습니다.");
     }
     driver_phase="effects";
     fold_require_pure(entries,3);
     driver_phase="arguments";
     for(int k=0;k<count;k++)
-        (void)entry_data(argv[8+2*k],functions[entries[0]].inputs[k+first]->declared);
+        (void)entry_data(argv[arg+2*k+1],functions[entries[0]].inputs[k+first]->declared);
     review_failure=NULL;
     Buffer out={0};
     if(json) {
@@ -90,6 +99,9 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         optional_property(&out,"driver",driver);
         optional_property(&out,"programSha256",revision_hash(data,bytes));
         if(output!=TY_NONE) optional_property(&out,"streamOutput",types[output].spelling);
+        if(sources>1) {
+            char buf[48]; snprintf(buf,sizeof(buf),",\"streamInputs\":%d",sources); append(&out,buf);
+        }
         if(packed) {
             optional_property(&out,"packageId",package_id);
             optional_property(&out,"revision",loaded_revision);
@@ -116,7 +128,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         } else printf("%s · %s → %s\n",labels[k],argv[4+k],types[fn->result].spelling);
         for(int i=0;i<fn->params;i++) {
             Node *n=fn->inputs[i];
-            DriverInput from=driver_input(kind,k,i);
+            DriverInput from=driver_input(kind,k,i,sources);
             if(json) {
                 char buf[36]; snprintf(buf,sizeof(buf),"%s{\"slot\":%d",i?",":"",i);
                 append(&out,buf);

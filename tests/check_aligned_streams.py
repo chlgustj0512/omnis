@@ -1,0 +1,273 @@
+"""Ordered read grants, checked edits and old ticket compatibility."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER
+from check_driver_inputs import built, driver, providers
+from check_fold_refactor import reject
+from check_refactor import ROOT, Suite, digest, group, refactor, run
+from check_stream_bytes import ENTRIES, SWAP, program, swap
+from check_stream_refactor import output
+
+
+APP = APPS/"표본결합.omni"
+FLAGS = ["--lock", OUTPUT_LOCK, "--library", LIB, "--library", WRITER]
+SOUND = ["음향준비", "표본결합", "결합완료"]
+MAP = ["지형준비", *SOUND[1:]]
+PASS = ["begin", "transform", "finish"]
+
+
+def grants(paths):
+    return [part for path in paths for part in ("--read-file", path)]
+
+
+def checked(exe, image, entries, paths, dest, expected, args=()):
+    command = [image, *entries, *grants(paths)]
+    originals = [p.read_bytes() for p in paths]
+    raw = run(exe, "plan-stream", *command, *args)
+    reply = json.loads(raw)
+    plan = reply["plan"]
+    serialized = json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode()
+    assert reply["action"] == "plan" and reply["ticket"] == sha256(serialized).hexdigest()
+    assert plan["format"] == "omnis-stream/2" and plan["imageSha256"] == digest(image)
+    # Windows full paths retain the supplied spelling. resolve() can recase it.
+    assert plan["inputs"] == [
+        dict(sourcePathSha256=sha256(str(path.absolute()).encode()).hexdigest(),
+             inputSha256=digest(path), inputBytes=len(original))
+        for path, original in zip(paths, originals)
+    ]
+    assert plan["chunks"] == max(1, (len(originals[0])+511)//512)
+    assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
+    preview = json.loads(run(exe, "plan-stream", *command, "--review-stream", *args))
+    assert preview == dict(format="omnis-stream-review/1", phase="finish", status="ok", plan=plan)
+    assert not dest.exists()
+    for action in ("save", "verify"):
+        result = run(exe, action+"-stream", *command, "--out", dest, "--expect", reply["ticket"], *args)
+        assert json.loads(result) == dict(reply, action=action)
+        assert dest.read_bytes() == expected and [p.read_bytes() for p in paths] == originals
+    return reply["ticket"]
+
+
+def samples(width, sound):
+    # Generate values first. Encode inputs and expected output independently
+    # of the runner, including samples straddling two successive chunk edges.
+    def pack(numbers, n, signed):
+        return b"".join(v.to_bytes(n, "little", signed=signed) for v in numbers)
+
+    if sound:
+        m = 1 << (8*width-1)
+        first = [-m, m-1, -5, 13, 0, 22, -14]
+        second = [0, 0, 24, -91, -1, -101, 9]
+        answer = [a+b for a, b in zip(first, second)]
+    else:
+        m = (1 << (8*width))-1
+        first = [m, 0, m, 7, 11, 1, 253]
+        second = [0, m, m, 11, 7, 0, 3]
+        answer = [b-a for a, b in zip(first, second)]
+    return (pack(first*83, width, sound), pack(second*83, width, sound),
+            pack(answer*83, width if sound else width+1, True))
+
+
+def refusal(exe, command, error, dest, ticket="0"*64, args=()):
+    before = group(dest.parent)
+    run(exe, "save-stream", *command, "--out", dest, "--expect", ticket, *args, error=error)
+    assert group(dest.parent) == before
+
+
+def applications(exe, image, home):
+    a, b = home/"왼쪽.raw", home/"오른쪽.raw"
+    command = [image, *SOUND, *grants([a, b])]
+    dest = home/"거절.raw"
+    args = ["--arg", 3]
+    for entries in (MAP, SOUND):
+        for width in (range(1, 8) if entries == MAP else (2, 4, 3)):
+            x, y, answer = samples(width, entries == SOUND)
+            a.write_bytes(x)
+            b.write_bytes(y)
+            ticket = checked(exe, image, entries, [a, b], home/f"{entries[0]}{width}.raw",
+                             answer, ["--arg", width])
+    # Addition is commutative. Reversed grants still need a different ticket.
+    refusal(exe, [image, *SOUND, *grants([b, a])], "E_STREAM_STALE", dest, ticket, args)
+    twin = home/"복제.raw"
+    twin.write_bytes(y)
+    refusal(exe, [image, *SOUND, *grants([a, twin])], "E_STREAM_STALE", dest, ticket, args)
+    before = group(home)
+    run(exe, "--run-memory", 1, "save-stream", *command, "--out", dest, "--expect", ticket,
+        *args, error="E_RESOURCE")
+    assert group(home) == before
+    for item in (a, b):
+        refusal(exe, command, "E_STREAM_EXISTS", item, ticket, args)
+        run(exe, "verify-stream", *command, "--out", item, "--expect", ticket, *args, error="E_STREAM_COPY")
+    b.write_bytes(y[:-3]+bytes(3))
+    refusal(exe, command, "E_STREAM_STALE", dest, ticket, args)
+    for shorter in (True, False):
+        b.write_bytes(y[:-1] if shorter else y+b"\0")
+        refusal(exe, command, "E_STREAM_LENGTH", dest, ticket, args)
+    for raw in (x[:-1], x[:-2]):
+        a.write_bytes(raw)
+        b.write_bytes(y[:len(raw)])
+        refusal(exe, command, "E_PARTIAL_SAMPLE", dest, ticket, args)
+    for high,extra in ((8388607,1),(-8388608,-1)):
+        a.write_bytes(bytes(1026)+high.to_bytes(3, "little", signed=True))
+        b.write_bytes(bytes(1026)+extra.to_bytes(3, "little", signed=True))
+        refusal(exe, command, "E_BYTE_RANGE", dest, ticket, args)
+    a.write_bytes(b"")
+    b.write_bytes(b"")
+    checked(exe, image, SOUND, [a, b], home/"empty.raw", b"", args)
+    refusal(exe, command, "E_PCM_WIDTH", dest, args=["--arg", 1])
+    refusal(exe, [image, *MAP, *grants([a, b])], "E_HEIGHT_WIDTH", dest, args=["--arg", 8])
+    print("같은 위치 · 정수 음향 합과 지형 차이, 조각 경계, 순서·경로·내용 변경과 늦은 실패 시 미저장 확인")
+
+
+def limits(exe, home):
+    # Read all available arguments (state, 14 sources, final flag).
+    n = 14
+    src = home/"all.omni"
+    text = program("file.chunk", f"chunk{n}", sources=n)
+    src.write_bytes(text.encode())
+    image = built(exe, src)
+    paths = [home/f"{i}.dat" for i in range(n)]
+    for driver_name in ("plan-stream", "save-stream", "verify-stream"):
+        info = driver(exe, image, driver_name, PASS, "--stream-inputs", str(n))
+        assert info["streamInputs"] == n
+        assert providers(info) == [[], ["state", *(["chunk"]*n), "last"], ["state"]]
+        driver(exe, image, driver_name, PASS, error=("signature", "E_STREAM_TYPE"))
+    broken = home/"wrong.omni"
+    broken.write_bytes(text.replace("chunk9 type:file.chunk", "chunk9 type:text").encode())
+    wrong = built(exe, broken)
+    driver(exe, wrong, "plan-stream", PASS, "--stream-inputs", str(n), error=("signature", "E_STREAM_TYPE"))
+    driver(exe, image, "plan-stream", PASS, "--stream-inputs", "0", error=("arguments", "E_ARGUMENT"))
+    driver(exe, image, "plan-stream", PASS, "--stream-inputs", "15", error=("signature", "E_ARGUMENT"))
+    run(exe, "plan-stream", wrong, *PASS, *grants(paths), error="E_STREAM_TYPE")
+    run(exe, "plan-stream", image, *PASS, *grants(paths[:-1]), error="E_STREAM_TYPE")
+    run(exe, "plan-stream", image, *PASS, *grants(paths+paths[:1]), error="E_ARGUMENT")
+    run(exe, "plan-stream", image, *PASS, *grants(paths), error="E_FILE_GRANT")
+    for i, path in enumerate(paths):
+        path.write_bytes(bytes([i])*513)
+    ticket = checked(exe, image, PASS, paths, home/"pass.dat", paths[-1].read_bytes())
+    paths[9].write_bytes(bytes(513))  # unchanged output at equal size
+    refusal(exe, [image, *PASS, *grants(paths)], "E_STREAM_STALE", home/"never.dat", ticket)
+    run(exe, "--run-memory", "1MiB", "plan-stream", image, *PASS, *grants(paths))
+    print("다중 변환 · 원본 14개와 마지막 입력 전달, 15개 거절, 자료를 열기 전 입력 수·자료형 확인")
+
+
+def editor(suite):
+    exe, home = suite.exe, suite.home
+    a, b = home/"음향1.data", home/"음향2.data"
+    x, y, answer = samples(3, True)
+    a.write_bytes(x)
+    b.write_bytes(y)
+    bad = [home/f"범위{i}.data" for i in (1, 2)]
+    for f in bad:
+        f.write_bytes(b"\xff\x7f"+bytes(1024))
+    extract = ["extract", "바이트::정수읽기", "앞길이", "이월길이"]
+    base = [APP, *extract, *FLAGS]
+    case = ["--multi-stream-case", *SOUND, 2]
+    good = [*base, *case, a, b, 3]
+    args = [*good, *case, *bad, 2, *case, a, b, 1, "--run-memory", "1MiB", "--usage"]
+    preview = json.loads(run(*suite.tool, *args))
+    rows = preview["results"]
+    assert len(rows) == 6 and b.name not in json.dumps(rows, ensure_ascii=False)
+    for regular, bounded in zip(rows[::2], rows[1::2]):
+        assert dict(regular, runLimitBytes=1 << 20) == bounded
+    output(rows[0], "finish", "ok", answer)
+    early = output(rows[2], "step", "err", b"")
+    assert early["summary"] == "E_BYTE_RANGE" and early["chunks"] == 1
+    for path, seen, full in zip(bad, early["inputs"], rows[2]["inputs"]):
+        assert seen["inputBytes"] == 512 and seen["inputSha256"] == sha256(path.read_bytes()[:512]).hexdigest()
+        assert full == dict(inputBytes=1026, inputSha256=digest(path))
+    assert output(rows[4], "start", "err", b"")["chunks"] == 0
+    expected = ["--expect", preview["basis"]]
+    raw = bad[1].read_bytes()
+    bad[1].write_bytes(raw[:-1]+b"\1")
+    suite.edit("실패뒤변경", *args, *expected, error="E_STALE")
+    bad[1].write_bytes(raw)
+    suite.edit("누락", *base, *case, a, error="E_CASE")
+    suite.edit("작업범위", *base, "--app-multi-stream-case", APP.name, *SOUND, 2, a, b, 3, error="--workspace")
+    dest, report = suite.edit("두파일편집", *args, *expected)
+    assert report["results"] == rows and not list(dest.rglob("*.data"))
+
+    class LostSource(refactor.Project):
+        def run(self, *params, **kwargs):
+            raw = super().run(*params, **kwargs)
+            if params[0] == "plan-stream":
+                data = json.loads(raw)
+                data["plan"]["inputs"].pop()
+                return json.dumps(data)
+            return raw
+
+    class SwitchedSource(refactor.Project):
+        def run(self, *params, **kwargs):
+            raw = super().run(*params, **kwargs)
+            if params[0] == "plan-stream":
+                data = json.loads(raw)
+                data["plan"]["inputs"][1]["inputSha256"] = digest(a)
+                return json.dumps(data)
+            return raw
+
+    reject(suite, LostSource, good, "E_FOLD_RESULT")
+    reject(suite, SwitchedSource, good, "E_FOLD_RESULT")
+
+    # A single library change must also preserve the other app's ordered inputs.
+    root = home/"연결"
+    root.mkdir()
+    for lib in (LIB, WRITER):
+        (root/lib.name).write_bytes(lib.read_bytes())
+    for name in ("소리", "지형"):
+        (root/(name+".omni")).write_bytes(APP.read_bytes())
+        (root/(name+".lock")).write_bytes(OUTPUT_LOCK.read_bytes())
+    left, right, delta = samples(3, False)
+    a.write_bytes(left)
+    b.write_bytes(right)
+    _, both = suite.edit("연결편집", root/"소리.omni", *extract, "--workspace", root,
+                         *case, b, b, 3, "--app-multi-stream-case", "지형.omni", *MAP, 2, a, b, 3)
+    assert set(both["changed"]) == {LIB.name, "소리.lock", "지형.lock"}
+    doubled = b"".join((2*int.from_bytes(right[i:i+3], "little", signed=True)).to_bytes(3, "little", signed=True)
+                       for i in range(0, len(right), 3))
+    output(both["results"][0], "finish", "ok", doubled)
+    output(both["consumers"]["지형.omni"][0], "finish", "ok", delta)
+    print("다중 변환 편집 · 양쪽 입력 지문, 실패 뒤의 변경, 두 번째 증거 누락·변조 거절과 함수 분리 확인")
+
+
+def compatibility(exe, previous, home):
+    for name, app, entries, data, args, answer in (
+        ("text", ROOT/"src/stream/줄표시.omni", ["준비", "줄표시", "완료"],
+         b"A"*511+b"\r\n", [], b"CRLF\n"),
+        ("bytes", SWAP, ENTRIES, bytes(range(255))*4, ["--arg", 3], swap(bytes(range(255))*4, 3)),
+    ):
+        source, copy = home/(name+".dat"), home/(name+".copy")
+        source.write_bytes(data)
+        image, prior = home/(name+".obc"), home/(name+"old.obc")
+        run(exe, "build", app, image)
+        run(previous, "build", app, prior)
+        assert prior.read_bytes() == image.read_bytes()
+        command = [image, *entries, "--read-file", source]
+        reply = run(previous, "plan-stream", *command, *args)
+        assert run(exe, "plan-stream", *command, *args) == reply
+        tail = ["--out", copy, "--expect", json.loads(reply)["ticket"], *args]
+        run(exe, "save-stream", *command, *tail)
+        run(previous, "verify-stream", *command, *tail)
+        assert copy.read_bytes() == answer
+    print("직전판 호환 · 한 파일의 글자와 바이트 출력, 실행 명령·계획·확인표 일치와 교차 저장·대조 확인")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("assertions required")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--previous", type=Path)
+    options = parser.parse_args()
+    runner = options.exe.resolve(strict=True)
+    with TemporaryDirectory(prefix="om-streams-") as tmp:
+        folder = Path(tmp)
+        binary = folder/"표본결합.obc"
+        run(runner, "build", APP, binary, *FLAGS)
+        applications(runner, binary, folder)
+        limits(runner, folder)
+        editor(Suite(folder, runner))
+        if options.previous:
+            compatibility(runner, options.previous.resolve(strict=True), folder)

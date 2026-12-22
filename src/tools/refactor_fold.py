@@ -127,6 +127,13 @@ def specifications(args):
                 "E_CASE 변환 예시에 시작 변환 완료 파일과 필요한 시작 인자(최대 16개)를 지정하세요.")
         app, start, step, finish, filename, *values = parts
         yield app, start, step, finish, filename, Stream(tuple(values))
+    for parts in [*((None, *spec) for spec in args.multi_stream_case), *args.app_multi_stream_case]:
+        require(len(parts) >= 7 and parts[4] in {str(n) for n in range(2, 15)},
+                "E_CASE 다중 변환 예시에 시작 변환 완료 원본수(2~14) 파일들을 지정하세요.")
+        app, start, step, finish, count, *tail = parts
+        n = int(count)
+        require(n <= len(tail) <= n+16, "E_CASE 다중 변환의 원본 수와 시작 인자 수를 확인하세요.")
+        yield app, start, step, finish, tuple(tail[:n]), Stream(tuple(tail[n:]))
 
 
 def pin_cases(args, stack):
@@ -134,17 +141,21 @@ def pin_cases(args, stack):
     pins, cases, review = {}, [], []
     for number, (app, start, step, finish, filename, spec) in enumerate(specifications(args), 1):
         entries = [normalize("NFC", s) for s in (start, step, finish)]
-        require(all(entries) and filename, "E_CASE 시작·누적·완료 함수와 파일을 지정하세요.")
-        path = absolute(filename)
-        key = str(path)
-        if key not in pins:
-            try:
-                pins[key] = Pinned.open(path, stack)
-            except Refusal as exc:
-                raise Refusal(f"{exc} (파일 예시 {number})") from None
-        pin = pins[key]
-        cases.append((app, entries, pin, spec))
-        review.append([app, entries, pin.identity, pin.size, pin.fingerprint])
+        paths = filename if isinstance(filename, tuple) else (filename,)
+        require(all(entries) and all(paths), "E_CASE 시작·누적·완료 함수와 파일을 지정하세요.")
+        selected = []
+        for name in paths:
+            path = absolute(name)
+            key = str(path)
+            if key not in pins:
+                try:
+                    pins[key] = Pinned.open(path, stack)
+                except Refusal as exc:
+                    raise Refusal(f"{exc} (파일 예시 {number})") from None
+            selected.append(pins[key])
+        cases.append((app, entries, tuple(selected), spec))
+        evidence = [[pin.identity, pin.size, pin.fingerprint] for pin in selected]
+        review.append([app, entries, *evidence[0]] if len(paths) == 1 else [app, entries, evidence])
         if spec:
             review[-1].append(spec)
     args.fold_cases = cases
@@ -153,14 +164,14 @@ def pin_cases(args, stack):
 
 def bind(args, main, resolve):
     cases = {}
-    for app, entries, pin, spec in getattr(args, "fold_cases", []):
+    for app, entries, selected, spec in getattr(args, "fold_cases", []):
         name = main if app is None else resolve(app)
-        cases.setdefault(name, []).append((entries, pin, spec))
+        cases.setdefault(name, []).append((entries, selected, spec))
     return cases
 
 
 def check_inputs(cases):
-    unique = {pin.identity: pin for rows in cases.values() for _, pin, _ in rows}
+    unique = {pin.identity: pin for rows in cases.values() for _, selected, _ in rows for pin in selected}
     for pin in unique.values():
         pin.check(contents=True)
 
@@ -211,19 +222,27 @@ def fingerprint(s):
     return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
 
 
-def check_stream(data, pin, spec, entries, image_hash):
+def check_stream(data, selected, spec, entries, image_hash):
     phase, status, plan = data.get("phase"), data.get("status"), data.get("plan")
+    single = len(selected) == 1
+    source_keys = {"inputBytes", "inputSha256", "sourcePathSha256"}
+    keys = {"format", "imageSha256", "callSha256", "outputSha256", "outputBytes", "chunks", "summary"}
     require(set(data) == {"format", "phase", "status", "plan"} and data["format"] == "omnis-stream-review/1"
             and status in ("ok", "err") and isinstance(plan, dict)
-            and set(plan) == {"format", "imageSha256", "callSha256", "sourcePathSha256", "inputSha256",
-                              "outputSha256", "inputBytes", "outputBytes", "chunks", "summary"}
-            and plan["format"] == "omnis-stream/1" and isinstance(plan["summary"], str),
+            and set(plan) == (keys | (source_keys if single else {"inputs"}))
+            and plan["format"] == ("omnis-stream/1" if single else "omnis-stream/2")
+            and isinstance(plan["summary"], str),
             "E_FOLD_RESULT 변환 결과의 형식이 다르거나 확인표가 포함됐습니다.")
-    used, output, count = plan["inputBytes"], plan["outputBytes"], plan["chunks"]
+    inputs = [plan] if single else plan["inputs"]
+    require(isinstance(inputs, list) and len(inputs) == len(selected)
+            and all(isinstance(row, dict) and (single or set(row) == source_keys) for row in inputs),
+            "E_FOLD_RESULT 입력 파일별 증거가 맞지 않습니다.")
+    used, output, count = inputs[0]["inputBytes"], plan["outputBytes"], plan["chunks"]
+    size = selected[0].size
     # Empty streams still issue one last chunk. A rejected chunk contributes no output.
-    total = max(1, (pin.size + 511) // 512)
+    total = max(1, (size + 511) // 512)
     require(all(type(n) is int and n >= 0 for n in (used, output, count))
-            and used == min(pin.size, count * 512)
+            and used == min(size, count * 512)
             and ((phase == "finish" and count == total)
                  or (phase == "start" and status == "err" and count == output == 0)
                  or (phase == "step" and status == "err" and 1 <= count <= total and (count > 1 or not output)))
@@ -231,10 +250,13 @@ def check_stream(data, pin, spec, entries, image_hash):
             and (output or plan["outputSha256"] == sha256(b"").hexdigest()),
             "E_FOLD_RESULT 변환 단계와 조각 수 또는 출력 길이·지문이 맞지 않습니다.")
     request = "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in [*entries, *spec.values])
-    require(plan["imageSha256"] == image_hash and plan["inputSha256"] == pin.prefix(used)
-            and plan["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest()
-            and plan["callSha256"] == sha256(request.encode()).hexdigest(),
-            "E_FOLD_RESULT 변환 프로그램·입력·호출 조건이 다릅니다.")
+    require(plan["imageSha256"] == image_hash and plan["callSha256"] == sha256(request.encode()).hexdigest(),
+            "E_FOLD_RESULT 변환 프로그램·호출 조건이 다릅니다.")
+    for pin, row in zip(selected, inputs):
+        require(pin.size == size and type(row["inputBytes"]) is int and row["inputBytes"] == used
+                and row["inputSha256"] == pin.prefix(used)
+                and row["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest(),
+                "E_FOLD_RESULT 변환 입력의 순서·내용·길이가 다릅니다.")
     # Each side must match its own locked build. A valid edit may change the build.
     del plan["imageSha256"]
 
@@ -288,20 +310,23 @@ def difference(old, new, path=""):
 
 
 def budgets(cases, run_limit):
-    for entries, pin, spec in cases:
-        yield entries, pin, spec, None
+    for entries, selected, spec in cases:
+        yield entries, selected, spec, None
         if spec and run_limit is not None:
-            yield entries, pin, spec, run_limit
+            yield entries, selected, spec, run_limit
 
 
 def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
     results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
-        for entries, pin, spec, limit in budgets(cases, run_limit):
+        for entries, selected, spec, limit in budgets(cases, run_limit):
+            pin = selected[0]
             transform = isinstance(spec, Stream)
             driver = "plan-stream" if transform else "fold-rows" if spec else "fold-file"
-            command = [driver, image, *entries, "--read-file", pin.path]
+            command = [driver, image, *entries]
+            for source in selected:
+                command.extend(("--read-file", source.path))
             if transform:
                 command.append("--review-stream")
             elif spec:
@@ -316,7 +341,8 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                 nonlocal memory
                 if transform:
                     options = (*options, *spec.options())
-                pin.check()
+                for source in selected:
+                    source.check()
                 if limit is None:
                     raw = run(*command, *options)
                 else:
@@ -324,7 +350,8 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                     if memory is not None:
                         valid_memory(memory == sample)
                     memory = sample
-                pin.check()
+                for source in selected:
+                    source.check()
                 reply = json.loads(raw, object_pairs_hook=visible_fields)
                 require(isinstance(reply, dict), "E_FOLD_RESULT 파일 실행 결과가 없습니다.")
                 return reply
@@ -353,7 +380,7 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                     valid_memory(type(heap) is int and 0 <= heap <= memory[1])
                     samples[-1]["runPeakBytes"] = memory[1]
             if transform:
-                check_stream(data, pin, spec, entries, image_hash)
+                check_stream(data, selected, spec, entries, image_hash)
             elif spec:
                 traced = invoke("--review-rows")
                 check_table(traced, pin.size, spec, entries)
@@ -361,8 +388,11 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                 require(not difference(data, traced), "E_FOLD_RESULT 표 추적 실행과 일반 실행 결과가 다릅니다.")
                 data["review"] = review
             # Include the full result tree (also for application errors), never timings.
-            case = dict(entry=entries[1], callbacks=entries, inputBytes=pin.size,
-                        inputSha256=pin.fingerprint, result=data)
+            case = dict(entry=entries[1], callbacks=entries, result=data)
+            if len(selected) == 1:
+                case.update(inputBytes=pin.size, inputSha256=pin.fingerprint)
+            else:
+                case["inputs"] = [dict(inputBytes=p.size, inputSha256=p.fingerprint) for p in selected]
             if limit is not None:
                 field = difference(results[-1], case)
                 require(not field, f"E_FOLD_RESULT 파일 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")

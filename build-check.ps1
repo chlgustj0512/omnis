@@ -82,6 +82,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_WAV_CHANNELS' }
     python -B -X utf8 -u tests/check_integer_output.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_INTEGER_OUTPUT' }
+    python -B -X utf8 -u tests/check_aligned_streams.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_ALIGNED_STREAMS' }
     Write-Output "바이트 사본과 소리·지형 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests

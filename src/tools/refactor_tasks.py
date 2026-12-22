@@ -11,7 +11,7 @@ from unicodedata import normalize
 from uuid import UUID
 
 from refactor_app import TaskOrigins
-from refactor_fold import read_only, visible_fields, run_bytes
+from refactor_fold import read_only, visible_fields, run_bytes, record_run
 import refactor_task_files as files
 from refactor_trace import Groups, Journal, differences
 from refactor_ops import Refusal, encode, require
@@ -644,6 +644,7 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                 regular = invoke("run", image, *tail)
                 if original:
                     valid(regular == invoke("run", original, *tail))
+                memory = None
                 if limit is not None:
                     regular, memory = regular
                     extra["runLimitBytes"] = memory[0]
@@ -672,8 +673,10 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                     valid(frequency is None or frequency == hz)
                     frequency = hz
                     samples.append(usage)
-                results.append(dict(**extra, entry=entry, args=values, quantum=quantum, channelBytes=options.channel_bytes,
-                                    value=end["value"], tasks=summary))
+                row = dict(**extra, entry=entry, args=list(values), quantum=quantum, channelBytes=options.channel_bytes,
+                           value=end["value"], tasks=summary)
+                record_run(row, len(results), pins.values(), limit, memory)
+                results.append(row)
         stream.seek(0)
         valid(file_digest(stream, "sha256").hexdigest() == image_hash)
     return results, dict(ticksPerSecond=frequency, samples=samples,

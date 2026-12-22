@@ -180,7 +180,7 @@ def files(suite):
     for path in (data, other):
         repeated = [*args, "--fold-case", *LINE, path]
         rows = json.loads(run(*suite.tool, *repeated))["results"]
-        assert rows == [row, row] and "_fileRun" not in row
+        assert rows == [row, row] and "_checkedRun" not in row
         reject(suite, altered_files("repeat"), repeated, "E_COVERAGE")
     suite.edit("다른 경로", *entry, "--fold-case", *LINE, other, *expected, error="E_STALE")
     other.replace(data)

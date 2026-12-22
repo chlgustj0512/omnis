@@ -321,20 +321,28 @@ def budgets(cases, run_limit):
             yield entries, selected, spec, run_limit
 
 
+def record_run(row, index, pins, limit, memory):
+    # Keep evidence of the actual invocation separate from fields used
+    # for comparison. An identical request still needs its own run.
+    row["_checkedRun"] = (index, tuple(p.identity for p in pins), limit, memory[0] if memory else None)
+
+
+def check_run(row, index, pins, limit, message):
+    require(isinstance(row, dict), message)
+    actual = row.get("runLimitBytes")
+    require(("runLimitBytes" in row) == (limit is not None)
+            and (limit is None or type(actual) is int)
+            and row.pop("_checkedRun", None) == (index, tuple(p.identity for p in pins), limit, actual), message)
+
+
 def check_coverage(cases, files, run_limit):
     """Match each completed invocation to its request. Never publish private pin identities."""
     message = "E_COVERAGE 요청한 파일 예시와 실행 기록이 다릅니다."
     requested = list(budgets(cases, run_limit))
     require(len(files) == len(requested), message)
     for index, (row, (entries, pins, spec, limit)) in enumerate(zip(files, requested)):
-        require(isinstance(row, dict) and row.get("entry") == entries[1] and row.get("callbacks") == entries,
-                message)
-        # An identical request can occur twice. Its second run still needs
-        # a separate receipt, including the runner's observed byte limit.
-        actual = row.get("runLimitBytes")
-        require(("runLimitBytes" in row) == (limit is not None)
-                and (limit is None or type(actual) is int)
-                and row.pop("_fileRun", None) == (index, tuple(p.identity for p in pins), limit, actual), message)
+        check_run(row, index, pins, limit, message)
+        require(row.get("entry") == entries[1] and row.get("callbacks") == entries, message)
         inputs = row.get("inputs", [row])
         require(isinstance(inputs, list) and len(inputs) == len(pins) and
                 all(isinstance(r, dict) and type(r.get("inputBytes")) is int and r["inputBytes"] == p.size
@@ -439,7 +447,7 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
                 field = difference(unlimited, case)
                 require(not field, f"E_FOLD_RESULT 파일 기본 실행과 한도 {limit} 실행이 다릅니다 ({field}).")
                 case["runLimitBytes"] = memory[0]
-            case["_fileRun"] = (index, tuple(p.identity for p in selected), limit, memory[0] if memory else None)
+            record_run(case, index, selected, limit, memory)
             results.append(case)
         stream.seek(0)
         require(file_digest(stream, "sha256").hexdigest() == image_hash,

@@ -761,10 +761,15 @@ class Project:
     def check_task_coverage(self, app, tasks):
         # Comparing before with after alone misses the same omitted run on
         # both sides. Check each ordered group against the requested runs.
-        expected = [(name, args, chunk, quantum, limit is not None)
-                    for name, args, quantum, chunk, limit in self.task_runs(app)]
-        require(expected == [(r["entry"], r["args"], r.get("chunkBytes"), r["quantum"], "runLimitBytes" in r)
-                             for r in tasks], "E_COVERAGE 요청한 작업 예시와 실행 기록이 다릅니다.")
+        message = "E_COVERAGE 요청한 작업 예시와 실행 기록이 다릅니다."
+        expected = list(self.task_runs(app))
+        require(len(tasks) == len(expected), message)
+        for index, (row, (name, args, quantum, chunk, limit)) in enumerate(zip(tasks, expected)):
+            pins = refactor_task_files.inputs(self.a, args)
+            refactor_fold.check_run(row, index, pins.values(), limit, message)
+            require(row.get("entry") == name and row.get("args") == args
+                    and row.get("chunkBytes") == chunk and row.get("quantum") == quantum
+                    and row.get("channelBytes") == self.a.channel_bytes, message)
 
     def checked_file_runs(self, image, app, measure):
         # Check the assembled records, including the pre-ID image, before

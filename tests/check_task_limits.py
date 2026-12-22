@@ -105,6 +105,30 @@ def split(suite):
 
     with patch.object(refactor.refactor_tasks, "execute", omitted):
         reject(suite, refactor.Project, mixed, "E_COVERAGE")
+
+    # Every receipt is checked before comparing the two edits, even
+    # when identical inputs are deliberately requested twice.
+    repeated = [*command, "--task-case", "주함수", "file:raw", "--run-memory", "8KiB"]
+    _, verified = suite.edit("같은 작업 두 번", *repeated)
+    rows = verified["results"]
+    assert len(rows) == 8 and rows[:4] == rows[4:]
+    assert all("_checkedRun" not in row for row in rows)
+
+    def altered(*args, **kwargs):
+        results, usage = execute(*args, **kwargs)
+        if fault == "repeat":
+            results[4] = results[0].copy()
+        elif fault == "args":
+            results[0]["args"][0] = "file:other"
+        elif fault == "channel":
+            results[0]["channelBytes"] -= 1
+        else:
+            results[1]["runLimitBytes"] += 1
+        return results, usage
+
+    for fault in ("repeat", "args", "channel", "limit"):
+        with patch.object(refactor.refactor_tasks, "execute", altered):
+            reject(suite, refactor.Project, repeated, "E_COVERAGE")
     empty = suite.home/"empty.bin"
     empty.write_bytes(b"")
     _, absent = suite.edit("absent", *command[:-1], empty, "--run-memory", "8KiB", "--chunk-bytes", 0)

@@ -316,7 +316,7 @@ def combined(suite, a, b, answer):
             pair = [*prefix, *stream, *tail]
             rows = json.loads(run(*suite.tool, *pair))["results"][-2:]
             assert len(rows) == 2 and rows[0]["result"] != rows[1]["result"]
-            assert all("_fileRun" not in row for row in rows)
+            assert all("_checkedRun" not in row for row in rows)
             for fault in ("omit", "repeat", "reverse", "result"):
                 reject(suite, altered_files(fault), pair, "E_COVERAGE")
     reject(suite, altered_files("limit"), [*edit, *stream, *budget], "E_COVERAGE")

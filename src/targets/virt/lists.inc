@@ -361,10 +361,18 @@ static void vl_compare(RvEmit *e,CoreInst *i,Type t) {
     rv_addi(e,T0,0,!same);
     vf_value(e,T0,0);
 }
-static void vl_request(RvEmit *e,VcSite *s) {
+static void vl_request(RvEmit *e,VcSite *s,int (*comparisons)[3]) {
     CoreInst *i=s->op;
-    Type t=vl_type(i),item=types[t].first;
+    Type t=s->list_field?s->list_field:vl_type(i),item=types[t].first;
     if(i->op==IR_MAKE_LIST) { vl_make(e,s,t); return; }
+    /* Keep a distinct request PC and root map per field. Only the scan
+       body is shared: lookup checks the exact type and pause/resume uses
+       the calling task's PC. Equality, inequality and identity differ. */
+    if(i->op==IR_BINARY && i->c!=EX_AT && i->c!=EX_APPEND) {
+        int *body=&comparisons[t][i->c==EX_STRUCTURE_EQUAL?2:vl_equal(i)];
+        if(*body) { rv_j(e,0,*body); return; }
+        *body=e->pc;
+    }
     vl_lookup(e,t,A0);
     if(i->op==IR_PUT || (i->op==IR_BINARY && i->c==EX_APPEND)) {
         rv_li(e,T0,VL_MAX);

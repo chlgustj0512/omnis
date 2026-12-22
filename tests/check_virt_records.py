@@ -271,6 +271,20 @@ def layers(n):
     return "".join(out)
 
 
+def list_layers(n, access=""):
+    # Each expression is shallow. Split the locals across two frames so
+    # the boundary under test is comparison depth, not frame size.
+    out = ["1 record Level1\n1-1 field part type:list<integer>\n"]
+    lines = ["const cell1 value:Level1(part:[1])"]
+    for k in range(2, n+1):
+        out.append(f"{k} record Level{k}\n{k}-1 field part type:Level{k-1}\n")
+        lines.append(f"const cell{k} value:Level{k}(part:cell{k-1})")
+    out.append(fn(n+1, "mk", [], "Level64", lines[:64] + ["return cell64"]))
+    x = f"cell{n}{access}"
+    out.append(fn(n+2, "main", [], "boolean", ["const cell64 value:mk()"] + lines[64:] + [f"return {x}={x}"]))
+    return "".join(out)
+
+
 def invalid_cases():
     for part, error in (("unsigned<64>", "E_VIRT_RECORD_WIDTH"),
                         ("option<signed<64>>", "E_VIRT_RECORD_WIDTH"),
@@ -291,11 +305,10 @@ def invalid_cases():
               ["const r value:propagate(channel.open<boolean>())",
                "const w value:Hidden(h:r)", "return channel.close(w.h)"])), "E_VIRT_CHANNEL"
     # A local list handle has no wire representation. A record must not
-    # smuggle it into the public result, a channel, a task or bit equality.
+    # smuggle it into the public result, a channel or a task.
     decl = "1 record Local0\n1-1 field data0 type:list<integer>\n"
     values = "Local0(data0:[1,2])"
     yield decl + fn(2, "main", [], "Local0", ["return " + values]), "E_VIRT_CHANNEL"
-    yield decl + fn(2, "main", [], "boolean", [f"return {values}={values}"]), "E_VIRT_LIST"
     yield decl + fn(2, "main", [], "result<boolean,channel.error>", [
         "const rx value:propagate(channel.open<Local0>())", "return channel.close(rx)"]), "E_CHANNEL_TYPE"
     worker = fn(2, "worker", [("row0", "Local0")], "result<integer,text>",
@@ -551,6 +564,28 @@ def suite(exe, home, qemu, demo):
     boundary = check(layers(128), ["FAIL 10 TEXT 000000000000000b"]*2, names=("warm", "main"))
     assert len(boundary["records"]["types"]) == 128
 
+    # Former E_VIRT_LIST case. Separate allocations with equal contents
+    # must compare equal even if the record fits into just one word.
+    decl = "1 record Local0\n1-1 field data0 type:list<integer>\n"
+    values = "Local0(data0:[1,2])"
+    check(decl + fn(2, "main", [], "boolean", [f"return {values}={values}"]),
+          [ok(1, 1)], values=["참"])
+    score = (EX / "collections/득점정정.omni").read_text("utf8")
+    for expr in ("주함수()=주함수()", "주함수()!=record.copy(주함수(),정정:있음([5,9]))"):
+        report = check(score + fn(3, "main", [], "boolean", ["return "+expr]), [ok(1, 1)], values=["참"])
+        sites = [s for s in report["channels"]["sites"] if s["operation"] == "list.compare"]
+        assert len({s["pc"] for s in sites}) == len(sites) == 2
+        for site in sites:
+            assert any(r.get("function") == "main" and r.get("path") == "3-2" and
+                       r["start"] <= site["pc"] < r["end"] for r in report["ranges"])
+    # Without a list producer, absence still differs at every depth.
+    check(decl + fn(2, "main", [], "boolean", [
+        "const x type:option<option<Local0>> value:none",
+        "const y type:option<option<Local0>> value:some(none)",
+        "return (x!=y) and (y=y)"]), [ok(1, 1)], values=["참"])
+    for code in (list_layers(127), list_layers(128, ".part")):
+        check(code, [ok(1, 1)], values=["참"])
+
     def reject(src, error, roots=("main",)):
         nonlocal denied
         path = home / "invalid.omni"
@@ -565,8 +600,10 @@ def suite(exe, home, qemu, demo):
     for tree in (recursive(False), recursive(True), mutual(), layers(129)):
         reject(tree, "E_VIRT_CHANNEL")
     reject(layers(129), "E_VIRT_CHANNEL", ("warm", "main"))
-    assert (builds, vm, denied) == (52, 41, 18), (builds, vm, denied)
-    assert (boots, results) == ((53, 428) if qemu else (0, 0)), (boots, results)
+    reject(list_layers(128), "E_VIRT_LIST")
+    run(exe, "run", home / "invalid.omni", "main", error="E_RESOURCE")
+    assert (builds, vm, denied) == (58, 47, 18), (builds, vm, denied)
+    assert (boots, results) == ((59, 434) if qemu else (0, 0)), (boots, results)
     print(f"기기 묶음 · 파일 {builds}개 재현, 일반 실행 {vm}건, 거부 {denied}건과 원본 보존, "
           + (f"QEMU 부팅 {boots}건, 작업 결과 {results}개, 192가지 폭의 저장과 추출, 고정 ID와 선택값 대조 통과"
              if qemu else "QEMU 미지정, 부팅 미실시"))

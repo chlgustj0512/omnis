@@ -206,6 +206,41 @@ def optional_lists(exe, work, qemu):
     return 2 * len(values)**2
 
 
+def record_lists(exe, work, qemu):
+    # A later list can settle an unknown comparison. Conversely, a
+    # matching list must not hide an unknown at a 64-bit boundary.
+    decl = ("4 record Row0\n4-1 field a type:list<logic>\n4-2 field pad0 type:unsigned<63>\n"
+            "4-3 field flag0 type:logic\n4-4 field b type:option<list<integer>>\n")
+
+    def row(first, flag, last):
+        return f"some(some(Row0(a:[{first}],pad0:0,flag0:{flag},b:{last})))"
+
+    values = [
+        ("none", "100000000"), ("some(none)", "010000000"),
+        (row("참", "참", "none"), "001?00000"),
+        (row("모름", "참", "none"), "00??00000"),
+        (row("모름", "참", "some([])"), "0000?0000"),
+        (row("모름", "참", "some([7])"), "00000????"),
+        (row("참", "모름", "some([7])"), "00000??0?"),
+        (row("거짓", "참", "some([7])"), "00000?010"),
+        (row("참", "참", "some([7])"), "00000??01"),
+    ]
+    for op, name in (("=", "rowEqual"), ("!=", "rowDifferent")):
+        code = matrix("option<option<Row0>>", values, op) + decl
+        pkg = host(exe, work, name, code, "0")
+        execution(exe, qemu, pkg, name, 0, pad=True)
+    # A differing scalar must not suppress an error in the next field.
+    box = "3 record Box0\n3-1 field k type:boolean\n3-2 field items type:list<integer>\n"
+    for n, first in enumerate(('propagate(result<integer,text>.err("left"))', '1')):
+        fail = fn(1, "test0", [], "result<boolean,text>", [
+            f'return ok(Box0(k:true,items:[{first}])=Box0(k:false,items:[propagate(result<integer,text>.err("right"))]))'])
+        arm = match("test0()", [f'return e="{("left", "right")[n]}"'], ["return false"])
+        name = f"recordError{n}"
+        pkg = host(exe, work, name, fail+fn(2, "main", [], "boolean", [arm])+box, "참")
+        execution(exe, qemu, pkg, name, 1, 1, pad=True)
+    return 2 * len(values)**2
+
+
 def order_and_names(exe, work, qemu):
     # Checking the right operand before the left must not run it first.
     left = '전파(실패("first"))'
@@ -307,9 +342,11 @@ if __name__ == "__main__":
         denied = rejections(exe, work, seed)
         total = observations(exe, work, qemu)
         lists = optional_lists(exe, work, qemu)
+        rows = record_lists(exe, work, qemu)
         order_and_names(exe, work, qemu)
         transformations(exe, work, qemu)
         nominal(exe, work)
         print(f"비교와 전파 · 추론 {cases}건, 정규 패키지 {controls}쌍 일치, 거절 {denied}건, "
-              f"관측 비교 {total}건, 선택 목록 비교 {lists}건, 실패 순서·동명 선언·함수 분리·패키지 재검사, "
+              f"관측 비교 {total}건, 선택 목록 비교 {lists}건, 목록 포함 묶음 비교 {rows}건, "
+              f"실패 순서·동명 선언·함수 분리·패키지 재검사, "
               + ("QEMU 단독·작업 실행" if qemu else "기기 실행 미검증"))

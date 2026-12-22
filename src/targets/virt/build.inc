@@ -166,7 +166,7 @@ static void vt_manifest(VirtTasks *v,const RvEmit *e) {
         printf("%s{\"pc\":%u,\"operation\":\"%s\",",s==v->io->first?"":",",VIRT_BASE+s->address,
                i->op==IR_START?"start":i->op==IR_SCOPE?"scope":i->op==IR_CLEANUP?"cleanup":
                i->op==IR_WAIT?"wait":i->op==IR_CANCEL?"cancel":vi_inspect(i)?vi_inspect(i):
-               vf_site(i)?vf_site(i):vl_site(i)?vl_site(i):channel_ops[i->c]);
+               vf_site(i)?vf_site(i):s->list_field?"list.compare":vl_site(i)?vl_site(i):channel_ops[i->c]);
         if(v->list_reserve && vc_spawn_op(i->op))
             printf("\"reservedLists\":%d,",v->list_writers[i->a]?v->list_reserve:0);
         if(i->op==IR_WAIT && vl_result(i->type)) fputs("\"listResult\":true,",stdout);

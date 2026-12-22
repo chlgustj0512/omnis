@@ -83,13 +83,15 @@ static void vr_assemble(RvEmit *e,VrWord *words,Type t,int base,int count,const 
 }
 /* Fold known differences and unknown markers independently. A logic value
    can straddle a word boundary: bit 0 of an unknown mask suppresses bit 63
-   of the next lower word. A known difference always settles the result. */
+   of the next lower word. A known difference always settles the result.
+   Leave T0 uncommitted while list lanes still need both operands. */
 static void vr_compare_many(RvEmit *e,VrWord *w,int base,int same) {
     enum { DIFF=13, UNKNOWN=14, CARRY=15 };
     rv_addi(e,DIFF,0,0);
     rv_addi(e,UNKNOWN,0,0);
     rv_addi(e,CARRY,0,0);
     for(int lane=(w->bits-1)/64;lane>=0;lane--) {
+        if(w->refs&(1u<<lane)) continue;
         int start=64*lane,bits=w->bits-start;
         if(bits>64) bits=64;
         vr_fragment(e,w,base,start,bits,T0);
@@ -114,5 +116,4 @@ static void vr_compare_many(RvEmit *e,VrWord *w,int base,int same) {
     else rv_r(e,3,0,T0,0,DIFF);
     RV_OVER(RV_DIFFERENT,DIFF,0,
         RV_OVER(RV_SAME,UNKNOWN,0,rv_addi(e,T0,0,LOGIC_UNKNOWN)));
-    rv_set(e,base,T0);
 }

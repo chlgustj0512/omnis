@@ -94,8 +94,9 @@ static Value run_function(int index,Value *arguments,int depth) {
     if(frame.propagating) return frame.failure;
     result.type=f->result; return result;
 }
+enum { VALUE_COMPARE_DEPTH=128 };
 static int compare_values(Value a,Value b,int depth) {
-    if(depth>128) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
+    if(depth>VALUE_COMPARE_DEPTH) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
     if(sequence_type(a.type)||types[a.type].family==F_RECORD) {
         if(a.length!=b.length) return 1;
         for(unsigned i=0;i<a.length;++i) { om_tick(); if(compare_values(list_item(a,i),list_item(b,i),depth+1)) return 1; }
@@ -120,7 +121,7 @@ static int compare_values(Value a,Value b,int depth) {
     return a.boolean-b.boolean;
 }
 static int target_equality(Value a,Value b,int depth) {
-    if(depth>128) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
+    if(depth>VALUE_COMPARE_DEPTH) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
     if(sequence_type(a.type)||types[a.type].family==F_RECORD) {
         if(a.length!=b.length) return LOGIC_FALSE;
         int result=LOGIC_TRUE;

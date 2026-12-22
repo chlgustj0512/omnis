@@ -156,13 +156,18 @@ def suite(exe, folder, qemu):
     worker = fn(1, "worker", [("incoming", INTS)], "result<boolean,text>",
                 ["return ok(some(incoming)=some(incoming))"])
     cancelled = check(cancel_worker(worker), "성공(4096)", ok(8, 4096))
+    worker = fn(1, "worker", [("incoming", INTS)], "result<boolean,text>",
+                ["return ok(Box(a:incoming)=Box(a:incoming))"])
+    boxed = check(cancel_worker(worker) + "3 record Box\n3-1 field a type:list<integer>\n",
+                  "성공(4096)", ok(8, 4096))
     check(main(fill() + ["return list.replace(a,4096,-1)!=some(a)"], "boolean"), "참", ok(1, 1))
     if qemu:
         assert multi[0][:3] == (96, 8 * 1023, 88) and multi[0][3] > 0
         assert multi[0][4] == 88 * 1024 and multi[1][0] > 0
         assert stopped[0][3] >= 2 and 0 < stopped[0][4] < 4096 and stopped[1][0] > 0
         assert cancelled[0][3] >= 2 and cancelled[1][1] > 0
-        for result in (stopped, cancelled):
+        assert boxed[0][3] >= 2 and boxed[1][1] > 0
+        for result in (stopped, cancelled, boxed):
             assert "OMNIS CANCEL" + " 0000000000000001" * 3 in result[2]
     # Eight independent roots keep allocating while the first root is
     # suspended inside replace. Without the private pending root the
@@ -172,7 +177,13 @@ def suite(exe, folder, qemu):
     # The two payloads of the comparison also have to survive on their
     # own. The right-hand temporary has no local keeping it alive.
     optional = main(fill() + ["return some(a)=list.replace(a,1,0)"], "boolean")
+    # Neither of the two short lists has a local root. Peers force a
+    # collection while the first pair of 4096 elements is still paused.
+    pair = main(fill() + [some("list.replace(a,1,0)",
+                "return Pair0(a:a,b:[5,7])=Pair0(a:item,b:[5,7])", none="return false")], "boolean")
+    pair += "3 record Pair0\n3-1 field a type:list<integer>\n3-2 field b type:list<integer>\n"
     for name, code, host, value in (("overlap", replaced(), "-7", ok(0, -7)),
+                                    ("pair", pair, "참", ok(1, 1)),
                                     ("optional", optional, "참", ok(1, 1))):
         total += 1
         src, image, _ = build(exe, folder, name, code + churn, ["main"] + ["churn"] * 8)
@@ -182,9 +193,9 @@ def suite(exe, folder, qemu):
             rows = boot(qemu, image, b"", 0, options=ICOUNT, max_output=16384).decode().splitlines()
             assert tasks_only(rows) == [f"OMNIS TASK {i+1:02x} {ok(0, 42) if i else value}" for i in range(9)]
             alloc, extend, forks, scans, copied = counts(rows)
-            assert (alloc, extend, forks, copied) == (27202, 4095, 1, 4096)
+            assert (alloc, extend, forks, copied) == (27204 if name == "pair" else 27202, 4095, 1, 4096)
             assert scans > 400 and pauses(rows)[0] > 0
-            if name == "optional":
+            if name in ("optional", "pair"):
                 assert pauses(rows)[1] > 0
     print(f"목록 지연 검사 · 일반 실행 {total}건, " +
           (f"QEMU 부팅 {total}건, 복사·비교 재개, 취소와 회수" if qemu else "기기 미지정"))

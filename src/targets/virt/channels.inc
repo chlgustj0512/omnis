@@ -336,6 +336,7 @@ static void vc_serve(RvEmit *e) {
         rv_j(e,0,io->finish));
     rv_addi(e,T0,T0,-1); rv_sd(e,T0,VC_FUEL);
     rv_here(e,&fresh);
+    int (*comparisons)[3]=io->lists?om_alloc((size_t)type_count*sizeof(*comparisons)):NULL;
     for(VcSite *s=io->first;s;s=s->next) {
         vt_address(e,T1,s->address);
         RvLocal other=rv_when(e,RV_DIFFERENT,T1,T2);
@@ -347,7 +348,7 @@ static void vc_serve(RvEmit *e) {
         }
         else if(vi_inspect(i)) vi_query(e,i);
         else if(vf_site(i)) vf_request(e,i);
-        else if(vl_site(i)) vl_request(e,s);
+        else if(s->list_field || vl_site(i)) vl_request(e,s,comparisons);
         else if(i->c<=CH_DIRECT) {
             rv_li(e,VC_MATCH,(unsigned)i->a);
             rv_addi(e,VC_OWNER,0,i->c==CH_DIRECT);

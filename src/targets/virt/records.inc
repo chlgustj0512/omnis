@@ -9,9 +9,16 @@ typedef struct VrWord {
     uint64_t *unknown; /* allocated only for types containing three-valued logic */
     uint16_t *offset;
     unsigned refs; /* list lanes in the unpacked payload, low word first */
-    int bits,options,visiting,height,chunk;
+    Type *lists; /* exact list type of each marked lane */
+    int bits,options,visiting,height,compare_depth,chunk;
     Type leaf;
 } VrWord;
+
+/* A list is a leaf for storage but comparison descends to the items. */
+static void vr_nest(VrWord *w,const VrWord *part) {
+    if(part->height>=w->height) w->height=part->height+1;
+    if(part->compare_depth>=w->compare_depth) w->compare_depth=part->compare_depth+1;
+}
 
 static void vr_append(VrWord *w,const VrWord *part,int offset) {
     if(!part->unknown) return;
@@ -38,6 +45,8 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     if(vl_data(t)) {
         w->bits=64;
         w->refs=1;
+        w->lists=&w->leaf;
+        w->compare_depth=1;
     }
     else if(t==TY_BOOLEAN) w->bits=1;
     else if(t==TY_LOGIC) {
@@ -52,12 +61,13 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     else if(machine_scalar(t)) w->bits=bit_width(t)?bit_width(t):abs(fixed_bits[t]);
     else if(types[t].family==F_OPTION) {
         VrWord *inner=vr_plan(io,types[t].first,depth+1);
-        w->height=inner->height+1;
+        vr_nest(w,inner);
         w->bits=inner->bits+1;
         w->options=inner->options+1;
         w->leaf=inner->leaf;
         w->chunk=inner->chunk;
         w->refs=inner->refs;
+        w->lists=inner->lists;
         if(w->refs && inner->options && vl_data(w->leaf))
             om_fail("E_VIRT_CHANNEL","겹친 선택 안의 목록은 먼저 대조해 꺼내세요.");
         if(w->options>64)
@@ -70,7 +80,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         for(int j=0;j<r->count;j++) {
             VrWord *part=vr_plan(io,r->fields[j],depth+1);
             w->chunk|=part->chunk;
-            if(part->height>=w->height) w->height=part->height+1;
+            vr_nest(w,part);
             /* A timer can stop outside a precise stack map. Keep every
                reference intact in one word for that scan too. Presence
                bits precede the payload and may use the preceding gap. */
@@ -79,7 +89,13 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
                 om_fail("E_VIRT_RECORD_WIDTH","%s 묶음의 %d번째 칸까지 %d비트가 필요합니다. 이 기기의 한 값은 최대 %d비트입니다.",
                         types[t].spelling,j+1,w->bits+part->bits,VR_BITS);
             w->offset[j]=(uint16_t)w->bits;
-            w->refs|=part->refs<<((w->bits+part->options)/64);
+            if(part->refs) {
+                if(!w->lists) w->lists=om_alloc(VR_WORDS*sizeof(Type));
+                int first=(w->bits+part->options)/64;
+                w->refs|=part->refs<<first;
+                for(unsigned bits=part->refs,k=0;bits;bits>>=1,k++)
+                    if(bits&1) w->lists[first+k]=part->lists[k];
+            }
             vr_append(w,part,w->bits);
             w->bits+=part->bits;
         }
@@ -179,16 +195,25 @@ static void vr_pack(RvEmit *e,VrWord *words,Type t,int base,int count,const int 
     }
     rv_set(e,base,started?T0:0);
 }
+static VrWord *vr_list_comparison(VirtIO *io,CoreInst *i) {
+    if(i->op!=IR_BINARY || !io->words) return NULL;
+    VrWord *w=io->words+i->a;
+    if(!w->refs || w->chunk || types[w->leaf].family!=F_RECORD) return NULL;
+    if(w->compare_depth>VALUE_COMPARE_DEPTH)
+        om_fail("E_VIRT_LIST","목록 항목까지 비교 깊이가 %d단계를 넘습니다. 안쪽 칸을 꺼내 비교하세요.",VALUE_COMPARE_DEPTH);
+    core_require(i->a==i->b && (equal(i->primitive,"=")||equal(i->primitive,"!=")));
+    return w;
+}
 static void vr_compare(RvEmit *e,VrWord *w,CoreInst *i,int base) {
-    if(w->refs)
-        om_fail("E_VIRT_LIST","목록을 담은 묶음은 칸을 꺼내 값으로 비교하세요.");
     if(w->chunk)
         om_fail("E_VIRT_FILE","조각을 포함한 묶음이나 선택 전체의 비교는 아직 지원하지 않습니다. 조각을 꺼내 직접 비교하세요.");
+    core_require(!w->refs);
     int same=equal(i->primitive,"=");
     if(!same&&!equal(i->primitive,"!="))
         om_fail("E_VIRT_CHANNEL","묶음에는 같음과 다름 비교를 사용하세요.");
     if(w->bits>64) {
         vr_compare_many(e,w,base,same);
+        rv_set(e,base,T0);
         return;
     }
     if(w->options) {

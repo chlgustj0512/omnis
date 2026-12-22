@@ -81,19 +81,32 @@ $measured.usage | ConvertTo-Json -Depth 25
 
 ## 10-3-4-60-4 · 확인 범위
 
-**잠근 패키지와 한 원문**　[표본결합](../../examples/media/표본결합.omni)에서 기존 함수는 첫값, 둘째값 순으로 받고 새 내부 함수는 둘째값, 첫값 순으로 받는다. 아래 미리보기에서 기존 함수에 23, 2를 보내면 지형 높이 차이 −21을 나타내는 `[235, 255, 255]`를 받는다. 파일 기능을 포함한 앱이라 개별 실행을 검사하는 `--task-case`를 쓴다.
+**잠근 패키지와 한 원문**　[표본결합](../../examples/media/표본결합.omni)에서 기존 함수는 첫값, 둘째값 순으로 받고 새 내부 함수는 둘째값, 첫값 순으로 받는다. 소리의 합은 입력을 바꿔도 같으므로 지형 높이 차이도 함께 확인한다. 기존 함수에 23, 2를 보내면 −21을 나타내는 `[235, 255, 255]`를 받는다. [두 녹음](STREAM-BYTES.md#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기)의 합은 300과 −300이다.
 
 ```powershell
 $app = 'examples/media/표본결합.omni'
 $link = @('--lock','examples/media/정수변환.lock','--library','src/stdlib/binary/바이트.ons',
           '--library','src/stdlib/binary/바이트쓰기.ons','--exe','build/first/omnis.exe')
 $state = '진행(너비:2,음향:거짓,기준:0,첫꼬리:[],둘째꼬리:[])'
-$edit = & ./refactor.ps1 $app signature 표본계산 내부계산 --order 설정 둘째값 첫값 @link `
-    --task-case 표본계산 $state 23 2 --json | ConvertFrom-Json -Depth 100
+$work = New-Item -ItemType Directory -Path (Join-Path build "검토-$([guid]::NewGuid())")
+$a = Join-Path $work '첫째.pcm'
+$b = Join-Path $work '둘째.pcm'
+[IO.File]::WriteAllBytes($a, [byte[]](100,0,156,255))
+[IO.File]::WriteAllBytes($b, [byte[]](200,0,56,255))
+$change = @($app,'signature','표본계산','내부계산','--order','설정','둘째값','첫값') + $link
+$check = @('--task-case','표본계산',$state,'23','2',
+           '--multi-stream-case','음향준비','표본결합','결합완료','2',$a,$b,'2')
+$edit = & ./refactor.ps1 @change @check --json | ConvertFrom-Json -Depth 100
 if ($LASTEXITCODE -or !$edit.basis) { throw '입력 변경 검사 실패' }
 $edit.changed
 $edit.results[0].value
+$edit.results[2].result.plan.outputSha256
 ```
+
+검토 후 `& ./refactor.ps1 @change @check --expect $edit.basis --out (Join-Path $work '사본')`로 코드 사본 하나를 얻는다. 두 경로는 같은 판본을 독립 실행한다. 파일 변환에서는 처리 단계와 원본별 읽은 양, 입출력 지문도 대조한다. 녹음을 복사하거나 합친 파일을 저장하지 않는다.
+
+- [변경 전](https://github.com/chlgustj0512/omnis/commit/f823e47049fad2ab1127312f94b53743fbac5092)에는 두 검사를 함께 요청하면 `E_CASE`였다. 일반 출력으로 다중 변환만 검사해도 사본을 저장한 뒤 `inputBytes` 오류가 났다. 이제 원본별로 읽은 양을 표시하고, 표시할 결과를 만들지 못하면 저장 전에 중단한다.
+- [같은 입력 581쌍](../../tests/check_aligned_streams.py)의 24비트 변환과 직접 호출을 `--usage --run-memory 4MiB`로 세 번씩 미리 봤다. 직전판 두 명령의 합은 중앙값 4.842초, 수정판 두 명령은 4.697초, 함께 실행하면 2.866초였다. 도구 호출은 각각 30+12회, 30+12회, 36회였다. 두 판의 단독 검사와 결합 검사의 변경 원문, 실행 파일, 결과 6건, 명령 수·회수 횟수·메모리 최고치가 일치했다. 외부 입구를 유지하는 변경 자체의 비용은 남는다. 직접 호출은 317→327명령, 4MiB 한도에서 최고 3,664→4,328바이트였다. 시간은 이 PC의 미리보기 관측값이다.
 
 - [편집기](../../src/tools/refactor_app.py)는 한 파일과 여러 파일에 같은 선택 범위 검사를 쓴다. 패키지 입력 변경은 별명으로 별도 요청한다. [동명 함수 시험](../../tests/check_app_inputs.py)에서 선택기를 일부러 바꿔 `L::fee` 대신 `R::fee`를 수정해도 합계 14와 역변환 검사가 통과했다. 요청한 소속·이름 또는 고정 ID와 파일 범위를 컴파일러가 확인한 선언에 대조해 이 오답을 거절한다. 두 인자가 모두 실패할 때의 첫 오류와 제거할 인자에서 발생하는 오류도 보존한다.
 - [두 원본 시험](../../tests/check_aligned_streams.py)은 앱 안의 이름 호출과 외부 순서 호출을 따로 확인한다. `reorder`로 외부 입력을 바꾸면 `E_ENTRY`다. [파일 인계](../../tests/check_app_tasks.py)에서 직접 변경이 허용되는 함수는 실제 권한과 수신자 연결도 검사한다.

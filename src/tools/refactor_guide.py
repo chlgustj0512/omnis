@@ -313,9 +313,11 @@ def guide(a, project_type, prepare, publish, display):
             if answer(f"새 폴더 {a.out}에 사본을 만들려면 저장을 입력하세요. ") != "저장":
                 print("편집을 취소했습니다. 저장한 사본은 없습니다.")
                 return
+        else:
+            message = wire(dict(status="saved" if a.out else "candidate", name=helper, choice=row,
+                                report=report, compilerCalls=project.commands+report["compilerCalls"]))
         publish(current, final, report)
     if a.json:
-        print(wire(dict(status="saved" if a.out else "candidate", name=helper, choice=row,
-                        report=report, compilerCalls=project.commands+report["compilerCalls"])))
+        print(message)
     else:
         print(f"새 사본  {a.out}")

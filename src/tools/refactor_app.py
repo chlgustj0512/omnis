@@ -288,7 +288,7 @@ def reader_checks(project, app, lock, results):
         return document_report(project, directory, app, lock, entry)
 
     checks = []
-    entries = {r["tasks"]["entryId"]: r["entry"] for r in results if "files" in r["tasks"]}
+    entries = {r["tasks"]["entryId"]: r["entry"] for r in results if "files" in r.get("tasks", {})}
     for entry, name in entries.items():
         key = app, entry
         before = project.reader_reports.get(key)

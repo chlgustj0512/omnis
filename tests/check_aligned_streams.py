@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER
 from check_driver_inputs import built, driver, providers
@@ -18,6 +19,8 @@ FLAGS = ["--lock", OUTPUT_LOCK, "--library", LIB, "--library", WRITER]
 SOUND = ["음향준비", "표본결합", "결합완료"]
 MAP = ["지형준비", *SOUND[1:]]
 PASS = ["begin", "transform", "finish"]
+PROBE = ["표본계산", "진행(너비:2,음향:거짓,기준:0,첫꼬리:[],둘째꼬리:[])", 23, 2]
+DELTA = "성공(" + str(list((2-23).to_bytes(3, "little", signed=True))) + ")"
 
 
 def grants(paths):
@@ -218,13 +221,82 @@ def local_inputs(suite, probes, seen, expected):
             state = f"진행(너비:2,음향:{sound},기준:0,첫꼬리:[],둘째꼬리:[])"
             return run(suite.exe, "run", image, name, "--arg", state, "--arg", x, "--arg", y)
 
-        delta = "성공(" + str(list((2-23).to_bytes(3, "little", signed=True))) + ")"
-        assert evaluate("표본계산", "거짓", 23, 2) == delta
+        assert evaluate("표본계산", "거짓", 23, 2) == DELTA
         assert evaluate("표본계산", "참", 32767, 1) == '실패("E_BYTE_RANGE")'
         if side == "after":
-            assert evaluate("내부계산", "거짓", 2, 23) == delta
+            assert evaluate("내부계산", "거짓", 2, 23) == DELTA
     suite.edit("다른 입력 요청", *cmd[:-2], "--expect", report["basis"], "--app-file", APP.name, error="E_STALE")
     print("잠근 한 원문 · 기존 입구와 새 입력 순서, 24비트 음향·지형, 16비트 범위 오류와 판본 대조")
+
+
+def combined(suite, a, b, answer):
+    edit = [APP, "signature", "표본계산", "내부계산", "--order", "설정", "둘째값", "첫값", *FLAGS]
+    task = ["--task-case", *PROBE]
+    stream = ["--multi-stream-case", *SOUND, 2, a, b, 3]
+    mixed = [*edit, *task, *stream]
+    budget = ["--usage", "--run-memory", "4MiB"]
+    preview = json.loads(run(*suite.tool, *mixed, *budget))
+    expected = ["--expect", preview["basis"]]
+    dest, saved = suite.edit("함께", *mixed, *budget, *expected)
+    assert saved["changed"] == [APP.name] and not list(dest.rglob("*.data"))
+    assert all(digest(dest/p.name) == digest(p) for p in (LIB, WRITER, OUTPUT_LOCK))
+    rows = saved["results"]
+    assert rows == preview["results"] and len(rows) == 6
+    assert [(r["quantum"], r["value"]) for r in rows[:4]] == [(q, DELTA) for q in (32, 32, 1, 1)]
+    for r in rows[4:]:
+        output(r, "finish", "ok", answer)
+    assert [r.get("runLimitBytes") for r in rows] == [None, 4 << 20]*3
+    for side in ("before", "after"):
+        samples = saved["usage"][side][APP.name]["samples"]
+        assert ["runPeakBytes" in s for s in samples] == [False, True]*3
+    plain = suite.home/"일반 출력"
+    message = run(*(arg for arg in suite.tool if arg != "--json"), *mixed, *budget, *expected, "--out", plain)
+    assert group(plain) == saved["after"] and "새 사본" in message
+    for n, source in enumerate((a, b), 1):
+        size = source.stat().st_size
+        assert message.count(f"원본 {n} {size}/{size}바이트 읽음") == 2
+    with patch.object(refactor, "display_report", side_effect=refactor.Refusal("display failed")):
+        reject(suite, refactor.Project, mixed, "display failed")
+    # Swapping the files preserves a sum, but changes the reviewed request.
+    suite.edit("반대 순서", *mixed[:-3], b, a, 3, *budget, *expected, error="E_STALE")
+    suite.edit("다른 호출", *edit, *task[:-1], 3, *stream, *budget, *expected, error="E_STALE")
+    suite.edit("입구 비용", *mixed, "--no-growth", error="E_GROWTH")
+
+    def changed_image(old, new):
+        class Changed(refactor.Project):
+            def build(self, directory, image, app, lock):
+                super().build(directory, image, app, lock)
+                if directory == self.after:
+                    source, other = self.work/APP.name, self.work/"other.obc"
+                    raw = (directory/app).read_bytes()
+                    assert raw.count(old.encode()) == 1
+                    source.write_bytes(raw.replace(old.encode(), new.encode()))
+                    run(self.exe, "build", source, other, *FLAGS)
+                    other.replace(image)
+        return Changed
+
+    reject(suite, changed_image("첫값:첫값, 둘째값:둘째값", "첫값:둘째값, 둘째값:첫값"), mixed, "E_TASK_CHANGE", "value")
+    reject(suite, changed_image("첫값:가,둘째값:나", "첫값:가,둘째값:가"), mixed, "E_BEHAVIOR", "result.phase")
+
+    class Missing(refactor.Project):
+        def check_files(self, image, app, measure):
+            rows, stats = super().check_files(image, app, measure)
+            return rows[:-1], stats  # Both sides would otherwise agree.
+
+    class Switched(refactor.Project):
+        def check_files(self, image, app, measure):
+            # The task run has finished and the file run has not started.
+            try:
+                with image.open("r+b"):
+                    raise AssertionError("writable between runs")
+            except PermissionError:
+                pass
+            rows, stats = super().check_files(image, app, measure)
+            return rows, dict(stats, imageSha256="0"*64)
+
+    reject(suite, Missing, mixed, "E_COVERAGE")
+    reject(suite, Switched, mixed, "E_STALE")
+    print("같은 앱 · 개별 호출과 두 파일 변환, 한쪽 오답·누락·실행 파일 교체와 판본 변경 거절")
 
 
 def editor(suite):
@@ -237,6 +309,7 @@ def editor(suite):
     for f in bad:
         f.write_bytes(b"\xff\x7f"+bytes(1024))
     local_edit(suite, a, b, answer, bad)
+    combined(suite, a, b, answer)
     extract = ["extract", "바이트::정수읽기", "앞길이", "이월길이"]
     base = [APP, *extract, *FLAGS]
     case = ["--multi-stream-case", *SOUND, 2]
@@ -297,12 +370,15 @@ def editor(suite):
     a.write_bytes(left)
     b.write_bytes(right)
     _, both = suite.edit("연결편집", root/"소리.omni", *extract, "--workspace", root,
-                         *case, b, b, 3, "--app-multi-stream-case", "지형.omni", *MAP, 2, a, b, 3)
+                         *case, b, b, 3, "--app-multi-stream-case", "지형.omni", *MAP, 2, a, b, 3,
+                         "--app-task-case", "지형.omni", *PROBE)
     assert set(both["changed"]) == {LIB.name, "소리.lock", "지형.lock"}
     doubled = b"".join((2*int.from_bytes(right[i:i+3], "little", signed=True)).to_bytes(3, "little", signed=True)
                        for i in range(0, len(right), 3))
     output(both["results"][0], "finish", "ok", doubled)
-    output(both["consumers"]["지형.omni"][0], "finish", "ok", delta)
+    first, second, conversion = both["consumers"]["지형.omni"]
+    assert first["value"] == second["value"] == DELTA
+    output(conversion, "finish", "ok", delta)
     print("다중 변환 편집 · 양쪽 입력 지문, 실패 뒤의 변경, 두 번째 증거 누락·변조 거절과 함수 분리 확인")
 
 

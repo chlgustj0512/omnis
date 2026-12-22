@@ -11,6 +11,8 @@ from check_fold_refactor import reject
 from check_linked_inputs import workspace
 from check_reader_handoff import DATA
 from check_refactor import ROOT, Suite, digest, refactor, run
+from check_stream_bytes import program as stream_program
+from check_stream_refactor import output
 from check_task_file_refactor import program
 from check_task_states import cancel_blocked
 from source_fixture import fixed_id, pin
@@ -65,6 +67,7 @@ def handoff(suite):
     checks = saved["change"]["bindingChecks"][worker.name]
     assert len(checks) == 4 and all(c["arguments"] == 2 and c["accepted"] == {"$1/3-3-2-1": 1}
                                     and c["rawSha256"] != c["alignedSha256"] for c in checks)
+    mixed_readers(suite, worker, flags, data)
     # The original single file also permits a direct change. Check the
     # actual read grant and receiver at both scheduling intervals.
     single = ROOT/"examples/files/읽기인계.omni"
@@ -94,6 +97,41 @@ def handoff(suite):
                              "--then", "extract", "첫위치", "@return", "계산", *flags)
     assert len(chain["steps"]) == 3 and audit(suite, dest/worker.name, dest/app.name, data)[2] == "2-4"
     assert all(r["value"] == "성공(성공(있음(79)))" for r in chain["results"])
+
+
+def mixed_readers(suite, worker, flags, data):
+    # The same path is granted separately to the task and the stream.
+    stream = suite.home/"변환.omni"
+    stream.write_bytes(stream_program("file.chunk", "chunk").encode())
+    flow = ["--stream-case", "begin", "transform", "finish", data]
+    args = [worker, "reorder", "준비", *flags, "--source", stream, *flow]
+    _, report = suite.edit("읽기 인계와 변환", *args)
+    change = report["change"]
+    assert [r["entry"] for r in change["readerChecks"]] == ["주함수"]
+    assert [c["accepted"] for c in change["bindingChecks"][worker.name]] == [{"$1/3-3-2-1": 1}]*2
+    first, second, copy = report["results"]
+    assert all(r["value"] == "성공(성공(있음(79)))" and r["tasks"]["files"]["moves"] == 1
+               for r in (first, second))
+    output(copy, "finish", "ok", data.read_bytes())
+
+    class LostGrant(refactor.Project):
+        def check_image(self, directory, *params):
+            rows = super().check_image(directory, *params)
+            if directory == self.after:
+                rows[0]["tasks"]["files"]["moves"] = 0
+            return rows
+
+    reject(suite, LostGrant, args, "E_TASK_RESULT")
+    # A standalone source without IDs must agree with its anchored build.
+    single = suite.home/"단독.omni"
+    single.write_bytes(stream.read_bytes().replace(b"ok(0)", b"ok(1-1)"))
+    _, chain = suite.edit("두 번 분리", single, "extract", "begin", "@return", "opening",
+                          "--then", "extract", "opening", "@return", "startAgain", *flow, "--task-case", "begin")
+    assert len(chain["steps"]) == 2
+    for stage in chain["steps"]:
+        first, second, copy = stage["results"]
+        assert first["value"] == second["value"] == "성공(0)"
+        output(copy, "finish", "ok", data.read_bytes())
 
 
 def calculations(suite):

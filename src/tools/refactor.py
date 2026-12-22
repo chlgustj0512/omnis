@@ -1,8 +1,9 @@
 """One checked refactoring, one new directory. No writes to the project."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from copy import copy
 from hashlib import sha256
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -87,7 +88,7 @@ def cli():
     p.add_argument("--app-multi-stream-case", action="append", nargs="+", default=[], metavar="앱과다중변환예시",
                    help="추가 앱의 상대 경로와 다중 변환 예시")
     p.add_argument("--task-case", action="append", nargs="+", default=[], metavar="함수와인자",
-                   help="동시 작업의 전달값과 완료·취소를 대조할 함수와 인자. 예시마다 반복")
+                   help="개별 호출의 결과와 작업 이력을 대조할 함수와 인자. 파일 예시와 함께 지정할 수 있습니다.")
     p.add_argument("--app-task-case", action="append", nargs="+", default=[], metavar="앱과작업예시",
                    help="연결 앱 경로, 작업을 실행할 함수 이름과 인자")
     p.add_argument("--task-file", action="append", nargs=2, default=[], metavar=("이름", "파일"),
@@ -221,8 +222,8 @@ def cli():
     if a.task_case or a.app_task_case:
         if a.action in ("explore", "assist") or a.unbox_inputs:
             p.error("E_CASE 작업 예시는 구조 편집과 guide에서 사용하며 --unbox-inputs를 받지 않습니다.")
-        if a.task_case and (a.cases or files):
-            p.error("E_CASE 같은 앱에는 작업 예시만 지정하세요.")
+        if a.task_case and a.cases:
+            p.error("E_CASE 같은 앱의 개별 실행에는 --case 대신 --task-case로 예시를 지정하세요.")
         if a.app_task_case and not (a.workspace or a.siblings):
             p.error("--app-task-case에는 --workspace 또는 --siblings가 필요합니다.")
         a.task_quantum = list(dict.fromkeys([32, *(a.task_quantum or [1])]))
@@ -392,8 +393,7 @@ class Project:
         # Keep their original paths through a sequence, including module moves.
         self.package_targets = prior.package_targets if prior else {self.libs[pair] for pair in targets}
         self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.case_target)
-        self.tasks = {} if a.action == "explore" else refactor_tasks.bind(
-            a, self.app, self.case_target, self.folds)
+        self.tasks = {} if a.action == "explore" else refactor_tasks.bind(a, self.app, self.case_target)
         self.probes = bind_cases(a, self.case_target, self.app, self.consumers, (*self.folds, *self.tasks))
         self.case_locks = {name: self.consumers[name][0] if name in self.consumers else None for name in self.probes}
         self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or
@@ -694,52 +694,96 @@ class Project:
             phase = "변경 전" if directory == self.base else "변경 후"
             raise Refusal(f"{app} · {phase} 실행 한도 {limit} · {error}") from None
 
-    def check_image(self, directory, image, app, lock, cases):
-        measure = getattr(self.a, "usage", False)
-        if app in self.tasks:
-            invariant(not cases)
-            original = None
-            origins = bool(lock)
-            if app in self.linked_apps:
-                # The checked view covers every file and preserves record
-                # declarations, including those without a permanent ID.
-                origins = self.linked_apps[app].origins
-            elif lock:
-                # Linked task identities can use statement paths. Only share
-                # may replace an expression in-place without moving a site.
-                expected = self.checked[app]
-                if directory == self.after:
-                    expected = self.verified_app_edits.get(app, expected)
-                require(digest((directory/app).read_bytes()) == expected,
-                        "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
-            elif directory == self.base and app.endswith(".omni"):
-                # Assign missing identities just once. The edit must start
-                # from the very same package whose trace we compare.
-                _, package = self.read(app)
-                original, image = image, self.work/"anchored.obc"
-                self.run("build", package, image)
+    def check_drivers(self, directory, image, app, lock, measure):
+        if app not in self.tasks:
+            return self.check_files(image, app, measure)
+        original = None
+        origins = bool(lock)
+        if app in self.linked_apps:
+            # The checked view covers every file and preserves record
+            # declarations, including those without a permanent ID.
+            origins = self.linked_apps[app].origins
+        elif lock:
+            # Linked task identities can use statement paths. Only share
+            # may replace an expression in-place without moving a site.
+            expected = self.checked[app]
+            if directory == self.after:
+                expected = self.verified_app_edits.get(app, expected)
+            require(digest((directory/app).read_bytes()) == expected,
+                    "E_SCOPE 연결 앱의 원문이 달라졌습니다.")
+        elif directory == self.base and app.endswith(".omni"):
+            # Assign missing identities just once. The edit must start
+            # from the very same package whose trace we compare.
+            _, package = self.read(app)
+            original, image = image, self.work/"anchored.obc"
+            self.run("build", package, image)
+
+        mixed = app in self.folds
+        with ExitStack() as guard:
+            # Each driver guards its own calls. Close the gap between them
+            # as well, including the unpinned original when assigning IDs.
+            if mixed:
+                guard.enter_context(refactor_fold.read_only(absolute(image)))
+                if original:
+                    guard.enter_context(refactor_fold.read_only(absolute(original)))
             change = self.task_checks if directory == self.after else None
-            results, usage = refactor_tasks.execute(self.run, image, self.tasks[app], self.a,
-                                                    origins, original,
-                                                    observed=self.task_sites[directory].setdefault(app, {})
-                                                    if self.track_sites else None,
-                                                    alignment=change.comparison(app) if change else None)
+            results, usage = refactor_tasks.execute(
+                self.run, image, self.tasks[app], self.a, origins, original,
+                observed=self.task_sites[directory].setdefault(app, {}) if self.track_sites else None,
+                alignment=change.comparison(app) if change else None)
             self.task_images[directory][app] = image, usage["imageSha256"], origins
             if measure:
-                self.usage[directory][app] = checked_usage({"usage": usage}, len(results))
-            return results
-        if app in self.folds:
+                checked_usage({"usage": usage}, len(results))
+            if not mixed:
+                return results, usage
+            files, stats = self.check_files(image, app, measure)
+            if original:
+                raw, _ = self.check_files(original, app, False)
+                require(not refactor_fold.difference(raw, files),
+                        "E_FOLD_RESULT 고정 ID를 부여하기 전후의 파일 실행 결과가 다릅니다.")
+
+        self.check_coverage(app, results, files)
+        require(usage["imageSha256"] == stats["imageSha256"] and usage["imageBytes"] == stats["imageBytes"],
+                "E_STALE 작업과 파일 예시에서 검사한 실행 파일이 다릅니다.")
+        if measure:
+            require(usage["ticksPerSecond"] == stats["ticksPerSecond"],
+                    "E_USAGE 작업과 파일 예시의 시간 단위가 다릅니다.")
+            usage["samples"].extend(stats["samples"])
+        return results + files, usage
+
+    def check_coverage(self, app, tasks, files):
+        # Comparing before with after alone misses the same omitted run on
+        # both sides. Check each ordered group against the requested runs.
+        expected = [(name, args, chunk, quantum, limit is not None) for name, args in self.tasks[app]
+                    for chunk, quantum, limit in refactor_tasks.schedule(self.a, refactor_task_files.inputs(self.a, args))]
+        require(expected == [(r["entry"], r["args"], r.get("chunkBytes"), r["quantum"], "runLimitBytes" in r)
+                             for r in tasks], "E_COVERAGE 요청한 작업 예시와 실행 기록이 다릅니다.")
+        expected = [(entries, [(p.size, p.fingerprint) for p in pins], limit is not None)
+                    for entries, pins, _, limit in refactor_fold.budgets(self.folds[app], getattr(self.a, "run_memory", None))]
+        observed = [(r["callbacks"], [(p["inputBytes"], p["inputSha256"]) for p in r.get("inputs", [r])],
+                     "runLimitBytes" in r) for r in files]
+        require(expected == observed,
+                "E_COVERAGE 요청한 파일 예시와 실행 기록이 다릅니다.")
+
+    def check_files(self, image, app, measure):
+        results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure,
+                                               run_limit=getattr(self.a, "run_memory", None))
+        if measure:
+            checked_usage({"usage": usage}, len(results))
+            if getattr(self.a, "unbox_inputs", False):
+                observed, trial = refactor_fold.execute(self.run, image, self.folds[app], True, unbox=True)
+                require(usage["imageSha256"] == trial["imageSha256"] and
+                        not refactor_fold.difference(results, observed),
+                        "E_UNBOX 파일 누적 기본 실행과 포장 생략 실행의 파일이나 결과가 다릅니다.")
+                usage = paired_usage(usage, {"usage": trial})
+        return results, usage
+
+    def check_image(self, directory, image, app, lock, cases):
+        measure = getattr(self.a, "usage", False)
+        if app in self.tasks or app in self.folds:
             invariant(not cases)
-            results, usage = refactor_fold.execute(self.run, image, self.folds[app], measure,
-                                                   run_limit=getattr(self.a, "run_memory", None))
+            results, usage = self.check_drivers(directory, image, app, lock, measure)
             if measure:
-                usage = checked_usage({"usage": usage}, len(results))
-                if getattr(self.a, "unbox_inputs", False):
-                    observed, trial = refactor_fold.execute(self.run, image, self.folds[app], True, unbox=True)
-                    require(usage["imageSha256"] == trial["imageSha256"] and
-                            not refactor_fold.difference(results, observed),
-                            "E_UNBOX 파일 누적 기본 실행과 포장 생략 실행의 파일이나 결과가 다릅니다.")
-                    usage = paired_usage(usage, {"usage": trial})
                 self.usage[directory][app] = usage
             return results
         args = ["--usage"] if measure else []
@@ -1087,16 +1131,20 @@ COUNTERS = {"instructions": "실행 명령 수", "gcPeakBytes": "관리 메모�
 
 def compare_cases(project, app, before, after):
     require(len(before) == len(after), f"E_BEHAVIOR {app}의 실행 예시 개수가 바뀌었습니다.")
+    # Slot alignment belongs to task runs only, never to file callbacks.
+    change = project.task_checks
+    checks = change.checks.get(app) if change and change.direct and app in project.tasks else None
+    if checks is not None:
+        invariant(len(checks) == sum("tasks" in row for row in before))
+    task_index = 0
     for i, (old, new) in enumerate(zip(before, after), 1):
         if "tasks" in old:
             compared = new
-            change = project.task_checks
-            if change and change.direct and app in change.checks:
-                checks = change.checks[app]
-                invariant(len(checks) == len(after))
-                check = checks[i-1]
+            if checks is not None:
+                check = checks[task_index]
                 require(check["rawSha256"] == new["tasks"]["historySha256"], "E_TASK_RESULT 작업 기록이 바뀌었습니다.")
                 compared = dict(new, tasks=dict(new["tasks"], historySha256=check["alignedSha256"]))
+            task_index += 1
             field = refactor_fold.difference(old, compared)
             if field:
                 label = {"tasks.messagesSha256": "송신·수신 위치 또는 전달값",
@@ -1422,9 +1470,14 @@ def display_report(report):
                     plan = record["plan"]
                     if record["phase"] == "step":
                         phase = "변환"
+                    if "inputs" in case:
+                        read = " · ".join(f'원본 {n} {used["inputBytes"]}/{source["inputBytes"]}바이트 읽음'
+                                          for n, (used, source) in enumerate(
+                                              zip(plan["inputs"], case["inputs"], strict=True), 1))
+                    else:
+                        read = f'{plan["inputBytes"]}/{case["inputBytes"]}바이트 읽음'
                     print(f'{app} 변환 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
-                          f'{plan["inputBytes"]}/{case["inputBytes"]}바이트 읽음  ·  '
-                          f'출력 {plan["outputBytes"]}바이트 지문 일치 (사본 없음)')
+                          f'{read}  ·  출력 {plan["outputBytes"]}바이트 지문 일치 (변환 파일 미저장)')
                 elif "review" in record:
                     print(f'{app} 표 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
                           f'{record["columns"]}열 · 자료 {record["rows"]}행  ·  '
@@ -1488,13 +1541,20 @@ def dispatch(a):
                 return explore_app(original)
             return explore(original)
         project, report = prepare(original)
+        # Fail on a malformed report while the checked copy is still private.
+        if a.json:
+            message = json.dumps(report, ensure_ascii=False)
+        else:
+            with redirect_stdout(StringIO()) as rendered:
+                display_report(report)
+            message = rendered.getvalue()
         publish(original, project, report)
     if a.json:
-        print(json.dumps(report, ensure_ascii=False))
+        print(message)
         return
     if not a.out:
         print("미리보기")
-    display_report(report)
+    print(message, end="")
     print("원본·요청 지문  " + report["basis"])
     print(f"새 사본  {a.out}" if a.out else "저장하려면 --out 뒤에 새 폴더 이름을 지정하세요.")
 

@@ -29,7 +29,7 @@ def key(args):
     return result
 
 
-def bind(args, main, resolve, folds):
+def bind(args, main, resolve):
     cases = {}
     if not key(args):
         return cases
@@ -37,7 +37,6 @@ def bind(args, main, resolve, folds):
         require(2 <= len(spec) <= 18 and spec[1], "E_CASE 작업 예시에 함수와 필요한 인자를 지정하세요.")
         app, entry, *values = spec
         name = main if app is None else resolve(app)
-        require(name not in folds, f"E_CASE {name}에 작업 예시와 파일 예시를 함께 지정할 수 없습니다.")
         cases.setdefault(name, []).append((normalize("NFC", entry), values))
     return cases
 
@@ -600,18 +599,22 @@ def virt_builds(run, source, args, cases, options, image, phase):
     return results
 
 
-def execute(run, image, cases, options, fixed_app, original=None, *, observed=None, alignment=None):
-    results, samples, frequency = [], [], None
+def schedule(options, pins):
     # Preserve normal coverage. A low budget could otherwise make both
     # versions stop before reaching the changed read or channel operation.
     requested = getattr(options, "run_memory", None)
     budgets = [None, requested] if requested is not None else [None]
+    limits = getattr(options, "chunk_bytes", None) if pins else None
+    return product(limits or [None], options.task_quantum, budgets)
+
+
+def execute(run, image, cases, options, fixed_app, original=None, *, observed=None, alignment=None):
+    results, samples, frequency = [], [], None
     with read_only(absolute(image)) as stream:
         image_hash = file_digest(stream, "sha256").hexdigest()
         for entry, values in cases:
             pins = files.inputs(options, values)
-            limits = getattr(options, "chunk_bytes", None) if pins else None
-            for chunk_bytes, quantum, limit in product(limits or [None], options.task_quantum, budgets):
+            for chunk_bytes, quantum, limit in schedule(options, pins):
                 extra = {"chunkBytes": chunk_bytes} if chunk_bytes is not None else {}
                 tail = arguments(entry, values, quantum, options.channel_bytes, pins, chunk_bytes)
                 invoke = task_runner(run, limit)

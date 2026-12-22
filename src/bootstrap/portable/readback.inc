@@ -25,7 +25,7 @@ static void readback_drop(void) {
         while(r->head) {
             Allocation *p=r->head;
             r->head=p->next;
-            free(p);
+            release_allocation(p);
         }
         readback_freed++;
     }

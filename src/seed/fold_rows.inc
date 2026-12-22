@@ -26,7 +26,7 @@ static void row_reserve(RowInput *in,unsigned used,unsigned need) {
     unsigned size=in->field.length?2*in->field.length:64;
     if(size>in->limit) size=in->limit;
     core_require(size>=need);
-    if(sizeof(Allocation)+size>available_bytes()) gc_collect();
+    if(sizeof(Allocation)+size>available_bytes()) gc_room(sizeof(Allocation)+size);
     char *next=om_alloc(size);
     if(used) memcpy(next,in->scratch,used);
     in->scratch=next;
@@ -89,7 +89,7 @@ static void row_finish_cell(RowInput *in,Value *row,unsigned n) {
         if(capacity>ROW_MAX_COLUMNS) capacity=ROW_MAX_COLUMNS;
         bytes+=list_storage_bytes(capacity);
     }
-    if(bytes>available_bytes()) gc_collect();
+    if(bytes>available_bytes()) gc_room(bytes);
     if(capacity) row->storage=list_clone(*row,capacity,capacity,0);
 #endif
     Value text={.type=TY_TEXT,.length=n,.text=n?om_copy(in->scratch,n):""};

@@ -80,7 +80,7 @@ static void fold_entry_buffers(int entry,DWORD chunk,int buffers) {
     location(functions[entry].node);
     size_t bytes=core_frame_bytes(&core_functions[entry],NULL);
     if(chunk) bytes+=(sizeof(Allocation)+chunk)*(size_t)buffers;
-    if(bytes>available_bytes()) gc_collect();
+    if(bytes>available_bytes()) gc_room(bytes);
 #else
     (void)entry; (void)chunk; (void)buffers;
 #endif

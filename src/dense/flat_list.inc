@@ -42,19 +42,29 @@ static ListStorage *dense_storage(unsigned required,size_t preferred,size_t widt
     if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 #endif
     size_t capacity=preferred<limit?preferred:limit;
+#ifdef OM_LIST_BUFFERS
+    ListStorage *s=list_buffer(preferred>required,capacity,width);
+#else
     ListStorage *s=om_alloc(sizeof(*s)+capacity*width);
+#endif
     s->capacity=(unsigned)capacity;
     s->packed=1;
     return s;
 }
+static Value *flat_items(ListStorage *s) {
+#ifdef OM_LIST_BUFFERS
+    if(s->indirect) return ((Allocation *)s-1)->cells;
+#endif
+    return s->items;
+}
 static unsigned char *dense_bytes(ListStorage *s) {
-    return (unsigned char *)s+sizeof(*s);
+    return (unsigned char *)flat_items(s);
 }
 static void dense_put(ListStorage *s,unsigned index,int32_t n) {
     memcpy(dense_bytes(s)+(size_t)index*sizeof n,&n,sizeof n);
 }
 static void flat_assign(ListStorage *s,unsigned index,Value item) {
-    if(!s->packed) { s->items[index]=item; return; }
+    if(!s->packed) { flat_items(s)[index]=item; return; }
 #ifdef OM_SCALAR_CELLS
     if(machine_scalar(item.type)) { pack_cell(s,index,item); return; }
 #endif
@@ -64,7 +74,7 @@ static void flat_assign(ListStorage *s,unsigned index,Value item) {
 }
 static Value flat_item(Value list,unsigned index) {
     ListStorage *s=list.storage;
-    if(!s->packed) return s->items[index];
+    if(!s->packed) return flat_items(s)[index];
 #ifdef OM_SCALAR_CELLS
     if(machine_scalar(types[list.type].first)) return unpack_cell(list,index);
 #endif
@@ -82,7 +92,7 @@ static int dense_prefix(Value list) {
     if(list.storage->packed) return 1;
     int32_t n;
     for(unsigned i=0;i<list.length;++i)
-        if(!dense_value(list.storage->items[i],&n)) return 0;
+        if(!dense_value(flat_items(list.storage)[i],&n)) return 0;
     return 1;
 }
 static ListStorage *list_clone(Value list,unsigned required,size_t preferred,int pack) {
@@ -92,10 +102,10 @@ static ListStorage *list_clone(Value list,unsigned required,size_t preferred,int
         if(pack&&list.storage->packed)
             memcpy(dense_bytes(s),dense_bytes(list.storage),(size_t)list.length*width);
         else if(pack) {
-            for(unsigned i=0;i<list.length;++i) flat_assign(s,i,list.storage->items[i]);
+            for(unsigned i=0;i<list.length;++i) flat_assign(s,i,flat_items(list.storage)[i]);
         } else if(list.storage->packed) {
-            for(unsigned i=0;i<list.length;++i) s->items[i]=flat_item(list,i);
-        } else memcpy(s->items,list.storage->items,(size_t)list.length*sizeof(Value));
+            for(unsigned i=0;i<list.length;++i) flat_items(s)[i]=flat_item(list,i);
+        } else memcpy(flat_items(s),flat_items(list.storage),(size_t)list.length*sizeof(Value));
     }
     s->used=list.length;
     return s;
@@ -112,7 +122,16 @@ static Value flat_append(Value list,Value element) {
            a flat list must not reserve cells it will skip on promotion. */
         size_t capacity=FLAT_INITIAL;
         while(capacity<length) capacity*=2;
-        s=list_clone(list,length,capacity,packed_fits(element)&&dense_prefix(list));
+        int pack=packed_fits(element)&&dense_prefix(list);
+#ifdef OM_LIST_BUFFERS
+        /* Only the newest prefix can extend this backing. A fork or
+           a change of cell representation still requires a separate copy. */
+        int extend=s && s->indirect && s->used==list.length && (int)s->packed==pack &&
+                   resize_list_buffer(s,capacity);
+#else
+        int extend=0;
+#endif
+        if(!extend) s=list_clone(list,length,capacity,pack);
     }
     flat_assign(s,list.length,element);
     s->used=length;

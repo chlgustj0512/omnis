@@ -316,7 +316,7 @@ static int core_limited_run(void) {
 static void core_prepare_space(CoreFrame *frame,int live,size_t bytes) {
     if(bytes>available_bytes()) {
         frame->live=live;
-        gc_collect();
+        gc_room(bytes);
     }
 }
 static ListStorage *core_storage(CoreFrame *frame,int live,unsigned size) {

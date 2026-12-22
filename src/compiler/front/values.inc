@@ -37,7 +37,7 @@ struct Value {
     union { Value *payload; ListStorage *storage; };
     unsigned length;
 };
-struct ListStorage { unsigned used,capacity:27,packed:1,tier:4; Value items[]; };
+struct ListStorage { unsigned used:31,indirect:1,capacity:27,packed:1,tier:4; Value items[]; };
 typedef struct TaskReceipt TaskReceipt;
 typedef struct TaskIssueLink TaskIssueLink;
 struct TaskIssueLink { TaskReceipt *child; TaskIssueLink *next; };
@@ -66,13 +66,54 @@ static size_t list_storage_bytes(unsigned required) {
     if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
     return sizeof(Allocation)+sizeof(ListStorage)+(size_t)required*sizeof(Value);
 }
+/* The caller has already checked the header and every requested cell
+   against room_for(). The header owns the buffer even on error unwinding.
+   Exact-size values, pages and reserved regions keep their inline layout. */
+static ListStorage *list_buffer(int growing,size_t capacity,size_t width) {
+    size_t bytes=capacity*width;
+    if(!growing || !om_policy || !om_policy->split || !om_charge_run())
+        return om_alloc(sizeof(ListStorage)+bytes);
+    ListStorage *s=om_alloc(sizeof(*s));
+    Allocation *owner=(Allocation *)s-1;
+    owner->cells=calloc(capacity,width);
+    if(!owner->cells) allocation_failure("목록을 저장할 메모리가 부족합니다.");
+    owner->bytes+=bytes;
+    allocated+=bytes; om_memory_sample(bytes);
+    s->indirect=1;
+    return s;
+}
+/* Only logical values cross a collection or append, never an interior
+   pointer. A failed resize leaves both the cells and their charge intact.
+   Shrink only to the longest live prefix after a complete mark/sweep. */
+static int resize_list_buffer(ListStorage *s,size_t target) {
+    Allocation *a=(Allocation *)s-1;
+    size_t width=(a->bytes-sizeof(*a)-sizeof(*s))/s->capacity;
+    if(target>s->capacity) {
+        size_t extra=room_for(width)/width;
+        if(!extra) return 0;
+        if(target-s->capacity>extra) target=s->capacity+extra;
+    }
+    void *cells=realloc(a->cells,target*width);
+    if(!cells) return 0;
+    a->cells=cells;
+    if(target>s->capacity) {
+        size_t added=(target-s->capacity)*width;
+        a->bytes+=added; allocated+=added;
+        om_memory_sample(added);
+    } else {
+        size_t returned=(s->capacity-target)*width;
+        a->bytes-=returned; allocated-=returned;
+    }
+    s->capacity=(unsigned)target;
+    return 1;
+}
 static ListStorage *list_storage(unsigned required,size_t preferred) {
     size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
     size_t available=room_for(list_storage_bytes(required));
     size_t limit=available>overhead?(available-overhead)/sizeof(Value):0;
     if(required>limit) om_fail("E_RESOURCE","%s",om_memory_reason("목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
     size_t capacity=preferred<limit?preferred:limit;
-    ListStorage *storage=om_alloc(sizeof(*storage)+capacity*sizeof(Value));
+    ListStorage *storage=list_buffer(preferred>required,capacity,sizeof(Value));
     storage->capacity=(unsigned)capacity;
     return storage;
 }

@@ -36,7 +36,7 @@ static void drop_idle_units(void) {
         CheckedUnit *u=idle_units;
         idle_units=u->next;
         Allocation *p=u->head;
-        while(p) { Allocation *next=p->next; free(p); p=next; }
+        while(p) { Allocation *next=p->next; release_allocation(p); p=next; }
         ++dropped_units;
     }
     unit_reserved=0;
@@ -73,7 +73,7 @@ static void remember_unit(char *source,Allocation *base,size_t bytes,
            The physical row table is only needed by standalone locate. */
         if((void *)(p+1)==source_rows) {
             u->tail->next=p->next; allocated-=p->bytes;
-            free(p); source_rows=NULL;
+            release_allocation(p); source_rows=NULL;
         } else u->tail=p;
     }
     u->bytes=allocated-bytes;

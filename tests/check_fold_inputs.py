@@ -246,8 +246,10 @@ def budgets(suite, work, probes):
     original = build(suite.exe, source, suite.home / "원본.obc", work / LIB.name, source.with_suffix(".lock"))
     candidate = suite.home / "지형.obc"
     before = tree(work)
-    expected = json.loads(run(*command(suite.exe, original, ENTRIES, data)))
-    for kib in (8, 10, 12, 16):
+    raw, answer = max(((r, v) for r, v in maps() if isinstance(v, dict)), key=lambda item: len(item[0]))
+    assert data.read_bytes() == raw
+    expected = json.loads(check_case(suite.exe, original, data, raw, answer)[0])
+    for kib in (7, 8, 10, 12, 16):
         size = f"{kib}KiB"
         results = [[limited(suite.exe, image, data, kib*1024, expected, opt) for opt in (False, True)]
                    for image in (original, candidate)]
@@ -261,17 +263,23 @@ def budgets(suite, work, probes):
             else:
                 report = json.loads(run(*suite.tool, *check))
                 assert report["runMemory"] == size
-        if kib == 8:
-            assert not results[0][0]
-        if kib >= 10:
+        # 8 KiB now fits the original. An unboxed candidate alone must
+        # never authorize a change that fails with ordinary input storage.
+        if kib == 7:
+            assert not any(map(any, results))
+        elif kib == 8:
+            assert results == [[True, True], [False, True]]
+        else:
             assert all(map(all, results))
+        assert data.read_bytes() == raw and tree(work) == before
     suite.edit("예산 변경", *args, FLAG, "--run-memory", "32KiB", "--expect", report["basis"], error="E_STALE")
     suite.edit("예산 중복", *args, "--run-memory", "1", "--run-memory", "16KiB", error="E_CASE")
     suite.edit("예산 범위", *args, "--run-memory", "2GiB", error="E_ARGUMENT")
     linked = [source, *GROUP, "--workspace", work, *probes, *KEEP, FLAG, "--run-memory"]
-    reject(suite, refactor.Project, [*linked, "10KiB"], "E_CONSUMER", WAVE, "변경 전", "E_RESOURCE")
-    together = json.loads(run(*suite.tool, *linked, "12KiB"))
-    assert together["runMemory"] == "12KiB" and WAVE in together["keptImages"]
+    reject(suite, refactor.Project, [*linked, "9KiB"], "E_CONSUMER", WAVE, "변경 전", "E_RESOURCE")
+    for size in ("10KiB", "12KiB"):
+        together = json.loads(run(*suite.tool, *linked, size))
+        assert together["runMemory"] == size and WAVE in together["keptImages"]
     assert tree(work) == before
     edit = [SOURCE, *TYPED, "--case", *WORLD, FLAG]
     suite.edit("일반 실행 예산", *edit, "--run-memory", "1", error="E_RESOURCE")

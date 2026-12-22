@@ -20,6 +20,9 @@ static struct {
     size_t limit,used,peak;
     unsigned parks,refusals;
 } chunk_pool;
+#ifdef OM_LIST_BUFFERS
+_Static_assert(GC_CHUNK<8,"allocation mark width");
+#endif
 static size_t channel_budget=MEMORY_LIMIT,channel_reserved;
 static size_t channel_charge(const void *cell);
 static void gc_core_roots(void);
@@ -149,7 +152,12 @@ static void gc_collect(void) {
 #ifdef OMNIS_PACKED_LISTS
             if(storage->packed) continue;
 #endif
-            for(unsigned i=begin;i<end;++i) gc_value(&storage->items[i]);
+#ifdef OM_LIST_BUFFERS
+            Value *items=flat_items(storage);
+#else
+            Value *items=storage->items;
+#endif
+            for(unsigned i=begin;i<end;++i) gc_value(&items[i]);
         }
     }
     gc_prune_channels();
@@ -167,9 +175,13 @@ static void gc_collect(void) {
             *cursor=a->next;
             allocated-=a->bytes; gc_stats.reclaimed+=a->bytes;
 #ifdef OMNIS_GC_STRESS
-            memset(a,0xdd,a->bytes);
+#ifdef OM_LIST_BUFFERS
+            if(a->cells) memset(a->cells,0xdd,a->bytes-sizeof(*a)-sizeof(ListStorage));
+            else
 #endif
-            free(a);
+            memset(a+1,0xdd,a->bytes-sizeof(*a));
+#endif
+            release_allocation(a);
         }
     }
     gc_threshold();
@@ -177,6 +189,24 @@ static void gc_collect(void) {
     if(fold_usage.enabled) fold_gc_elapsed(fold_begin);
 #endif
 }
+#ifdef OM_LIST_BUFFERS
+/* Call only at a safe point with an outstanding allocation. The mark
+   pass includes aliases, iterators and suspended tasks. Resizing never
+   runs inside that pass, or for a speculative estimate of a page tree. */
+static void gc_room(size_t need) {
+    gc_collect();
+    if(need<=available_bytes()) return;
+    size_t before=allocated;
+    for(Allocation *a=allocations;a!=gc_base;a=a->next) {
+        if(!a->cells) continue;
+        ListStorage *s=(ListStorage *)(a+1);
+        if(s->used && s->used<s->capacity && resize_list_buffer(s,s->used) &&
+           need<=available_bytes()) break;
+    }
+    gc_stats.reclaimed+=before-allocated;
+    gc_threshold();
+}
+#endif
 static int gc_due(void) {
 #ifdef OMNIS_GC_STRESS
     return 1;

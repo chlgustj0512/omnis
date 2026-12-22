@@ -34,6 +34,7 @@ typedef struct Allocation {
     struct Allocation *bucket,*gray;
     unsigned mark,queued,scanned,visible;
 } Allocation;
+static void release_allocation(Allocation *p) { free(p); }
 static Allocation *allocations;
 static size_t allocated;
 #ifdef OMNIS_HOST_REPLAY
@@ -60,7 +61,7 @@ static const char *source_name="<입력>", *current_path="-";
 static const char *located_id,*located_file,*located_path;
 static int current_line=1;
 static void release_since(Allocation *base,size_t base_bytes) {
-    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; free(p); }
+    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
     allocated=base_bytes;
 }
 static void cleanup(void) { release_since(NULL,0); }

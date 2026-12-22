@@ -208,7 +208,7 @@ static void ensure_package_ids(void) {
 static void discard_between(Allocation *base,size_t base_bytes,Allocation *end,size_t end_bytes) {
     Allocation **link=&allocations;
     while(*link!=end) link=&(*link)->next;
-    while(*link!=base) { Allocation *p=*link; *link=p->next; free(p); }
+    while(*link!=base) { Allocation *p=*link; *link=p->next; release_allocation(p); }
     allocated-=end_bytes-base_bytes;
 }
 static char *retain_text(Allocation *base,size_t base_bytes,const char *text) {

@@ -160,7 +160,8 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
     item.type=types[list.type].first;
     int pack=list.storage->packed&&packed_fits(item);
     size_t bytes=(size_t)list.length*(pack?dense_cell_bytes(item.type):sizeof(Value));
-    if(bytes+sizeof(Allocation)+sizeof(ListStorage)>available_bytes()) gc_collect();
+    bytes+=sizeof(Allocation)+sizeof(ListStorage);
+    if(bytes>available_bytes()) gc_room(bytes);
     ListStorage *copy=list_clone(list,list.length,list.length,pack);
     flat_assign(copy,position-1,item);
     return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,.storage=copy,.length=list.length};
@@ -262,7 +263,8 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
         if(uses_pages(a)?page_reserve(a)>available_bytes():(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits)))) {
             GcRoot list,item;
             gc_push(&list,&a,1); gc_push(&item,&b,1);
-            gc_collect();
+            if(uses_pages(a)) gc_collect();
+            else gc_room(need);
             gc_pop(&item); gc_pop(&list);
         }
         return append_list(a,b);

@@ -37,8 +37,17 @@ typedef struct Allocation {
     _Alignas(max_align_t) struct Allocation *next;
     size_t bytes;
     struct Allocation *bucket,*gray;
-    unsigned mark,queued,scanned,visible;
+    /* Only growable lists in a split run have a separate buffer. Keep
+       the header stable. A scan never exceeds the 27-bit list capacity. */
+    void *cells;
+    unsigned mark:3,queued:1,scanned:28,visible;
 } Allocation;
+_Static_assert(sizeof(Allocation)==48 && MEMORY_LIMIT<(1u<<28),"allocation layout");
+static void release_allocation(Allocation *p) {
+    if(p->cells) free(p->cells);
+    free(p);
+}
+#define OM_LIST_BUFFERS 1
 static Allocation *allocations;
 static size_t allocated;
 #ifdef OMNIS_GENERATOR_EXPORT
@@ -72,7 +81,7 @@ static const char *source_name="<입력>", *current_path="-";
 static const char *located_id,*located_file,*located_path;
 static int current_line=1;
 static void release_since(Allocation *base,size_t base_bytes) {
-    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; free(p); }
+    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
     allocated=base_bytes;
 }
 static void cleanup(void) { release_since(NULL,0); }

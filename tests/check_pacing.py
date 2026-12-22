@@ -134,8 +134,8 @@ def stereo(exe, home, data):
 
 
 def retained(exe, home, data):
-    # At the same 8 KiB, the next callback must keep every prior length.
-    # A short prefix fits. A later resource failure must not publish it.
+    # Check each saved length before counting. A short final block must
+    # be observable, even when it does not change the number of blocks.
     source, image = home / "retained.omni", home / "retained.obc"
     source.write_bytes(b"""1 function start
 1-1 output list<integer>
@@ -148,7 +148,12 @@ def retained(exe, home, data):
 3 function done
 3-1 input prev type:list<integer>
 3-2 output result<integer,text>
-3-3 return ok(list.length(prev))
+3-3 loop mode:each name:size items:prev
+3-3-1 if value:size!=512
+3-3-1-1 then
+3-3-1-1-1 return err("length")
+3-3-1-2 else
+3-4 return ok(list.length(prev))
 """)
     call(exe, "build", source, image)
     args = [exe, "--run-memory", "8KiB", *command(exe, image, GENERIC, data)[1:], "--pace-bytes", "100000000"]
@@ -157,8 +162,24 @@ def retained(exe, home, data):
     short = call(*args)
     assert not short.stderr and json.loads(short.stdout)["root"]["payload"]["value"] == "8"
     data.write_bytes(raw)
+    full = call(exe, "--memory-stats", *args[1:])
+    usage, result = json.loads(full.stderr), json.loads(full.stdout)
+    assert 0 < usage["runPeakBytes"] <= usage["runLimitBytes"] == 8192
+    assert result["phase"] == "finish" and result["chunks"] == 125
+    assert result["root"]["tag"] == "ok" and result["root"]["payload"]["value"] == "125"
+    check_times(result, len(raw), 100_000_000)
+    assert data.read_bytes() == raw
+    data.write_bytes(raw[:-1])
+    rejected = json.loads(call(*args).stdout)
+    assert rejected["chunks"] == 125 and rejected["root"]["tag"] == "err"
+    assert rejected["root"]["payload"]["value"] == "length"
+    # 2,049 current integer cells alone exceed 8 KiB. A resource failure
+    # during append must not publish a successful prefix.
+    raw = pcm(2049)
+    data.write_bytes(raw)
     failed = call(*args, code=3)
     assert not failed.stdout and b"E_RESOURCE" in failed.stderr and b"--run-memory" in failed.stderr
+    assert b"[2-4]" in failed.stderr
     assert data.read_bytes() == raw
 
 

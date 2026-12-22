@@ -27,26 +27,9 @@ static Value list_item(Value list,unsigned index) {
     }
     return flat_item(list,index);
 }
-static void page_assign(ListStorage *s,unsigned index,Value item) {
-    if(!s->packed) s->items[index]=item;
-    else {
-        int32_t n;
-        if(!dense_value(item,&n)) om_fail("E_INTERNAL","목록 칸의 정수 범위가 일치하지 않습니다.");
-        dense_put(s,index,n);
-    }
-}
 static ListStorage *page_copy_leaf(ListStorage *old,unsigned count,Type type,int pack) {
-    ListStorage *fresh=pack?dense_storage(PAGE_LEAF,PAGE_LEAF):list_storage(PAGE_LEAF,PAGE_LEAF);
-    if(count) {
-        if(old->packed&&pack) memcpy(dense_bytes(fresh),dense_bytes(old),count*sizeof(int32_t));
-        else if(!old->packed&&!pack) memcpy(fresh->items,old->items,count*sizeof(Value));
-        else {
-            Value v={.type=type,.storage=old,.length=count};
-            for(unsigned j=0;j<count;j++) page_assign(fresh,j,flat_item(v,j));
-        }
-    }
-    fresh->used=count;
-    return fresh;
+    Value prefix={.type=type,.storage=old,.length=count};
+    return list_clone(prefix,PAGE_LEAF,PAGE_LEAF,pack);
 }
 /* Build the initial indexed layout in one traversal of a flat prefix.
    Compilation can also supply a long literal list with no append history. */
@@ -62,12 +45,15 @@ static ListStorage *page_make(Value list,unsigned tier,unsigned at,unsigned leng
         node->used=length;
         return node;
     }
-    int pack=types[list.type].first==TY_INTEGER;
-    int32_t n;
-    for(unsigned j=0;pack&&j<length;++j)
-        pack=dense_value(at+j==index?item:flat_item(list,at+j),&n);
+    Type t=types[list.type].first;
+    int pack=packed_scalar(t);
+    if(t==TY_INTEGER) {
+        pack=1;
+        for(unsigned j=0;pack&&j<length;++j)
+            pack=packed_fits(at+j==index?item:flat_item(list,at+j));
+    }
     ListStorage *leaf=page_copy_leaf(NULL,0,list.type,pack);
-    for(unsigned j=0;j<length;++j) page_assign(leaf,j,at+j==index?item:flat_item(list,at+j));
+    for(unsigned j=0;j<length;++j) flat_assign(leaf,j,at+j==index?item:flat_item(list,at+j));
     leaf->used=length;
     return leaf;
 }
@@ -95,11 +81,10 @@ static ListStorage *page_update(ListStorage *old,unsigned tier,unsigned count,
         ListStorage *next=page_update(child,tier-1,n,index-begin,type,item);
         page_rows(out)[slot]=next;
     } else {
-        int32_t n;
-        int pack=types[type].first==TY_INTEGER&&dense_value(item,&n);
+        int pack=packed_fits(item);
         if(count&&!old->packed) pack=0;
         out=extend&&pack==(int)old->packed?old:page_copy_leaf(old,count,type,pack);
-        page_assign(out,index,item);
+        flat_assign(out,index,item);
     }
     out->used=count+(unsigned)append;
     return out;
@@ -128,7 +113,8 @@ static Value page_change(Value list,unsigned index,Value item) {
     return list;
 }
 /* A conservative preflight for a path copy. A full page of wide values
-   may be necessary even if all the original integers are compact. */
+   may be necessary even if all the original integers are compact.
+   Only a fixed-width element type guarantees a packed leaf. */
 static size_t page_reserve(Value list) {
     size_t n=1,branches=PAGE_HEIGHT;
     if(!list.storage->tier) {
@@ -136,7 +122,9 @@ static size_t page_reserve(Value list) {
         branches=n/(PAGE_FAN-1)+PAGE_HEIGHT;
     }
     const size_t header=sizeof(Allocation)+sizeof(ListStorage);
-    return n*(header+PAGE_LEAF*sizeof(Value))+branches*(header+PAGE_FAN*sizeof(ListStorage *));
+    Type t=types[list.type].first;
+    size_t cell=packed_scalar(t)?dense_cell_bytes(t):sizeof(Value);
+    return n*(header+PAGE_LEAF*cell)+branches*(header+PAGE_FAN*sizeof(ListStorage *));
 }
 static Value append_list(Value list,Value element) {
     if(uses_pages(list)) return page_change(list,list.length,element);

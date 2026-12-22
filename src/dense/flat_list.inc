@@ -2,7 +2,7 @@
    Only the private backing store can change, at a copy boundary. The visible
    prefix of a published value is never changed. */
 #define OMNIS_PACKED_LISTS 1
-enum { DENSE_MIN=256 };
+enum { FLAT_INITIAL=4, DENSE_MIN=256 };
 _Static_assert(sizeof(int32_t)==4 && sizeof(unsigned)==4,"32-bit compact lane");
 _Static_assert(sizeof(ListStorage)==8,"list header must not grow");
 
@@ -14,18 +14,35 @@ static int dense_value(Value v,int32_t *out) {
     *out=(int32_t)(neg?-n:n);
     return 1;
 }
-static ListStorage *dense_storage(unsigned required,size_t preferred) {
+/* Bootstrap hosts only pack integer prefixes. The live compiler and
+   its image interpreter also have the checked machine scalar codec. */
+#ifdef OM_SCALAR_CELLS
+static int packed_scalar(Type t) { return machine_scalar(t); }
+static size_t dense_cell_bytes(Type t) {
+    return machine_scalar(t)?scalar_cell_size(t):sizeof(int32_t);
+}
+enum { COMPACT_PREFIX=FLAT_INITIAL };
+#else
+static int packed_scalar(Type t) { (void)t; return 0; }
+static size_t dense_cell_bytes(Type t) { (void)t; return sizeof(int32_t); }
+enum { COMPACT_PREFIX=DENSE_MIN };
+#endif
+static int packed_fits(Value v) {
+    int32_t n;
+    return packed_scalar(v.type)||dense_value(v,&n);
+}
+static ListStorage *dense_storage(unsigned required,size_t preferred,size_t width) {
     const size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
-    if(required>MEMORY_LIMIT/sizeof(int32_t)) om_fail("E_RESOURCE","정수 목록 저장 한도를 넘었습니다.");
-    size_t available=room_for(overhead+(size_t)required*sizeof(int32_t));
-    size_t limit=available>overhead?(available-overhead)/sizeof(int32_t):0;
+    if(!width||required>MEMORY_LIMIT/width) om_fail("E_RESOURCE","정수 목록 저장 한도를 넘었습니다.");
+    size_t available=room_for(overhead+(size_t)required*width);
+    size_t limit=available>overhead?(available-overhead)/width:0;
 #ifdef OMNIS_CONFIGURED_MEMORY
     if(required>limit) om_fail("E_RESOURCE","%s",om_memory_reason("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
 #else
     if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 #endif
     size_t capacity=preferred<limit?preferred:limit;
-    ListStorage *s=om_alloc(sizeof(*s)+capacity*sizeof(int32_t));
+    ListStorage *s=om_alloc(sizeof(*s)+capacity*width);
     s->capacity=(unsigned)capacity;
     s->packed=1;
     return s;
@@ -36,11 +53,20 @@ static unsigned char *dense_bytes(ListStorage *s) {
 static void dense_put(ListStorage *s,unsigned index,int32_t n) {
     memcpy(dense_bytes(s)+(size_t)index*sizeof n,&n,sizeof n);
 }
+static void flat_assign(ListStorage *s,unsigned index,Value item) {
+    if(!s->packed) { s->items[index]=item; return; }
+#ifdef OM_SCALAR_CELLS
+    if(machine_scalar(item.type)) { pack_cell(s,index,item); return; }
+#endif
+    int32_t n;
+    if(!dense_value(item,&n)) om_fail("E_INTERNAL","목록 칸의 정수 범위가 일치하지 않습니다.");
+    dense_put(s,index,n);
+}
 static Value flat_item(Value list,unsigned index) {
     ListStorage *s=list.storage;
     if(!s->packed) return s->items[index];
-#ifdef OM_REGION_CELLS
-    if(s==om_region_result||s==om_region_input) return om_region_unpack(list,index);
+#ifdef OM_SCALAR_CELLS
+    if(machine_scalar(types[list.type].first)) return unpack_cell(list,index);
 #endif
     int32_t n;
     memcpy(&n,dense_bytes(s)+(size_t)index*sizeof n,sizeof n);
@@ -48,7 +74,10 @@ static Value flat_item(Value list,unsigned index) {
                    .n=(uint64_t)(n<0?-(int64_t)n:n),.d=1}};
 }
 static int dense_prefix(Value list) {
-    if(list.length<DENSE_MIN || types[list.type].family!=F_LIST ||
+    if(packed_scalar(types[list.type].first)) return 1;
+    /* Leave room for a later, arbitrarily large integer in the first
+       allocation. Check for compact integers when that prefix is copied. */
+    if(list.length<COMPACT_PREFIX || types[list.type].family!=F_LIST ||
        types[list.type].first!=TY_INTEGER) return 0;
     if(list.storage->packed) return 1;
     int32_t n;
@@ -57,17 +86,13 @@ static int dense_prefix(Value list) {
     return 1;
 }
 static ListStorage *list_clone(Value list,unsigned required,size_t preferred,int pack) {
-    ListStorage *s=pack?dense_storage(required,preferred):list_storage(required,preferred);
+    size_t width=dense_cell_bytes(types[list.type].first);
+    ListStorage *s=pack?dense_storage(required,preferred,width):list_storage(required,preferred);
     if(list.length) {
         if(pack&&list.storage->packed)
-            memcpy(dense_bytes(s),dense_bytes(list.storage),(size_t)list.length*sizeof(int32_t));
+            memcpy(dense_bytes(s),dense_bytes(list.storage),(size_t)list.length*width);
         else if(pack) {
-            for(unsigned i=0;i<list.length;++i) {
-                int32_t n;
-                if(!dense_value(list.storage->items[i],&n))
-                    om_fail("E_INTERNAL","정수 목록 변환 조건이 바뀌었습니다.");
-                dense_put(s,i,n);
-            }
+            for(unsigned i=0;i<list.length;++i) flat_assign(s,i,list.storage->items[i]);
         } else if(list.storage->packed) {
             for(unsigned i=0;i<list.length;++i) s->items[i]=flat_item(list,i);
         } else memcpy(s->items,list.storage->items,(size_t)list.length*sizeof(Value));
@@ -81,14 +106,15 @@ static Value flat_append(Value list,Value element) {
         om_fail("E_INTERNAL","목록의 길이와 저장된 항목 수가 맞지 않습니다.");
     unsigned length=list.length+1;
     element.type=types[list.type].first;
-    int32_t n=0;
-    int small=(s&&(s->packed||list.length>=DENSE_MIN))&&dense_value(element,&n);
-    if(!s||s->used!=list.length||s->used==s->capacity||(s->packed&&!small)) {
-        size_t capacity=list.length?(size_t)list.length*2:4;
-        s=list_clone(list,length,capacity,small&&dense_prefix(list));
+    if(!s||s->used!=list.length||s->used==s->capacity||(s->packed&&!packed_fits(element))) {
+        /* A short allocation or a fork can leave any visible prefix.
+           Resume the normal size sequence instead of doubling that prefix:
+           a flat list must not reserve cells it will skip on promotion. */
+        size_t capacity=FLAT_INITIAL;
+        while(capacity<length) capacity*=2;
+        s=list_clone(list,length,capacity,packed_fits(element)&&dense_prefix(list));
     }
-    if(s->packed) dense_put(s,list.length,n);
-    else s->items[list.length]=element;
+    flat_assign(s,list.length,element);
     s->used=length;
     list.storage=s; list.length=length;
     return list;

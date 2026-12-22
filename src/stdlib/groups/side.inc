@@ -29,13 +29,13 @@ static void example_groups(Buffer *out,RevisionSample *sample,const int *flags,i
     append(out,",\"groupingSha256\":");json_string(out,OM_GROUPS_DIGEST);
     append(out,",\"groups\":[");
     for(unsigned g=0;g<groups.length;++g) {
-        Value indices=groups.storage->items[g];
+        Value indices=list_item(groups,g);
         core_require(indices.length>0&&indices.length<=(unsigned)n-used);
         unsigned prev=0,first_change=0,diff=0;
         const char *id=NULL;
         for(unsigned j=0;j<indices.length;++j) {
             unsigned row=0;
-            Value cell=indices.storage->items[j];
+            Value cell=list_item(indices,j);
             core_require(cell.type==TY_INTEGER&&num_bounded_unsigned(cell.number,(unsigned)n,&row)&&row>prev);
             unsigned k=row-1;
             core_require(!seen[k]);

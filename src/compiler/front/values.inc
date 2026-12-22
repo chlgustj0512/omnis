@@ -79,8 +79,11 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
 #ifndef OMNIS_GENERATOR_EXPORT
 #define OM_REGION_CELLS 1
 static ListStorage *om_region_result,*om_region_input;
-static Value om_region_unpack(Value list,unsigned index);
 #endif
+#define OM_SCALAR_CELLS 1
+static size_t scalar_cell_size(Type t);
+static Value unpack_cell(Value list,unsigned index);
+static void pack_cell(ListStorage *storage,unsigned index,Value item);
 #define OMNIS_CONFIGURED_MEMORY 1
 #include "dense/flat_list.inc"
 #include "page_tree.inc"
@@ -148,6 +151,38 @@ static Type read_expression_type(Parser *p) { return read_type(p,0); }
 static Expr *new_expr(ExprKind kind,int line) { Expr *e=om_alloc(sizeof(*e)); e->kind=kind; e->line=line; return e; }
 #include "fixed.inc"
 #include "bits.inc"
+/* A checked fixed-width type defines the byte layout of both ordinary
+   list cells and preallocated block input/output. No pointer is stored. */
+static void core_require(int valid);
+static size_t scalar_cell_size(Type t) {
+    if(!machine_scalar(t)) return sizeof(Value);
+    int width=packed_width(t);
+    core_require(width>0 && width<=64);
+    return (size_t)(width+7)/8;
+}
+static Value unpack_cell(Value list,unsigned index) {
+    Type t=types[list.type].first;
+    core_require(machine_scalar(t) && index<list.length && index<list.storage->used);
+    size_t size=scalar_cell_size(t);
+    const unsigned char *p=dense_bytes(list.storage)+index*size;
+    uint64_t bits=0;
+    for(size_t i=0;i<size;++i) bits|=(uint64_t)p[i]<<(8*i);
+    if(fixed(t)) return fixed_convert("wrap",t,bit_number(bits));
+    return (Value){.type=t,.number=bit_number(bits)};
+}
+static void pack_cell(ListStorage *storage,unsigned index,Value item) {
+    Type t=item.type;
+    core_require(index<storage->capacity && machine_scalar(t) && item.number.word && item.number.d==1);
+    size_t size=scalar_cell_size(t);
+    unsigned char *p=dense_bytes(storage)+index*size;
+    int width=packed_width(t);
+    uint64_t magnitude=item.number.n;
+    core_require(fixed(t)?magnitude<=fixed_limit(t,item.number.sign<0):
+                 (item.number.sign>=0 && magnitude<=fixed_mask(width)));
+    uint64_t bits=(item.number.sign<0?0-magnitude:magnitude)&fixed_mask(width);
+    for(size_t i=0;i<size;++i) p[i]=(unsigned char)(bits>>(8*i));
+}
+
 static Argument *next_argument(Expr *e) {
     if(e->argc==e->capacity) {
         int capacity=e->capacity?e->capacity*2:2;

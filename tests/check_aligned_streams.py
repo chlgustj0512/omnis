@@ -27,10 +27,11 @@ def grants(paths):
     return [part for path in paths for part in ("--read-file", path)]
 
 
-def checked(exe, image, entries, paths, dest, expected, args=()):
+def checked(exe, image, entries, paths, dest, expected, args=(), *, limit=None):
+    cli = [exe] if limit is None else [exe, "--run-memory", limit]
     command = [image, *entries, *grants(paths)]
     originals = [p.read_bytes() for p in paths]
-    raw = run(exe, "plan-stream", *command, *args)
+    raw = run(*cli, "plan-stream", *command, *args)
     reply = json.loads(raw)
     plan = reply["plan"]
     serialized = json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode()
@@ -44,11 +45,11 @@ def checked(exe, image, entries, paths, dest, expected, args=()):
     ]
     assert plan["chunks"] == max(1, (len(originals[0])+511)//512)
     assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
-    preview = json.loads(run(exe, "plan-stream", *command, "--review-stream", *args))
+    preview = json.loads(run(*cli, "plan-stream", *command, "--review-stream", *args))
     assert preview == dict(format="omnis-stream-review/1", phase="finish", status="ok", plan=plan)
     assert not dest.exists()
     for action in ("save", "verify"):
-        result = run(exe, action+"-stream", *command, "--out", dest, "--expect", reply["ticket"], *args)
+        result = run(*cli, action+"-stream", *command, "--out", dest, "--expect", reply["ticket"], *args)
         assert json.loads(result) == dict(reply, action=action)
         assert dest.read_bytes() == expected and [p.read_bytes() for p in paths] == originals
     return reply["ticket"]
@@ -92,6 +93,18 @@ def applications(exe, image, home):
             b.write_bytes(y)
             ticket = checked(exe, image, entries, [a, b], home/f"{entries[0]}{width}.raw",
                              answer, ["--arg", width])
+            # The same ticket and bytes must survive reuse, including limits
+            # that previously failed after a smaller allowance succeeded.
+            if entries == MAP:
+                limits = {1: (10752, 13*1024, 14*1024), 3: (113*1024, 114*1024, 118*1024),
+                          4: (10048,), 5: (11296,), 7: (12432, 12544)}
+                for limit in limits.get(width, ()):
+                    assert checked(exe, image, entries, [a, b], home/f"{width}-{limit}.raw",
+                                   answer, ["--arg", width], limit=limit) == ticket
+            elif width == 2:
+                for limit in ("76KiB", "77KiB"):
+                    assert checked(exe, image, entries, [a, b], home/f"sound-{limit}.raw",
+                                   answer, ["--arg", width], limit=limit) == ticket
     # Addition is commutative. Reversed grants still need a different ticket.
     refusal(exe, [image, *SOUND, *grants([b, a])], "E_STREAM_STALE", dest, ticket, args)
     twin = home/"복제.raw"

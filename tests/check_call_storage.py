@@ -36,6 +36,13 @@ def program():
         # No spare local to stage the two arguments, even though this is a return.
         fn(10, "overlap", [], "integer", ["return flip(n:3,right:43,left:11)"]),
         fn(11, "user", single, "integer", ["return small(x)*2+small(x+1)"]),
+        fn(12, "nested", single, "integer", ["return small(x)+1"]),
+        fn(13, "nestedAlternate", single, "integer", [
+            "var total type:integer value:0",
+            "var scratch type:list<integer> value:[1,2,3]",
+            "set target:scratch value:[]",
+            "loop mode:times count:x\n@-1 set target:total value:total+both(x)+nested(x)",
+            "return total"]),
     ])
 
 
@@ -78,6 +85,14 @@ def main(exe, prior, home):
     assert len({s["gcPeakBytes"] for s in samples[:len(depths)]}) == 1
     short, long = samples[len(depths):len(depths)+2]
     assert short["gcPeakBytes"] == long["gcPeakBytes"] and not long["collections"]
+    # A collection, even one that freed earlier scratch space, must not
+    # turn alternating stack-only calls into a fresh allocation per call.
+    for name, answer in (("alternate", lambda n: (2*n+2)*n),
+                         ("nestedAlternate", lambda n: (3*n+5)*n)):
+        got, (few, many) = calls(exe, image, [[name, str(n)] for n in counts], "4KiB")
+        assert got == [answer(n) for n in counts]
+        for metric in ("collections", "gcPeakBytes"):
+            assert many[metric] == few[metric], (name, metric, few, many)
     assert calls(exe, image, cases[:len(depths)], "2KiB")[0] == expected[:len(depths)]
     # Source, package, and the verified instruction stream all use the same
     # argument order. The CLI also runs without the batch measurement path.

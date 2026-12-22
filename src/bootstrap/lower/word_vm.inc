@@ -332,7 +332,7 @@ static Value restore_words(const OmScan *scan) {
 #ifdef OMNIS_PACKED_LISTS
         if(w->count>=DENSE_MIN) {
             unsigned n=(unsigned)w->count;
-            ListStorage *letters=dense_storage(n,n);
+            ListStorage *letters=dense_storage(n,n,sizeof(int32_t));
             letters->used=n;
             for(unsigned j=0;j<n;j++) {
                 require_generator(w->points[j]<=0x10ffff);

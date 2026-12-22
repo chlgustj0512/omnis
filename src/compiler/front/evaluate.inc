@@ -157,14 +157,12 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
         return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,
                        .storage=next.storage,.length=next.length};
     }
-    int32_t n;
     item.type=types[list.type].first;
-    int pack=list.storage->packed&&dense_value(item,&n);
-    size_t bytes=(size_t)list.length*(pack?sizeof(int32_t):sizeof(Value));
+    int pack=list.storage->packed&&packed_fits(item);
+    size_t bytes=(size_t)list.length*(pack?dense_cell_bytes(item.type):sizeof(Value));
     if(bytes+sizeof(Allocation)+sizeof(ListStorage)>available_bytes()) gc_collect();
     ListStorage *copy=list_clone(list,list.length,list.length,pack);
-    if(pack) dense_put(copy,position-1,n);
-    else copy->items[position-1]=item;
+    flat_assign(copy,position-1,item);
     return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,.storage=copy,.length=list.length};
 }
 static unsigned list_position(Value list,Value index) {
@@ -181,13 +179,15 @@ static Value some_item(Type option,Value item) {
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
-    if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) ROW_TOUCH(a.storage->items[offset],'A');
-    if(op==ARR_GET) return a.storage->items[offset];
+    if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) {
+        Value item=list_item(a,offset);
+        ROW_TOUCH(item,'A');
+        return op==ARR_GET?item:some_item(t,item);
+    }
     if(op==ARR_TO) { a.type=t; return a; }
     if(op==ARR_FROM&&a.length==array_lengths[types[t].first]) {
         a.type=types[t].first; return some_item(t,a);
     }
-    if(op==ARR_AT&&offset<a.length) return some_item(t,a.storage->items[offset]);
     return (Value){.type=t,.tag=V_NONE};
 }
 static unsigned array_offset(Value source,Value index) {
@@ -255,10 +255,10 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
            must survive the retry. No other primitive collects mid-step. */
-        int32_t n;
+        Type t=types[a.type].first;
         int packed=a.storage&&a.storage->packed;
-        int fits=packed&&dense_value(b,&n);
-        size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*(fits?sizeof(int32_t):sizeof(Value));
+        int fits=packed_scalar(t)||(packed&&packed_fits(b));
+        size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*(fits?dense_cell_bytes(t):sizeof(Value));
         if(uses_pages(a)?page_reserve(a)>available_bytes():(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits)))) {
             GcRoot list,item;
             gc_push(&list,&a,1); gc_push(&item,&b,1);

@@ -44,6 +44,8 @@ try {
     if ($LASTEXITCODE) { throw 'E_FILE_READ_BOUNDARY' }
     python -B -X utf8 -u tests/check_output_budget.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_OUTPUT_BUDGET' }
+    python -B -X utf8 -u tests/check_list_cells.py --exe $runner
+    if ($LASTEXITCODE) { throw 'E_LIST_CELLS' }
     python -B -X utf8 -u tests/check_call_storage.py --exe $runner
     if ($LASTEXITCODE) { throw 'E_CALL_STORAGE_TEST' }
     python -B -X utf8 -u tests/check_reorder.py --exe $runner @virtArgs

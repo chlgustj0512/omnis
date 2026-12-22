@@ -39,39 +39,9 @@ static Expr *om_region_literal(int k,int index) {
     return row->literals[index];
 }
 
-/* Only private block inputs and the final output can use these cells. Ordinary lists keep
-   their original representation. Bits are stored low byte first, and sign
-   handling reuses the verified fixed-width conversion on the way out. */
 static size_t om_region_cell_bytes(Type list) {
-    Type t=types[list].first;
-    if(!machine_scalar(t)) return sizeof(Value);
-    int width=fixed(t)?abs(fixed_bits[t]):bit_width(t);
-    core_require(width>0 && width<=64);
-    return (size_t)(width+7)/8;
+    return scalar_cell_size(types[list].first);
 }
-static Value om_region_unpack(Value list,unsigned index) {
-    Type t=types[list.type].first;
-    core_require(machine_scalar(t) && index<list.length && list.length<=list.storage->used);
-    size_t size=om_region_cell_bytes(list.type);
-    const unsigned char *p=dense_bytes(list.storage)+index*size;
-    uint64_t bits=0;
-    for(size_t i=0;i<size;++i) bits|=(uint64_t)p[i]<<(8*i);
-    if(fixed(t)) return fixed_convert("wrap",t,bit_number(bits));
-    return (Value){.type=t,.number=bit_number(bits)};
-}
-static void om_region_pack(Value list,Value item) {
-    Type t=types[list.type].first;
-    core_require(item.type==t && machine_scalar(t) && item.number.word && item.number.d==1);
-    size_t size=om_region_cell_bytes(list.type);
-    unsigned char *p=dense_bytes(list.storage)+list.length*size;
-    int width=fixed(t)?abs(fixed_bits[t]):bit_width(t);
-    uint64_t magnitude=item.number.n;
-    core_require(fixed(t)?magnitude<=fixed_limit(t,item.number.sign<0):
-                 (item.number.sign>=0 && magnitude<=fixed_mask(width)));
-    uint64_t bits=(item.number.sign<0?0-magnitude:magnitude)&fixed_mask(width);
-    for(size_t i=0;i<size;++i) p[i]=(unsigned char)(bits>>(8*i));
-}
-
 static Value om_region_append(Value list,Value item) {
     ListStorage *s=om_region_result;
     if(!s || list.length>=om_region_limit || list.length>=s->capacity ||
@@ -79,7 +49,8 @@ static Value om_region_append(Value list,Value item) {
         om_fail("E_REGION_GUARD","결과 목록의 경계 또는 저장 위치가 맞지 않습니다.");
     list.storage=s;
     if(s->packed) {
-        om_region_pack(list,item);
+        core_require(item.type==types[list.type].first);
+        pack_cell(s,list.length,item);
         s->used=++list.length;
         return list;
     }

@@ -1653,12 +1653,12 @@ static Value some_item(Type option,Value item) {
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
-    if(op==ARR_GET) return a.storage->items[offset];
+    if(op==ARR_GET) return SEED_LIST_ITEM(a,offset);
     if(op==ARR_TO) { a.type=t; return a; }
     if(op==ARR_FROM&&a.length==array_lengths[types[t].first]) {
         a.type=types[t].first; return some_item(t,a);
     }
-    if(op==ARR_AT&&offset<a.length) return some_item(t,a.storage->items[offset]);
+    if(op==ARR_AT&&offset<a.length) return some_item(t,SEED_LIST_ITEM(a,offset));
     return (Value){.type=t,.tag=V_NONE};
 }
 static unsigned array_offset(Value source,Value index) {

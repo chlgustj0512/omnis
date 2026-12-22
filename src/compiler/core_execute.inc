@@ -428,7 +428,11 @@ static const char *wait_outcome(const Value *result);
 #ifndef OMNIS_GENERATOR_EXPORT
 static Value om_region_append(Value list,Value item);
 #endif
+/* Collection moves bytes from allocated to reclaimed. During a turn
+   their sum detects new allocations without counting collection itself. */
+static size_t core_allocated_bytes(void) { return allocated+gc_stats.reclaimed; }
 static int core_turn(CoreMachine *m,unsigned budget) {
+    size_t after_entry=core_allocated_bytes();
     unsigned remaining=budget;
     Value returned;
     /* Scheduled tasks, debug observers and statically reserved regions keep
@@ -648,8 +652,20 @@ resume: ;
             case IR_CALL: {
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
                 CoreFunction *callee=&core_functions[i->a];
-                /* Keep any cached child cells. Replacing them on alternating
-                   wide and narrow calls would force a new allocation per turn. */
+                /* A cached frame can pin surplus cells for the entire
+                   nested call. Under collection pressure, discard excess
+                   capacity when data allocations compete for space. Calls
+                   that only resize frames must not trigger further resizes. */
+                if(next && core_limited_run() && gc_stats.cycles &&
+                   core_allocated_bytes()!=after_entry) {
+                    core_require(!next->active);
+                    if(next->capacity>core_frame_cells(callee)) {
+                        next->values=NULL; next->capacity=0;
+                    }
+                    if(next->loop_capacity>callee->iterators) {
+                        next->loops=NULL; next->loop_capacity=0;
+                    }
+                }
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;
                 int fits=forward && frame->capacity>=core_frame_cells(callee);
@@ -664,6 +680,7 @@ resume: ;
                 if(fits) { next->values=frame->values; next->capacity=frame->capacity; }
                 sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
                 core_enter(m,i->a,stack+sp,i->arg_slots);
+                after_entry=core_allocated_bytes();
                 /* The child now owns the only live copy. If it needed a
                    larger allocation, the old cells are also collectible. */
                 if(forward) { frame->values=NULL; frame->capacity=frame->live=0; }

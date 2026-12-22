@@ -70,7 +70,9 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 ### 1-1. 빌드부터 기본 검사와 파일 정산까지
 
-[읽기표 선택 검사](tests/check_reader_choices.py) 142건은 로컬에서 한 건씩 실행한다. `-ReaderWorkers 2`를 붙이면 공개 자동 검사처럼 이 구간만 두 건씩 실행한다. 개별 검사에는 `--workers 2`를 사용한다. 사례마다 다른 폴더를 쓰고 기존 순서대로 판정과 실행 결과를 확인한다. [측정한 시간과 추가 메모리](docs/implementation/LANGUAGE-FOUNDATION.md#10-3-4-4--다음-개발-순서)를 참고한다.
+로컬에서는 한 번에 하나씩 검사한다. [공개 자동 검사](.github/workflows/windows.yml)는 `-AppWorkers 2`로 [앱 검사](tests/check_apps.py)를 두 개씩, 이후 `-ReaderWorkers 2`로 [읽기표 선택 검사](tests/check_reader_choices.py)를 두 건씩 실행한다. 두 구간은 겹치지 않는다. 메모리 여유가 부족하면 해당 옵션을 생략한다. [측정한 시간과 메모리](docs/implementation/LANGUAGE-FOUNDATION.md#10-3-4-4--다음-개발-순서)를 참고한다.
+
+앱 구간만 다시 실행할 때는 `python -B -X utf8 -u tests/check_apps.py --exe build/first/omnis.exe --workers 2`를 쓴다. 성공 기록은 목록 순서로 표시한다. 실패하면 해당 검사 코드와 원래 오류를 먼저 출력하고 진행 중인 검사까지 정리한 뒤 전체 빌드가 `E_APP_CHECKS`로 멈춘다. 개별 원인은 오류에 표시된 파일을 같은 `--exe`로 실행해 재현한다.
 
 PowerShell 7.5 이상, Python 3.11 이상과 Windows x64용 Zig 0.17.0이 있는 새 폴더에서 한 번에 실행할 수 있다. 이미 1번을 마쳤다면 새 출력 폴더를 지정한다.
 

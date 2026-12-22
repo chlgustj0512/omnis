@@ -4,7 +4,8 @@ param(
     [string]$QemuPath,
     [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'),
     [string]$Destination=(Join-Path $PSScriptRoot 'build/first'),
-    [ValidateSet(1,2)][int]$ReaderWorkers=1
+    [ValidateSet(1,2)][int]$ReaderWorkers=1,
+    [ValidateSet(1,2)][int]$AppWorkers=1
 )
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
@@ -59,31 +60,8 @@ try {
     python -B -X utf8 -u tests/check_source_keys.py --exe $runner --fault-exe (Join-Path $dest 'region-faults.exe')
     if ($LASTEXITCODE) { throw 'E_SOURCE_KEYS' }
     Write-Output "여러 원문과 앱별 판본 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_app_refactor.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_REFACTOR' }
-    python -B -X utf8 -u tests/check_app_consumers.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_CONSUMERS' }
-    Write-Output "여러 원문 구조 편집 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_app_explore.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_EXPLORE' }
-    Write-Output "여러 원문 조회와 변경 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_app_inputs.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_INPUTS' }
-    Write-Output "여러 원문 입력 변경 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_app_tasks.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_TASKS' }
-    Write-Output "여러 원문 작업 인계 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_app_readers.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_APP_READERS' }
-    Write-Output "여러 원문 읽기표 수명 확인까지 경과 $($elapsed.Elapsed)"
-    python -B -X utf8 -u tests/check_stream_bytes.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_STREAM_BYTES' }
-    python -B -X utf8 -u tests/check_wav_channels.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_WAV_CHANNELS' }
-    python -B -X utf8 -u tests/check_integer_output.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_INTEGER_OUTPUT' }
-    python -B -X utf8 -u tests/check_aligned_streams.py --exe $runner
-    if ($LASTEXITCODE) { throw 'E_ALIGNED_STREAMS' }
+    python -B -X utf8 -u tests/check_apps.py --exe $runner --workers $AppWorkers
+    if ($LASTEXITCODE) { throw 'E_APP_CHECKS' }
     Write-Output "바이트 사본과 소리·지형 확인까지 경과 $($elapsed.Elapsed)"
     $storage=Join-Path $dest 'store'
     & ./build-storage.ps1 -ZigPath $zig -Runner $runner -Destination $storage -FaultTests

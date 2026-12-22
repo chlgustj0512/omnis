@@ -4,11 +4,11 @@ from copy import deepcopy
 import json
 
 from refactor_app import SourceEdit, type_text
-from refactor_explore import expressions_in, function_source
+from refactor_explore import function_source
 from refactor_inline import call_index
 from refactor_intent import mentions
-from refactor_ops import Edit, Refusal, children, descend, index, invariant, label, require
-from refactor_scope import identity
+from refactor_ops import Edit, Refusal, children, descend, expressions_in, index, invariant, label, require
+from refactor_scope import identity, library_exports
 
 
 def location(row):
@@ -37,19 +37,7 @@ def source_text(project, rows, scope):
 
 
 def library_names(project):
-    # Only modules exposed by the checked lock may name external calls.
-    modules = {}
-    for alias, link in project.imports.items():
-        file = project.libs[identity(link)]
-        modules.setdefault(file, {})[link["module"]] = alias
-    result = {}
-    for file, aliases in modules.items():
-        doc = json.loads((project.base/file).read_bytes())
-        for node in doc["nodes"]:
-            a = node["attributes"]
-            if node["kind"] == "function" and a.get("module") in aliases and a["visibility"] == "public":
-                result[node["id"]] = aliases[a["module"]] + "::" + a["name"]
-    return result
+    return {uid: name for uid, _, _, name in library_exports(project)}
 
 
 def signature(fn, rows, nodes, view):

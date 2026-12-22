@@ -111,6 +111,14 @@ class ChunkBudget:
                     cancelledWhileParked=len(self.waiting), refusals=self.refused)
 
 
+def operation(row):
+    """Map a validated file event to the compiler's source-level effect."""
+    if row["event"] == "file-read":
+        return "file.byte_at" if row["operation"] == "byte" else "file.read_chunk"
+    return {"file-open": "file.open_read", "file-move": "file.move_read",
+            "file-receiver": "file.receive_here"}[row["event"]]
+
+
 class Files:
     """Resolve ephemeral generations and cleanup tickets across all actors.
 

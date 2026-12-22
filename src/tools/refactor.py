@@ -20,7 +20,7 @@ from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_app
 import refactor_tasks
-from refactor_inputs import InputChange, entry_policy
+from refactor_inputs import InputChange, TaskChecks, entry_policy
 import refactor_trace
 import refactor_task_files
 import refactor_value
@@ -396,7 +396,7 @@ class Project:
         self.tasks = {} if a.action == "explore" else refactor_tasks.bind(a, self.app, self.case_target)
         self.probes = bind_cases(a, self.case_target, self.app, self.consumers, (*self.folds, *self.tasks))
         self.case_locks = {name: self.consumers[name][0] if name in self.consumers else None for name in self.probes}
-        self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or
+        self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or bool(getattr(a, "task_files", None)) or
                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.packed_sources = {}
@@ -731,6 +731,7 @@ class Project:
                 self.run, image, self.tasks[app], self.a, origins, original,
                 observed=self.task_sites[directory].setdefault(app, {}) if self.track_sites else None,
                 alignment=change.comparison(app) if change else None)
+            self.check_task_coverage(app, results)
             self.task_images[directory][app] = image, usage["imageSha256"], origins
             if measure:
                 checked_usage({"usage": usage}, len(results))
@@ -742,7 +743,7 @@ class Project:
                 require(not refactor_fold.difference(raw, files),
                         "E_FOLD_RESULT 고정 ID를 부여하기 전후의 파일 실행 결과가 다릅니다.")
 
-        self.check_coverage(app, results, files)
+        self.check_file_coverage(app, files)
         require(usage["imageSha256"] == stats["imageSha256"] and usage["imageBytes"] == stats["imageBytes"],
                 "E_STALE 작업과 파일 예시에서 검사한 실행 파일이 다릅니다.")
         if measure:
@@ -751,13 +752,22 @@ class Project:
             usage["samples"].extend(stats["samples"])
         return results + files, usage
 
-    def check_coverage(self, app, tasks, files):
+    def task_runs(self, app, *, files_only=False):
+        for name, args in self.tasks[app]:
+            pins = refactor_task_files.inputs(self.a, args)
+            if pins or not files_only:
+                for chunk, quantum, limit in refactor_tasks.schedule(self.a, pins):
+                    yield name, args, quantum, chunk, limit
+
+    def check_task_coverage(self, app, tasks):
         # Comparing before with after alone misses the same omitted run on
         # both sides. Check each ordered group against the requested runs.
-        expected = [(name, args, chunk, quantum, limit is not None) for name, args in self.tasks[app]
-                    for chunk, quantum, limit in refactor_tasks.schedule(self.a, refactor_task_files.inputs(self.a, args))]
+        expected = [(name, args, chunk, quantum, limit is not None)
+                    for name, args, quantum, chunk, limit in self.task_runs(app)]
         require(expected == [(r["entry"], r["args"], r.get("chunkBytes"), r["quantum"], "runLimitBytes" in r)
                              for r in tasks], "E_COVERAGE 요청한 작업 예시와 실행 기록이 다릅니다.")
+
+    def check_file_coverage(self, app, files):
         expected = [(entries, [(p.size, p.fingerprint) for p in pins], limit is not None)
                     for entries, pins, _, limit in refactor_fold.budgets(self.folds[app], getattr(self.a, "run_memory", None))]
         observed = [(r["callbacks"], [(p["inputBytes"], p["inputSha256"]) for p in r.get("inputs", [r])],
@@ -887,19 +897,13 @@ class Project:
         guarded = a.action in ("extract", "block") and self.app in self.tasks
         if guarded:
             effects = self.effects(path, fn["id"])
-            # Editing a library also affects consumers of this revision.
-            # Keep the pure-function rule unless every such app has a
-            # corresponding task comparison, including its file inputs.
-            checked_apps = [self.app]
-            if effects and self.lock:
-                for app, _ in self.dependents(file):
-                    require(app in self.tasks, f"E_EFFECT {app}에도 --app-task-case로 작업 예시를 지정하세요.")
-                    checked_apps.append(app)
-            file_cases = all(refactor_task_files.inputs(a, args)
-                             for app in checked_apps for _, args in self.tasks[app])
-            allowed = ("task.", "channel.", "file.") if file_cases else ("task.", "channel.")
-            require(all(e["operation"].startswith(allowed) for e in effects),
-                    "E_EFFECT 파일을 읽는 작업은 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
+            if effects:
+                checks = TaskChecks(self, fn["id"])
+                if self.lock:
+                    checks.package(self, file, identity(doc))
+                checks.observe_effects(self, fn["id"], index(doc), effects)
+                if checks.needs_files:
+                    self.task_checks = checks
         elif self.input_change:
             self.input_change.observe(self, path, fn["id"], index(doc))
         else:

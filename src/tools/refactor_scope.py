@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import stat
 
-from refactor_ops import Refusal, require
+from refactor_ops import Refusal, index, require
 
 
 def absolute(path):
@@ -20,6 +20,25 @@ def indirect(path):
 
 def identity(row):
     return row["packageId"], row["revision"]
+
+
+def package_order(links):
+    # finalize_lock numbers distinct packages from 1, with the app at 0.
+    return sorted({identity(row) for row in links})
+
+
+def library_exports(project):
+    """Resolve public callees against the original checked lock, by declaration ID."""
+    modules = {}
+    for alias, link in project.imports.items():
+        modules.setdefault(identity(link), {})[link["module"]] = alias
+    for unit, pair in enumerate(package_order(project.imports.values()), 1):
+        nodes = index(json.loads((project.base/project.libs[pair]).read_bytes()))
+        for uid, node in nodes.items():
+            a = node["attributes"]
+            alias = modules[pair].get(a.get("module"))
+            if alias and node["kind"] == "function" and a["visibility"] == "public":
+                yield uid, unit, nodes, alias + "::" + a["name"]
 
 
 def parse_links(name, raw):

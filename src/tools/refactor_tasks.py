@@ -70,7 +70,7 @@ class InputSlots:
             # Refuse ambiguous cross-package IDs before reducing the journal
             # to declaration IDs. Only the chosen function may be projected.
             site = history.sites[row["site"]]
-            match = (history.units[row["target"]] == self.unit and history.units[row["site"]] == self.unit
+            match = (history.locations[row["target"]][0] == self.unit and history.locations[row["site"]][0] == self.unit
                      and site in self.sites)
             if self.slots:
                 valid(match)
@@ -135,6 +135,22 @@ def check_counts(row, expected):
         valid(type(row[name]) is int and row[name] == value)
 
 
+class TaskSites:
+    """Only sites from completed, verified reviews can witness an edit."""
+    def __init__(self):
+        self.used = set()
+        self.granted = set()
+        self.actions = set()
+
+    def include(self, history):
+        reached = {history.locations[k] for k in history.reached}
+        self.used.update(reached)
+        if history.files:
+            self.granted.update(reached)
+            for k, operation, actor in history.file_sites:
+                self.actions.add((*history.locations[k], operation, history.finished.get(actor) == "resource"))
+
+
 class History:
     """Use a parent's local birth order and the declaration, never a global serial.
     Keep per-actor order. Pair each accepted item with the actual receive/recovery.
@@ -144,8 +160,9 @@ class History:
         self.fixed_app = fixed_app is True
         self.origins = fixed_app if isinstance(fixed_app, TaskOrigins) else None
         self.sites = {}
-        self.units = {}
+        self.locations = {}
         self.reached = self.alignment = None
+        self.file_sites = set()
         self.workers = {0: "root"}
         self.admissions = [Admission("root", 0)]
         self.cells = {}
@@ -250,7 +267,10 @@ class History:
             valid(self.sites.setdefault(r["site"], uid) == uid)
             if self.reached is not None:
                 unit = r["unit"]
-                valid(type(unit) is int and unit >= 0 and self.units.setdefault(r["site"], unit) == unit)
+                # The journal namespaces imported IDs for a multi-source
+                # app. For source lookup the unit is already a separate key.
+                location = unit, r["id"] if unit else uid
+                valid(self.locations.setdefault(r["site"], location) == location)
             return
         # A site declaration alone (including a denied task's target) is
         # not execution. Record only used sites and accepted task entries.
@@ -266,6 +286,9 @@ class History:
                 self.reached.add(r["receiveSite"])
         if self.files and event in ("file-open", "file-read", "file-move", "file-receiver", "file-close"):
             self.files.add(self, r)
+            if self.reached is not None and event != "file-close":
+                operation = files.operation(r)
+                self.file_sites.add((r["site"], operation, r["actor"]))
             return
         self.counts[event] += 1
         if event in ("finish", "returned"):
@@ -461,7 +484,7 @@ def review(raw, image_hash, entry, args, quantum, budget, fixed_app, *, details=
             if history.alignment:
                 history.alignment.record(history, summary["historySha256"])
             if observed is not None:
-                observed.update((history.units[k], history.sites[k]) for k in history.reached)
+                observed.include(history)
             if details is not None:
                 details[1].append(history)
             return end, summary
@@ -627,7 +650,7 @@ def execute(run, image, cases, options, fixed_app, original=None, *, observed=No
                 end, summary = review(invoke("audit-tasks", image, "--review-files" if pins else "--review", *tail),
                                       image_hash, entry, values, quantum, options.channel_bytes, fixed_app,
                                       pins=pins, chunk_bytes=chunk_bytes,
-                                      observed=observed.setdefault((quantum, chunk_bytes, limit), set())
+                                      observed=observed.setdefault((quantum, chunk_bytes, limit), TaskSites())
                                       if observed is not None else None, alignment=alignment)
                 valid(regular.decode("utf8").rstrip("\r\n") == end["value"])
                 if limit is not None:

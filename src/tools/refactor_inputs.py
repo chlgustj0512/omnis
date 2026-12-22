@@ -2,9 +2,8 @@
 from hashlib import sha256
 import json
 
-from refactor_ops import Refusal, children, descend, function, index, require, serialize
-from refactor_scope import identity, parse_links
-from refactor_task_files import inputs
+from refactor_ops import Refusal, children, descend, expressions_in, function, index, require, serialize
+from refactor_scope import identity, library_exports, package_order, parse_links
 
 
 def scope(condition):
@@ -102,11 +101,21 @@ class TaskChecks:
         self.launches = set()
         self.only_launches = False
         self.effects = {}
+        self.needs_files = False
+        self.file_sites = {}
         self.apps = {project.app: project.lock}
+        self.units = {}
+
+    def package(self, project, file, pair):
+        self.apps.update(project.dependents(file))
+        # The edited package may have a different unit in each consumer.
+        for app, lock in self.apps.items():
+            if lock:
+                self.units[app] = 1 + package_order(project.locks[lock].values()).index(pair)
 
     def unit(self, app):
         # The application itself, even when it imports libraries.
-        return 0
+        return self.units.get(app, 0)
 
     def comparison(self, app):
         if self.inspect_launches and self.launches and app in self.apps:
@@ -126,19 +135,75 @@ class TaskChecks:
     def observe_effects(self, project, uid, original, effects):
         if not effects:
             return
+        files = {r["operation"] for r in effects if r["operation"].startswith("file.")}
         for app in self.apps:
             require(app in project.tasks, f"E_EFFECT {app}의 동시 작업 실행 예시가 필요합니다.")
-            if any(row["operation"].startswith("file.") for row in effects):
-                require(all(inputs(project.a, args) for _, args in project.tasks[app]),
+            if files:
+                require(next(project.task_runs(app, files_only=True), None) is not None,
                         f"E_EFFECT {app}에 --task-file과 file:이름이 있는 작업 예시가 필요합니다.")
         require(all(row["operation"].startswith(("file.", "channel.", "task.")) for row in effects),
                 "E_EFFECT 이 함수에 비교할 수 없는 외부 동작이 있습니다.")
-        ids = {n["id"] for n in descend(original, original[uid])}
-        if project.linked_app:
-            # A previous signature step may have moved this body.
-            labels = project.linked_app.origins.labels
-            ids = {labels[k] for k in ids}
+        # Only statements in the application use its relocated source labels.
+        labels = project.linked_app.origins.labels if project.linked_app and not self.units else None
+        ids = {labels[n["id"]] if labels else n["id"] for n in descend(original, original[uid])}
         self.effects[uid] = effects, ids
+        if files:
+            self.needs_files = True
+            if uid == self.uid:
+                self.locate_files(project, original, labels, files)
+
+    def locate_files(self, project, original, labels, files):
+        # Use the compiler's effect summary. For each kind, prefer sites in
+        # the target itself. Only look through calls for indirect effects.
+        # None denotes the edited unit. Only an app can call another unit.
+        pending, visited = [(None, original, self.uid)], set()
+        imports = None
+        while pending:
+            unit, nodes, uid = pending.pop()
+            if uid not in nodes:
+                require(unit is None and not self.units, "E_SCOPE 패키지 내부 호출을 찾지 못했습니다.")
+                if imports is None:
+                    imports = {}
+                    for key, number, tree, _ in library_exports(project):
+                        require(key not in imports, "E_SCOPE 외부 호출의 고정 ID가 중복됩니다.")
+                        imports[key] = number, tree
+                require(uid in imports, "E_SCOPE 외부 호출의 원본을 찾지 못했습니다.")
+                unit, nodes = imports[uid]
+            if (unit, uid) in visited:
+                continue
+            visited.add((unit, uid))
+            for row, expressions in expressions_in(nodes, nodes[uid]):
+                for expr in expressions:
+                    if expr[0] == "call":
+                        pending.append((unit, nodes, expr[1]))
+                    elif expr[0] in files:
+                        site = labels[row["id"]] if labels and unit is None else row["id"]
+                        self.file_sites.setdefault(expr[0], set()).add((unit, site))
+            if unit is None and uid == self.uid:
+                files = files - self.file_sites.keys()
+                if not files:
+                    return
+        require(files <= self.file_sites.keys(), "E_COVERAGE 파일 동작의 원문 위치를 찾지 못했습니다.")
+
+    def check_files(self, app, sample, quantum, chunk, limit):
+        if not self.needs_files:
+            return
+        unit = self.unit(app)
+        hits = [(op, stopped) for number, site, op, stopped in sample.actions
+                if (None if number == unit else number, site) in self.file_sites.get(op, ())]
+        # A low-budget run can stop before a later read. Match the entire
+        # interrupted history and require the normal run independently.
+        if limit is not None and hits and all(stopped for _, stopped in hits):
+            return
+        missing = self.file_sites.keys() - {op for op, _ in hits}
+        if missing or not sample.actions:
+            detail = f"차례당 {quantum}명령"
+            if chunk is not None:
+                detail += f", 조각 {chunk}바이트"
+            if limit is not None:
+                detail += f", 실행 한도 {limit}"
+            raise Refusal(f"E_COVERAGE {app}({detail})의 변경 대상에서 파일 동작을 확인하지 못했습니다. "
+                          + ", ".join(sorted(missing)))
 
     def verify(self, project, info):
         if not self.effects:
@@ -150,12 +215,16 @@ class TaskChecks:
             covered = {}
             for app in self.apps:
                 unit = self.unit(app)
-                observations = project.task_sites[directory][app]
-                require(observations, f"E_COVERAGE {app}의 작업 기록이 없습니다.")
-                for (quantum, limit, run_limit), sites in observations.items():
+                observations = project.task_sites[directory].get(app, {})
+                runs = project.task_runs(app, files_only=self.needs_files)
+                schedules = dict.fromkeys((q, c, r) for _, _, q, c, r in runs)
+                for quantum, chunk, run_limit in schedules:
+                    sample = observations.get((quantum, chunk, run_limit))
+                    require(sample, f"E_COVERAGE {app}의 작업 기록이 없습니다.")
+                    sites = sample.granted if self.needs_files else sample.used
                     reached = {uid for number, uid in sites if number == unit}
                     active = {key for key, (_, ids) in self.effects.items() if not ids.isdisjoint(reached)}
-                    key = app, quantum, limit, run_limit
+                    key = app, quantum, chunk, run_limit
                     if directory == project.base:
                         previous[key] = active
                     require(not self.only_launches or self.uid in reached,
@@ -163,6 +232,7 @@ class TaskChecks:
                     require(active and (self.uid not in self.effects or self.uid in active)
                             and previous.get(key) == active,
                             f"E_COVERAGE {app}의 차례당 {quantum}명령 예시에서 변경한 작업을 확인하지 못했습니다.")
+                    self.check_files(app, sample, quantum, chunk, run_limit)
                     covered.setdefault(run_limit, set()).update(active)
             require(covered and all(sites == self.effects.keys() for sites in covered.values()),
                     "E_COVERAGE 변경한 함수나 호출자의 작업 실행 예시가 더 필요합니다.")
@@ -204,7 +274,7 @@ class InputChange(TaskChecks):
         if not self.bundle:
             self.order = list(a.order or [n["name"] for n in self.args if n["name"] not in (a.drop or [])])
         self.forward = None
-        self.apps.update(project.dependents(self.file))
+        self.package(project, self.file, self.pair)
 
     def check_order(self, edit, info):
         # Independently reconstruct exactly the allowed edge change, using
@@ -212,14 +282,6 @@ class InputChange(TaskChecks):
         names = [a["name"] for a in self.args]
         self.layout = check_permutation(self.original, self.uid, names, self.order, edit, info)
         self.seal = sha256(serialize(self.original)).hexdigest()
-
-    def unit(self, app):
-        # finalize_lock assigns one unit per distinct sorted package ID.
-        lock = self.apps[app]
-        if not lock:
-            return 0
-        packages = sorted({r["packageId"] for r in self.locks[lock].values()})
-        return 1 + packages.index(self.pair[0])
 
     def check_shape(self, edit, info):
         scope(edit.fn["id"] == self.uid == info["functionId"] and identity(edit.original) == self.pair)

@@ -8,7 +8,7 @@ import re
 
 from refactor_inputs import TaskChecks
 from refactor_ops import Edit, children, descend, function, index, invariant, require
-from refactor_scope import identity
+from refactor_scope import identity, package_order
 from refactor_share import quote
 
 
@@ -247,7 +247,7 @@ def document_report(project, directory, app, lock, entry):
         libs = project.libraries(directory, lock)
         raw = (directory / lock).read_bytes()
         links = json.loads(raw)["imports"]
-        pairs = sorted({identity(row) for row in links})
+        pairs = package_order(links)
         data = project.run("review-readers-linked", entry.removeprefix("app/"), directory / lock, source, *libs)
         consumer, *units = data["units"]
         require(consumer["kind"] == "consumer" and

@@ -89,6 +89,16 @@ def expressions(node, visit, *, launch=None):
             attrs[key] = rewrite(attrs[key], visit, launch=launch)
 
 
+def expressions_in(nodes, n):
+    for row in descend(nodes, n):
+        items = []
+        def visit(e):
+            items.append(e)
+            return e
+        expressions(deepcopy(row), visit)
+        yield row, items
+
+
 def unused_inputs(nodes, fn):
     """Look for actual reads, including unexecuted branches, by declaration ID."""
     used = set()

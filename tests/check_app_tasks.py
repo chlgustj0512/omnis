@@ -114,6 +114,36 @@ def mixed_readers(suite, worker, flags, data):
                for r in (first, second))
     output(copy, "finish", "ok", data.read_bytes())
 
+    # A file-free entry is also compared, without acquiring the grant or
+    # creating a spurious chunk-budget obligation.
+    mixed = [*args, "--task-case", "begin", "--chunk-bytes", 1, "--run-memory", "4MiB"]
+    _, extra = suite.edit("권한 없는 호출 추가", *mixed)
+    assert extra["after"] == report["after"]
+    assert extra["change"]["readerChecks"] == change["readerChecks"]
+    bindings = extra["change"]["bindingChecks"][worker.name]
+    assert [c["accepted"] for c in bindings] == [{"$1/3-3-2-1": 1}]*4 + [{}]*4
+    rows = extra["results"]
+    assert len(rows) == 10
+    assert rows[8] == copy
+    assert [r.get("runLimitBytes") for r in rows] == [None, 4 << 20]*5
+    assert [r["quantum"] for r in rows[:8]] == [32, 32, 1, 1]*2
+    for row in rows[:4]:
+        assert row["value"] == first["value"]
+        assert row["tasks"]["files"]["moves"] == row["tasks"]["files"]["reads"] == row["chunkBytes"] == 1
+    for row in rows[4:8]:
+        assert row["value"] == "성공(0)" and "files" not in row["tasks"] and "chunkBytes" not in row
+    for row in rows[8:]:
+        output(row, "finish", "ok", data.read_bytes())
+
+    class MissingTransfer(refactor.Project):
+        def check_image(self, directory, image, name, lock, cases):
+            rows = super().check_image(directory, image, name, lock, cases)
+            evidence = self.task_sites[directory][name][1, 1, "4MiB"]
+            evidence.actions.remove((0, "$0/1-5", "file.move_read", False))
+            return rows
+
+    reject(suite, MissingTransfer, mixed, "E_COVERAGE", "file.move_read")
+
     class LostGrant(refactor.Project):
         def check_image(self, directory, *params):
             rows = super().check_image(directory, *params)
@@ -192,12 +222,29 @@ def calculations(suite):
     source = header + body.replace("outer(src:src)", "outer(src:src,unused:2)")
     worker, app = split(suite.home, source, "9 function")
     libraries = [root/"left.ons", root/"right.ons"]
+    links = ["--lock", root/"main.lock", "--library", libraries[0], "--library", libraries[1]]
     dest, report = suite.edit("외부 읽기", worker, "signature", "outer", "execute",
-                              "--drop", "unused", *flags, "--lock", root/"main.lock",
-                              "--library", libraries[0], "--library", libraries[1])
+                              "--drop", "unused", *flags, *links)
     assert all(r["tasks"]["files"]["moves"] == 1 for r in report["results"])
     for path in [*libraries, root/"main.lock"]:
         assert digest(path) == digest(dest/path.name)
+    extract = ["base", "offset", *flags, *links, "--task-case", "noop"]
+    _, selected = suite.edit("연결 원문에서 패키지 분리", worker, "extract", "A::leaf", *extract)
+    assert selected["change"]["taskChecks"]["functions"] == [fixed_id("left/0/1")]
+    suite.edit("다른 패키지의 동명 함수", worker, "extract", "B::leaf", *extract, error="E_COVERAGE")
+
+    # outer opens and reads files locally but delegates its only transfer.
+    # Reaching the import without executing that transfer is insufficient.
+    leaf = suite.home/"left.omni"
+    skipped = leaf.read_text(encoding="utf8").replace(
+        "1-22 return file.move_read", "1-22 if true\n1-22-1 then\n1-22-1-1 return ok(r)\n1-22-2 else\n1-23 return file.move_read")
+    leaf.write_bytes(pin(skipped, "skip", 0, False).encode())
+    changed, lock = root/"skip.ons", root/"skip.lock"
+    run(suite.exe, "pack", changed, leaf)
+    run(suite.exe, "lock", lock, changed, "Read", "A", libraries[1], "Read", "B")
+    suite.edit("외부 인계 건너뜀", worker, "signature", "outer", "execute", "--drop", "unused", *flags,
+               "--lock", lock, "--library", libraries[1], "--library", changed, "--task-case", "noop",
+               error="E_COVERAGE")
     print("여러 원문 작업 · 파일 읽기 위치만 분리, 작업 없는 예시와 인계 이동 거절, 연결 패키지 보존")
 
 

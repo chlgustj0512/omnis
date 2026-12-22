@@ -1,8 +1,7 @@
 """Read-only views of the same checked ONS identities and ranges used by block."""
-from copy import deepcopy
 import json
 
-from refactor_ops import Refusal, children, descend, expressions, index, label, require, unused_inputs
+from refactor_ops import Refusal, children, expressions_in, index, label, require, unused_inputs
 from refactor_block import Flow, HEADS, STATEMENTS
 from refactor_scope import identity
 from refactor_inline import call_index
@@ -21,16 +20,6 @@ def function_root(project, file, fn, rows):
              and r["declared"]["value"] == fn["attributes"]["name"]]
     pinned = [r["path"] for r in decl if r.get("id") == fn["id"]]
     return pinned[0] if pinned else names[0] if len(names) == 1 else None
-
-
-def expressions_in(nodes, n):
-    for row in descend(nodes, n):
-        items = []
-        def visit(e):
-            items.append(e)
-            return e
-        expressions(deepcopy(row), visit)
-        yield row, items
 
 
 def overview(project, *, existing=None, helper=None, offer=None):

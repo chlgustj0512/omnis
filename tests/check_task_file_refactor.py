@@ -253,6 +253,47 @@ def close_failure(suite, probe):
             assert rows[-1]["value"] == "성공(실패(작업중단(취소)))" and rows[-1]["cleanupFailures"] == 1
 
 
+def coverage(suite):
+    src = suite.home/"coverage.omni"
+    helpers = (fn(11, "idle", [("src", "file.source")], "integer", ["return 42"])
+               + fn(12, "plain", [], "integer", ["return 42"]))
+    src.write_bytes((program()+helpers).encode())
+    edit = [src, "extract", "leaf", "base", "calc"]
+    main = ["--task-case", "main", "file:data", "--task-file", "data", DATA]
+    plain = ["--task-case", "plain"]
+    _, report = suite.edit("독립 호출", *edit, *plain, *main)
+    for row in report["results"][:2]:
+        assert row["value"] == "42" and "files" not in row["tasks"]
+    for row in report["results"][2:]:
+        history = row["tasks"]["files"]
+        assert (row["value"], history["reads"], history["moves"]) == ('성공(성공("stack"))', 2, 1)
+    suite.edit("호출 누락", *edit, *plain, error="E_EFFECT")
+    idle = ["--task-case", "idle", *main[2:]]
+    suite.edit("권한만 전달", *edit, *idle, error="E_COVERAGE")
+    suite.edit("다른 호출에서만 전달", *edit, *plain, *idle, error="E_COVERAGE")
+    suite.edit("독립 호출 제거", *edit, *main, "--expect", report["basis"], error="E_STALE")
+
+    # The worker opens the file and transfers it. Another worker still
+    # reads and the result is the same, but the edited read never runs.
+    skipped = program().replace("1-7 const sample", "1-7 if false\n1-7-1 then\n1-7-1-1 const sample")
+    skipped = skipped.replace("1-8 return", "1-7-2 else\n1-8 return")
+    src.write_bytes((skipped+helpers).encode())
+    assert run(suite.exe, "run", src, "main", "--read-file", DATA) == '성공(성공("stack"))'
+    reject(suite, refactor.Project, [*edit, *main, *plain], "E_COVERAGE", "file.byte_at")
+    # Moving the read behind a local call does not make the unrelated
+    # caller's byte read evidence for the worker.
+    helper = fn(14, "read_slot", [("rd", "file.reader"), ("pos", "integer")],
+                "result<option<integer>,file.error>",
+                ["if false\n@-1 then\n@-1-1 return file.byte_at(rd,pos)\n@-2 else", "return ok(none)"])
+    indirect = program().replace("file.byte_at(r,base)", "read_slot(rd:r,pos:base)") + helpers + helper
+    src.write_bytes(indirect.encode())
+    reject(suite, refactor.Project, [*edit, *main, *plain], "E_COVERAGE", "file.byte_at")
+    src.write_bytes(indirect.replace("if false", "if true").encode())
+    _, report = suite.edit("간접 읽기", *edit, *main, *plain)
+    assert all(r["tasks"]["files"]["reads"] == 2 for r in report["results"][:2])
+    print("권한별 검사 · 독립 호출 보존, 권한만 전달하거나 다른 작업에서만 읽은 경우 거절")
+
+
 def inputs(suite):
     home = suite.home
     raw = home / "입력 전용 파일.bin"
@@ -393,14 +434,19 @@ def linked(suite):
     # in for the consumer's task history.
     suite.edit("uncovered", root / "main.omni", "extract", "Read::leaf", "base", "adjust",
                *cases[:8], "--app-case", "second.omni", "constant", error="E_EFFECT")
+    suite.edit("fileless-peer", root/"main.omni", "extract", "Read::leaf", "base", "adjust",
+               *cases[:8], "--app-task-case", "second.omni", "constant", error="E_EFFECT")
     # Split a calculation from the worker before moving its module.
     dest, report = suite.edit("combined", root / "main.omni", "extract", "Read::leaf", "base", "adjust",
-                              "--then", "move", "Read", "Other", *cases)
+                              "--then", "move", "Read", "Other", *cases,
+                              "--app-task-case", "second.omni", "constant")
     assert tree(root) == before
     assert [s["operation"] for s in report["steps"]] == ["extract", "move"]
     assert set(report["changed"]) == {"main.lock", "second.lock", "source.ons", "target.ons"}
     for step in report["steps"]:
-        for results in (step["results"], step["consumers"]["second.omni"]):
+        peer = step["consumers"]["second.omni"]
+        assert len(peer) == 4 and all(r["value"] == "3" and "files" not in r["tasks"] for r in peer[2:])
+        for results in (step["results"], peer[:2]):
             assert [r["quantum"] for r in results] == QUANTA
             for r in results:
                 h = r["tasks"]["files"]
@@ -432,6 +478,7 @@ def main():
                 close_failure(suite, args.fault_exe.resolve(strict=True))
             print("인계 후 닫기 실패 · 수신 구역의 정리 문제, 이전 표 만료, 취소·나머지 정리, 집계와 이력 대조")
         adversarial(suite)
+        coverage(suite)
         inputs(suite)
         linked(suite)
         measure(suite, args.previous.resolve() if args.previous else None)

@@ -88,6 +88,23 @@ def split(suite):
     # The ordinary history still runs if the low-budget example stops early.
     shown = run(*(w for w in suite.tool if w != "--json"), *command, "--run-memory", "3KiB")
     assert "기본 실행" in shown and "실행 한도 3072바이트" in shown and "자원 중단 1건" in shown
+    # Both sides can agree if the same independent call was omitted twice.
+    mixed = [*command, "--task-case", "차이", 5, 2]
+    _, checked = suite.edit("차이와 읽기", *mixed, "--run-memory", "3KiB")
+    assert checked["changed"] == report["changed"] == [app.name]
+    observations = checked["results"]
+    assert len(observations) == 8 and all(observations[i]["value"] == normal for i in (0, 2))
+    assert [r["tasks"]["files"]["reads"] for r in observations[:4]] == [3, 0, 3, 0]
+    assert [r["tasks"]["outcomes"]["resource"] for r in observations[:4]] == [0, 1, 0, 1]
+    assert all(r["value"] == "3" and "files" not in r["tasks"] for r in observations[4:])
+    execute = refactor.refactor_tasks.execute
+
+    def omitted(*args, **kwargs):
+        results, usage = execute(*args, **kwargs)
+        return [r for r in results if r["entry"] != "차이"], usage
+
+    with patch.object(refactor.refactor_tasks, "execute", omitted):
+        reject(suite, refactor.Project, mixed, "E_COVERAGE")
     empty = suite.home/"empty.bin"
     empty.write_bytes(b"")
     _, absent = suite.edit("absent", *command[:-1], empty, "--run-memory", "8KiB", "--chunk-bytes", 0)

@@ -127,29 +127,73 @@ def nested_lists():
                      none="return false")]))
 
 
-def returning_lists(width, repeat):
+def checked_score(pos):
+    # The first argument is temporarily the only owner of both lists.
+    # Force collections in another argument, the callee and the caller.
+    source = (EX / "collections/득점정정.omni").read_text("utf8")
+    kind = "result<득점기록,text>"
+    pressure = "loop mode:times count:300\n@-1 const tmp value:[9,8]"
+    correct = fn(3, "정정하기", [("위치", "integer")], kind, [
+        "const 점수 value:[5,7]",
+        some("list.replace(점수,위치,8)", "return ok(득점기록(원본:점수,정정:some(item)))",
+             none='return err("범위")')])
+    forward = fn(4, "forward0", [("k", "integer"), ("prior0", kind)], kind, [
+        pressure, "const p value:propagate(prior0)", "return ok(p)"])
+    success = "(v.원본=[5,7]) and (v.정정=some([5,8]))" if pos == 2 else "false"
+    failure = 'e="범위"' if pos != 2 else "false"
+    return source + correct + forward + churn(180, 5) + fn(6, "main", [], "boolean", [
+        f"const z value:forward0(prior0:정정하기(위치:{pos}),k:make0())",
+        pressure, match("z", ["return "+failure], ["return "+success])])
+
+
+def failed_score():
+    # A failure can itself carry a record through an early return.
+    source = (EX / "collections/득점정정.omni").read_text("utf8")
+    return (source + fn(3, "fail0", [], "result<integer,득점기록>", ["return err(주함수())"]) +
+            fn(4, "forward0", [], "result<boolean,득점기록>", [
+                "const n value:propagate(fail0())", "return ok(n=3)"]) +
+            fn(5, "main", [], "boolean", [
+                "const z value:forward0()", "loop mode:times count:300\n@-1 const tmp value:[9,8]",
+                match("z", ["return (e.원본=[5,7]) and (e.정정=some([5,8]))"], ["return false"])]))
+
+
+def returning_lists(width, repeat, checked=False):
     # On the way out of the recursion, high words can be live only in
     # private return storage at the exact instant a peer starts a scan.
     fields = "".join(f"1-{j+1} field f{j} type:list<integer>\n" for j in range(width))
     args = ",".join(f"f{j}:[{j+1}]" for j in range(width))
     valid = " and ".join(f"(p.f{j}=[{j+1}])" for j in range(width))
-    make = fn(2, "make0", [("depth0", "integer")], "Batch0", [
-        choose("depth0=0", f"return Batch0({args})", "return make0(depth0:depth0-1)")])
+    value = f"Batch0({args})"
+    make = fn(2, "make0", [("depth0", "integer")], "result<Batch0,text>" if checked else "Batch0", [
+        choose("depth0=0", f"return ok({value})" if checked else "return "+value,
+               "return make0(depth0:depth0-1)")])
+    verify = f"set target:good value:good and {valid}"
+    step = (match("make0(depth0:24)", ["return false"], [verify], ok="p").replace("@", "@-1")
+            if checked else "const p value:make0(depth0:24)\n@-2 "+verify)
     body = fn(3, "main", [], "boolean", ["var good type:boolean value:true",
-        f"loop mode:times count:{repeat}\n@-1 const p value:make0(depth0:24)"
-        f"\n@-2 set target:good value:good and {valid}", "return good"])
+        f"loop mode:times count:{repeat}\n@-1 "+step, "return good"])
     return "1 record Batch0\n" + fields + make + body + fn(4, "churn", [], "integer", [
         "loop mode:times count:1600\n@-1 const tmp value:[9,8]", "return 42"])
 
 
-def grouped_limit():
+def grouped_limit(reuse=False):
     decl = "1 record Pool0\n" + "".join(f"1-{j+1} field f{j} type:list<integer>\n" for j in range(16))
     vals = ",".join(f"f{j}:[{j+1}]" for j in range(16))
-    lines = [f"const p{i} value:Pool0({vals})" for i in range(4)] + ["const extra value:[42]"]
+    lines = [f"const p{i} value:Pool0({vals})" for i in range(4)]
     expr = "+".join(f"list.length(p.f{j})" for j in range(16))
     size = fn(2, "size0", [("p", "Pool0")], "integer", ["return " + expr])
     used = "+".join(f"size0(p:p{i})" for i in range(4))
-    return decl + size + fn(3, "main", [], "integer", lines + [f"return list.length(extra)+{used}"])
+    if reuse:
+        # A short failure now occupies the slot of a wide success. Keep
+        # it live while filling all 64 cells. No old handle may survive.
+        make = fn(3, "make0", [], "result<Pool0,text>", [f"return ok(Pool0({vals}))"])
+        before = ["const former value:make0()", match("former", ["return -10"], [
+            "조건 값:size0(p:v)!=16\n@-1 참일때\n@-1-1 return -11\n@-2 거짓일때"]),
+            'const short0 value:result<Pool0,text>.err("skip")']
+        after = match("short0", [choose('e="skip"', "return "+used, "return -2")], ["return -1"])
+        return decl + size + make + fn(4, "main", [], "integer", before + lines + [after])
+    return decl + size + fn(3, "main", [], "integer", lines + [
+        "const extra value:[42]", f"return list.length(extra)+{used}"])
 
 
 def suite(exe, folder, qemu):
@@ -181,6 +225,22 @@ def suite(exe, folder, qemu):
         result = check(program, ["main"], "참", [ok(1, 1)])
         if qemu:
             assert result[1][3] > 0
+    for pos in (0, 2, 3):
+        result = check(checked_score(pos), ["main"], "참", [ok(1, 1)])
+        if qemu:
+            # 780 scratch lists, the input and only on success the
+            # replacement and two literal lists used for verification.
+            assert result[1] == ((784, 0, 1, 12, 2) if pos == 2 else (781, 0, 0, 12, 0))
+    result = check(failed_score(), ["main"], "참", [ok(1, 1)])
+    if qemu:
+        assert result[1] == (304, 0, 1, 4, 2)
+    result = check(grouped_limit(reuse=True), ["main"], "64", [ok(0, 64)])
+    if qemu:
+        assert result[1] == (80, 0, 0, 1, 0)
+    result = check(returning_lists(8, 75, checked=True), ["main"] + ["churn"]*9, "참",
+                   [ok(1, 1)] + [ok(0, 42)]*9, us=137)
+    if qemu:
+        assert result[1][0] == 9*1600 + 2*8*75 and result[1][3] > 0
     for us in (103, 137, 251):
         result = check(returning_lists(8, 75), ["main"] + ["churn"]*9, "참",
                        [ok(1, 1)] + [ok(0, 42)]*9, us=us)

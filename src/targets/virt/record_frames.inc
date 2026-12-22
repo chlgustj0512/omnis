@@ -2,18 +2,24 @@
    convention are unchanged. Allocate extra words only at positions that
    the verified stack or local types actually use for a wide payload. */
 typedef struct VrSlot { unsigned char start,count; } VrSlot;
-static int vr_extra(VirtIO *io,Type t) {
-    if(!io->words) return 0;
+/* A result reuses one payload area. Reserve the larger arm and retain
+   every lane that can contain a list. The tag is stored separately. */
+typedef struct { int extra; unsigned refs; } VrPayload;
+static VrPayload vr_payload(VirtIO *io,Type t) {
+    if(!io->words) return (VrPayload){0};
     if(types[t].family==F_RESULT) {
-        int a=vr_extra(io,types[t].first),b=vr_extra(io,types[t].second);
-        return a>b?a:b;
+        VrPayload a=vr_payload(io,types[t].first),b=vr_payload(io,types[t].second);
+        return (VrPayload){a.extra>b.extra?a.extra:b.extra,a.refs|b.refs};
     }
     VrWord *w=io->words+t;
-    return w->bits?(w->bits-w->options-1)/64:0;
+    return (VrPayload){w->bits?(w->bits-w->options-1)/64:0,w->refs};
+}
+static int vr_extra(VirtIO *io,Type t) {
+    return vr_payload(io,t).extra;
 }
 static void vr_frame(VirtIO *io,CoreFunction *f,RvLayout *l,CoreStackType **entries) {
     if(!io->words) return;
-    io->return_refs|=io->words[f->result].refs>>1;
+    io->return_refs|=vr_payload(io,f->result).refs>>1;
     int cells=l->entry[0]+f->stack_size;
     core_require(cells<=254);
     VrSlot slots[254]={0};
@@ -69,10 +75,11 @@ static void vr_scratch_base(RvEmit *e) {
     rv_i(e,19,T1,1,T1,17);
 }
 static void vr_exchange(RvEmit *e,Type t,int pos,int offset,int write) {
-    int n=vr_extra(e->boot->tasks->io,t);
+    VirtIO *io=e->boot->tasks->io;
+    VrPayload payload=vr_payload(io,t);
+    int n=payload.extra;
     if(!n) return;
     core_require(offset>=0 && offset+n<=VR_ARG_WORDS);
-    VirtIO *io=e->boot->tasks->io;
     if(offset+n>io->scratch) io->scratch=offset+n;
     vr_scratch_base(e);
     for(int j=1;j<=n;j++) {
@@ -83,8 +90,21 @@ static void vr_exchange(RvEmit *e,Type t,int pos,int offset,int write) {
         } else {
             rv_i(e,3,T0,3,T1,byte);
             rv_sd(e,T0,frame);
-            if(io->words[t].refs&(1u<<j)) rv_fields(e,FORM_S,0,0,3,T1,0,byte);
+            if(payload.refs&(1u<<j)) rv_fields(e,FORM_S,0,0,3,T1,0,byte);
         }
+    }
+}
+/* Propagation returns the error directly, without constructing a result
+   in this frame. Do not leave another call's handles in the return area. */
+static void vr_propagate(RvEmit *e,Type error,int pos) {
+    VirtIO *io=e->boot->tasks->io;
+    Type result=core_functions[e->layout-e->functions].result;
+    VrPayload out=vr_payload(io,result);
+    vr_exchange(e,error,pos,0,1);
+    int used=vr_extra(io,error);
+    if(out.refs && out.extra>used) {
+        vr_scratch_base(e);
+        for(int j=used;j<out.extra;j++) rv_fields(e,FORM_S,0,0,3,T1,0,8*j);
     }
 }
 static int vr_arguments(VirtIO *io,CoreFunction *f,int *offsets) {

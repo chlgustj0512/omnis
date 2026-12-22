@@ -8,6 +8,7 @@ import struct
 from tempfile import TemporaryDirectory
 
 from check_refactor import digest, run
+from check_target import inspect
 from check_virt import BASE, EX, HEADER, TARGET, boot
 from check_virt_channels import check_image, ok
 from check_virt_input import ICOUNT as SERIAL_CLOCK
@@ -586,24 +587,54 @@ def suite(exe, home, qemu, demo):
     for code in (list_layers(127), list_layers(128, ".part")):
         check(code, [ok(1, 1)], values=["참"])
 
-    def reject(src, error, roots=("main",)):
+    # Keep outer failure, inner failure and success distinct after a
+    # collection. A success carries the original and the corrected list.
+    for index, value in enumerate(('err("outer")', 'ok(err("inner"))', 'ok(ok(주함수()))')):
+        get = fn(3, "get0", [], "result<result<득점기록,text>,text>", ["return "+value])
+        inner = match("v", ['return why="inner"' if index == 1 else "return false"],
+                      ["return row0=주함수()" if index == 2 else "return false"], ok="row0", err="why")
+        body = fn(4, "main", [], "boolean", [
+            "const z value:get0()", "loop mode:times count:130\n@-1 const tmp value:[9,8]",
+            match("z", ['return e="outer"' if index == 0 else "return false"], [inner])])
+        check(score+get+body, [ok(1, 1)], values=["참"])
+
+    def reject(src, error, roots=("main",), at=None):
         nonlocal denied
         path = home / "invalid.omni"
         path.write_bytes(src.encode())
         dest = path.with_suffix(".elf")
+        if at:
+            report = inspect(exe, path, TARGET, *request(roots), error=error)
+            assert report["phase"] == "target" and report["error"]["path"] == at, report
         run(exe, "build", path, dest, TARGET, *request(roots), error=error)
         assert path.read_bytes() == src.encode() and not dest.exists()
         denied += 1
 
     for src, error in invalid_cases():
         reject(src, error)
+    # Local signatures are valid. Diagnose the actual escape site,
+    # even when the inactive arm is the one that would carry a list.
+    for kind, val in (("result<result<Local0,text>,text>", 'err("fail")'),
+                      ("result<integer,Local0>", "ok(7)")):
+        reject(decl + fn(2, "main", [], kind, ["return "+val]), "E_VIRT_CHANNEL", at="2-1")
+    for value in ("ok("+values+")", 'err("skip")'):
+        worker = fn(2, "worker", [], "result<Local0,text>", ["return "+value])
+        root = fn(3, "main", [], "result<integer,task.start_error>", [
+            "const h value:propagate(task.start(worker()))", "return ok(1)"])
+        reject(decl+worker+root, "E_VIRT_CHANNEL", at="3-2")
+    worker = fn(2, "worker", [("x", "result<Local0,text>")], "result<integer,text>",
+                [match("x", ["return ok(0)"], ["return ok(list.length(v.data0))"])])
+    root = fn(3, "main", [], "result<integer,task.start_error>", [
+        'const p type:result<Local0,text> value:err("skip")', "const h value:task.start(worker(x:p))",
+        match("p", [], []), match("h", ["return ok(1)"], ["return ok(2)"])])
+    reject(decl+worker+root, "E_VIRT_CHANNEL", at="3-3")
     for tree in (recursive(False), recursive(True), mutual(), layers(129)):
         reject(tree, "E_VIRT_CHANNEL")
     reject(layers(129), "E_VIRT_CHANNEL", ("warm", "main"))
     reject(list_layers(128), "E_VIRT_LIST")
     run(exe, "run", home / "invalid.omni", "main", error="E_RESOURCE")
-    assert (builds, vm, denied) == (58, 47, 18), (builds, vm, denied)
-    assert (boots, results) == ((59, 434) if qemu else (0, 0)), (boots, results)
+    assert (builds, vm, denied) == (61, 50, 23), (builds, vm, denied)
+    assert (boots, results) == ((62, 437) if qemu else (0, 0)), (boots, results)
     print(f"기기 묶음 · 파일 {builds}개 재현, 일반 실행 {vm}건, 거부 {denied}건과 원본 보존, "
           + (f"QEMU 부팅 {boots}건, 작업 결과 {results}개, 192가지 폭의 저장과 추출, 고정 ID와 선택값 대조 통과"
              if qemu else "QEMU 미지정, 부팅 미실시"))

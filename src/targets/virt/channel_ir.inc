@@ -177,13 +177,17 @@ static Type vc_option_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
 }
-/* A record containing a list has a task-local stack map. None of the
-   wire formats, task tickets or result arms carries that map. Check the
-   same layout at every boundary, even under an inactive option. */
+/* Only local functions have the frame map for records containing lists.
+   Check every arm at actual transfer boundaries, even if inactive. */
 static void vc_record_data(VirtIO *io,Type t) {
     Type leaf=vc_option_leaf(t);
+    if(types[leaf].family==F_RESULT) {
+        vc_record_data(io,types[leaf].first);
+        vc_record_data(io,types[leaf].second);
+        return;
+    }
     if(types[leaf].family==F_RECORD && vr_plan(io,leaf,0)->refs)
-        om_fail("E_VIRT_CHANNEL","목록을 담은 묶음은 같은 작업의 함수 안에서 사용하세요. 작업 간 전달이나 외부 출력, 결과형에는 목록을 따로 꺼내세요.");
+        om_fail("E_VIRT_CHANNEL","목록을 담은 묶음은 같은 작업의 함수 안에서 사용하세요. 작업 간 전달이나 외부 출력에는 목록을 따로 꺼내세요.");
 }
 static int vc_observed_scalar(Type t) {
     while(types[t].family==F_OPTION||types[t].family==F_OBSERVATION)
@@ -220,9 +224,8 @@ static void vc_type(VirtIO *io,Type t) {
     Family kind=types[t].family;
     if(!io->files&&vf_private(t))
         vc_reject();
-    if(channel_end(kind)||kind==F_TASK||kind==F_RESULT)
+    if(channel_end(kind)||kind==F_TASK)
         vc_record_data(io,types[t].first);
-    if(kind==F_RESULT) vc_record_data(io,types[t].second);
     if(io->files) {
         if(kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK) return;
         if(kind==F_RESULT && types[types[t].second].family==F_FILE_ERROR &&
@@ -261,7 +264,12 @@ static void vc_type(VirtIO *io,Type t) {
     }
     if(kind==F_TASK && vc_worker_value(types[t].first) && vc_failure_type(types[t].second)) return;
     if(kind==F_TASK_REASON && vc_failure_type(t)) return;
-    if(vc_wait_result(t)) return;
+    if(vc_wait_result(t)) {
+        /* Plan the success payload even when this function only forwards
+           a failure and the producer has not been visited yet. */
+        vc_type(io,types[t].first);
+        return;
+    }
     if(kind==F_RESULT && vc_state_value(types[t].first) &&
        (vc_error(types[t].second)||types[t].second==TY_INTEGER||types[types[t].second].family==F_START_ERROR)) {
         vc_type(io,types[t].first);
@@ -413,8 +421,7 @@ static int vc_arguments(CoreInst *i) {
 /* High words always live in the frame, even when the low word is in a
    register. Use the same offsets as field extraction and function calls. */
 static unsigned vc_refs(VirtIO *io,Type t) {
-    unsigned refs=io->words?io->words[t].refs:0;
-    return refs?refs:(unsigned)vc_reference(t);
+    return vr_payload(io,t).refs|(unsigned)vc_reference(t);
 }
 static void vc_keep(VirtIO *io,CoreFunction *f,unsigned refs,int pos,int reg,
                     uint32_t *regs,unsigned char *slots,int *count) {
@@ -580,6 +587,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         if(vc_spawn_op(i->op)) {
             CoreFunction *child=core_functions+i->a;
             core_require(child->source && child->params==i->b);
+            vc_record_data(io,child->result);
             int shape=vc_shape(child->result);
             if(vc_state_layout(child->result)) io->state_workers=1;
             if(shape!=VC_CHECKED && shape!=VC_WAIT_RESULT && shape!=VC_START_RESULT) vc_reject();
@@ -665,7 +673,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
         int nested=rv_checked(types[i->type].first)||rv_checked(types[i->type].second);
         if(nested) rv_i(e,19,T0,7,12,1);
         RV_OVER(RV_SAME,nested?T0:12,0,
-            vr_exchange(e,types[i->type].second,e->operands+h-1,0,1);
+            vr_propagate(e,types[i->type].second,e->operands+h-1);
             rv_get(e,A0,h-1); rv_epilogue(e));
         if(rv_checked(types[i->type].first)) {
             rv_i(e,19,T0,5,12,1);

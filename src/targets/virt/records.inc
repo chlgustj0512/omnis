@@ -247,12 +247,17 @@ static int vr_instruction(RvEmit *e,CoreInst *i,int h) {
     VrWord *words=e->boot->tasks->io->words;
     if(!words) return 0;
     switch(i->op) {
-        case IR_VARIANT: case IR_MAKE_VARIANT:
-            /* An absent payload must not retain a previous occupant. */
-            if(words[i->type].refs && (i->op==IR_VARIANT || i->a==V_NONE))
-                for(int j=1;j<=vr_extra(e->boot->tasks->io,i->type);j++)
-                    vr_set(e,h,j,0);
+        case IR_VARIANT: case IR_MAKE_VARIANT: {
+            /* Clear the unused tail before a collection can observe the
+               result. Packed constructors already have the payload on top. */
+            VirtIO *io=e->boot->tasks->io;
+            VrPayload out=vr_payload(io,i->type);
+            if(!out.refs || !out.extra) return 0;
+            Type inner=i->op==IR_MAKE_VARIANT?payload_type(i->type,i->a):0;
+            int used=inner?vr_extra(io,inner):0;
+            for(int j=used+1;j<=out.extra;j++) vr_set(e,h-!!inner,j,0);
             return 0;
+        }
         case IR_MAKE_RECORD: case IR_MAKE_COPY: {
             int copy=i->op==IR_MAKE_COPY;
             vr_pack(e,words,i->type,h-i->b-copy,i->b,i->arg_slots,copy);

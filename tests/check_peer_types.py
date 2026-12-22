@@ -93,9 +93,7 @@ def witnesses(exe, work, seed, previous, qemu):
             if previous:
                 assert inspect(previous, pkg, *TASK, error="E_RV_OP")["phase"] == "target"
         if name == "nested-list":
-            # A well-typed value can still exceed an explicit target limit.
-            issue = inspect(exe, pkg, *TASK, error="E_VIRT_LIST")
-            assert issue["phase"] == "target"
+            execution(exe, qemu, pkg, name, 0, 1, pad=True)
     return cases, controls
 
 
@@ -179,6 +177,33 @@ def observations(exe, work, qemu):
         execution(exe, qemu, pkg, name, 0)
         total += len(values)**2
     return total
+
+
+def optional_lists(exe, work, qemu):
+    # Rows and columns have the same order. Unknown vs false is unknown,
+    # but a different length or a definite mismatch takes precedence.
+    values = [
+        ("none", "1000000"), ("some([])", "0100000"),
+        ("some([참])", "001?000"), ("있음([모름])", "00???00"),
+        ("some([거짓])", "000?100"), ("some([모름,참])", "00000?0"),
+        ("some([참,거짓])", "0000001"),
+    ]
+    for op, name in (("=", "equal"), ("!=", "different")):
+        code = matrix("option<list<logic>>", values, op)
+        pkg = host(exe, work, name, code, "0")
+        execution(exe, qemu, pkg, name, 0, pad=True)
+    # An absent left operand does not suppress a failing right operand.
+    fail = fn(1, "test0", [], "result<boolean,text>", [
+        "const x type:option<list<integer>> value:none",
+        'return ok(x=some([propagate(result<integer,text>.err("second"))]))'])
+    arm = match("test0()", ['return e="second"'], ["return false"])
+    pkg = host(exe, work, "rightError", fail+fn(2, "main", [], "boolean", [arm]), "참")
+    execution(exe, qemu, pkg, "rightError", 1, 1, pad=True)
+    # A well-typed nested list still exceeds the task target's flat storage.
+    deep = main("none=x", "boolean", ["const x type:option<list<list<integer>>> value:some([[1]])"])
+    pkg = host(exe, work, "deep", deep, "거짓")
+    assert inspect(exe, pkg, *TASK, error="E_VIRT_CHANNEL")["phase"] == "target"
+    return 2 * len(values)**2
 
 
 def order_and_names(exe, work, qemu):
@@ -281,9 +306,10 @@ if __name__ == "__main__":
             print(f"이전판과 비교 · 추론 거절 {cases}건, 한영 표기·명시·간결 왕복 {cases*6}건")
         denied = rejections(exe, work, seed)
         total = observations(exe, work, qemu)
+        lists = optional_lists(exe, work, qemu)
         order_and_names(exe, work, qemu)
         transformations(exe, work, qemu)
         nominal(exe, work)
         print(f"비교와 전파 · 추론 {cases}건, 정규 패키지 {controls}쌍 일치, 거절 {denied}건, "
-              f"관측 비교 {total}건, 실패 순서·동명 선언·함수 분리·패키지 재검사, "
+              f"관측 비교 {total}건, 선택 목록 비교 {lists}건, 실패 순서·동명 선언·함수 분리·패키지 재검사, "
               + ("QEMU 단독·작업 실행" if qemu else "기기 실행 미검증"))

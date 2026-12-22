@@ -286,7 +286,7 @@ static void vl_compare(RvEmit *e,CoreInst *i,Type t) {
     Type item=types[t].first;
     int step=1<<vl_width(item);
     int unknown=item==TY_LOGIC && i->c!=EX_STRUCTURE_EQUAL;
-    int same=i->c==EX_STRUCTURE_EQUAL || equal(i->primitive,"=");
+    int same=vl_equal(i);
     rv_addi(e,22,VL_SIZE,0);
     rv_addi(e,23,VL_ADDR,0);
     vl_lookup(e,t,A1);

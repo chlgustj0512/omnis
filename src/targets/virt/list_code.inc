@@ -24,6 +24,20 @@ static int vl_instruction(RvEmit *e,CoreInst *i,int h) {
     VcSite *site=io->cursor;
     int base=h-vl_arguments(i);
     core_require(site && site->op==i && base>=0);
+    int optional=i->op==IR_BINARY && types[i->a].family==F_OPTION;
+    RvLocal done={0};
+    if(optional) {
+        /* none and some([]) both carry word zero. Compare the tags after
+           evaluating both operands. Only two present lists need the scan. */
+        int flag=e->layout->shadow+e->operands+base;
+        rv_ld(e,T0,flag);
+        rv_ld(e,T1,flag+1);
+        rv_r(e,6,0,A0,T0,T1);
+        RV_OVER(RV_SAME,A0,0,
+            rv_r(e,4,0,A0,T0,T1);
+            if(vl_equal(i)) rv_i(e,19,A0,4,A0,1);
+            done=rv_when(e,RV_SAME,0,0));
+    }
     if(i->op==IR_MAKE_LIST) {
         /* The verifier knows the exact offsets and element count. Spill
            only the register prefix. The monitor checks the stack window. */
@@ -46,6 +60,7 @@ static int vl_instruction(RvEmit *e,CoreInst *i,int h) {
     io->cursor=site->next;
     vc_record(e,i,e->pc);
     rv_i(e,115,0,0,0,0);
+    if(optional) rv_here(e,&done);
     if(i->op==IR_ITER_NEXT) rv_sd(e,A0,1+i->b);
     else {
         rv_set(e,base,A0);

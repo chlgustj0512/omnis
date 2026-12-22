@@ -92,10 +92,15 @@ def iterated():
                  "return total"])
 
 
-def exhausted(n):
+def exhausted(n, compare=False):
     names = [f"l{i}" for i in range(n)]
-    return main([f"const {name} value:[{i}]" for i, name in enumerate(names)] + [
-        "return " + "+".join(f"list.length({name})" for name in names)])
+    lines = [f"const {name} value:[{i}]" for i, name in enumerate(names)]
+    total = "+".join(f"list.length({name})" for name in names)
+    if compare:
+        # Keep every list live across the right operand. Its allocation
+        # must still run (and can fail) even with none on the left.
+        return main(lines + [f"return (none!=list.replace(l0,1,9)) and (({total})={n})"], "boolean")
+    return main(lines + ["return " + total])
 
 
 def replace(index):
@@ -188,7 +193,12 @@ def suite(exe, home, qemu, demo=None, stress=False):
         if limit:
             assert len(results) == 1 and results[0].startswith("OMNIS TASK 01 ERR 05 ")
             pc = int(results[0].split()[-1], 16)
-            assert any(s["pc"] == pc and s["operation"] == value for s in info["channels"]["sites"])
+            site, = (s for s in info["channels"]["sites"] if s["pc"] == pc)
+            assert site["operation"] == value
+            line = src.read_text("utf8").splitlines()[site["line"]-1]
+            assert line.split()[0] == site["path"]
+            if value == "list.replace":
+                assert "none!=list.replace(" in line
         else:
             assert results == [f"OMNIS TASK {idx+1:02x} {value}" for idx in range(roots)], (src, results)
         if cancel:
@@ -295,6 +305,8 @@ def suite(exe, home, qemu, demo=None, stress=False):
     # Deliberately exceed this target's limits. The unrestricted host
     # succeeds. The device must stop at the right operation or tell its parent.
     check(exhausted(65), "65", "list.make", limit=True)
+    check(exhausted(63, compare=True), "참", ok(1, 1))
+    check(exhausted(64, compare=True), "참", "list.replace", limit=True)
     check(append_series(4097), "4096", "list.append", limit=True)
     check(denied_resource(), "성공(-2)", ok(8, 42), resource=True)
     # The host has additional storage forms. An unqualified name may be a
@@ -338,7 +350,7 @@ def suite(exe, home, qemu, demo=None, stress=False):
         run(exe, "build", invalid, output, TARGET, "--task", "main", error=reason)
         assert invalid.read_bytes() == source.encode() and not output.exists()
 
-    assert (builds, host, boots, denied) == (47, 58, 50 if qemu else 0, 3 if qemu else 0)
+    assert (builds, host, boots, denied) == (49, 60, 52 if qemu else 0, 4 if qemu else 0)
     print(f"기기 목록 · 실행 파일 {builds}개 재현, 일반 실행 {host}건, 빌드 거부 2건, "
           + (f"QEMU 부팅 {boots}건 중 기기 한도 {denied}건" if qemu else "기기 미지정"))
 

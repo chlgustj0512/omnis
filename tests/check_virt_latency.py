@@ -31,6 +31,10 @@ def compared():
 def cancelled_copy():
     worker = fn(1, "worker", [("incoming", INTS)], "result<integer,text>", [
         some("list.replace(incoming,1,7)", "return ok(list.length(item))", none="return ok(0)")])
+    return cancel_worker(worker)
+
+
+def cancel_worker(worker):
     return worker + fn(2, "main", [], "result<integer,task.start_error>", fill() + [
         "const h value:propagate(task.start(worker(incoming:a),4000000))",
         "const quit0 value:task.cancel(h)",
@@ -149,25 +153,39 @@ def suite(exe, folder, qemu):
             assert result[0][:3] == (slots, 255, forks) and result[0][4] == forks * 255
     multi = check(parallel(), "11253", ok(0, 11253), roots=8)
     stopped = check(cancelled_copy(), "성공(4096)", ok(8, 4096))
+    worker = fn(1, "worker", [("incoming", INTS)], "result<boolean,text>",
+                ["return ok(some(incoming)=some(incoming))"])
+    cancelled = check(cancel_worker(worker), "성공(4096)", ok(8, 4096))
+    check(main(fill() + ["return list.replace(a,4096,-1)!=some(a)"], "boolean"), "참", ok(1, 1))
     if qemu:
         assert multi[0][:3] == (96, 8 * 1023, 88) and multi[0][3] > 0
         assert multi[0][4] == 88 * 1024 and multi[1][0] > 0
         assert stopped[0][3] >= 2 and 0 < stopped[0][4] < 4096 and stopped[1][0] > 0
-        assert "OMNIS CANCEL" + " 0000000000000001" * 3 in stopped[2]
+        assert cancelled[0][3] >= 2 and cancelled[1][1] > 0
+        for result in (stopped, cancelled):
+            assert "OMNIS CANCEL" + " 0000000000000001" * 3 in result[2]
     # Eight independent roots keep allocating while the first root is
     # suspended inside replace. Without the private pending root the
     # collector can reissue the destination to one of those peers.
     churn = fn(2, "churn", [], "integer", [
         "loop mode:times count:3400\n@-1 const tmp value:[9,8]", "return 42"])
-    total += 1
-    src, image, _ = build(exe, folder, "overlap", replaced() + churn, ["main"] + ["churn"] * 8)
-    assert run(exe, "run", src, "churn") == "42"
-    if qemu:
-        rows = boot(qemu, image, b"", 0, options=ICOUNT, max_output=16384).decode().splitlines()
-        assert tasks_only(rows) == [f"OMNIS TASK {i+1:02x} {ok(0, 42 if i else -7)}" for i in range(9)]
-        alloc, extend, forks, scans, copied = counts(rows)
-        assert (alloc, extend, forks, copied) == (27202, 4095, 1, 4096)
-        assert scans > 400 and pauses(rows)[0] > 0
+    # The two payloads of the comparison also have to survive on their
+    # own. The right-hand temporary has no local keeping it alive.
+    optional = main(fill() + ["return some(a)=list.replace(a,1,0)"], "boolean")
+    for name, code, host, value in (("overlap", replaced(), "-7", ok(0, -7)),
+                                    ("optional", optional, "참", ok(1, 1))):
+        total += 1
+        src, image, _ = build(exe, folder, name, code + churn, ["main"] + ["churn"] * 8)
+        assert run(exe, "run", src, "churn") == "42"
+        assert run(exe, "run", src, "main") == host
+        if qemu:
+            rows = boot(qemu, image, b"", 0, options=ICOUNT, max_output=16384).decode().splitlines()
+            assert tasks_only(rows) == [f"OMNIS TASK {i+1:02x} {ok(0, 42) if i else value}" for i in range(9)]
+            alloc, extend, forks, scans, copied = counts(rows)
+            assert (alloc, extend, forks, copied) == (27202, 4095, 1, 4096)
+            assert scans > 400 and pauses(rows)[0] > 0
+            if name == "optional":
+                assert pauses(rows)[1] > 0
     print(f"목록 지연 검사 · 일반 실행 {total}건, " +
           (f"QEMU 부팅 {total}건, 복사·비교 재개, 취소와 회수" if qemu else "기기 미지정"))
 

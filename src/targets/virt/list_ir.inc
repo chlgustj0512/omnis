@@ -15,12 +15,19 @@ static int vl_width(Type item) {
     core_require(n>=1&&n<=64);
     return n<=8?0:n<=16?1:n<=32?2:3;
 }
+static Type vl_operand(Type t) {
+    if(types[t].family==F_OPTION) t=types[t].first;
+    return vl_list(t)?t:0;
+}
+static int vl_equal(CoreInst *i) {
+    return i->c==EX_STRUCTURE_EQUAL || equal(i->primitive,"=");
+}
 static Type vl_type(CoreInst *i) {
     switch(i->op) {
         case IR_MAKE_LIST: case IR_LIST: case IR_ITER_NEXT:
             return vl_list(i->type)?i->type:0;
         case IR_PUT: return vl_list(i->b)?i->b:0;
-        case IR_BINARY: return vl_list(i->a)?i->a:0;
+        case IR_BINARY: return vl_operand(i->a);
         case IR_LIST_REPLACE: return vl_list(types[i->type].first)?types[i->type].first:0;
         default: return 0;
     }
@@ -32,9 +39,11 @@ static const char *vl_site(CoreInst *i) {
     if(i->op==IR_LIST_REPLACE) return "list.replace";
     if(i->op==IR_PUT) return "list.append";
     if(i->op!=IR_BINARY) return NULL;
-    if(i->c==EX_APPEND) return "list.append";
-    if(i->c==EX_AT) return "list.at";
-    if(i->c==EX_STRUCTURE_EQUAL || equal(i->primitive,"=")||equal(i->primitive,"!=")) return "list.compare";
+    if(vl_list(i->a)) {
+        if(i->c==EX_APPEND) return "list.append";
+        if(i->c==EX_AT) return "list.at";
+    }
+    if(i->a==i->b && (vl_equal(i)||equal(i->primitive,"!="))) return "list.compare";
     om_fail("E_VIRT_LIST","기기에서 목록은 같음과 다름만 비교할 수 있습니다.");
     return NULL;
 }

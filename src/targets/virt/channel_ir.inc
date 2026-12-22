@@ -448,7 +448,7 @@ static void vc_roots(VirtIO *io,CoreFunction *f,RvLayout *l,int pc,
         if(io->tickets && i->op!=IR_CLEANUP) r->after|=UINT32_C(1)<<A0;
     } else if(vl_site(i)) {
         if(i->op!=IR_MAKE_LIST) r->before|=UINT32_C(1)<<A0;
-        if(i->op==IR_BINARY && vl_list(i->b)) r->before|=UINT32_C(1)<<A1;
+        if(i->op==IR_BINARY && vl_operand(i->b)) r->before|=UINT32_C(1)<<A1;
         if(i->op==IR_PUT || (i->op!=IR_ITER_NEXT && vc_reference(i->type)))
             r->after|=UINT32_C(1)<<A0;
     } else if(!call) {
@@ -510,8 +510,6 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         location(i->source); current_line=i->line;
         if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
-        if(i->op==IR_BINARY && types[i->a].family==F_OPTION && vl_list(types[i->a].first))
-            om_fail("E_VIRT_LIST","선택 안의 목록을 먼저 대조해 꺼내세요.");
         if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(vf_site(i)) {

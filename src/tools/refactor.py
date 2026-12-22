@@ -48,7 +48,7 @@ def cli():
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
                    help="앱 함수 조회·분리와 입력 변경 시 제작 순서대로 추가 원문을 지정합니다.")
-    p.add_argument("--app-file", help="여러 원문에서 조회·수정할 범위를 한 파일로 제한합니다.")
+    p.add_argument("--app-file", help="연결한 앱에서 조회·수정할 범위를 한 원문 파일로 제한합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사. 추가 앱 예시에 변경 대상 .ons를 지정하면 그 패키지도 단독 실행")
@@ -123,7 +123,7 @@ def cli():
     p.add_argument("--guard", action="store_true", help="assist에서 옮길 계산과 남길 계산을 대조")
     p.add_argument("--request", help="explore와 block에서 대조할 함수 분리 요청")
     p.add_argument("--pick", help="guide --json이 돌려준 선택 지문")
-    p.add_argument("--page", type=int, help="guide 또는 여러 원문의 explore 목록 쪽 번호. 1부터 시작합니다.")
+    p.add_argument("--page", type=int, help="guide 또는 앱 원문의 explore 목록 쪽 번호. 1부터 시작합니다.")
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
@@ -133,8 +133,11 @@ def cli():
         if (a.action != "extract" or any(step[0] != "extract" for step in a.then)
                 or a.app_file or a.require_virt):
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
-    if a.app_file is not None and not a.extra_sources:
-        p.error("--app-file은 --source로 추가한 원문이 있는 앱에 사용합니다.")
+    if a.app_file is not None:
+        if not a.extra_sources and (not a.lock or a.workspace or a.siblings or a.action not in ("explore", "extract")):
+            p.error("E_SCOPE 단일 원문의 --app-file은 --lock으로 연결한 한 앱의 explore, extract에 사용합니다.")
+        if a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
+            p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
     if a.extra_sources:
         if (a.source.suffix != ".omni" or any(f.suffix != ".omni" for f in a.extra_sources) or
                 a.action not in ("extract", "explore", "reorder", "signature") or
@@ -144,8 +147,6 @@ def cli():
             p.error("--source의 Windows 연결 검사에는 --workspace를 쓰세요. --require-virt는 지원하지 않습니다.")
         if a.member is not None or a.new_name is not None:
             p.error("여러 원문에서는 --request로 이름을 찾고 explore 함수 --choices로 분리 후보를 조회하세요.")
-        if a.app_file is not None and a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
-            p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
     if a.run_memory is not None:
         if len(a.run_memory) != 1 or not a.run_memory[0]:
             p.error("E_CASE --run-memory는 한 번만 지정하세요.")
@@ -165,9 +166,9 @@ def cli():
             a.bundle_as = normalize("NFC", a.bundle_as)
         if a.move_to:
             a.move_to = normalize("NFC", a.move_to)
-    listing = a.extra_sources and a.action == "explore" and not a.target
+    listing = (a.extra_sources or a.app_file) and a.action == "explore" and not a.target
     if a.page is not None and (not (a.action == "guide" or listing) or a.page < 1):
-        p.error("--page는 guide 또는 여러 원문의 explore 목록에서 1 이상의 정수로 지정하세요.")
+        p.error("--page는 guide 또는 앱 원문의 explore 목록에서 1 이상의 정수로 지정하세요.")
     if a.pick is not None and a.action != "guide":
         p.error("--pick은 guide 전용입니다.")
     if a.member is not None:
@@ -353,14 +354,22 @@ class Project:
         self.sources = [self.app, *(self.snapshot(path) for path in getattr(a, "extra_sources", []))]
         self.groups = self.scope.source_groups(getattr(a, "app_sources", [])) if self.scope else {}
         self.linked_apps = {}
-        if len(self.sources) > 1:
-            self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
-        self.linked_app = self.linked_apps.get(self.app)
         targets = ()
         if a.lock:
             require(a.source.suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
             self.imports = self.locks[self.lock] = parse_links(self.lock, (self.base/self.lock).read_bytes())
+        # Every step must use the same checked view, even if a package
+        # extraction comes before the first change in the application.
+        use_view = len(self.sources) > 1
+        if prior:
+            use_view = prior.linked_app is not None
+        elif self.lock and not use_view:
+            use_view = refactor_app.single_app_view(a, self.imports)
+        if use_view:
+            self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
+        self.linked_app = self.linked_apps.get(self.app)
+        if a.lock:
             if prior:
                 for app, (name, _) in prior.consumers.items():
                     if name not in self.locks:
@@ -1000,7 +1009,7 @@ class Project:
         else:
             invariant(len(self.saved) == (2 if self.a.action == "move" else 1))
         # Only changes to a locked package require a new lock. Source-only
-        # edits of a multi-file app preserve the original lock bytes.
+        # edits of an app preserve the original lock bytes.
         refresh = self.lock and (not self.linked_app or not self.saved.isdisjoint(self.libs.values()))
         for path, data in self.snapshots.items():
             key = self.keys[path]

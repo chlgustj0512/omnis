@@ -6,6 +6,7 @@ import re
 from tempfile import TemporaryDirectory
 
 from check_call_inputs import channel, child
+from check_binary_stream import LIB, OUTPUT_LOCK, WRITER
 from check_fold_refactor import reject
 from check_linked_inputs import workspace
 from check_reader_handoff import DATA
@@ -91,6 +92,17 @@ def calculations(suite):
     assert report["change"]["taskChecks"]["functions"] == ["$0/1"]
     assert all(r["value"] == '성공(성공("stack"))' for r in report["results"])
     assert digest(app) == digest(dest/app.name)
+
+    # A locked single-file image omits appFile both in the execution
+    # trace and in reader diagnostics. It has exactly one possible origin.
+    only = suite.home/"한작업.omni"
+    only.write_bytes(program().encode())
+    linked = ["--lock", OUTPUT_LOCK, "--library", LIB, "--library", WRITER]
+    _, single = suite.edit("한 원문 읽기", only, "extract", "leaf", "base", "offset", *linked, *flags[2:])
+    assert single["changed"] == [only.name]
+    assert single["change"]["readerChecks"] == report["change"]["readerChecks"]
+    assert single["change"]["taskChecks"]["functions"] == ["$0/1"]
+    assert [r["value"] for r in single["results"]] == [r["value"] for r in report["results"]]
 
     class OtherReader(refactor.Project):
         # Bypass the structural check on purpose to test the independent

@@ -154,6 +154,44 @@ def limits(exe, home):
     print("다중 변환 · 원본 14개와 마지막 입력 전달, 15개 거절, 자료를 열기 전 입력 수·자료형 확인")
 
 
+def local_edit(suite, a, b, answer, bad):
+    originals = {p: digest(p) for p in (APP, LIB, WRITER, OUTPUT_LOCK, a, b)}
+    lookup = [*suite.tool, APP, "explore"]
+    listing = json.loads(run(*lookup, *FLAGS, "--app-file", APP.name, "--request", "표본계산"))
+    assert any(f["target"] == "표본계산" for f in listing["functions"])
+    view = json.loads(run(*lookup, "표본계산", *FLAGS, "--choices", "--callers"))
+    assert [c["selector"] for c in view["choices"]] == ["합", "차이"]
+    assert [c["caller"] for c in view["incoming"]] == ["표본결합"]
+    scope = ["--app-file", APP.name, "--seen", view["seen"]]
+    case = ["--multi-stream-case", *SOUND, 2, a, b, 3]
+    args = [APP, "extract", "표본계산", "합", "소리합", *FLAGS, *case,
+            "--multi-stream-case", *MAP, 2, a, b, 3, "--multi-stream-case", *SOUND, 2, *bad, 2]
+    preview = json.loads(run(*suite.tool, *args, "--seen", view["seen"]))
+    assert preview["changed"] == [APP.name] and preview["change"]["path"] == "5-5-1-1"
+    dest, result = suite.edit("앱계산", *args, *scope, "--then", "extract", "표본계산", "차이", "지형차")
+    first, second = result["steps"]
+    assert first["after"] == preview["after"] and second["changed"] == [APP.name]
+    assert first["change"]["inputKeys"]["after"] == second["change"]["inputKeys"]["before"]
+    assert second["change"]["path"] == "5-5-2-1"
+    assert first["results"] == second["results"] == preview["results"]
+    sound, terrain, error = result["results"]
+    output(sound, "finish", "ok", answer)
+    # The same bytes represent unsigned elevations for the second entry.
+    def heights(path):
+        raw = path.read_bytes()
+        return [int.from_bytes(raw[i:i+3], "little") for i in range(0, len(raw), 3)]
+    deltas = b"".join((y-x).to_bytes(4, "little", signed=True) for x, y in zip(heights(a), heights(b)))
+    output(terrain, "finish", "ok", deltas)
+    assert output(error, "step", "err", b"")["summary"] == "E_BYTE_RANGE"
+    for target in ("오타::표본계산", "::표본계산"):
+        suite.edit("잘못된 별명", APP, "extract", target, "합", "소리합", *FLAGS, *case, error="E_ALIAS")
+    suite.edit("앱밖", APP, "extract", "바이트::정수읽기", "앞길이", "이월길이",
+               *FLAGS, *case, *scope, error="E_SCOPE")
+    assert all(digest(p) == stamp for p, stamp in originals.items())
+    assert all(digest(dest/p.name) == originals[p] for p in (LIB, WRITER, OUTPUT_LOCK))
+    print("한 원문 편집 · 합과 차이 분리, 음향·지형·범위 오류, 잠금과 두 패키지 보존, 별명 오타 거절")
+
+
 def editor(suite):
     exe, home = suite.exe, suite.home
     a, b = home/"음향1.data", home/"음향2.data"
@@ -163,6 +201,7 @@ def editor(suite):
     bad = [home/f"범위{i}.data" for i in (1, 2)]
     for f in bad:
         f.write_bytes(b"\xff\x7f"+bytes(1024))
+    local_edit(suite, a, b, answer, bad)
     extract = ["extract", "바이트::정수읽기", "앞길이", "이월길이"]
     base = [APP, *extract, *FLAGS]
     case = ["--multi-stream-case", *SOUND, 2]

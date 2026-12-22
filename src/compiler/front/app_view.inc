@@ -102,7 +102,7 @@ static const char *application_view(int input_sites) {
     for(int i=0;i<count;i++) {
         Node *n=nodes[i];
         append(&out,i?",{\"file\":" : "{\"file\":");
-        json_string(&out,app_label(app_document(n->document_index)));
+        json_string(&out,obc_basename(n->filename));
         optional_property(&out,"path",n->path_text);
         char line[40];
         snprintf(line,sizeof(line),",\"line\":%d,\"node\":",n->line);

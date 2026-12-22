@@ -107,7 +107,10 @@ class SourceEdit(Edit):
 class TaskOrigins:
     """Resolve a single image's task sites back to the original checked app."""
 
-    def __init__(self, view, previous, inputs):
+    def __init__(self, view, previous, inputs, files):
+        # Single-source images omit appFile. Never guess a missing file
+        # from a path shared by multiple documents.
+        self.single = files[0] if len(files) == 1 else None
         # Only use a relocation after verifying every node and reference.
         # An inserted forwarding return may occupy the old body's address.
         prior = previous.labels if previous else {}
@@ -134,7 +137,7 @@ class TaskOrigins:
             self.forward = tuple(self.labels[inputs.ids[k]] for k in (wrapper, helper, inputs.uid))
 
     def resolve(self, file, path, uid, line, entry):
-        row = self.sites.get((file, path))
+        row = self.sites.get((self.single if file is None else file, path))
         require(row and uid == row[0] and
                 (row[2] == "function" if entry else type(line) is int and line == row[1]),
                 "E_TASK_ID 작업 기록의 파일·문장·고정 ID가 검사한 앱과 다릅니다.")
@@ -145,7 +148,7 @@ class TaskOrigins:
         if unit:
             # Relocking preserves the package slot and existing declaration IDs.
             return f'lib/{unit}/{site["id"]}'
-        row = self.sites.get((site["appFile"], site["path"]))
+        row = self.sites.get((site.get("appFile", self.single), site["path"]))
         require(row and (row[0], row[2]) == (site.get("id"), site["kind"]),
                 "E_READER 읽기표 진단 위치가 검사한 원문과 다릅니다.")
         return row[3]
@@ -302,6 +305,24 @@ def reader_checks(project, app, lock, results):
     return checks
 
 
+def single_app_view(a, imports):
+    """Keep package-only inquiries and workspace edits on their existing path."""
+    if getattr(a, "workspace", None) or getattr(a, "siblings", False):
+        return False
+    if a.action not in ("explore", "extract"):
+        return False
+    steps = [(a.action, a.target), *(step[:2] for step in a.then)]
+    local = any(target and target.rpartition("::")[0] not in imports
+                for op, target in steps if op in ("explore", "extract"))
+    if not (a.app_file or local):
+        return False
+    require(all(op == "extract" for op, _ in steps) or a.action == "explore",
+            "E_SCOPE 단일 연결 앱의 함수 분리는 extract 단계끼리만 연결하세요.")
+    require(not a.require_virt and a.member is None and a.new_name is None,
+            "E_SCOPE 연결 앱 내부 함수는 Windows 예시와 explore --choices로 검토하세요.")
+    return True
+
+
 class Application:
     def __init__(self, name, files, prior):
         previous = prior.linked_apps[name] if prior else None
@@ -359,7 +380,7 @@ class Application:
                 self.verify(view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
         if self.name in project.tasks:
-            self.origins = TaskOrigins(view, self.origins, self.inputs)
+            self.origins = TaskOrigins(view, self.origins, self.inputs, self.labels)
         self.view, self.key = view, key
         return report["sha256"]
 
@@ -397,7 +418,10 @@ class Application:
 
     @staticmethod
     def select(a, rows, doc):
-        module, _, name = a.target.rpartition("::")
+        module, sep, name = a.target.rpartition("::")
+        if sep:
+            require(module and any(n["attributes"].get("module") == module for n in doc["nodes"]),
+                    f"E_ALIAS 앱 모듈 또는 연결된 패키지 별명을 확인하세요. {a.target}")
         # Temporary position keys must never select a new target on a later revision.
         local = [n for n in doc["nodes"] if (not a.app_file or rows[n["id"]]["file"] == a.app_file)
                  and not (n["id"].startswith("$") and n["id"] == name)]

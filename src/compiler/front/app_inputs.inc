@@ -47,6 +47,11 @@ static const char *app_label(int document) {
     return app_source_count?app_sources[document].label:NULL;
 }
 
+static void append_app_file(Buffer *files,const char *label,const char *hash) {
+    append(files,files->length?",{\"file\":" : "{\"file\":"); json_string(files,label);
+    optional_property(files,"sourceTextSha256",hash); append(files,"}");
+}
+
 /* The label is part of observable diagnostics. Frame its UTF-8 bytes
    explicitly and append a fixed-width digest of the actual source buffer.
    A directory move alone therefore leaves the key unchanged. */
@@ -72,10 +77,7 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
         char size[32]; snprintf(size,sizeof(size),"%zu:",strlen(file->label));
         append(&manifest,size); append(&manifest,file->label);
         append(&manifest,digest); append(&manifest,"\n");
-        if(files) {
-            append(files,i?",{\"file\":":"{\"file\":"); json_string(files,file->label);
-            optional_property(files,"sourceTextSha256",digest); append(files,"}");
-        }
+        if(files) append_app_file(files,file->label,digest);
     }
     if(!unique_source_labels(app_sources,app_source_count))
         om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
@@ -110,7 +112,10 @@ static char *read_build_inputs(const char *path,ExpectedInputs expected,const ch
         om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 변경한 원문을 다시 검토하세요.");
     }
     if(report) {
-        report->key=input_key(hash,lock_hash,1);
+        /* A single linked file still uses the original source + lock key.
+           Its display name is not part of the reviewed input. */
+        report->key=input_key(hash,lock_hash,!!app_source_count);
+        if(report->list_files&&!app_source_count) append_app_file(&report->files,obc_basename(path),hash);
         report->lock_hash=lock_hash;
     }
     return source;

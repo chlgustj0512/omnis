@@ -1,5 +1,6 @@
 """Refactor checked app files without concatenation or importing package source."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -95,6 +96,28 @@ def pinned(suite):
     assert b"A::R" in value and value.count(f'@"{uid}"'.encode()) == 1
     assert f'@id:"{entry}"'.encode() in value and (dest/lib.name).read_bytes() == lib.read_bytes()
     suite.edit("다른 파일", *args, "--app-file", first.name, error="E_MISSING")
+    # The single-file key hashes source text without its BOM. Multi-file
+    # reviews bind labels and order as well, so the keys cannot be exchanged.
+    linked = flags[2:]
+    plain = inspect(exe, second, *linked)
+    single = inspect(exe, second, *linked, "--edit-view")
+    source_hash = sha256(second.read_bytes()[3:]).hexdigest()
+    key = f"v1.{source_hash}.{digest(manifest)}"
+    assert single["sources"] == [dict(file=second.name, sourceTextSha256=source_hash)]
+    assert single["inputKey"] == key and "inputKey" not in plain and single["sha256"] == plain["sha256"]
+    assert single == inspect(exe, second, *linked, "--edit-view", "--recheck-libraries")
+    inspect(exe, second, *linked, "--edit-view", "--expect-inputs", inspected["inputKey"], error="E_ARGUMENT")
+    inspect(exe, first, *flags, "--edit-view", "--expect-inputs", key, error="E_ARGUMENT")
+    solo, result = suite.edit("한 파일 고정", second, "extract", entry, "반환", "정리", *linked, "--case", "요금")
+    assert result["change"]["inputKeys"]["before"] == key and result["change"]["preservedIds"] == 4
+    # main in the first file just calls 요금. The single file starts there directly.
+    assert result["results"] == [dict(report["results"][0], entry="요금", value="7")]
+    assert report["results"][0]["entry"] == "main" and report["results"][0]["value"] == "7"
+    assert result["changed"] == [second.name]
+    raw = (solo/second.name).read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf") and b"\n" not in raw.replace(b"\r\n", b"")
+    assert raw.count(f'@"{uid}"'.encode()) == 1
+    inspect(exe, solo/second.name, *linked, "--edit-view", "--expect-inputs", key, error="E_INPUT_SOURCE")
     print("고정 참조 분리 · 다른 파일의 같은 번호, 외부 묶음 자료형, 기존 ID와 줄바꿈 보존")
 
 
@@ -205,6 +228,14 @@ def packages(suite):
     links = {r["alias"]: r for r in read(dest/manifest.name)["imports"]}
     assert links["B"]["revision"] == read(right)["revision"]
     assert links["A"]["revision"] == read(dest/left.name)["revision"] != read(left)["revision"]
+    only = home/"한곳.omni"
+    only.write_bytes(main("A::처리(1) + B::처리(1)").encode())
+    _, both = suite.edit("패키지와 한 원문", only, *args[1:5], *flags[2:], "--case", "main",
+                         "--then", "extract", "main", "@return", "amount")
+    package_step, local = both["steps"]
+    assert set(package_step["changed"]) == {left.name, manifest.name} and local["changed"] == [only.name]
+    assert package_step["change"]["inputKeys"]["after"] == local["change"]["inputKeys"]["before"]
+    assert local["results"] == a["results"]
     copied = [dest/p.name if isinstance(p, Path) else p for p in flags]
     def lookup(target):
         return json.loads(run(*suite.tool, dest/first.name, "explore", target, *copied, "--callers"))

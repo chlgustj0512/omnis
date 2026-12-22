@@ -361,8 +361,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     }
     if(app_source_count && (circuit||rv64))
         om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
-    if(edit_view&&(!json_seen||!app_source_count))
-        om_fail("E_ARGUMENT","--edit-view에는 --source로 추가한 원문과 --json이 필요합니다.");
+    if(edit_view&&(!json_seen||circuit||rv64||(!app_source_count&&!lock_path)))
+        om_fail("E_ARGUMENT","--edit-view에는 .obc 대상과 --json, 잠금 또는 추가 원문이 필요합니다.");
     if(input_sites&&!edit_view) om_fail("E_ARGUMENT","--input-sites에는 --edit-view가 필요합니다.");
     check_input_shape(expected,lock_path);
     target_view.rv64=rv64;
@@ -385,7 +385,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(edit_view) track_edit_fields=1;
     checked_app.list_files=target_view.json;
     char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected,
-                              inspect&&app_source_count?&checked_app:NULL);
+                              inspect&&(app_source_count||edit_view)?&checked_app:NULL);
     if(edit_view) {
         track_edit_fields=0;
         checked_edit_view=application_view(input_sites);

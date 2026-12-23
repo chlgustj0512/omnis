@@ -1,6 +1,13 @@
 /* The reader and the binding contracts share a verified, isolated image.
    Do not retain a Value, a type number or an address in its heap in the host. */
 static int request_source,source_ready,source_start_fn,source_read_fn,source_done_fn;
+#ifdef OMNIS_SOURCE_COMPILER
+static int raw_source_input;
+void om_open_raw_source(void) {
+    raw_source_input=1;
+    om_source_open(NULL,0);
+}
+#endif
 static Type source_chunk;
 static int impact_entry=-1;
 static int edit_position_entry=-1,edit_check_entry=-1;
@@ -136,9 +143,12 @@ static void prepare_source_reader(void) {
        legacy_module_missing("대조검사") && legacy_module_missing("결과검사") && legacy_module_missing("모음검사") &&
        legacy_module_missing("묶음결과") && legacy_module_missing("준비검사")) return;
     source_start_fn=find_entry("원문::시작");
-    /* Only source_text or checked ONS decoding supplies these bytes. The
-       UTF-8 mark has been consumed and NUL/invalid sequences were rejected.
-       Bytes > 96 cannot be delimiters. Escapes still consume the next byte. */
+    /* Raw editor input retains the UTF-8 mark and needs full byte validation.
+       source_text and ONS decoding already consumed the mark and checked UTF-8. */
+#ifdef OMNIS_SOURCE_COMPILER
+    if(raw_source_input) source_read_fn=find_callable("원문::읽기");
+    else
+#endif
     source_read_fn=find_callable("원문::확인된조각");
     source_done_fn=find_callable("원문::완료");
     Function *step=&functions[source_read_fn],*end=&functions[source_done_fn];
@@ -236,6 +246,16 @@ int om_impact_steps(int count,const int *offsets,const int *edges,int origin,OmI
 static int copy_source_rows(Value table,int bytes,int header_bytes,OmSourceRow *rows,int limit) {
     Value *fields=table.storage->items,header=fields[0],list=fields[1];
     contract_require(bounded(fields[2],bytes)==bytes && list.length<=(unsigned)limit);
+#ifdef OMNIS_SOURCE_COMPILER
+    /* During an editor read the Omnis reader alone owns the optional header.
+       Compilation still supplies its independent, exact header length. */
+    if(raw_source_input) {
+        if(header.tag==V_SOME) {
+            Value *span=unwrap(header).storage->items;
+            contract_require(bounded(span[0],bytes)<=bounded(span[1],bytes));
+        } else contract_require(header.tag==V_NONE);
+    } else
+#endif
     if(header_bytes) {
         contract_require(header.tag==V_SOME);
         Value *span=unwrap(header).storage->items;

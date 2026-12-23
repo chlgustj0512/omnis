@@ -50,6 +50,7 @@ static void gate_table(void) {
 #include "front/blocks.inc"
 #include "front/entry_contract.inc"
 #include "front/app_readers.inc"
+#include "front/read_source.inc"
 int wmain(int argc,wchar_t **argv) {
     int checked=om_startup(argc,argv);
     if(checked>=0) return checked;
@@ -61,12 +62,14 @@ int wmain(int argc,wchar_t **argv) {
         puts(OM_ENTRY_USAGE);
         puts("omnis run|go|trace-tasks 첫원문.omni [함수] --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] [실행 옵션]");
         puts(OM_READERS_USAGE);
+        puts(OM_READ_SOURCE_USAGE);
         puts(OM_LINKED_VALUE_USAGE);
         puts("omnis build 앱 새파일.obc --lock 잠금 --library 패키지 --linked-value 함수 값이름|반환[.칸] ...");
         puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");
         puts(OM_BLOCK_USAGE);
     }
     if(argc>=2 && !wcscmp(argv[1],L"check-driver")) return om_run_image(argc,argv);
+    if(argc>=2 && !wcscmp(argv[1],L"read-source")) return read_source_command(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"value-linked")) return om_linked_value(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
     if(argc>=4 && !wcscmp(argv[1],L"review-readers") && (argc>4||!wcsncmp(argv[3],L"--",2)))

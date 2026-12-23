@@ -48,6 +48,60 @@ def read_counts(probe, home, files, old, updated, guard):
     print("검토·사전 검사·제작 · 각 앱 원문과 잠금, 각 판본의 패키지 한 번 읽기 확인")
 
 
+def read_statements(exe, probe, home):
+    path = home / "작성중.input-probe.omni"
+    raw = ('\ufeff   1 함수(function) Cafe\u0301\r\n1-1 output 아직모름\r\n'
+           '1-2 return (\r\n  "e\u0301"\r\n)\r\n2 return "\\z"\r\n').encode()
+    path.write_bytes(raw)
+    key = sha256(raw).hexdigest()
+
+    def read(*args, status=0, runner=exe, options=()):
+        p = subprocess.run([runner, *options, "read-source", path.name, *args],
+                           cwd=home, capture_output=True, timeout=90)
+        assert p.returncode == status, (args, p.returncode, p.stderr)
+        return json.loads(p.stdout), p.stderr.decode().splitlines()
+
+    args = ["1", "1-2", "1", "3", "2", "--tokens", "--expect-sha256", key]
+    data, (stats,) = read(*args, status=2, options=["--memory-stats"])
+    assert json.loads(stats)["runsStarted"] == 0 and data["sourceSha256"] == key
+    first, body, again, missing, error = data["statements"]
+    assert first == again and first["kind"] == "function" and first["byteRange"] == [3, raw.index(b"\n")]
+    assert first["declared"] == {"value": "Café", "begin": raw.index(b"Cafe"), "end": raw.index(b"\r")}
+    assert first["tokens"][-1]["raw"] == "Cafe\u0301"
+    assert body["line"] == 3 and body["parent"] == {"kind": "statement", "path": "1", "numberAt": raw.index(b"1 ")}
+    token = body["tokens"][2]
+    assert token["line"] == 4 and token["value"] == "e\u0301"
+    assert raw[token["begin"]:token["end"]].decode() == token["raw"] == '"e\u0301"'
+    assert missing == {"path": "3", "status": "missing"}
+    assert error["code"] == "E_STRING" and error["line"] == 6 and error["byteOffset"] == raw.index(b"z")
+    if probe:
+        replay, reads = read(*args, runner=probe, status=2)
+        assert replay == data and reads == ["input-read " + path.name]
+    declaration, _ = read("1", "--declaration")
+    assert declaration["declared"] == first["declared"] and "text" not in declaration and "tokens" not in declaration
+    found, _ = read("1-2", "3", status=1)
+    assert found["statements"][0]["text"].encode() == raw[slice(*body["byteRange"])]
+    assert path.read_bytes() == raw
+    run(exe, "--build-memory", "1KiB", "read-source", path, "1", "--tokens", error="E_RESOURCE")
+    run(exe, "--run-memory", "1MiB", "read-source", path, "1", error="E_ARGUMENT")
+    run(exe, "read-source", path, "01", error="E_ARGUMENT")
+    for bad in (b"\0", b"\xff"):
+        path.write_bytes(b'1 return "' + bad + b'"')
+        stale, _ = read("1", "--expect-sha256", key, status=1)
+        assert stale == {"path": "1", "sourceSha256": digest(path), "status": "stale"}
+        invalid, _ = read("1", status=2)
+        assert invalid["code"] == "E_UTF8" and invalid["byteOffset"] == 10
+    path.write_bytes(b"1 return 5\n1 return 6")
+    invalid, _ = read("1", "2", status=2)
+    assert invalid["code"] == "E_PATH" and invalid["line"] == 2 and "statements" not in invalid
+    path.write_bytes(b'@package raw\n1 return ' + b'1+' * 4100 + b'1\n2 return "' + b'x' * 32768 + b'"')
+    batch, _ = read("1", "2", "1", "--tokens", status=2)
+    refused, long_row, repeated = batch["statements"]
+    assert refused == repeated and refused["code"] == "E_RESOURCE" and refused["statementLine"] == 2
+    assert long_row["tokens"][-1]["value"] == "x" * 32768
+    print("작성 중 원문 · 한 번 읽기, 판본, 원문과 이름, 여러 줄 위치, 문장별 실패와 후속 조회 확인")
+
+
 def inputs(exe, home, probe, prior):
     old = package(exe, home, "old.input-probe", CURRENT)
     new = package(exe, home, "new.input-probe", CURRENT.replace("return 7", "return 8"))
@@ -207,3 +261,4 @@ if __name__ == "__main__":
         inputs(runner, Path(tmp), args.fault_exe.resolve(strict=True) if args.fault_exe else None,
                args.previous.resolve(strict=True) if args.previous else None)
         diagnostics(runner, Path(tmp))
+        read_statements(runner, args.fault_exe.resolve(strict=True) if args.fault_exe else None, Path(tmp))

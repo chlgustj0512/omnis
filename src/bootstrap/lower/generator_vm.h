@@ -47,6 +47,11 @@ typedef struct {
 OM_GENERATOR int om_types_available(void);
 OM_GENERATOR int om_annotations_available(void);
 OM_GENERATOR int om_scan_planned(const char *text,int bytes,OmScan *out,void *(*allocate)(size_t),OmCommandSink prepare);
+#ifdef OMNIS_SOURCE_COMPILER
+/* A lexical read stops before field/type processing. -1 means VM exhaustion. */
+OM_GENERATOR int om_read_words(const char *text,int bytes,OmScan *out,void *(*allocate)(size_t));
+OM_GENERATOR const char *om_word_label(int kind);
+#endif
 OM_GENERATOR void om_generator_open(const char *path);
 OM_GENERATOR int om_run_image(int argc,wchar_t **argv);
 OM_GENERATOR void om_generate_statement(const char *text,size_t bytes,const char *form,const int *shape,int count,

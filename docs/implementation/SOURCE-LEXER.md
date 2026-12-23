@@ -20,11 +20,17 @@
 저장소 루트의 Windows PowerShell에서 첫 명령은 2번과 2-1번 문장을 같은 원문에서 찾는다. 둘째 명령은 프로그램을 실행한다.
 
 ```powershell
-python -X utf8 experiments/ai_view/source_statement.py examples/files/이름과글자.omni 2 2-1 --tokens
-.\build\omnis.exe run examples/files/이름과글자.omni
+.\build\first\omnis.exe read-source examples/files/이름과글자.omni 2 2-1 --tokens
+.\build\first\omnis.exe run examples/files/이름과글자.omni
 ```
 
-2번의 `kind`는 `function`, `declared.value`는 `Café`다. 따옴표에 든 낱말 자체의 `value`는 분해된 글자를 담으며, `raw`에는 원본의 따옴표와 역슬래시까지 있다. 2-1번의 `kind`는 `input`, `declared.value`는 `함수`다. `begin`은 0부터 센 첫 바이트, `end`는 마지막 바이트 바로 다음 위치다. 오래된 원문의 지문을 지정하면 `stale`, 없는 번호는 `missing`, 읽다가 실패하면 `error`로 돌아온다. [조회 구현](../../experiments/ai_view/source_tokens.py)
+2번의 `kind`는 `function`, `declared.value`는 `Café`다. 따옴표에 든 낱말 자체의 `value`는 분해된 글자를 담으며, `raw`에는 원본의 따옴표와 역슬래시까지 있다. 2-1번의 `kind`는 `input`, `declared.value`는 `함수`다. `begin`은 0부터 센 첫 바이트, `end`는 마지막 바이트 바로 다음 위치다.
+
+**작성 중인 원문**　[read-source](../../src/compiler/front/read_source.inc)는 한 파일을 한 번 읽어 실행기에 내장된 [구조번호 판독기](../../src/bootstrap/원문위치.omni)와 [낱말 분석기](../../src/bootstrap/lex/파일입력.omni)를 사용한다. 기본은 문장과 부모 위치, `--declaration`은 문장 종류와 선언 이름, `--tokens`는 철자와 위치까지 보여 준다. 다른 파일의 선언이 없어도 쓸 수 있다. 소스 변경 직후의 분석기 자체를 시험하려면 재빌드하거나 [기존 실험](../../experiments/ai_view/source_tokens.py)을 사용한다.
+
+`--expect-sha256`에 UTF-8 시작 표식을 포함한 파일 전체의 SHA-256 지문을 소문자로 지정한다. 다르면 읽은 파일의 지문과 `stale`을 반환한다. 전체 구조가 깨졌으면 파일 오류를 반환한다. 구조가 유효하면 요청 순서와 중복을 보존하고 없는 번호는 `missing`, 낱말 오류는 해당 문장의 `error`로 남긴다. 성공은 종료값 0, 판본 불일치·누락은 1, 오류가 있으면 2다. 준비 메모리가 부족하면 전체가 3으로 중단된다. `--build-memory`와 `--memory-stats`는 준비 작업에 적용되며 별도 판독기 두 개의 내부 메모리는 합산하지 않는다. [경계 사례](../../tests/check_source_keys.py)
+
+**조회 비용**　Windows에서 같은 실행기로 [Python 경로](../../experiments/ai_view/source_statement.py)와 내장 명령을 번갈아 실행했다. 지문과 `--tokens`를 지정하고 JSON 내용과 종료값을 대조했다. 한 번 예열 후 각 5회, 프로세스 시작과 출력 포함 중앙값은 위 예제의 `2 2-1 1-2 2`가 574.50→29.55ms, [검색 앱](../../src/stream/문구찾기.omni)의 `501 503 506-1 505-3 506-11-1-2-1-2-1-1-1`이 674.85→67.78ms였다. 다른 검사도 실행 중이었다. 실행 파일은 `cbbca52`의 3,824,640바이트에서 3,832,320바이트로 커졌다. 앱 실행 속도와 AI 편집 성공당 비용은 이 측정에서 알 수 없다.
 
 ## 10-1-2-2-2 · 어느 글자를 합치는가
 
@@ -62,7 +68,7 @@ NFC(정준 결합 정규화)는 같은 글자를 나타내는 유니코드 열�
 
 같은 옴니스 판독기를 ‘끝에서 한 번에 처리’와 ‘읽는 중 처리’ 두 방식으로 실행했다. 낱말 8,191개가 붙은 문장에서는 전자가 계산 예산을 소진했고 후자는 끝까지 읽었다. 8,192번째 낱말에서는 위치가 있는 `E_RESOURCE`가 돌아왔다. 29바이트 선언의 세 번 실행 시간 중앙값은 각각 12.3ms와 12.6ms였다. 32,768개의 ASCII 문자를 단일 문자열 안에 넣은 시험은 양쪽 모두 계산 예산을 소진했다. 이때 조회는 실행 예산 오류를 반환하며, 정확한 원문 실패 위치는 확인 불가다. [24회 시간·최대 메모리·종료 결과](../../output/source-lexer-0.23/costs.json)
 
-**개발 순서.** 원문의 문장을 찾고 낱말로 읽은 다음, 선택한 이름을 실제 선언에 연결하는 단계를 구현했다. 지역 변수·모듈·묶음 칸을 기존 검사기와 대조했다. 일반 컴파일 경로에 연결할 때는 한 문장 안의 큰 리터럴에 대한 자원 한도도 함께 확인해야 한다. [이름이 가리키는 선언](SOURCE-BINDING.md) · [원문과 부모 위치](SOURCE-LAYOUT.md)
+위 수치는 당시 실험 기록이다. 현재 원문으로 다시 읽은 32,768자 문자열은 Python 경로와 `read-source` 모두 끝까지 읽었다. [과거 실험의 실패 기대값](../../tests/review_source_declaration.py)은 보존했다. [현재 시험](../../tests/check_source_keys.py)은 연산자가 밀집한 문장의 실행 한도 초과와 뒤 문장의 온전한 조회를 함께 확인한다. [이름이 가리키는 선언](SOURCE-BINDING.md) · [원문과 부모 위치](SOURCE-LAYOUT.md)
 
 **재현.** `build.ps1 -LexerProbe`는 비교에 사용하는 C 시험기만 만든다. 아래 명령은 프로젝트 루트에서 실행한다.
 

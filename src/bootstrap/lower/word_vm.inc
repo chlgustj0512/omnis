@@ -274,7 +274,12 @@ int om_scan_planned(const char *text,int bytes,OmScan *out,void *(*allocate)(siz
     if(answer.tag==V_OK) {
         copy_words(out,payload,allocate);
         out->last_line=generator_index(args[0].storage->items[4],bytes+1);
+#ifdef OMNIS_SOURCE_COMPILER
+        /* Only the compiler supplies a command sink for field and type plans. */
+        if(prepare && fields_fn>=0) {
+#else
         if(fields_fn>=0) {
+#endif
             args[1]=payload; /* protect the completed header across allocations */
             answer=fold_call(fields_fn,args+1);
             payload=unwrap(answer);
@@ -300,6 +305,30 @@ int om_scan_planned(const char *text,int bytes,OmScan *out,void *(*allocate)(siz
     release_since(gc_base,gc_base_bytes);
     return answer.tag==V_OK;
 }
+#ifdef OMNIS_SOURCE_COMPILER
+const char *om_word_label(int kind) {
+    require_generator(kind>=OM_WORD_NAME && kind<=OM_WORD_BITS);
+    return word_labels[kind];
+}
+int om_read_words(const char *text,int bytes,OmScan *out,void *(*allocate)(size_t)) {
+    /* Only an isolated, pure lexer invocation can recover here. The host's
+       allocator and all internal/profile errors still fail the entire request. */
+    require_generator(!core_machines && !gc_roots && !task_resource_trap && allocations==gc_base);
+    jmp_buf trap;
+    if(setjmp(trap)) {
+        task_resource_trap=NULL;
+        core_machines=NULL;
+        gc_roots=NULL;
+        release_since(gc_base,gc_base_bytes);
+        gc_begin();
+        return -1;
+    }
+    task_resource_trap=&trap;
+    int status=om_scan_planned(text,bytes,out,allocate,NULL);
+    task_resource_trap=NULL;
+    return status;
+}
+#endif
 
 /* Restore a completed reader state. No input remains to scan. Offsets stay
    relative so the plan cache can reuse identical statements on other lines. */

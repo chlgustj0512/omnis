@@ -94,6 +94,9 @@ typedef struct {
 } OmSourceRow;
 typedef struct { char code[32]; int line,offset; } OmSourceError;
 OM_LOCAL_API int om_source_open(const char *image,int allow_legacy);
+#ifdef OMNIS_SOURCE_COMPILER
+OM_LOCAL_API void om_open_raw_source(void);
+#endif
 /* Word and identity keys are scoped to one function. Zero means absent. */
 typedef struct {
     int node,word,identity,depth;

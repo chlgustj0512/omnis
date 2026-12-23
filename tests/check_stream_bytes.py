@@ -42,7 +42,7 @@ def make(exe, home, name, *spec):
     return built(exe, path)
 
 
-def check(exe, image, source, out, expected, entries, args=(), *, limit=None):
+def check(exe, image, source, out, expected, entries, args=(), *, limit=None, summary=None):
     cli = [exe] if limit is None else [exe, "--run-memory", limit]
     inputs = [image, *entries, "--read-file", source]
     original = source.read_bytes()
@@ -57,11 +57,72 @@ def check(exe, image, source, out, expected, entries, args=(), *, limit=None):
             assert plan["imageSha256"] == digest(image)
             assert plan["inputBytes"] == len(original) and plan["inputSha256"] == digest(source)
             assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
+            if summary is not None:
+                assert json.loads(plan["summary"]) == summary
             tail = ["--out", out, "--expect", ticket]
         else:
             assert (reply["ticket"], reply["plan"]) == (ticket, plan)
             assert out.read_bytes() == expected
     return ticket
+
+
+def text_intervals(exe, home):
+    lib = ROOT/"src/stdlib/text16"
+    image = home/"글자편집.obc"
+    run(exe, "build", lib/"문자.omni", image, "--source", lib/"문자표.omni", "--source", lib/"이음표.omni",
+        "--source", lib/"파일읽기.omni", "--source", ROOT/"src/stream/글자편집.omni")
+    extract = ["문자::발췌준비", "문자::발췌중", "문자::편집완료"]
+    edit = ["문자::편집준비", "문자::편집중", "문자::편집완료"]
+    source = home/"원문.omni"
+
+    # Each middle item is one grapheme. Byte offsets come from the fixture.
+    for i, (prefix, middle, suffix) in enumerate([
+        ("a"*511, ["한", "e\u0301", "\r\n", "👩🏽‍💻"], "끝"),
+        ("나"*170, ["가" + "\u0301"*520], "z"),
+        ("한글입력"*256, [], ""),
+        ("", [], ""),
+    ]):
+        span = "".join(middle)
+        word = prefix + span + suffix
+        source.write_bytes(word.encode())
+        counts = dict(bytes=len(word.encode()), scalars=len(word), graphemes=len(prefix)+len(middle)+len(suffix))
+        stats = home/f"counts{i}.json"
+        run(exe, "--run-memory", 8192, "fold-files", image, "문자::준비", "문자::누적", "문자::완료",
+            "--read-file", source, "--write-text", stats)
+        assert json.loads(stats.read_bytes()) == counts
+        args = ["--arg", len(prefix)+1, "--arg", len(middle)]
+        want = dict(source=counts, startByte=len(prefix.encode()), endByte=len((prefix+span).encode()))
+        check(exe, image, source, home/f"part{i}", span.encode(), extract, args, limit=16384, summary=want)
+        check(exe, image, source, home/f"edit{i}", (prefix+"X"+suffix).encode(), edit,
+              [*args, "--arg", '"X"'], limit=16384, summary=want)
+
+    raw = (ROOT/"examples/01-혼용-더하기.omni").read_bytes()
+    before, marker, after = raw.partition(b"a:2")
+    assert marker and b"a:2" not in after
+    source.write_bytes(raw)
+    args = ["--arg", len(before.decode())+1, "--arg", 3]
+    ticket = check(exe, image, source, home/"인자", marker, extract, args)
+    changed = home/"변경.omni"
+    check(exe, image, source, changed, before+b"a:7"+after, edit, [*args, "--arg", '"a:7"'])
+    for path, value in [(source, "5"), (changed, "10")]:
+        program = built(exe, path)
+        assert run(exe, "run", program, "주함수") == value
+
+    dest = home/"거절"
+    # A different range with the same length still needs a new ticket.
+    run(exe, "save-stream", image, *extract, "--read-file", source, "--out", dest,
+        "--expect", ticket, "--arg", 1, "--arg", 3, error="E_STREAM_STALE")
+    assert not dest.exists()
+    for tail, error in [(b"\xf0\x9f", "E_UTF8"), (b"\xed\xa0\x80", "E_UTF8"), (b"\0", "E_TEXT_NUL"),
+                        (b" ", "E_STREAM_STALE")]:
+        # Let the requested output reach staging before the bad tail.
+        data = raw + b" "*512 + tail
+        source.write_bytes(data)
+        run(exe, "save-stream", image, *extract, "--read-file", source, "--out", dest,
+            "--expect", ticket, *args, error=error)
+        assert source.read_bytes() == data and not dest.exists()
+    run(exe, "plan-stream", image, *extract, "--read-file", source, "--arg", 1, "--arg", len(data)+1, error="E_RANGE")
+    print("글자 경계 · 원문 세기·발췌·교체, 편집한 옴니스 재실행과 잘린 꼬리 거절")
 
 
 def check_types(exe, home):
@@ -231,6 +292,7 @@ def main():
         home = Path(folder)
         (home/SWAP.name).write_bytes(SWAP.read_bytes())
         check_types(exe, home)
+        text_intervals(exe, home)
         audio(exe, home, args.large)
         heightmaps(exe, home)
         if args.previous:

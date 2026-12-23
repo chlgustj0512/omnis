@@ -2,7 +2,7 @@
 
 [제작 안내](../../BUILD.md) · [출력 자료형](../../src/stream/transform_contract.inc) · [저장 절차](../../src/stream/transform.inc) · [재현 시험](../../tests/check_stream_bytes.py)
 
-옴니스에서 만든 소리·지형 자료를 Windows에서 파일로 저장한다. **옴니스 프로그램은 입력 조각을 받아 출력할 값을 정한다.** 실행하는 사람이 원본과 새 파일의 경로를 지정한다. 기존 파일을 덮어쓰지 않는다.
+옴니스에서 가공한 소리·지형·글자 자료를 Windows에서 파일로 저장한다. **옴니스 프로그램은 입력 조각을 받아 출력할 값을 정한다.** 실행하는 사람이 원본과 새 파일의 경로를 지정한다. 기존 파일을 덮어쓰지 않는다.
 
 | 하려는 일 | 입력 | 출력 |
 |---|---|---|
@@ -12,6 +12,7 @@
 | [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 두 통로 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
 | [여러 원본의 표본 합치기](#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기) | 같은 길이의 원시 음향 또는 높이 자료 두 개 | 소리의 합 또는 지형 높이의 변화량을 저장한다. |
 | [두 WAV 녹음 합치기](#10-3-4-64-9--두-wav-녹음-합치기) | 머리말과 전체 크기가 달라도 같은 형식과 프레임 수인 녹음 | 첫 파일의 소리 구간만 두 녹음의 합으로 교체한 사본을 저장한다. |
+| [원문 발췌와 교체](#10-3-4-64-10--원문-발췌와-교체) | UTF-8 파일, 첫 글자 번호와 개수 | 선택한 부분만 저장하거나 그 부분을 바꾼 사본을 만든다. |
 
 ## 10-3-4-64-1 · 바로 실행해 보기
 
@@ -294,3 +295,31 @@ if ($LASTEXITCODE) { throw '사본 불일치' }
 - **검증**　`omnis-stream/3`은 원본별 `inputs`에 읽은 조각 수도 포함한다. 전체 `chunks`는 그 합이다. [편집](../../src/tools/refactor_fold.py)에는 `--multi-stream-case 결합준비 녹음결합 결합완료 2 첫째.wav 둘째.wav`를 준다. 일반 조각을 받는 기존 앱은 계속 같은 길이가 필요하며 기존 확인표를 쓴다.
 
 Windows에서 [mix_pair](../../tests/check_integer_output.py)에 `(3, 2, None, 48000, 466, 442)`를 주고 둘째의 앞 구간만 256KiB 늘려 비교했다. 두 경우 모두 관리 메모리 최고치는 77,384바이트였다. 전체 검사와 함께 `--run-memory 128KiB --memory-stats plan-stream … --review-stream --usage`를 한 번씩 예열하고 세 번씩 측정한 프로세스 경과 시간 중앙값은 각각 1,313ms와 1,225ms였다. 시간 차이를 속도 개선으로 해석하지 않는다. 긴 쪽은 저장·재검증과 독립 계산한 사본 대조도 마쳤다. 메모리 수치는 실행 중 관리 영역에 한하며 실시간 처리를 보장하지 않는다.
+
+## 10-3-4-64-10 · 원문 발췌와 교체
+
+[혼용 예제](../../examples/01-혼용-더하기.omni)의 16번째 글자부터 세 글자를 골라 `더하기`를 저장한다. 첫 글자는 1번이다. [파일 읽기](../../src/stdlib/text16/파일읽기.omni)가 조각에 걸친 UTF-8 부호와 글자 경계를 한 번 판정한다. [편집](../../src/stream/글자편집.omni)은 이 경계로 출력할 원본 바이트만 모은다. 예를 들어 `한`은 자모 세 개를 그대로 담은 한 글자다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "발췌-$([guid]::NewGuid())")
+$image = Join-Path $work '편집.obc'
+$dst = Join-Path $work '이름.txt'
+$lib = 'src/stdlib/text16'
+& $exe build "$lib/문자.omni" $image --source "$lib/문자표.omni" --source "$lib/이음표.omni" `
+    --source "$lib/파일읽기.omni" --source src/stream/글자편집.omni
+if ($LASTEXITCODE) { throw '제작 실패' }
+$call = @($image,'문자::발췌준비','문자::발췌중','문자::편집완료','--read-file','examples/01-혼용-더하기.omni')
+$range = @('--arg',16,'--arg',3)
+$review = & $exe plan-stream @call @range | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
+$copy = @('--out',$dst,'--expect',$review.ticket)
+& $exe save-stream @call @copy @range
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @call @copy @range
+if ($LASTEXITCODE) { throw '사본 불일치' }
+Get-Content -Encoding utf8 -Raw $dst
+```
+
+교체하려면 위 예제에서 `이름.txt`를 `변경.omni`로, `발췌준비`와 `발췌중`을 `편집준비`와 `편집중`으로 바꾸고 `$range = @('--arg',161,'--arg',3,'--arg','"a:7"')`로 다시 실행한다. 새 사본에서만 `a:2`가 `a:7`로 바뀐다. `& $exe run $dst 주함수`는 10, 원본은 5다. 개수 0은 삽입이다. 다른 호출부의 이름은 따라 바뀌지 않는다. 원본을 끝까지 검사하며 뒤의 잘린 부호·잘못된 바이트·NUL, 범위 초과, 확인표 불일치 때는 저장하지 않는다.
+
+Windows에서 [직전판](https://github.com/chlgustj0512/omnis/commit/ab91bd1e6672fb6bba2c95af6c9d2d195e52e90d)의 `글자편집.omni` 5,751바이트를 입력해 첫 글자를 X로 교체했다. `--memory-stats --run-memory 131072 plan-stream … --review-stream --usage`에서 관리 메모리 최고치는 101,251→71,078바이트, 명령 수는 1,569,401→1,650,871이었다. 한 번 예열한 뒤 번갈아 7회씩 잰 프로세스 경과 시간 중앙값은 49.05→44.15ms였다. 출력할 바이트를 다시 읽는 비용이 있다. `한글입력`을 256번 이은 경우는 37.15→37.94ms였다. 두 입력 모두 8KiB에서 집계됐고, 16KiB에서 직전판이 못 끝낸 교체 미리보기가 완료됐다. 한도 최솟값이나 일반적인 속도 향상은 확인하지 않았다.

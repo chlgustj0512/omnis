@@ -66,11 +66,15 @@ def check(exe, image, source, out, expected, entries, args=(), *, limit=None, su
     return ticket
 
 
-def text_intervals(exe, home):
+def text_program(exe, image, *extra):
     lib = ROOT/"src/stdlib/text16"
-    image = home/"글자편집.obc"
     run(exe, "build", lib/"문자.omni", image, "--source", lib/"문자표.omni", "--source", lib/"이음표.omni",
-        "--source", lib/"파일읽기.omni", "--source", ROOT/"src/stream/글자편집.omni")
+        "--source", lib/"파일읽기.omni", "--source", ROOT/"src/stream/글자편집.omni", *extra)
+    return image
+
+
+def text_intervals(exe, home):
+    image = text_program(exe, home/"글자편집.obc")
     extract = ["문자::발췌준비", "문자::발췌중", "문자::편집완료"]
     edit = ["문자::편집준비", "문자::편집중", "문자::편집완료"]
     source = home/"원문.omni"
@@ -123,6 +127,57 @@ def text_intervals(exe, home):
         assert source.read_bytes() == data and not dest.exists()
     run(exe, "plan-stream", image, *extract, "--read-file", source, "--arg", 1, "--arg", len(data)+1, error="E_RANGE")
     print("글자 경계 · 원문 세기·발췌·교체, 편집한 옴니스 재실행과 잘린 꼬리 거절")
+
+
+def source_lines(exe, home, image):
+    entries = ["문자::줄준비", "문자::줄발췌", "문자::줄완료"]
+    source = home/"줄 [선택].omni"
+    # A bare CR belongs to the line. Split CRLF and a Hangul scalar
+    # across two different chunk boundaries.
+    before = b"x"*511 + b"\r\n"
+    selected = b"\n" + b"y"*509 + "한\r뒤\r\n".encode()
+    last = "마지막".encode()
+    raw = before + selected + last
+    source.write_bytes(raw)
+    args = ["--arg", 2, "--arg", 2]
+    ticket = check(exe, image, source, home/"두줄", selected, entries, args, limit=16384)
+    check(exe, image, source, home/"끝줄", last, entries, ["--arg", 4, "--arg", 1])
+    check(exe, image, source, home/"빈줄", b"\n", entries, ["--arg", 2, "--arg", 1])
+    target = home/"줄거절"
+    for data, error in [(raw+b"\xf0\x9f", "E_UTF8"), (raw+b"\x00", "E_TEXT_NUL"), (raw+b" ", "E_STREAM_STALE"),
+                        (before, "E_LINE_RANGE"), (b"", "E_LINE_RANGE")]:
+        source.write_bytes(data)
+        run(exe, "save-stream", image, *entries, "--read-file", source, "--out", target,
+            "--expect", ticket, *args, error=error)
+        assert source.read_bytes() == data and not target.exists()
+    source.write_bytes(before)
+    for first, count in [(0, 1), (1, 0), (1, 2), (2, 1)]:
+        run(exe, "plan-stream", image, *entries, "--read-file", source,
+            "--arg", first, "--arg", count, error="E_LINE_RANGE")
+
+    def view(path, *params):
+        cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", path, *params, "-Exe", exe]
+        return subprocess.run(cmd, capture_output=True, timeout=90)
+
+    demo = ROOT/"examples/05-오류-위치.omni"
+    # The code and line number are fixed independently of both the CLI and the extractor.
+    source.write_bytes(before.replace(b"x", b" ") + b"\r" + demo.read_bytes().replace(b"\n", b"\r\n").rstrip())
+    for path, n in [(demo, 3), (source, 4)]:
+        p = view(path, "-Run")
+        assert p.returncode == 2 and not p.stdout, (p.returncode, p.stderr[:500])
+        err = p.stderr.decode().splitlines()
+        assert err[0].startswith(f"{path.name}:{n} [1-2] E_ZERO_DIVIDE:") and err[-1] == f"  {n} | 1-2 반환 값:(1 / 0)", err
+    p = view(source, "-첫줄", "4")
+    assert p.returncode == 0 and not p.stderr and p.stdout == "1-2 반환 값:(1 / 0)".encode()
+    p = view(source, "-Run", "-Entry", "없는함수")
+    assert p.returncode == 2 and b"[-] E_NAME:" in p.stderr and b" | " not in p.stderr
+    source.write_bytes(demo.read_bytes().replace(b"1 / 0", b"1 @ 2"))
+    p = view(source, "-Run")
+    assert p.returncode == 2 and b"[1-2] E_SYNTAX:" in p.stderr
+    assert p.stderr.decode().splitlines()[-1] == "  3 | 1-2 반환 값:(1 @ 2)"
+    p = view(ROOT/"examples/01-혼용-더하기.omni", "-실행")
+    assert p.returncode == 0 and not p.stderr and p.stdout.strip() == b"5"
+    print("진단 원문 · 줄 번호와 실행 오류 연결, 나뉜 줄바꿈·자모와 끝줄 보존, 없는 줄과 잘린 입력 거절")
 
 
 def check_types(exe, home):
@@ -293,6 +348,7 @@ def main():
         (home/SWAP.name).write_bytes(SWAP.read_bytes())
         check_types(exe, home)
         text_intervals(exe, home)
+        source_lines(exe, home, text_program(exe, home/"원문줄.obc", "--source", ROOT/"src/stream/원문줄.omni"))
         audio(exe, home, args.large)
         heightmaps(exe, home)
         if args.previous:

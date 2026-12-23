@@ -13,6 +13,15 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 .\build\first\omnis.exe run .\examples\02-정확한-계산.omni
 ```
 
+**오류가 난 줄 보기**　[원문줄.ps1](원문줄.ps1)은 단일 원문을 실행해 오류 아래에 해당 줄을 붙인다. 첫 예제는 의도적으로 0으로 나누므로 `E_ZERO_DIVIDE`와 `3 | 1-2 반환 값:(1 / 0)`을 표시하고 종료 코드 2를 돌려준다. 두 번째 명령은 프로그램을 실행하지 않고 2~3행을 읽는다.
+
+```powershell
+.\원문줄.ps1 .\examples\05-오류-위치.omni -실행
+.\원문줄.ps1 .\examples\05-오류-위치.omni -첫줄 2 -줄수 2
+```
+
+[줄 발췌](docs/implementation/STREAM-BYTES.md#10-3-4-64-11--진단에-나온-줄-보기)에는 여러 원문을 함께 제작할 수 있는 실행기가 필요하다. 다른 폴더에 제작했다면 두 명령 끝에 `-실행기 .\build\새폴더\omnis.exe`처럼 경로를 지정한다.
+
 **기존 제작 폴더를 재사용할 때**　[길이 제한 읽기](docs/implementation/BOUNDED-READ.md) 도입 전에 만든 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
 
 기본 빌드의 `rebuild.json`에 [컴파일러 입력과 사용처](docs/implementation/PORTABLE-POSITION.md#10-3-4-42-1)를 기록한다. `current`는 최종 컴파일에 필요한 프로젝트 원문, `staged`는 초기 제작본에서 받은 파일과 이번에 생성한 헤더, `dependencies`는 각 컴파일 단위가 사용한 경로다. 두 세대의 목록과 지문이 다르면 최종 실행기를 내지 않는다.

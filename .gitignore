@@ -14,6 +14,7 @@
 !/build*.ps1
 !/첫걸음.cmd
 !/refactor.ps1
+!/원문줄.ps1
 !/src/
 !/tests/
 !/examples/

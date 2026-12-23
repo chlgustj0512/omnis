@@ -187,8 +187,13 @@ def source_lines(exe, home, image):
     other.write_bytes(before + needle.encode())
     flags = ["-찾기", needle, "-추가원문", other]
     p = view(source, *flags)
-    assert p.returncode == 0 and not p.stderr and p.stdout.decode().splitlines() == [
-        f"{source}:1", f"{source}:4", f"{other}:2"], (p.stdout, p.stderr)
+    assert p.returncode == 0 and not p.stderr, (p.returncode, p.stderr)
+    # Windows can give Python an 8.3 temp path and PowerShell its long form.
+    # Require the same files, order, count and exact line numbers in both.
+    expected = [(source, "1"), (source, "4"), (other, "2")]
+    for row, (path, number) in zip(p.stdout.decode().splitlines(), expected, strict=True):
+        name, line = row.rsplit(":", 1)
+        assert Path(name).is_absolute() and Path(name).samefile(path) and line == number, (row, path, number)
     other.write_bytes(other.read_bytes() + b"\xf0\x9f")
     p = view(source, *flags)
     assert p.returncode == 2 and not p.stdout and b"E_UTF8" in p.stderr

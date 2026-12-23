@@ -39,7 +39,7 @@ def settings(audio):
     return "지형", "지형행", "둘째행첫값", 13, 8
 
 
-def local(audio, operator="+", mode=None):
+def local(audio, operator="+", mode=None, *, field=False):
     # Two legacy callers use the same arithmetic with different local names.
     # One propagates the result, the other inspects it before returning.
     name, _, _, start, step = settings(audio)
@@ -49,7 +49,8 @@ def local(audio, operator="+", mode=None):
     def cast(label):
         return f"전파(무부호정수<63>.담기({label}))"
 
-    expr = f"{cast(base)} {operator} 전파({cast(index)} * {cast(stride)})"
+    initial = "초기.시작값" if field else cast(base)
+    expr = f"{initial} {operator} 전파({cast(index)} * {cast(stride)})"
     if mode is not None:
         expr = mode
     if audio:
@@ -57,6 +58,9 @@ def local(audio, operator="+", mode=None):
     else:
         calculation = ["const 칸 value:" + expr, match("칸", ["return err(e)"], ["return ok(integer.widen(v))"])]
     source = APP.read_text(encoding="utf8") + "\n"
+    if field:
+        source += "21 record 파일정보\n21-1 field 시작값 type:unsigned<63>\n"
+        calculation.insert(0, f"상수 초기 값:파일정보(시작값:{cast(base)})")
     source += fn(10, "찾기", [(k, "integer") for k in inputs], "result<integer,text>", calculation)
     source += fn(11, "읽기", [*GIVEN, ("번호", "integer")], "result<option<integer>,text>", [
         f"const 위치 value:propagate(찾기({base}:{start},{index}:번호,{stride}:{step}))",
@@ -264,6 +268,28 @@ def scalar_cases(suite):
         assert "value:propagate(파일위치::계산칸(" in (dest / app.name).read_text(encoding="utf8")
 
 
+def field_position(suite, qemu):
+    # The same three failures must be locatable through a record read,
+    # both at the former expression and at the new helper's return.
+    src = suite.home / "record-position.omni"
+    src.write_bytes(local(True, field=True))
+    dest, report = suite.edit("record-copy", src, "share", "파일위치::첫칸", "찾기", "칸",
+                              "--lock", LOCK, "--library", LIB, "--task-case", "조회계산",
+                              "--task-case", "합한도계산", "--task-case", "음수계산")
+    change = report["change"]
+    assert change["captured"] == ["시작값", "표본번호", "너비"]
+    assert [v["value"] for v in report["results"]] == ["성공(46)"]*2 + ['실패("E_RANGE")']*4
+    site, = change["sites"]
+    owner, statement = fixed_id("녹음/0/10"), fixed_id("녹음/0/10-6")
+    assert (site["owner"]["id"], site["site"]["id"]) == (owner, statement)
+    for path, lock, lib, fn_id, stmt_id in [
+        (src, LOCK, LIB, owner, statement),
+        (dest/src.name, dest/LOCK.name, dest/LIB.name, change["helperId"], change["returnId"]),
+    ]:
+        arithmetic(suite.exe, path, suite.home, ["--lock", lock, "--library", lib], qemu, fn_id, stmt_id, 46)
+    print("묶음 칸 위치 계산 · 원본과 사본의 곱셈·덧셈·변환 실패 및 복구 확인")
+
+
 def plain_task(suite, previous):
     # Isolate the old replay refusal from the old rejection of propagation.
     app = suite.home / "plain.omni"
@@ -326,6 +352,7 @@ def compare(suite, qemu, fault, previous):
     assert tree(project) == original
     rejections(suite, project, command, review)
     scalar_cases(suite)
+    field_position(suite, qemu)
 
 
 if __name__ == "__main__":

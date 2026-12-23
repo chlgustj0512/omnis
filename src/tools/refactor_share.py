@@ -1,4 +1,5 @@
 """Lift explicitly selected, equivalent app calculations into one linked module."""
+from collections import Counter
 from hashlib import sha256
 import json
 import re
@@ -64,37 +65,98 @@ def checked_number(expr):
         require(False, "E_SHARE 고정 폭 수의 범위 실패만 호출자에게 돌려줄 수 있습니다.")
 
 
+def bind_reads(info):
+    # Only paths rooted in a variable may stay at the call site. A call,
+    # conversion or propagation under a field can fail or have effects.
+    variables, fields = iter(info["reads"]), iter(info.get("fields", ()))
+    slots, captures = {}, []
+
+    def declaration(rows, key):
+        row = next(rows, None)
+        require(isinstance(row, dict) and row.get("key") == key,
+                "E_CAPTURE 식에서 읽는 선언이나 묶음 칸을 확인하지 못했습니다.")
+        return row
+
+    # Arguments are evaluated eagerly. Do not add a field read on a path
+    # that used to short-circuit or return an earlier failure.
+    may_return = False
+
+    def bind(e, conditional=False):
+        nonlocal may_return
+        if not isinstance(e, list) or not e:
+            return e
+        if e[0] not in ("ref", "field"):
+            short = e[0] == "binary" and e[1] in ("and", "or")
+            parts = [bind(part, conditional or (short and i == 3)) for i, part in enumerate(e)]
+            if e[0] == "propagate":
+                may_return = True
+            return parts
+        # Compiler visits outer fields first. Reconstruct from the root
+        # and check the owner of every field in this application's tree.
+        base, suffix = e, []
+        while base[0] == "field":
+            suffix.append(declaration(fields, base[2]))
+            base = base[1]
+        require(base[0] == "ref", "E_CAPTURE 변수에서 직접 읽는 칸만 입력으로 분리할 수 있습니다.")
+        path = [declaration(variables, base[1])]
+        for field in reversed(suffix):
+            invariant(path[-1]["type"] == ["record", field["record"]])
+            path.append(field)
+        key = tuple(p["key"] for p in path)
+        slot = slots.setdefault(key, len(slots))
+        if slot == len(captures):
+            require(not suffix or not (conditional or may_return),
+                    "E_SHARE 조건이나 실패에 따라 건너뛰는 칸 읽기를 앞당길 수 없습니다.")
+            captures.append(dict(path=path, argument=e, type=portable(path[-1]["type"]),
+                                 name=".".join(p["name"] for p in path)))
+        else:
+            invariant(captures[slot]["path"] == path)
+        return ["ref", slot]
+
+    body = bind(info["expression"])
+    invariant(not list(variables) and not list(fields))
+    return body, captures
+
+
+def input_names(captures):
+    # Prefer the leaf. Qualify colliding fields without renaming locals.
+    leaves = [r["path"][-1]["name"] for r in captures]
+    used, names = Counter(leaves), []
+    for item, name in zip(captures, leaves, strict=True):
+        if len(item["path"]) > 1 and used[name] > 1:
+            prefix = "_".join(p["name"] for p in item["path"])
+            name = prefix
+            i = 2
+            while name in used:
+                name = f"{prefix}_{i}"
+                i += 1
+            used[name] = 1
+        names.append(name)
+    return names
+
+
 def shape(info):
-    # Canonicalize free variables by declaration and first use. This preserves
-    # repeated reads and operand order even when app-local names differ.
-    captures = {}
-    for row in info["reads"]:
-        key = row["key"]
-        invariant(captures.setdefault(key, row) == row)
-    slots = {k: ["ref", i] for i, k in enumerate(captures)}
-    kinds = [portable(r["type"]) for r in captures.values()]
-    expr, output = info["expression"], portable(info["type"])
+    expr, captures = bind_reads(info)
+    kinds = [r["type"] for r in captures]
+    output = portable(info["type"])
     forward = expr[0] == "propagate"
     if forward:
         expr, output = expr[1], compound("result", output, "text")
     if expr[0] != "ref" and re.fullmatch(r"result<(?:un)?signed<[0-9]+>,text>", output):
         checked_number(expr)
-        body = rewrite(expr, lambda e: slots[e[1]] if e[0] == "ref" else e)
-        return (body, kinds, output), list(captures.values()), forward
+        return (expr, kinds, output), captures, forward
     require(not forward, "E_SHARE 고정 폭 수의 범위 실패만 호출자에게 돌려줄 수 있습니다.")
 
     def lift(e):
         ordinary(e)
-        if e[0] == "ref":
-            return slots[e[1]]
-        supported = e[0] in ("integer", "rational", "boolean", "logic", "text", "bits", "unary",
+        supported = e[0] in ("ref", "integer", "rational", "boolean", "logic", "text", "bits", "unary",
                              "length", "file.chunk_length", "file.chunk_at", "text.byte_length")
         if e[0] == "binary":
             supported = e[1] in ("+", "-", "*", "=", "!=", "<", ">", "<=", ">=", "and", "or")
         require(supported, "E_SHARE 호출·전파·실패 위치를 옮길 수 있는 식은 공유하지 않습니다.")
         return e
 
-    return (rewrite(expr, lift), kinds, output), list(captures.values()), False
+    return (rewrite(expr, lift), kinds, output), captures, False
 
 
 def quote(name):
@@ -108,7 +170,7 @@ def call_text(alias, name, helper, inputs, captures, pinned, original):
     def spelling(label, uid):
         return quote(label) + (f'@"{uid}"' if pinned else "")
 
-    args = [spelling(label, uid) + ":" + reference(row)
+    args = [spelling(label, uid) + ":" + ".".join(reference(p) for p in row["path"])
             for (label, uid), row in zip(inputs, captures)]
     # Preserve the physical line numbers of statements after a multi-line value.
     breaks = re.findall(r"\r?\n[ \t]*", original.decode())
@@ -193,7 +255,7 @@ class Share:
         signature, captures, forward = shape(info)
         if self.signature is None:
             self.signature = signature
-            self.names = [r["name"] for r in captures]
+            self.names = input_names(captures)
         require(signature == self.signature, f"E_DIFFERENT {app}의 계산식 또는 입출력 자료형이 다릅니다.")
         self.sites.setdefault(app, []).append((span, lock, alias, owner, selector, info, captures, forward))
 
@@ -245,11 +307,11 @@ class Share:
             project.build(project.after, project.work/f"shared-{i}.obc", app, rows[0][1])
             for row, (info, _) in zip(rows, self.answers.pop(app), strict=True):
                 *_, old, captures, forward = row
-                args = [[uid, ["ref", row["key"]]] for uid, row in zip(self.inputs, captures)]
+                args = [[uid, r["argument"]] for uid, r in zip(self.inputs, captures, strict=True)]
                 invariant(all(info[k] == old[k] for k in ("owner", "site", "type")))
                 call = ["call", self.helper, args]
                 expected = ["propagate", call] if forward else call
-                invariant(info["expression"] == expected and info["reads"] == captures)
+                invariant(info["expression"] == expected and bind_reads(info)[1] == captures)
                 bindings = dict(args)
                 restored = rewrite(ret["attributes"]["value"], lambda e: via_inputs(e, bindings))
                 invariant((["propagate", restored] if forward else restored) == old["expression"])

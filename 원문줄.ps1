@@ -31,7 +31,7 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
             $literal=ConvertTo-Json -InputObject $Needle -Compress
             $hits=[Collections.Generic.List[string]]::new()
             foreach ($sourceFile in $Sources) {
-                $response=& $Exe plan-stream $image 문자::검색준비 문자::줄검색 문자::검색완료 --read-file $sourceFile.Name --arg $literal
+                $response=& $Exe plan-stream $image 문자::검색준비 문자::묶어검색 문자::검색완료 --read-file $sourceFile.Name --arg $literal
                 if ($LASTEXITCODE) { throw "원문 검색 실패 · $($sourceFile.Name)" }
                 $plan=($response | ConvertFrom-Json).plan
                 if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceFile)) -ne $plan.inputSha256) {

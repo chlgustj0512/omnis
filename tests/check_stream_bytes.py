@@ -201,6 +201,16 @@ def source_lines(exe, home, image):
     assert p.returncode == 0 and not p.stdout and not p.stderr
     print("원문 검색 · 반복 접두어·같은 줄·파일 경계 구별, 뒤 파일 오류 시 부분 출력 없음")
 
+    search = text_program(exe, home/"검색.obc", "--source", ROOT/"src/stream/문구찾기.omni")
+    source.write_bytes("옴니스\n".encode() * 4096)
+    expected_lines = "".join(f"{i}\n" for i in range(1, 4097))
+    for entry, limit in [("줄검색", "4MiB"), ("묶어검색", "128KiB")]:
+        result = run(exe, "--run-memory", limit, "plan-stream", search, "문자::검색준비",
+                     "문자::" + entry, "문자::검색완료", "--read-file", source, "--arg", '"옴니스"')
+        plan = json.loads(result)["plan"]
+        assert plan["inputSha256"] == digest(source) and plan["summary"] == expected_lines
+    print("원문 검색 · 4,096줄 전부 일치, 조각별 집계로 128KiB에서 순서와 줄 번호 보존")
+
 
 def check_types(exe, home):
     entries = ["begin", "transform", "finish"]

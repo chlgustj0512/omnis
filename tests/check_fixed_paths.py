@@ -201,6 +201,74 @@ def record_paths(exe, home, qemu, previous):
     print("묶음 값 추적 · 중첩·역순·복사·미실행 분기와 칸 한도 뒤 작업 확인")
 
 
+def optional_fields(exe, home, qemu, previous):
+    # Absence is observable. A present zero must run the some branch.
+    text = """1 record State0
+1-1 field carry0 type:option<unsigned<8>>
+1-2 field active type:boolean
+2 function observe0
+2-1 input s type:State0
+2-2 output integer
+2-3 match value:s.carry0
+2-3-1 case pattern:none
+2-3-1-1 return -1
+2-3-2 case pattern:some(v)
+2-3-2-1 return integer.widen(v)
+"""
+    cases = [
+        ("State0(active:true)", None),
+        ("State0(active:true,carry0:none)", None),
+        ("State0(carry0:some(unsigned<8>.of(0)),active:false)", 0),
+        ("State0(active:true,carry0:some(unsigned<8>.of(255)))", 255),
+        ("record.copy(seed0,active:false)", 17),
+        ("record.copy(seed0,carry0:none)", None),
+        ("record.copy(seed0,carry0:some(unsigned<8>.of(0)))", 0),
+    ]
+    names = []
+    for j, (expression, _) in enumerate(cases):
+        names.append(f"sample{j}")
+        text += fn(3+j, names[-1], [], "integer", [
+            "const seed0 value:State0(active:true,carry0:some(unsigned<8>.of(17)))",
+            f"return observe0({expression})"])
+    text += fn(10, "narrow0", [("x", "integer")], "result<option<unsigned<8>>,text>",
+               ["const item value:propagate(unsigned<8>.checked(x))", "return ok(some(item))"])
+    text += fn(11, "forward0", [("x", "integer")], "result<integer,text>", [
+        "const received value:propagate(narrow0(x))",
+        "return ok(observe0(State0(active:true,carry0:received)))"])
+    for j, x in enumerate((-1, 0, 255, 256)):
+        names.append(f"limit{j}")
+        text += fn(12+j, names[-1], [], "result<integer,text>", [f"return forward0({x})"])
+
+    src, doc, code = forms(exe, home, "carry", text)
+    flags = [TARGET, *request(names)]
+    report, image, old = inspect(exe, doc, flags, previous)
+    values = [-1 if x is None else x for _, x in cases]
+    boundary = [None, 0, 255, None]
+    host = [str(x) for x in values] + ['실패("E_RANGE")' if x is None else f"성공({x})" for x in boundary]
+    for path in (src, doc, code):
+        assert [run(exe, "run", path, name) for name in names] == host
+    for info in (report, preview(exe, src, *flags)):
+        summary = info["valueChecks"]
+        assert not any(summary[k] for k in ("incompleteTasks", "limited", "partial", "unresolved", "failures"))
+        outcomes = summary["outcomes"]
+        assert outcomes[:len(cases)] == [
+            dict(task=j, kind="value", type="integer", value=str(x)) for j, x in enumerate(values, 1)]
+        for j, (row, x) in enumerate(zip(outcomes[len(cases):], boundary, strict=True), len(cases)+1):
+            if x is None:
+                assert (row["task"], row["kind"], row["code"]) == (j, "error", "E_RANGE")
+                site = row["origin"]
+                assert site["operation"] == "checked" and site["id"] == fixed_id("carry/0/10-3")
+            else:
+                assert row == dict(task=j, kind="ok", type="integer", value=str(x))
+    if qemu:
+        lines = boot(qemu, image, b"", 0, options=ICOUNT, max_output=1024).decode().splitlines()
+        want = [ok(0, x) for x in values] + ["FAIL 08 E_RANGE" if x is None else ok(8, x) for x in boundary]
+        assert lines == [f"OMNIS TASK {j:02x} " + value for j, value in enumerate(want, 1)]
+    if old:
+        print("직전판 · 선택 칸에서 추적을 끝내지 못한 작업", old["incompleteTasks"])
+    print("선택 칸 · 생략·없음·0·255·복사와 초기화, 범위 실패의 원래 선언 확인")
+
+
 def gaps(exe, home, qemu, previous):
     # The same text can also be supplied by the user. Never invent a
     # conversion failure or branch direction when we cannot track a value.
@@ -324,6 +392,7 @@ if __name__ == "__main__":
         transitions(exe, base, qemu, prior)
         guarded_only(exe, base, qemu, prior)
         record_paths(exe, base, qemu, prior)
+        optional_fields(exe, base, qemu, prior)
         gaps(exe, base, qemu, prior)
         stream(exe, base, qemu, prior, opts.exhaustive)
         if opts.widths:

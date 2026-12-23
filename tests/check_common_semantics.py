@@ -68,6 +68,10 @@ def optional_task_output(exe, work, qemu, entry, reason, program, exhaustive):
         flags = TARGET, target, entry, TRACE
         image = work / f"optional-{reason}{target}.elf"
         report = preview(exe, paths[1], *flags)
+        # Absence cannot be inferred while the file is still unknown.
+        checks = report["valueChecks"]
+        assert checks["partial"] and checks["incompleteTasks"] == [1]
+        assert checks["outcomes"] == [dict(kind="unknown", task=1)]
         info = json.loads(run(exe, "build", paths[1], image, *flags, "--stats"))
         assert report["sha256"] == digest(image) == info["sha256"]
         task, = info["tasks"]

@@ -40,8 +40,7 @@ static int target_fixed_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
         if(!fixed_math(op)&&fixed_arity(op)!=2) return 0;
         answer=fixed_binary(op,i->type,target_word(a),target_word(b));
     }
-    out->type=answer.type;
-    out->tags=(unsigned)answer.tag;
+    *out=target_box(answer.type,answer.tag);
     if(answer.tag==V_ERR) {
         out->range=(TargetRange){(int)(f-core_functions)+1,pc};
         return -1;
@@ -53,17 +52,6 @@ static int target_fixed_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
     return -1;
 }
 
-/* Both construction orders occur: a tag followed by a payload, or a
-   packed constructor after the payload. Never infer a user-supplied reason. */
-static int target_result_wrap(TargetValue *box,TargetValue payload) {
-    unsigned tag=box->tags;
-    if(tag!=V_OK&&!(tag==V_ERR&&payload.range.function)) return 0;
-    if(payload.type!=payload_type(box->type,(Variant)tag)||payload.tags>UINT_MAX>>4) return 0;
-    payload.type=box->type;
-    payload.tags=(payload.tags<<4)|tag;
-    *box=payload;
-    return 1;
-}
 static void target_range_origin(TargetRange range) {
     CoreFunction *f=core_functions+range.function-1;
     CoreInst *i=f->code+range.pc;
@@ -84,11 +72,32 @@ static void target_range_origin(TargetRange range) {
 static const char *target_outcome_kind(const TargetOutcome *o) {
     if(o->trap) return "fault";
     TargetValue value=o->value;
-    if(value.tags==V_ERR&&value.range.function) return "error";
-    if(value.tags!=V_OK&&value.tags) return NULL;
-    Type type=value.tags?types[value.type].first:value.type;
+    if(target_error(value)) return "error";
+    int ok=types[value.type].family==F_RESULT;
+    if(ok) {
+        if(value.sides&1) return NULL;
+        value=target_unwrap(value);
+    }
+    while(types[value.type].family==F_OPTION) {
+        if(value.sides&1) return ok?"ok":"value";
+        value=target_unwrap(value);
+    }
+    Type type=value.type;
     if(!fixed(type)&&type!=TY_INTEGER&&!truth_type(type)) return NULL;
-    return value.tags?"ok":"value";
+    return ok?"ok":"value";
+}
+static void target_print_value(TargetValue value,int json) {
+    if(types[value.type].family!=F_OPTION) {
+        target_scalar(value,value.type,json);
+        return;
+    }
+    Variant tag=(value.sides&1)?V_NONE:V_SOME;
+    fputs(json?variants[tag].word:variants[tag].korean,stdout);
+    if(tag==V_SOME) {
+        putchar('(');
+        target_print_value(target_unwrap(value),json);
+        putchar(')');
+    }
 }
 static void target_outcomes(TargetOutcome *out,int count,int tasks) {
     int json=target_view.json;
@@ -107,15 +116,16 @@ static void target_outcomes(TargetOutcome *out,int count,int tasks) {
         } else if(o->trap) {
             if(json) printf(",\"runtimeIndex\":%d",o->trap->index);
             else printf("기기 중단 · %s",target_reason(o->trap->reason,0));
-        } else if(v.tags==V_ERR) {
+        } else if(target_error(v)) {
             if(json) target_field("code","E_RANGE");
             else fputs("처리 가능한 실패 반환 E_RANGE",stdout);
             target_range_origin(v.range);
         } else {
-            Type type=v.tags?types[v.type].first:v.type;
-            if(json) { target_field("type",types[type].spelling); fputs(",\"value\":\"",stdout); }
-            else fputs(v.tags?"성공 반환 ":"값 반환 ",stdout);
-            target_scalar(v,type,json);
+            int ok=types[v.type].family==F_RESULT;
+            if(ok) v=target_unwrap(v);
+            if(json) { target_field("type",types[v.type].spelling); fputs(",\"value\":\"",stdout); }
+            else fputs(ok?"성공 반환 ":"값 반환 ",stdout);
+            target_print_value(v,json);
             if(json) putchar('"');
         }
         putchar(json?'}':'\n');

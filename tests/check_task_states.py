@@ -153,9 +153,15 @@ def isolated_entry(exe, work, qemu, previous=None):
                 assert run(exe, "run", source, "main") == expected
             board = doc.with_suffix(".rv64.elf")
             run(exe, "build", doc, board, "--rv64", "main")
-            assert digest(board) == preview(exe, doc, "--rv64", "main")["sha256"]
+            report = preview(exe, doc, "--rv64", "main")
+            assert digest(board) == report["sha256"]
             assert run(exe, "verify-rv64", board, doc, "main") == expected
             image, info = compile_task(exe, doc)
+            if "option<integer>" in kind:
+                outcome = dict(kind="ok" if kind.startswith("result") else "value", type="option<integer>",
+                               value="some(0)" if expr == "ok(some(0))" else "none")
+                assert report["valueChecks"]["outcomes"] == [outcome]
+                assert preview(exe, doc, *FLAGS)["valueChecks"]["outcomes"] == [dict(outcome, task=1)]
             if previous:
                 # 70bd828 had the packed handler only on the channel path.
                 # The first two results use the scalar virt path.
@@ -171,6 +177,40 @@ def isolated_entry(exe, work, qemu, previous=None):
     print("독립 시작점 · 호출하지 않는 파일 작업 추가 전후 7종, 일반 실행과 보드 일치, 가상 기기 부팅", 14 if qemu else 0)
 
 
+def nested_options(exe, work, qemu):
+    # An absent innermost payload at the type depth limit needs bit 31.
+    # A known logical unknown is an actual value, not a gap in the walk.
+    kind = "option<"*32 + "integer" + ">"*32
+    deep = "some("*31 + "none" + ")"*31
+    korean = "있음("*31 + "없음" + ")"*31
+    cases = [
+        (kind, deep, deep, korean, state(1 << 31)),
+        ("option<logic>", "some(logic.unknown_value)", "some(unknown)", "있음(모름)", state(0, 2)),
+        ("option<option<integer>>", "some(none)", "some(none)", "있음(없음)", state(2)),
+        ("option<integer>", "some(0)", "some(0)", "있음(0)", state(0, 0)),
+        ("option<unsigned<64>>", f"some(unsigned<64>.of({2**64-1}))", f"some({2**64-1})",
+         f"있음({2**64-1})", state(0, 2**64-1)),
+    ]
+    names = [f"choice{i}" for i in range(len(cases))]
+    text = "".join(fn(i+1, names[i], [], ty, ["return " + expr]) for i, (ty, expr, *_) in enumerate(cases))
+    src, doc, code = forms(exe, work, "deep-options", text)
+    flags = [TARGET, *request(names)]
+    image, _ = compile_task(exe, doc, flags)
+    expected = [dict(kind="value", task=i, type=ty, value=value)
+                for i, (ty, _, value, _, _) in enumerate(cases, 1)]
+    for path in (src, doc):
+        checks = preview(exe, path, *flags)["valueChecks"]
+        assert checks["outcomes"] == expected and not checks["partial"]
+    plain = run(exe, "check-target", doc, *flags).splitlines()
+    for name, (_, _, _, value, _) in zip(names, cases, strict=True):
+        assert run(exe, "run", code, name) == value
+        assert any(line.endswith("값 반환 " + value) for line in plain)
+    if qemu:
+        lines = boot(qemu, image, b"", 0, options=ICOUNT, max_output=1024).decode().splitlines()
+        assert lines == [f"OMNIS TASK {i:02x} " + row[-1] for i, row in enumerate(cases, 1)]
+    print("선택 반환 · 32단계·있음(모름)·있음(없음)·0·부호 없는 64비트 최댓값 대조")
+
+
 def mixed(exe, work, qemu):
     # Same raw discriminant (2) under two declarations. The second is an
     # inner failure, not a missing option. Keep the plain task format.
@@ -181,6 +221,11 @@ def mixed(exe, work, qemu):
     flags = [TARGET, *request(["main", "inner", "plain"]), TRACE]
     image, info = compile_task(exe, doc, flags)
     assert [t.get("stateTag") for t in info["tasks"]] == [18, 18, None]
+    # A literal error string carries no proven arithmetic failure site.
+    checks = preview(exe, doc, *flags)["valueChecks"]
+    assert checks["incompleteTasks"] == [2] and checks["outcomes"] == [
+        dict(task=1, kind="ok", type="option<integer>", value="none"),
+        dict(task=2, kind="unknown"), dict(task=3, kind="value", type="integer", value="0")]
     if qemu:
         lines = boot(qemu, image, b"", 0, options=ICOUNT, max_output=4096).decode().splitlines()
         assert [line for line in lines if line.startswith("OMNIS TASK ")] == [
@@ -255,6 +300,7 @@ def suite(exe, work, qemu, previous, previous_entries=None):
                 assert [int(x, 16) for x in cancel.split()[2:]] == [1, 1, 1]
         count += 1
     mixed(exe, work, qemu)
+    nested_options(exe, work, qemu)
     isolated_entry(exe, work, qemu, previous_entries)
     print(f"작업 상태 · 단일 시작점 {count}개, 혼합 시작점 3개 검사, "
           + (f"기기 부팅 {count+1}건" if qemu else "기기 실행 미검증")

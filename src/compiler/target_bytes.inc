@@ -32,7 +32,7 @@ static void target_byte_cases(TargetValues *v) {
             continue;
         if(end==1) {
             cases[n].returned=1; ++returned;
-            if(result.tags==V_ERR&&result.range.function) {
+            if(target_error(result)) {
                 cases[n].range=result.range; ++range_errors;
             }
         } else if(end<0&&trial.fault) { cases[n].fault=trial.fault; ++failed; }

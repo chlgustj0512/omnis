@@ -6,7 +6,10 @@ enum { TARGET_CALL_DEPTH=12, TARGET_CALL_STEPS=32768 };
 typedef struct { int function,pc; } TargetRange; /* one-based function, zero if absent */
 typedef struct TargetValue {
     Type type;
-    unsigned tags;
+    /* One side per compound level, outermost first in the low bit.
+       The checked type distinguishes some/none from ok/err. Type zero
+       means we have no proof, even when the numeric payload is zero. */
+    uint32_t sides;
     union { int64_t number; uint64_t large; struct TargetValue *fields; };
     int wide; /* Unsigned values above INT64_MAX never pass through a signed cast. */
     TargetRange range;
@@ -31,6 +34,29 @@ typedef struct {
     TargetSite *trap;
     int scoped;
 } TargetValues;
+
+static TargetValue target_box(Type type,Variant tag) {
+    return (TargetValue){.type=type,.sides=(unsigned)variants[tag].side};
+}
+static int target_error(TargetValue v) {
+    return types[v.type].family==F_RESULT&&(v.sides&1)&&v.range.function;
+}
+static TargetValue target_unwrap(TargetValue box) {
+    TypeInfo t=types[box.type];
+    box.type=(box.sides&1)?t.second:t.first;
+    box.sides>>=1;
+    return box;
+}
+/* Both tag-first and packed constructors share the checked payload rule.
+   Never attribute a user-supplied error string to a numeric operation. */
+static int target_wrap(TargetValue *box,TargetValue payload) {
+    if(types[box->type].family==F_RESULT && box->sides && !payload.range.function) return 0;
+    if(!payload.type||payload.type!=target_unwrap(*box).type||payload.sides>(UINT32_MAX>>1)) return 0;
+    payload.type=box->type;
+    payload.sides=(payload.sides<<1)|box->sides;
+    *box=payload;
+    return 1;
+}
 
 #include "target_fixed.inc"
 
@@ -174,15 +200,14 @@ static void target_arguments(TargetCall *call,int index,int pc,TargetValue *stac
     for(int k=0;k<i->b;k++) call->inputs[i->arg_slots[k]]=stack[base+k];
 }
 
-/* Explicit success assumptions for a single read, never for a second
-   effect. Track result and option tags separately from the numeric payload.
-   An unsupported wrapper, unknown index or missing tag ends this trial. */
-static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue *stack,int h,int *next) {
+/* Only the conditional trial assumes open succeeded and one byte was
+   present. The ordinary walk uses the very same wrapper rules below. */
+static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue *stack,int h) {
     CoreInst *i=f->code+pc;
     if(i->op==IR_FILE_OPEN) {
         if(trial->opened) return 0;
         trial->opened=1;
-        stack[h-1]=(TargetValue){.type=i->type,.tags=V_OK};
+        stack[h-1]=target_box(i->type,V_OK);
     } else if(i->op==IR_FILE_BYTE) {
         if(!trial->opened||trial->read||types[stack[h-2].type].family!=F_FILE_READER||
            stack[h-1].type!=TY_INTEGER||stack[h-1].number<0) return 0;
@@ -190,28 +215,18 @@ static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue
            produce SOME, even though the offset itself fits signed64. */
         if((uint64_t)stack[h-1].number>=(target_view.tasks->disk?VD_LIMIT:VF_LIMIT)) return 0;
         trial->read=1; trial->owner=f; trial->pc=pc; trial->offset=stack[h-1].number;
-        stack[h-2]=(TargetValue){.type=i->type,.tags=V_OK|(V_SOME<<4),.number=trial->input};
-    } else if(i->op==IR_TAG_BRANCH||i->op==IR_PROPAGATE) {
-        TargetValue *v=stack+h-1;
-        Variant tag=(Variant)(v->tags&15);
-        if(v->type!=i->type||(tag!=V_OK&&tag!=V_SOME)) return 0;
-        if(i->op==IR_TAG_BRANCH) *next=variants[tag].side?i->b:i->a;
-        else if(tag!=V_OK) return 0;
-        v->type=payload_type(v->type,tag); v->tags>>=4;
-    } else if(i->op==IR_MAKE_VARIANT) {
-        /* The file target uses packed constructors. Keep all inner tags. */
-        if((i->a!=V_OK&&i->a!=V_SOME)||h<1) return 0;
-        TargetValue *v=stack+h-1;
-        if(v->type!=payload_type(i->type,(Variant)i->a)||v->tags>UINT_MAX>>4) return 0;
-        v->type=i->type; v->tags=(v->tags<<4)|(unsigned)i->a;
+        TargetValue byte=target_box(types[i->type].first,V_SOME);
+        byte.number=trial->input;
+        stack[h-2]=target_box(i->type,V_OK);
+        if(!target_wrap(&stack[h-2],byte)) return 0;
     } else return 0;
     return 1;
 }
 
 /* Use verified field slots, not offsets in the guest's packed words.
    Each constructor owns fresh storage. Nested, completed values can be
-   shared across calls. Untracked fields (including omitted options) stay
-   unknown. Bound the total number of cells separately from instructions. */
+   shared across calls. Only omitted optional fields default to none.
+   Bound the total number of cells separately from instructions. */
 static int target_record_value(TargetValues *v,CoreInst *i,TargetValue *stack,int h) {
     int copy=i->op==IR_COPY||i->op==IR_MAKE_COPY;
     int args=i->op==IR_MAKE_COPY||i->op==IR_MAKE_RECORD?i->b:0;
@@ -227,6 +242,10 @@ static int target_record_value(TargetValues *v,CoreInst *i,TargetValue *stack,in
     v->cells+=count;
     TargetValue *fields=om_alloc(bytes);
     if(copy) memcpy(fields,stack[base].fields,bytes);
+    else for(int k=0;k<count;k++) {
+        Type field=core_records[t].fields[k];
+        if(types[field].family==F_OPTION) fields[k]=target_box(field,V_NONE);
+    }
     for(int k=0;k<args;k++) fields[i->arg_slots[k]]=stack[h-args+k];
     stack[base]=(TargetValue){.type=t,.fields=fields};
     return 1;
@@ -312,32 +331,32 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                 break;
             }
             case IR_RETURN: *result=stack[h-1]; return 1;
-            case IR_VARIANT:
-                if(!target_view.fixed_flow||types[i->type].family!=F_RESULT) return 0;
-                stack[h]=(TargetValue){.type=i->type,.tags=(unsigned)i->a};
+            case IR_VARIANT: case IR_MAKE_VARIANT: {
+                Family family=types[i->type].family;
+                if(family!=F_OPTION&&family!=F_RESULT) return 0;
+                TargetValue box=target_box(i->type,(Variant)i->a);
+                if(i->op==IR_MAKE_VARIANT&&payload_type(i->type,(Variant)i->a)) {
+                    if(!target_wrap(&box,stack[--h])) return 0;
+                }
+                stack[h]=box;
                 break;
+            }
             case IR_PAYLOAD:
-                if(!target_view.fixed_flow||!target_result_wrap(&stack[h-2],stack[h-1])) return 0;
-                break;
-            case IR_MAKE_VARIANT:
-                if(target_view.fixed_flow&&types[i->type].family==F_RESULT) {
-                    TargetValue box={.type=i->type,.tags=(unsigned)i->a};
-                    if(!target_result_wrap(&box,stack[h-1])) return 0;
-                    stack[h-1]=box;
-                } else if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                if(!target_wrap(&stack[h-2],stack[h-1])) return 0;
                 break;
             case IR_TAG_BRANCH: case IR_PROPAGATE: {
                 TargetValue *item=stack+h-1;
-                if(target_view.fixed_flow&&types[i->type].family==F_RESULT&&item->type==i->type) {
-                    Variant tag=(Variant)(item->tags&15);
-                    if(tag!=V_OK&&!(tag==V_ERR&&item->range.function)) return 0;
-                    if(i->op==IR_TAG_BRANCH) next=variants[tag].side?i->b:i->a;
-                    else if(tag==V_ERR) {
-                        *result=*item; result->type=f->result;
-                        return 1;
-                    }
-                    item->type=payload_type(item->type,tag); item->tags>>=4;
-                } else if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                Family family=types[i->type].family;
+                if(item->type!=i->type||(family!=F_RESULT&&family!=F_OPTION)) return 0;
+                int second=item->sides&1;
+                if(family==F_RESULT&&second&&!target_error(*item)) return 0;
+                if(i->op==IR_TAG_BRANCH) next=second?i->b:i->a;
+                else if(second) {
+                    if(family!=F_RESULT) return 0;
+                    *result=*item; result->type=f->result;
+                    return 1;
+                }
+                *item=target_unwrap(*item);
                 break;
             }
             case IR_BRANCH: case IR_SHORT: {
@@ -358,7 +377,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                 }
                 return 0;
             default:
-                if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h,&next)) return 0;
+                if(!v->trial||!target_byte_step(v->trial,f,pc,stack,h)) return 0;
                 break;
         }
         if(next<=pc) return 0;
@@ -368,7 +387,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
 }
 #include "target_bytes.inc"
 static void target_value_checks(void) {
-    if(!target_view.layouts||(!target_view.first&&!target_view.fixed_flow)) return;
+    if(!target_view.layouts||(!target_view.first&&!target_view.value_flow)) return;
     TargetValues v={0};
     if(target_view.first) v.first=om_alloc((size_t)function_count*sizeof(*v.first));
     for(TargetSite *s=target_view.first;s;s=s->next) {
@@ -392,7 +411,7 @@ static void target_value_checks(void) {
         /* A later failure is still conditional on the earlier guard. */
         if(v.unresolved!=unresolved) out->value=(TargetValue){0};
         else out->trap=v.trap;
-        if(!end||(target_view.fixed_flow&&!target_outcome_kind(out))) v.partial|=1u<<j;
+        if(!end||(target_view.value_flow&&!target_outcome_kind(out))) v.partial|=1u<<j;
     }
     if(target_view.json) {
         fputs("]",stdout);
@@ -408,7 +427,7 @@ static void target_value_checks(void) {
     } else if(v.partial||v.unresolved)
         puts(v.limited?"값 추적 한도에 도달했습니다. 위의 일반 경고를 함께 확인하세요.":
                        "값 추적은 일부 경로에서 멈춥니다. 위의 일반 경고를 함께 확인하세요.");
-    if(target_view.fixed_flow) target_outcomes(outcomes,count,tasks!=NULL);
+    if(target_view.value_flow) target_outcomes(outcomes,count,tasks!=NULL);
     if(v.scoped) target_byte_cases(&v);
     if(target_view.json) putchar('}');
 }

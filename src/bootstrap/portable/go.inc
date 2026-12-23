@@ -10,7 +10,14 @@ static int portable_go(int argc,wchar_t **argv) {
     if(!wcscmp(argv[1],L"trace-tasks")) at=task_trace_options(argc,argv);
 #endif
     const char *entry=at<argc && wcsncmp(argv[at],L"--",2)?utf8(argv[at++]):NULL;
+#ifdef OMNIS_APP_INPUTS
+    ExpectedInputs expected={0};
+#endif
     if((argc-at)%2) {
+#ifdef OMNIS_APP_INPUTS
+        /* Let the snapshot parser diagnose an unpaired source or key. */
+        app_snapshot_option(argv[argc-1],NULL,argc,&expected);
+#endif
 #ifdef OMNIS_TASK_TURNS
         if(!wcscmp(argv[argc-1],L"--task-quantum")) om_fail("E_ARGUMENT","차례당 명령 수를 지정하세요.");
 #endif
@@ -20,6 +27,9 @@ static int portable_go(int argc,wchar_t **argv) {
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     const char *lock_path=NULL;
     for(int i=at;i<argc;i+=2) {
+#ifdef OMNIS_APP_INPUTS
+        if(app_snapshot_option(argv[i],argv[i+1],argc,&expected)) continue;
+#endif
         if(!wcscmp(argv[i],L"--lock")&&!lock_path) { lock_path=utf8(argv[i+1]);continue; }
         if(!wcscmp(argv[i],L"--library")) { libs[lib_count++]=utf8(argv[i+1]);continue; }
 #ifdef OMNIS_TASK_TURNS
@@ -37,7 +47,17 @@ static int portable_go(int argc,wchar_t **argv) {
     open_standalone_checker(NULL,NULL);
     prepare_commands=keep_expression;
     int packed=0,sites=0;
+#ifdef OMNIS_APP_INPUTS
+    /* Without a manifest or key, keep the original single-file diagnostic
+       owner set by build_source, including for an unpinned library. */
+    if(app_source_count || expected.source) {
+        check_input_shape(expected,lock_path);
+        check_input_libraries(expected,lock_path,lib_count);
+    }
+    char *source=build_source(path,&packed,lock_path,lib_count,libs,expected,NULL);
+#else
     char *source=standalone_source(path,&packed,lock_path,lib_count,libs);
+#endif
 #ifdef OMNIS_SOURCE_COMPILER
     /* Keep checked source, arguments and diagnostic owners below the mark.
        Only a one-shot run may retire lowering once it owns the OBC bytes. */
@@ -46,6 +66,10 @@ static int portable_go(int argc,wchar_t **argv) {
 #endif
     (void)generate_program(source,&sites);
     Buffer image=encode_obc(path);
+#ifdef OMNIS_APP_INPUTS
+    /* From here on, even the source directory must come from the image. */
+    clear_review_inputs();
+#endif
 
     /* Type numbers for the source declarations belong to the compiler.
        Re-enter via the ordinary verifier and its independent proof budget. */

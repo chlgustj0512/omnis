@@ -38,12 +38,11 @@ static int app_reader_review(int argc,wchar_t **argv) {
             continue;
         }
         if(++i>=argc||!*argv[i]||!wcsncmp(argv[i],L"--",2)) om_fail("E_ARGUMENT",OM_READERS_USAGE);
+        if(app_snapshot_option(arg,argv[i],argc,&expected)) continue;
         char *value=utf8(argv[i]);
-        if(!wcscmp(arg,L"--source")) add_app_source(value,argc);
-        else if(!wcscmp(arg,L"--app-file")&&!file) file=value;
+        if(!wcscmp(arg,L"--app-file")&&!file) file=value;
         else if(!wcscmp(arg,L"--lock")&&!lock) lock=value;
         else if(!wcscmp(arg,L"--library")) libs[count++]=value;
-        else if(!wcscmp(arg,L"--expect-inputs")&&!expected.source) expected=expected_inputs(value);
         else om_fail("E_ARGUMENT",OM_READERS_USAGE);
     }
     if((!app_source_count&&!lock)||(file&&!selector)) om_fail("E_ARGUMENT",OM_READERS_USAGE);

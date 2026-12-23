@@ -6,6 +6,8 @@ param(
     [Parameter(ParameterSetName='Read')][ValidateRange('Positive')][Alias('줄수')][int]$Count=1,
     [Parameter(Mandatory,ParameterSetName='Run')][Alias('실행')][switch]$Run,
     [Parameter(ParameterSetName='Run')][ValidatePattern('^[^-]')][Alias('함수')][string]$Entry,
+    [Parameter(ParameterSetName='Run')][Alias('추가원문')][string[]]$AdditionalSource=@(),
+    [Parameter(ParameterSetName='Run')][Alias('인자')][string[]]$Argument=@(),
     [Alias('실행기')][string]$Exe=(Join-Path $PSScriptRoot 'build/first/omnis.exe')
 )
 Set-StrictMode -Version Latest
@@ -49,14 +51,17 @@ function Get-OmnisLines([IO.FileStream]$File, [int]$First, [int]$Length) {
 }
 
 $Exe=(Get-Item -LiteralPath $Exe).FullName
-$path=(Get-Item -LiteralPath $Source).FullName
-if ([IO.Path]::GetExtension($path) -ne '.omni') { throw '옴니스 원문(.omni)을 지정하세요.' }
-$file=[IO.File]::Open($path,'Open','Read','Read')
+$files=[Collections.Generic.List[IO.FileStream]]::new()
 $encoding=[Console]::OutputEncoding
 try {
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+    foreach ($item in (@($Source) + $AdditionalSource)) {
+        $path=(Get-Item -LiteralPath $item).FullName
+        if ([IO.Path]::GetExtension($path) -ne '.omni') { throw '옴니스 원문(.omni)을 지정하세요.' }
+        $files.Add([IO.File]::Open($path,'Open','Read','Read'))
+    }
     if ($PSCmdlet.ParameterSetName -eq 'Read') {
-        try { [Console]::Out.Write((Get-OmnisLines $file $Line $Count)) }
+        try { [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count)) }
         catch {
             [Console]::Error.WriteLine($_.Exception.Message)
             if ((Get-Variable LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue) -eq 3) { exit 3 }
@@ -71,8 +76,16 @@ try {
     $start.RedirectStandardError=$true
     $start.StandardErrorEncoding=[Text.Encoding]::UTF8
     $start.ArgumentList.Add('run')
-    $start.ArgumentList.Add($path)
+    $start.ArgumentList.Add($files[0].Name)
     if ($Entry) { $start.ArgumentList.Add($Entry) }
+    for ($i=1; $i -lt $files.Count; $i++) {
+        $start.ArgumentList.Add('--source')
+        $start.ArgumentList.Add($files[$i].Name)
+    }
+    foreach ($value in $Argument) {
+        $start.ArgumentList.Add('--arg')
+        $start.ArgumentList.Add($value)
+    }
     $process=[Diagnostics.Process]::Start($start)
     try {
         $diagnostic=$process.StandardError.ReadToEnd()
@@ -80,18 +93,20 @@ try {
         $status=$process.ExitCode
     } finally { $process.Dispose() }
     [Console]::Error.Write($diagnostic)
-    $name=[regex]::Escape([IO.Path]::GetFileName($path))
-    $full=[regex]::Escape($path)
     # [-] can be a default location for an entry error, not a source statement.
-    if ($status -and $diagnostic -cmatch "\A(?:$name|$full):([1-9][0-9]*) \[[0-9]+(?:-[0-9]+)*\] E_[A-Z0-9_]+: ") {
-        try {
-            $number=[int]$Matches[1]
-            $excerpt=Get-OmnisLines $file $number 1
-            [Console]::Error.WriteLine("  $number | " + ($excerpt -replace '\r?\n\z',''))
-        } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+    if ($status -and $diagnostic -cmatch "\A([^\r\n]+?):([1-9][0-9]*) \[[0-9]+(?:-[0-9]+)*\] E_[A-Z0-9_]+: ") {
+        $label=$Matches[1]
+        $number=[int]$Matches[2]
+        $owners=@($files | Where-Object { $_.Name -ceq $label -or [IO.Path]::GetFileName($_.Name) -ceq $label })
+        if ($owners.Count -eq 1) {
+            try {
+                $excerpt=Get-OmnisLines $owners[0] $number 1
+                [Console]::Error.WriteLine("  $number | " + ($excerpt -replace '\r?\n\z',''))
+            } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+        }
     }
     exit $status
 } finally {
-    $file.Dispose()
+    foreach ($file in $files) { $file.Dispose() }
     [Console]::OutputEncoding=$encoding
 }

@@ -26,6 +26,21 @@ static void add_app_source(const char *path,int capacity) {
     app_sources[app_source_count++].path=path;
 }
 
+/* Collect the ordered sources and their optional review key before loading
+   any of them. A later --source may still change the shape of the key. */
+static int app_snapshot_option(const wchar_t *option,const wchar_t *value,int capacity,ExpectedInputs *expected) {
+    int source=!wcscmp(option,L"--source");
+    if(!source && wcscmp(option,L"--expect-inputs")) return 0;
+    if(!value || !*value || !wcsncmp(value,L"--",2))
+        om_fail("E_ARGUMENT","--source와 --expect-inputs 다음에 값을 지정하세요.");
+    if(source) add_app_source(utf8(value),capacity);
+    else {
+        if(expected->source) om_fail("E_ARGUMENT","--expect-inputs는 한 번만 지정하세요.");
+        *expected=expected_inputs(utf8(value));
+    }
+    return 1;
+}
+
 static void clear_review_inputs(void) {
     app_sources=NULL;
     app_source_count=multiple_app_files=0;

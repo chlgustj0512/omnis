@@ -118,6 +118,12 @@ def applications(exe, work):
         first = sources(app)[0]
         preview = inspect(exe, first, *link(app))
         assert preview["sha256"] == digest(current)
+        if app == "편집비용":
+            key = ["--expect-inputs", preview["inputKey"]]
+            for wins, expected in [(0, "없음"), (3, "있음(10/3)")]:
+                assert run(exe, "run", first, "건당", *key, "--arg", 10, *link(app), "--arg", wins) == expected
+            flags = link(app)
+            run(exe, "run", first, "건당", *flags[2:4], *flags[:2], *flags[4:], *key, error="E_INPUT_SOURCE")
         other = work / (app + "-재검사.obc")
         run(exe, "build", first, other, *link(app), "--recheck-libraries", "--expect-inputs", preview["inputKey"])
         assert other.read_bytes() == current.read_bytes()
@@ -144,6 +150,8 @@ def applications(exe, work):
     key = ["--expect-inputs", rows[0]["candidateInputKey"]]
     run(exe, "build", sources("편집비용")[0], bad, *link("편집비용", revised, new_lock), *key, error="E_INPUT_SOURCE")
     run(exe, "build", sources("정산")[0], bad, *link("정산"), *key, error="E_INPUT_LOCK")
+    run(exe, "run", sources("정산")[0], *link("정산"), *key, error="E_INPUT_LOCK")
+    run(exe, "run", sources("편집비용")[0], *link("편집비용", revised), error="E_REVISION")
     for app in APPS:
         run(exe, "build", sources(app)[0], bad, *link(app, revised), error="E_REVISION")
         assert not bad.exists()
@@ -201,12 +209,29 @@ def locations(exe, work):
         copyfile(path, folder / path.name)
     moved = folder / image.name
     token = inspect(exe, first, "--source", other)["inputKey"]
+    guard = ["--source", other, "--expect-inputs", token]
+    assert run(exe, "run", first, *guard) == audit[-1]["value"]
+    assert run(exe, "go", first, "시작", "--arg", 2, *guard) == "1/2"
+    direct = subprocess.run([exe, "run", first, "시작", *guard, "--arg", "0"], capture_output=True, timeout=20)
+    assert direct.returncode == error.returncode and not direct.stdout and direct.stderr == error.stderr
+    # Both files have a fourth line. Resolve the diagnostic against the owner
+    # held open by the wrapper, including when just a basename is reported.
+    display = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", first,
+                              "-실행", "-함수", "시작", "-추가원문", other, "-인자", "0", "-Exe", exe],
+                             capture_output=True, timeout=60)
+    assert display.returncode == 2 and not display.stdout
+    assert display.stderr.decode().splitlines()[-1] == "  4 | 2-3 반환 1/분모"
+    for flags in [["--source"], ["--expect-inputs"], ["--source", ""], ["--source", "--arg"],
+                  [*guard, "--expect-inputs", token], ["--expect-inputs", token]]:
+        run(exe, "run", first, "시작", *flags, error="E_ARGUMENT")
+    run(exe, "run", image, "시작", *guard, error="E_ARGUMENT")
     run(exe, "build", folder / first.name, moved, "--source", folder / other.name, "--expect-inputs", token)
     assert image.read_bytes() == moved.read_bytes()
     again = [json.loads(row) for row in run(exe, "audit-tasks", moved, "--review", "주함수").splitlines()]
     assert again == audit
     missing = folder / other.name
     missing.write_text(other.read_text(encoding="utf8").replace("1/분모", "없는이름"), encoding="utf8")
+    run(exe, "run", first, "시작", "--source", missing, "--expect-inputs", token, error="E_INPUT_SOURCE")
     check = inspect(exe, first, "--source", missing, error="E_NAME")
     diagnostic = check["error"]
     assert Path(diagnostic["file"]).name == other.name and diagnostic["line"] == 4 and diagnostic["code"] == "E_NAME"
@@ -214,16 +239,26 @@ def locations(exe, work):
     blank = work / "빈.omni"
     blank.write_bytes(b"\n")
     key = "v1." + "0" * 64 + "." + "1" * 64
-    for code, more in [
+    rejected_inputs = [
             ("E_SOURCE", [folder / first.name]), ("E_STRUCTURE", [blank]),
-            ("E_NAME", [missing]), ("E_ARGUMENT", [other, "--rv64"]),
-            ("E_ARGUMENT", [other, "--expect-inputs", key, "--lock", LOCKS["정산"], "--library", READER])]:
+            ("E_NAME", [missing]),
+            ("E_ARGUMENT", [other, "--expect-inputs", key, "--lock", LOCKS["정산"], "--library", READER])]
+    for code, more in rejected_inputs:
         run(exe, "build", first, invalid, "--source", *more, error=code)
+        run(exe, "run", first, "시작", "--source", *more, error=code)
         assert not invalid.exists()
+    # --rv64 takes an optional entry in build. In run it is neither a
+    # standalone switch nor a valid option/value pair, for any source count.
+    run(exe, "build", first, invalid, "--source", other, "--rv64", error="E_ARGUMENT")
+    assert not invalid.exists()
+    for flags in [[], ["--source", other]]:
+        run(exe, "run", first, "시작", *flags, "--rv64", error="E_ENTRY")
+        run(exe, "run", first, "시작", *flags, "--rv64", "시작", error="E_ARGUMENT")
     tag = ' @id:"4352322b-22d4-478b-b44f-042f46d80672"'
     for path in (first, other):
         path.write_text(path.read_text(encoding="utf8").replace("\n", tag + "\n", 1), encoding="utf8")
     run(exe, "build", first, invalid, "--source", other, error="E_ID")
+    run(exe, "run", first, "시작", "--source", other, error="E_ID")
     assert not invalid.exists()
     first.write_text(first.read_text(encoding="utf8").replace(tag, ""), encoding="utf8")
     identified = work / "고정.obc"
@@ -307,6 +342,7 @@ if __name__ == "__main__":
         runner = args.exe.resolve(strict=True)
         locations(runner, home)
         applications(runner, home)
+        print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")
         print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")
         if args.measure or args.prior_exe:
             compare_runs(runner, home, args.prior_exe)

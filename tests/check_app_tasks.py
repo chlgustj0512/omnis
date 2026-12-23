@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 
 from check_call_inputs import channel, child
@@ -54,6 +55,31 @@ def handoff(suite):
     worker, app = split(suite.home, text, "2 함수")
     before = audit(suite, worker, app, data)
     assert before[0] == [0, 1] and before[2] == "1-4"
+    # Same file grant and dispatch order with an in-memory or saved image.
+    image = worker.with_suffix(".obc")
+    linked = [worker, "--source", app]
+    first = data.read_bytes()[0]
+    grants = ["--read-file", data, "--chunk-bytes", 1]
+    for q in (1, 32):
+        flags = [*grants, "--task-quantum", q]
+        direct = run(suite.exe, "trace-tasks", worker, "--turns", "--source", app, *flags)
+        assert direct == run(suite.exe, "trace-tasks", image, "--turns", *flags)
+        assert json.loads(direct.splitlines()[-1])["value"] == f"성공(성공(있음({first})))"
+    run(suite.exe, "run", *linked, "--arg", "1", error="E_TYPE")
+    run(suite.exe, "run", *linked, "--read-file", suite.home/"없는파일", error="E_FILE_GRANT")
+    for limit in (128, 8192):
+        peaks = []
+        for program in [linked, [image]]:
+            cmd = [suite.exe, "--memory-stats", "--run-memory", limit, "run", *program, *grants]
+            p = subprocess.run(list(map(str, cmd)), capture_output=True, timeout=30)
+            if limit == 128:
+                assert p.returncode == 3 and b"E_RESOURCE" in p.stderr and not p.stdout
+            else:
+                assert p.returncode == 0 and p.stdout.decode().strip() == f"성공(성공(있음({first})))"
+            usage = json.loads(p.stderr.splitlines()[-1])
+            assert usage["runLimitBytes"] == limit and usage["runsStarted"] == 1
+            peaks.append(usage["runPeakBytes"])
+        assert peaks[0] == peaks[1] <= limit
     flags = ["--source", app, "--order", "받을곳", "원본", "--task-case", "주함수", "file:자료",
              "--task-file", "자료", data]
     dest, saved = suite.edit("직접", worker, "reorder", "준비", *flags, "--no-growth",

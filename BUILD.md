@@ -13,7 +13,7 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 .\build\first\omnis.exe run .\examples\02-정확한-계산.omni
 ```
 
-**오류가 난 줄 보기**　[원문줄.ps1](원문줄.ps1)은 단일 원문을 실행해 오류 아래에 해당 줄을 붙인다. 첫 예제는 의도적으로 0으로 나누므로 `E_ZERO_DIVIDE`와 `3 | 1-2 반환 값:(1 / 0)`을 표시하고 종료 코드 2를 돌려준다. 두 번째 명령은 프로그램을 실행하지 않고 2~3행을 읽는다.
+**오류가 난 줄 보기**　[원문줄.ps1](원문줄.ps1)은 실행 오류 아래에 해당 줄을 붙인다. 첫 예제는 의도적으로 0으로 나누므로 `E_ZERO_DIVIDE`와 `3 | 1-2 반환 값:(1 / 0)`을 표시하고 종료 코드 2를 돌려준다. 두 번째 명령은 프로그램을 실행하지 않고 2~3행을 읽는다. 여러 파일을 함께 실행할 때는 [추가 원문과 인자](docs/implementation/LINKED-SOURCES.md#10-3-4-56-5--여러-원문-바로-실행)를 지정할 수 있다.
 
 ```powershell
 .\원문줄.ps1 .\examples\05-오류-위치.omni -실행
@@ -40,7 +40,9 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 [여러 원문으로 만든 앱](docs/implementation/LINKED-SOURCES.md)은 `build 첫원문 새파일.obc --source 추가원문`처럼 파일마다 `--source`를 붙인다. `--lock`과 `--library`로 외부 패키지를 함께 지정할 수 있다. 파일 이름은 앱 안에서 서로 달라야 한다. 여러 원문으로 새로 만든 실행 파일은 이 기능을 지원하는 실행기가 필요하다. 기기·회로 대상과의 조합은 거절한다.
 
-[검토한 여러 파일로 제작](docs/implementation/SOURCE-KEYS.md)하려면 `review-upgrade`의 앱별 `candidateInputKey` 또는 `check-target --json`의 `inputKey`를 보관한다. `build`에 같은 순서로 원문을 지정하고 `--expect-inputs` 뒤에 보관한 키를 준다. 단일 원문 키와 여러 원문 키는 구별한다.
+한 번 실행하려면 `run 첫원문.omni 함수 --source 추가원문`을 쓴다. `go`와 `trace-tasks`도 같은 원문 목록을 받는다. 실행할 때마다 다시 제작하므로 반복 실행에는 저장한 `.obc`를 권한다.
+
+[검토한 여러 파일로 제작](docs/implementation/SOURCE-KEYS.md)하려면 `review-upgrade`의 앱별 `candidateInputKey` 또는 `check-target --json`의 `inputKey`를 보관한다. `build`나 원문 직접 실행에 같은 순서로 원문을 지정하고 `--expect-inputs` 뒤에 보관한 키를 준다. 단일 원문 키와 여러 원문 키는 구별한다.
 
 함수 위치를 모르면 [여러 원문에서 계산 찾기](docs/implementation/APP-EXPLORE.md)의 `refactor.ps1 첫원문 explore --request '찾을 내용'` 뒤에 제작할 때의 `--source`와 잠금·패키지를 준다. 후보를 선택한 뒤 `--seen`으로 조회 판본을 확인할 수 있다.
 

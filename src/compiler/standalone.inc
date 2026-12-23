@@ -356,15 +356,12 @@ static int standalone_build(int argc,wchar_t **argv) {
         }
         if(i+1>=argc || !wcsncmp(argv[i+1],L"--",2))
             om_fail("E_ARGUMENT","빌드 옵션에 값을 지정하세요.");
-        char *v=utf8(argv[++i]);
+        ++i;
+        if((inspect||!wcscmp(argv[1],L"build")) && app_snapshot_option(arg,argv[i],argc,&expected)) continue;
+        char *v=utf8(argv[i]);
         if(!wcscmp(arg,L"--circuit") && !circuit && !rv64) {circuit=1; entry=v;}
         else if(!wcscmp(arg,L"--lock") && !lock_path) lock_path=v;
         else if(!wcscmp(arg,L"--library")) libs[lib_count++]=v;
-        else if(!wcscmp(arg,L"--source") && *v && (inspect||!wcscmp(argv[1],L"build"))) {
-            add_app_source(v,argc);
-        }
-        else if(!wcscmp(arg,L"--expect-inputs")&&!expected.source&&(inspect||!wcscmp(argv[1],L"build")))
-            expected=expected_inputs(v);
         else if(!wcscmp(arg,L"--uart-block") && !uart_block && rv64==5) uart_block=virt_block_size(v);
         else if(rv64==5 && !wcscmp(arg,L"--task")) vt_option(&virt_tasks,v);
         else if(rv64==5 && !wcscmp(arg,L"--file-in")) vt_file(&virt_tasks,v,0);

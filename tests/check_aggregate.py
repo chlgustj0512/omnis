@@ -315,6 +315,23 @@ def decimal_report(exe, home):
     data = f"[내역(고객:99,합계:있음({refund}),결제모름수:0,주문수:1,결제수:1,금액수:1)]"
     want = header + f"99,{refund},0,1,1,1\r\n"
     assert invoke(exe, "run", image, "결제표", "--arg", data) == f"성공({literal(want)})"
+    # Build rows inside the program so the command line is independent of size.
+    batch = home/"행만들기.omni"
+    batch.write_text("""104 함수 내역표
+104-1 입력 수 종류:정수
+104-2 출력 결과<글자,집계::문제>
+104-3 변수 모음 종류:목록<내역> 값:[]
+104-4 반복 방식:정해진횟수 횟수:수
+104-4-1 바꾸기 대상:모음 값:목록.추가(모음,내역(고객:목록.길이(모음)+1,합계:있음(-35),결제모름수:0,주문수:1,결제수:1,금액수:1))
+104-5 반환 결제표(모음)
+""", encoding="utf8")
+    bulk, dest = home/"환불.obc", home/"환불.csv"
+    invoke(exe, "build", APP, bulk, "--source", batch, *options)
+    export = [bulk, "--result", "내역표", "--out", dest]
+    receipt = json.loads(invoke(exe, "plan-stream", *export, "--arg", 1024))
+    assert not dest.exists() and "preview" not in receipt["plan"]
+    invoke(exe, "save-stream", *export, "--expect", receipt["ticket"], "--arg", 1024)
+    assert dest.read_bytes() == (header + "".join(f"{i},-35,0,1,1,1\r\n" for i in range(1,1025))).encode()
     return len(values)
 
 

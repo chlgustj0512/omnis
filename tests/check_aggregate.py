@@ -15,6 +15,9 @@ from check_relations import ROOT, LIB as REL, digest, invoke, literal, structure
 SRC = ROOT/"src/stdlib/aggregate/집계.omni"
 LIB = SRC.with_suffix(".ons")
 APP = ROOT/"examples/data/결제요약.omni"
+REPORT = APP.with_name("결제표.omni")
+WRITE = ROOT/"src/stdlib/numbers/정수쓰기.omni"
+READ = ROOT/"src/tools/수읽기.omni"
 LOCK = APP.with_name("결제.lock")
 LINK = ("--lock", LOCK, "--library", REL, "--library", LIB)
 PREVIEW = ("성공([내역(고객: 10, 합계: 있음(0), 결제모름수: 0, 주문수: 1, 결제수: 1, 금액수: 1), "
@@ -278,10 +281,39 @@ def stress(exe,home):
     return dict(singleGroupRows=2048,singletonGroups=512)
 
 
+def decimal_report(exe, home):
+    number = home/"수.obc"
+    invoke(exe, "build", WRITE, number, "--source", READ)
+    # Compute the expected spelling outside both Omnis readers and writers.
+    values = [0, -1, 9, 10, 9999, -10000, 10001, 10**20, -(2**127), 10**80+7,
+              10**4095, -(10**4096-1)]
+    for n, value in enumerate(values):
+        entry = "수표기::정수쓰기" if n % 2 else "수표기::format_integer"
+        text = invoke(exe, "run", number, entry, "--arg", value)
+        assert text == f'성공("{value}")'
+        assert invoke(exe, "run", number, "수읽기::정수읽기", "--arg", text[3:-1]) == f"성공(있음({value}))"
+    for bad in ("1/2", '"12"'):
+        invoke(exe, "run", number, "수표기::정수쓰기", "--arg", bad, error="E_TYPE")
+    invoke(exe, "run", number, "수표기::정수쓰기", "--arg", "9"*4097, error="E_RESOURCE")
+    image = home/"결제표.obc"
+    options = ["--source", REPORT, "--source", WRITE, *LINK]
+    invoke(exe, "build", APP, image, *options)
+    header = "고객,합계,결제모름수,주문수,결제수,금액수\r\n"
+    rows = "10,0,0,1,1,1\r\n20,,0,0,0,0\r\n30,4701,1,4,2,2\r\n40,,0,1,1,0\r\n"
+    for source, flags in [(APP, options), (image, [])]:
+        assert invoke(exe, "run", source, "오늘표", *flags) == f"성공({literal(header+rows)})"
+    assert invoke(exe, "run", image, "결제표", "--arg", "[]") == f"성공({literal(header)})"
+    refund = -(10**64+35)
+    data = f"[내역(고객:99,합계:있음({refund}),결제모름수:0,주문수:1,결제수:1,금액수:1)]"
+    want = header + f"99,{refund},0,1,1,1\r\n"
+    assert invoke(exe, "run", image, "결제표", "--arg", data) == f"성공({literal(want)})"
+    return len(values)
+
+
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
-    files = (SRC,LIB,REL,LOCK,APP)
+    files = (SRC,LIB,REL,LOCK,APP,REPORT,WRITE,READ)
     hashes = {p.name:digest(p) for p in files}
     with TemporaryDirectory(prefix="집계 검사 ") as tmp:
         home = Path(tmp)
@@ -307,6 +339,7 @@ def check(exe,full=False):
                     linkedExamples=6,linkedJoinErrors=3,linkedCases=linked_cases(exe,linked,full),
                     importErrors=2,argumentErrors=4,directChecks=8,batch=counts,
                     batchBuilds=2 if full else 1,sqlite=sqlite3.sqlite_version)
+        info["integerRoundTrips"]=decimal_report(exe,home)
         if full: info["stress"]=stress(exe,home)
         assert hashes=={p.name:digest(p) for p in files}
         return info

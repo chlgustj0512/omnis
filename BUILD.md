@@ -343,6 +343,15 @@ python -B -X utf8 .\src\tools\guard_demo.py
 
 고객 30의 합계는 4,701원이고 결제 여부를 모르는 주문은 한 건이다. [집계 안내](docs/implementation/AGGREGATE.md)에서 승인 여부가 불분명할 때 조회를 중단하는 방법과 전체 검사 절차를 볼 수 있다.
 
+같은 내역을 [쉼표로 구분한 표](examples/data/결제표.omni)로 받으려면 `오늘표`를 실행한다. 합계 0원은 `0`, 금액 없음은 빈칸으로 쓰고, 결제 여부를 모르는 주문은 별도로 센다. 결과는 줄바꿈을 포함한 글자 값이다. 파일을 쓰지 않는다.
+
+```powershell
+.\build\first\omnis.exe run .\examples\data\결제요약.omni 오늘표 --source .\examples\data\결제표.omni --source .\src\stdlib\numbers\정수쓰기.omni --lock .\examples\data\결제.lock --library .\src\stdlib\relations\관계.ons --library .\src\stdlib\aggregate\집계.ons
+.\build\first\omnis.exe run .\src\stdlib\numbers\정수쓰기.omni 수표기::정수쓰기 --arg -100000000000000000000
+```
+
+[정수쓰기](src/stdlib/numbers/정수쓰기.omni)의 영어 이름은 `수표기::format_integer`다. 음수의 부호를 유지하며 앞에 불필요한 0을 붙이지 않는다. 두 번째 예제는 `성공("-100000000000000000000")`을 돌려준다.
+
 ### 3-4. 주문을 두 건씩 넘겨 보기
 
 [주문 쪽 조회](examples/data/주문쪽.omni)는 [쪽 조회가 추가된 관계 모듈 판본](src/stdlib/relations/관계-쪽조회.ons)을 쓴다. 8번과 9번 예제는 기존 판본을 그대로 사용한다.

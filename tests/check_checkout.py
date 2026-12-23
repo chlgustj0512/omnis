@@ -61,6 +61,7 @@ def test(exe):
     relations=check_relations.check(exe)
     print(f"표 결합 · SQL과 {relations['batch']['sqlComparisons']}건 대조, 주문 없음과 0원 구분 확인")
     aggregate=check_aggregate.check(exe)
+    print(f"결제표 · 정수 표기와 복원 {aggregate['integerRoundTrips']}건, 금액 없음과 0원·환불·결제 모름 구분")
     print(f"결제 집계 · SQL로 그룹 {aggregate['batch']['sqlGroups']}개 대조, 두 모듈 연결 {aggregate['linkedCases']}건 확인")
     paged=check_pagination.check(exe)
     print(f"쪽 조회 · 정렬 결과 {paged['batch']['sqlTables']}개 표 대조, 기존 구조 {paged['links']['stableNodes']}개 보존")

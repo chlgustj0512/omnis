@@ -4,10 +4,10 @@
    one concrete byte at a time. Neither walk executes I/O or unrolls loops. */
 enum { TARGET_CALL_DEPTH=12, TARGET_CALL_STEPS=32768 };
 typedef struct { int function,pc; } TargetRange; /* one-based function, zero if absent */
-typedef struct {
+typedef struct TargetValue {
     Type type;
     unsigned tags;
-    union { int64_t number; uint64_t large; };
+    union { int64_t number; uint64_t large; struct TargetValue *fields; };
     int wide; /* Unsigned values above INT64_MAX never pass through a signed cast. */
     TargetRange range;
 } TargetValue;
@@ -24,7 +24,7 @@ typedef struct {
 typedef struct {
     TargetSite **first;
     TargetCall path[TARGET_CALL_DEPTH];
-    int task,steps,until,calls,failed,passed,unresolved,limited;
+    int task,steps,until,cells,cell_limit,calls,failed,passed,unresolved,limited;
     unsigned partial;
     TargetCall worker;
     TargetByte *trial;
@@ -208,6 +208,30 @@ static int target_byte_step(TargetByte *trial,CoreFunction *f,int pc,TargetValue
     return 1;
 }
 
+/* Use verified field slots, not offsets in the guest's packed words.
+   Each constructor owns fresh storage. Nested, completed values can be
+   shared across calls. Untracked fields (including omitted options) stay
+   unknown. Bound the total number of cells separately from instructions. */
+static int target_record_value(TargetValues *v,CoreInst *i,TargetValue *stack,int h) {
+    int copy=i->op==IR_COPY||i->op==IR_MAKE_COPY;
+    int args=i->op==IR_MAKE_COPY||i->op==IR_MAKE_RECORD?i->b:0;
+    int base=h-args-copy;
+    Type t=i->type;
+    if(copy&&(stack[base].type!=t||!stack[base].fields)) return 0;
+    int count=core_records[t].count;
+    size_t bytes=(size_t)count*sizeof(TargetValue);
+    if(count>v->cell_limit-v->cells||bytes+sizeof(Allocation)>available_bytes()) {
+        v->limited=1;
+        return 0;
+    }
+    v->cells+=count;
+    TargetValue *fields=om_alloc(bytes);
+    if(copy) memcpy(fields,stack[base].fields,bytes);
+    for(int k=0;k<args;k++) fields[i->arg_slots[k]]=stack[h-args+k];
+    stack[base]=(TargetValue){.type=t,.fields=fields};
+    return 1;
+}
+
 /* The RV calling convention already checked the signature and 253 live
    slots plus stack cells. Keep the walk independent of the program heap.
    Return 1 for a normal return, -1 for a proven fault and 0 for a gap. */
@@ -242,6 +266,19 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
             }
             case IR_LOAD: stack[h]=frame[i->a]; break;
             case IR_STORE: frame[i->a]=stack[h-1]; break;
+            case IR_MAKE_RECORD: case IR_MAKE_COPY: case IR_RECORD: case IR_COPY:
+                if(!target_record_value(v,i,stack,h)) return 0;
+                break;
+            case IR_PUT:
+                if(types[i->b].family!=F_RECORD||stack[h-2].type!=i->b||!stack[h-2].fields) return 0;
+                stack[h-2].fields[i->a]=stack[h-1];
+                break;
+            case IR_FIELD: {
+                TargetValue record=stack[h-1];
+                if(record.type!=i->a||!record.fields||record.fields[i->b].type!=i->type) return 0;
+                stack[h-1]=record.fields[i->b];
+                break;
+            }
             case IR_UNARY: case IR_BINARY: case IR_ITER_INIT: {
                 TargetValue a={0},b=stack[h-1],out;
                 if(i->op==IR_BINARY) a=stack[h-2];
@@ -347,6 +384,7 @@ static void target_value_checks(void) {
         /* Reserve work for later roots. An expensive first task must not
            silence a simple failure in the next task. Share any unused work. */
         v.until=v.steps+(TARGET_CALL_STEPS-v.steps)/(count-j);
+        v.cell_limit=v.cells+(TARGET_CALL_STEPS-v.cells)/(count-j);
         v.trap=NULL;
         TargetOutcome *out=outcomes+j;
         int unresolved=v.unresolved;

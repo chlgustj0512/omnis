@@ -17,7 +17,7 @@ static void target_byte_cases(TargetValues *v) {
     /* This pass runs last. Reuse the function index and reserve a separate
        total instruction budget. Untested values are unknown, never passes. */
     v->path[0]=v->worker;
-    v->steps=v->limited=0; v->until=TARGET_BYTE_STEPS;
+    v->steps=v->cells=v->limited=0; v->until=v->cell_limit=TARGET_BYTE_STEPS;
     for(int n=0;n<TARGET_BYTE_COUNT&&v->steps<v->until;n++) {
         TargetByte trial={.input=n};
         v->trial=&trial;

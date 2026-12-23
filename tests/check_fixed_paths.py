@@ -9,6 +9,7 @@ from check_common_semantics import (DISK, ERROR, FILE, ICOUNT, MAX, TARGET, TRAC
                                     run, some, with_reader)
 from check_refactor import group, named, read, sub
 from check_virt_tasks import request
+from source_fixture import fixed_id
 
 U64 = (1 << 64) - 1
 
@@ -134,6 +135,72 @@ def guarded_only(exe, home, qemu, previous):
     print("닫힌 범위 · 최솟값과 최댓값 성공, 양끝 바로 밖은 실패 반환")
 
 
+def record_paths(exe, home, qemu, previous):
+    # The constructor order differs from the schema. The original must
+    # survive the copy, including an unsigned bit pattern above INT64_MAX.
+    text = """1 record Point0
+1-1 field low type:signed<8>
+1-2 field high type:unsigned<64>
+2 record Box0
+2-1 field pair0 type:Point0
+2-2 field active type:boolean
+"""
+    text += fn(3, "create0", [], "Box0", [
+        "return Box0(active:true,pair0:Point0(high:unsigned<64>.of(18446744073709551615),low:signed<8>.of(-128)))"])
+    text += fn(4, "replace0", [("p", "Point0")], "Point0", [
+        "return record.copy(p,low:signed<8>.of(42))"])
+    text += fn(5, "split0", [], "integer", [
+        "const root0 value:create0()", "const newer value:replace0(root0.pair0)",
+        "return integer.widen(newer.low)-integer.widen(root0.pair0.low)"])
+    text += fn(6, "wrap0", [], "result<unsigned<64>,text>", [
+        "const root0 value:create0()", "const newer value:replace0(root0.pair0)", "return newer.high+1"])
+    text += fn(7, "skip0", [], "integer", [
+        "const root0 value:create0()", "if value:root0.active\n@-1 then\n@-1-1 return 7\n@-2 else\n@-2-1 return integer.widen(root0.pair0.high)"])
+    names = ["split0", "wrap0", "skip0"]
+    src, doc, code = forms(exe, home, "records", text)
+    flags = [TARGET, *request(names)]
+    report, image, _ = inspect(exe, doc, flags, previous)
+    summary = report["valueChecks"]
+    assert not any(summary[key] for key in ("partial", "limited", "failures", "unresolved"))
+    for path in (src, doc, code):
+        assert [run(exe, "run", path, name) for name in names] == ["170", '실패("E_RANGE")', "7"]
+    # Package roots are ordered by ID. Only the source uses root 6.
+    owner, statement = fixed_id("records/0/6"), fixed_id("records/0/6-4")
+    position = read(doc)["roots"].index(owner) + 1
+    for info, root in ((summary, position), (preview(exe, src, *flags)["valueChecks"], 6)):
+        left, overflow, right = info["outcomes"]
+        assert (left["value"], right["value"]) == ("170", "7")
+        assert (overflow["kind"], overflow["code"]) == ("error", "E_RANGE")
+        origin = overflow["origin"]
+        assert (origin["function"], origin["operation"], origin["path"]) == ("wrap0", "+", f"{root}-4")
+        assert (origin["functionId"], origin["id"]) == (owner, statement)
+    if qemu:
+        lines = boot(qemu, image, b"", 0, options=ICOUNT, max_output=512).decode().splitlines()
+        assert lines == ["OMNIS TASK 01 " + ok(0, 170), "OMNIS TASK 02 FAIL 09 E_RANGE", "OMNIS TASK 03 " + ok(0, 7)]
+
+    # 32 fields times (one original + 512 copies) exceed the first
+    # task's cell allowance before its instruction budget is exhausted.
+    text = "1 record Wide0\n" + "".join(f"1-{i+1} field v{i} type:unsigned<8>\n" for i in range(32))
+    text += fn(2, "pair0", [("x", "Wide0")], "Wide0", ["return record.copy(x,v0:unsigned<8>.of(1))"])
+    for i in range(1, 10):
+        text += fn(2+i, f"pair{i}", [("x", "Wide0")], "Wide0", [f"return pair{i-1}(pair{i-1}(x))"])
+    init = ", ".join(f"v{i}:unsigned<8>.of(0)" for i in range(32))
+    text += fn(12, "lots", [], "integer", [f"const a value:Wide0({init})", "return integer.widen(pair9(a).v0)"])
+    text += fn(13, "later0", [], "integer", ["return integer.widen(unsigned<8>.of(33))"])
+    names = ["lots", "later0"]
+    src, doc, code = forms(exe, home, "record-limit", text)
+    report, image, _ = inspect(exe, doc, [TARGET, *request(names)], previous)
+    info = report["valueChecks"]
+    assert info["partial"] and info["limited"] and info["instructions"] < 16384
+    assert info["incompleteTasks"] == [1] and not info["failures"]
+    assert info["outcomes"][0]["kind"] == "unknown" and info["outcomes"][1]["value"] == "33"
+    assert [run(exe, "run", code, name) for name in names] == ["1", "33"]
+    if qemu:
+        lines = boot(qemu, image, b"", 0, options=ICOUNT, max_output=512).decode().splitlines()
+        assert lines == ["OMNIS TASK 01 " + ok(0, 1), "OMNIS TASK 02 " + ok(0, 33)]
+    print("묶음 값 추적 · 중첩·역순·복사·미실행 분기와 칸 한도 뒤 작업 확인")
+
+
 def gaps(exe, home, qemu, previous):
     # The same text can also be supplied by the user. Never invent a
     # conversion failure or branch direction when we cannot track a value.
@@ -256,6 +323,7 @@ if __name__ == "__main__":
         base = Path(d)
         transitions(exe, base, qemu, prior)
         guarded_only(exe, base, qemu, prior)
+        record_paths(exe, base, qemu, prior)
         gaps(exe, base, qemu, prior)
         stream(exe, base, qemu, prior, opts.exhaustive)
         if opts.widths:

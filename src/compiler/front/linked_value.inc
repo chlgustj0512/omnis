@@ -43,13 +43,23 @@ static Node *linked_value_site(Node *owner,const char *key,const char *field) {
     return found;
 }
 
+/* Preserve the original variable reads. Field uses have their own
+   declaration and owning record, in the same expression traversal. */
+typedef struct { Buffer *out,fields; int count; } LinkedReads;
+
 static void linked_value_read(Expr *e,void *context) {
-    if(e->kind!=EX_REF) return;
-    ReadSites *reads=context;
+    if(e->kind!=EX_REF && e->kind!=EX_FIELD) return;
+    LinkedReads *reads=context;
     Buffer *out=reads->out;
     Node *n=e->ref.declaration;
-    if(reads->count++) append(out,",");
+    if(e->kind==EX_FIELD) {
+        out=&reads->fields;
+        if(out->length) append(out,",");
+    } else if(reads->count++) append(out,",");
     append(out,"{\"key\":"); json_string(out,n->id);
+    if(e->kind==EX_FIELD) {
+        append(out,",\"record\":"); json_string(out,n->parent->id);
+    }
     append(out,",\"path\":"); json_string(out,n->path_text);
     append(out,",\"name\":"); json_string(out,n->name);
     append(out,",\"display\":"); json_string(out,display_name(n->name));
@@ -85,13 +95,16 @@ static void linked_value_info(Buffer *out,LinkedSnapshot app,LinkedQuery query) 
     char bounds[96];
     snprintf(bounds,sizeof(bounds),",\"startByte\":%zu,\"endByte\":%zu,\"reads\":[",span.start,span.end);
     append(out,bounds);
-    ReadSites reads={.out=out};
+    LinkedReads reads={.out=out};
     /* ONS references normally use permanent IDs. For unpinned consumer
        nodes only, use their unique path for this read-only snapshot. Never
        mint a persistent ID or pass these transient keys to the package writer. */
     for(int i=0;i<node_count&&!nodes[i]->unit;i++)
         if(!nodes[i]->id) nodes[i]->id=nodes[i]->path_text;
     visit_expressions(e,linked_value_read,&reads);
+    if(reads.fields.length) {
+        append(out,"],\"fields\":["); append(out,reads.fields.data);
+    }
     append(out,"],\"type\":"); write_type(out,e->type);
     append(out,",\"expression\":"); write_expression(out,e);
     append(out,"}");

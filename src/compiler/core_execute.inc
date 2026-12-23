@@ -428,10 +428,34 @@ static const char *wait_outcome(const Value *result);
 #ifndef OMNIS_GENERATOR_EXPORT
 static Value om_region_append(Value list,Value item);
 #endif
+/* Alternating sizes otherwise replace the same inactive frame on every
+   call. Keep one displaced buffer for this turn only. It is not a GC root:
+   any collection invalidates it, even during call preparation. */
+typedef struct { Value *values; int cells; size_t cycle; } FrameSpare;
+static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *spare) {
+    core_require(!next->active);
+    int needed=core_frame_cells(callee);
+    if(next->capacity!=needed) {
+        Value *old=next->values;
+        int cells=next->capacity;
+        if(spare->cycle==gc_stats.cycles && spare->cells==needed) {
+            next->values=spare->values; next->capacity=needed;
+        } else if(cells>needed) {
+            next->values=NULL; next->capacity=0;
+        }
+        /* core_enter replaces undersized storage and initializes every
+           live cell. Never read an old value or keep its children alive. */
+        *spare=(FrameSpare){old,cells,gc_stats.cycles};
+    }
+    if(next->loop_capacity>callee->iterators) {
+        next->loops=NULL; next->loop_capacity=0;
+    }
+}
 /* Collection moves bytes from allocated to reclaimed. During a turn
    their sum detects new allocations without counting collection itself. */
 static size_t core_allocated_bytes(void) { return allocated+gc_stats.reclaimed; }
 static int core_turn(CoreMachine *m,unsigned budget) {
+    FrameSpare spare={0};
     size_t after_entry=core_allocated_bytes();
     unsigned remaining=budget;
     Value returned;
@@ -657,15 +681,8 @@ resume: ;
                    capacity when data allocations compete for space. Calls
                    that only resize frames must not trigger further resizes. */
                 if(next && core_limited_run() && gc_stats.cycles &&
-                   core_allocated_bytes()!=after_entry) {
-                    core_require(!next->active);
-                    if(next->capacity>core_frame_cells(callee)) {
-                        next->values=NULL; next->capacity=0;
-                    }
-                    if(next->loop_capacity>callee->iterators) {
-                        next->loops=NULL; next->loop_capacity=0;
-                    }
-                }
+                   core_allocated_bytes()!=after_entry)
+                    fit_inactive_frame(next,callee,&spare);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;
                 int fits=forward && frame->capacity>=core_frame_cells(callee);

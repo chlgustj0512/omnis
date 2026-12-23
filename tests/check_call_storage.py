@@ -43,6 +43,13 @@ def program():
             "set target:scratch value:[]",
             "loop mode:times count:x\n@-1 set target:total value:total+both(x)+nested(x)",
             "return total"]),
+        # Keep both lists live through alternating calls, even at a collection.
+        fn(14, "alternatingData", single, "integer", [
+            "var total type:integer value:0",
+            "loop mode:times count:x\n@-1 const first value:[total,x]\n"
+            f"@-2 const y value:wide({fields})\n@-3 const second value:[x,y,total]\n"
+            "@-4 set target:total value:total+small(y)+list.length(first)+list.length(second)",
+            "return total"]),
     ])
 
 
@@ -102,6 +109,16 @@ def main(exe, prior, home):
     a, b = -(2**201+7), 2**272+3
     grown, measurements = calls(exe, image, [["grow", "60", str(a), str(b)]], "4KiB")
     assert grown == [(a*100+b)*6**30] and measurements[0]["collections"] > 0
+    # Two inputs of x to wide, small adds 2, and the lists have 2 and 3 items.
+    n = 2000
+    data = [["alternatingData", str(n)]]
+    for limit in ("4KiB", "32KiB"):
+        got, (usage,) = calls(exe, image, data, limit)
+        assert got == [n*(2*n+7)] and usage["collections"] > 0
+        if prior:
+            old_values, (old_usage,) = calls(prior, image, data, limit)
+            assert old_values == got and old_usage["instructions"] == usage["instructions"]
+            print("목록이 있는 교차 호출", limit, "· 회수", old_usage["collections"], "→", usage["collections"])
     problems = [(["flip", "64", "1", "2"], "E_RESOURCE", "1-5-2-1"),
                 (["outer", "0"], "E_ZERO_DIVIDE", "8-3")]
     roots = json.loads(saved.read_bytes())["roots"]

@@ -1,7 +1,8 @@
 #requires -Version 7.3
 [CmdletBinding()]
 param([string]$Destination,[string]$Prepared,[switch]$RegionFaultTests,
-    [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'))
+    [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'),
+    [switch]$WithSourceTools)
 
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -203,6 +204,10 @@ try {
     foreach ($key in $components.Keys) {
         if (!$inputs.current.Contains($components[$key])) { throw "E_INPUT_COMPONENT $key" }
         $summary[$key]=$inputs.current[$components[$key]]
+    }
+    if ($WithSourceTools) {
+        . (Join-Path $source 'stream/line-program.ps1')
+        $summary.lineProgram=New-OmnisLineBundle (Join-Path $dest 'second/omnis.exe') $dest
     }
     $report=ConvertTo-Json -InputObject $summary -Depth 5
     [IO.File]::WriteAllText((Join-Path $dest 'rebuild.json'),$report)

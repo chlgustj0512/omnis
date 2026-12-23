@@ -2,7 +2,9 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -155,8 +157,8 @@ def source_lines(exe, home, image):
         run(exe, "plan-stream", image, *entries, "--read-file", source,
             "--arg", first, "--arg", count, error="E_LINE_RANGE")
 
-    def view(path, *params):
-        cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", path, *params, "-Exe", exe]
+    def view(path, *params, runner=exe):
+        cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", path, *params, "-Exe", runner]
         return subprocess.run(cmd, capture_output=True, timeout=90)
 
     demo = ROOT/"examples/05-오류-위치.omni"
@@ -210,6 +212,42 @@ def source_lines(exe, home, image):
         plan = json.loads(result)["plan"]
         assert plan["inputSha256"] == digest(source) and plan["summary"] == expected_lines
     print("원문 검색 · 4,096줄 전부 일치, 조각별 집계로 128KiB에서 순서와 줄 번호 보존")
+
+    # No temporary build is possible in this subprocess. A current companion
+    # must still work. Exercise only copies when simulating stale installations.
+    if not (exe.parent/"lines.obc").is_file():
+        return
+    with TemporaryDirectory(prefix="준비한 도구 ") as directory:
+        tool = Path(directory)
+        for name in ("omnis.exe", "lines.obc", "rebuild.json"):
+            shutil.copyfile(exe.parent/name, tool/name)
+        env = dict(os.environ, RUNNER=str(tool/"omnis.exe"), DEMO=str(demo), VIEW=str(ROOT/"원문줄.ps1"))
+        cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+               "$env:TEMP=$env:TMP=$env:DEMO; & $env:VIEW $env:DEMO -Line 3 -Exe $env:RUNNER; exit $LASTEXITCODE"]
+        text = demo.read_bytes().splitlines(keepends=True)[2]
+
+        def no_temp():
+            return subprocess.run(cmd, env=env, capture_output=True, timeout=90)
+
+        p = no_temp()
+        assert p.returncode == 0 and not p.stderr and p.stdout == text, p
+        record = tool/"rebuild.json"
+        for change in ("compiler", "revision"):
+            data = json.loads((exe.parent/"rebuild.json").read_bytes())
+            if change == "compiler":
+                data["compiler"][0] = "0"*64
+            else:
+                data["lineProgram"]["revision"] += "!"
+            record.write_text(json.dumps(data), encoding="utf8")
+            p = no_temp()
+            assert p.returncode == 2 and not p.stdout, p
+        shutil.copyfile(exe.parent/record.name, record)
+        (tool/"lines.obc").write_bytes(b"wrong")
+        # With normal temp access a damaged program is ignored and left intact.
+        p = view(demo, "-Line", "3", runner=tool/"omnis.exe")
+        assert not p.returncode and not p.stderr and p.stdout == text, p
+        assert (tool/"lines.obc").read_bytes() == b"wrong"
+        print("원문 도구 · 임시 파일 없는 발췌, 다른 실행기·원문 판본 거절과 손상 시 재제작 확인")
 
 
 def check_types(exe, home):

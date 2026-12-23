@@ -22,8 +22,11 @@ try {
     $elapsed=[Diagnostics.Stopwatch]::StartNew()
     python -B -X utf8 -c 'import sys; assert sys.version_info >= (3,11); print(sys.version)'
     if ($LASTEXITCODE) { throw 'E_PYTHON Python 3.11 이상이 필요합니다.' }
-    & ./build-sources.ps1 -Destination $dest -ZigPath $zig -RegionFaultTests
+    & ./build-sources.ps1 -Destination $dest -ZigPath $zig -RegionFaultTests -WithSourceTools
     $meta=Get-Content -Raw -LiteralPath (Join-Path $dest 'rebuild.json') | ConvertFrom-Json
+    if (!$meta.lineProgram.revision -or $meta.lineProgram.image -cne (Get-FileHash -LiteralPath (Join-Path $dest 'lines.obc')).Hash) {
+        throw 'E_LINE_PROGRAM 원문 도구의 제작 결과가 일치하지 않습니다.'
+    }
     $stages=foreach ($file in 'first/omnis.exe','second/omnis.exe','omnis.exe') {
         (Get-FileHash -LiteralPath (Join-Path $dest $file)).Hash
     }

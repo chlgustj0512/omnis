@@ -7,7 +7,7 @@
 PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 실행기를 만드는 데 필요한 도구다. 아래 명령은 프로젝트 루트에서 실행하며 Zig의 실제 위치를 `-ZigPath`로 지정한다. 이미 있는 출력 폴더를 덮어쓰지 않으므로 새 이름을 사용한다.
 
 ```powershell
-.\build-sources.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\first
+.\build-sources.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\first -WithSourceTools
 .\build\first\omnis.exe doctor --json
 .\build\first\omnis.exe run .\examples\01-혼용-더하기.omni
 .\build\first\omnis.exe run .\examples\02-정확한-계산.omni
@@ -27,6 +27,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 ```
 
 [줄 발췌](docs/implementation/STREAM-BYTES.md#10-3-4-64-11--진단에-나온-줄-보기)와 검색에는 여러 원문을 함께 제작할 수 있는 실행기가 필요하다. 다른 폴더에 제작했다면 명령 끝에 `-실행기 .\build\새폴더\omnis.exe`처럼 경로를 지정한다.
+
+`-WithSourceTools`는 선택 사항이다. 실행기 제작이 끝나면 발췌와 검색을 `lines.obc` 하나로 만들고 `rebuild.json`에 판본을 기록한다. [원문 도구](src/stream/line-program.ps1)는 실행기·도구 원문·제작본의 내용 지문이 맞을 때만 재사용한다. 준비본이 없거나 달라졌으면 요청한 기능만 임시로 제작한다. 신뢰하는 설치 폴더를 지정해야 한다. 지문 대조로는 기록과 제작본을 함께 바꾼 경우까지 인증할 수 없다.
 
 **작성 중인 문장 읽기**　줄 맨 앞의 구조번호를 알면 [문장 조회](docs/implementation/SOURCE-LEXER.md)로 해당 문장과 이름을 볼 수 있다. 여러 줄에 걸친 문장도 한 번에 읽는다. 대상 프로그램은 실행하지 않는다.
 

@@ -15,28 +15,37 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
 
+function Get-OmnisLinePlan($Tool,[IO.FileStream]$File,[string[]]$Entries,[string[]]$Values,[string]$Failure) {
+    $response=& $Exe plan-stream $Tool.path @Entries --read-file $File.Name @Values
+    if ($LASTEXITCODE) { throw $Failure }
+    $plan=($response | ConvertFrom-Json).plan
+    if ($plan.imageSha256 -ne $Tool.sha256 -or
+        $plan.inputSha256 -ne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($File))) {
+        throw '실행한 줄 도구나 원문 판본이 일치하지 않습니다.'
+    }
+    return $plan
+}
+
 function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle) {
-    $lib=Join-Path $PSScriptRoot 'src/stdlib/text16'
-    $stream=Join-Path $PSScriptRoot 'src/stream'
-    $tmp=[IO.Directory]::CreateTempSubdirectory('omnis-lines-')
-    $image=Join-Path $tmp.FullName 'lines.obc'
+    . (Join-Path $PSScriptRoot 'src/stream/line-program.ps1')
+    $held=[Collections.Generic.List[IO.FileStream]]::new()
+    $tmp=$null
     try {
-        $parts=@('--source',"$lib/문자표.omni",'--source',"$lib/이음표.omni",'--source',"$lib/파일읽기.omni")
-        if ($Needle) { $parts+=@('--source',"$stream/문구찾기.omni") }
-        else { $parts+=@('--source',"$stream/글자편집.omni",'--source',"$stream/원문줄.omni") }
-        $null=& $Exe build "$lib/문자.omni" $image @parts
-        if ($LASTEXITCODE) { throw '원문 줄 도구를 제작하지 못했습니다.' }
+        $tool=Open-OmnisLineBundle $Exe $held
+        if (!$tool) {
+            $tmp=[IO.Directory]::CreateTempSubdirectory('omnis-lines-')
+            $image=Join-Path $tmp.FullName 'lines.obc'
+            $mode=if ($Needle) { 'Find' } else { 'Read' }
+            New-OmnisLineProgram $Exe $image (Get-OmnisLineSources $mode)
+            $tool=@{path=$image;sha256=(Get-OmnisLineDigest $image $held)}
+        }
         if ($Needle) {
-            # Build once. Only the search program runs, even for invalid source code.
+            # Only the search program runs, even for invalid source code.
             $literal=ConvertTo-Json -InputObject $Needle -Compress
             $hits=[Collections.Generic.List[string]]::new()
+            $entries=@('문자::검색준비','문자::묶어검색','문자::검색완료')
             foreach ($sourceFile in $Sources) {
-                $response=& $Exe plan-stream $image 문자::검색준비 문자::묶어검색 문자::검색완료 --read-file $sourceFile.Name --arg $literal
-                if ($LASTEXITCODE) { throw "원문 검색 실패 · $($sourceFile.Name)" }
-                $plan=($response | ConvertFrom-Json).plan
-                if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceFile)) -ne $plan.inputSha256) {
-                    throw '검색한 원문 판본이 일치하지 않습니다.'
-                }
+                $plan=Get-OmnisLinePlan $tool $sourceFile $entries @('--arg',$literal) "원문 검색 실패 · $($sourceFile.Name)"
                 foreach ($number in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
                     $hits.Add("$($sourceFile.Name):$number")
                 }
@@ -45,16 +54,13 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
             return $hits
         }
         $File=$Sources[0]
-        $call=@($image,'문자::줄준비','문자::줄발췌','문자::줄완료','--read-file',$File.Name,'--arg',$First,'--arg',$Length)
-        $response=& $Exe plan-stream @call
-        if ($LASTEXITCODE) { throw '요청한 원문 줄을 읽지 못했습니다.' }
-        $plan=($response | ConvertFrom-Json).plan
+        $entries=@('문자::줄준비','문자::줄발췌','문자::줄완료')
+        $plan=Get-OmnisLinePlan $tool $File $entries @('--arg',$First,'--arg',$Length) '요청한 원문 줄을 읽지 못했습니다.'
         $range=$plan.summary | ConvertFrom-Json
         # Only Omnis determines the range. Match both the held source and the
         # exact proposed bytes before displaying anything from this file.
-        $sha=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($File))
-        if ($sha -ne $plan.inputSha256 -or $range.endByte-$range.startByte -ne $plan.outputBytes) {
-            throw '원문 판본이나 발췌 범위가 일치하지 않습니다.'
+        if ($range.endByte-$range.startByte -ne $plan.outputBytes) {
+            throw '원문 발췌 범위가 일치하지 않습니다.'
         }
         $File.Position=$range.startByte
         $bytes=[byte[]]::new($plan.outputBytes)
@@ -66,8 +72,11 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
         $text=[Text.Encoding]::UTF8.GetString($bytes)
         return $text -replace '\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', { '\u{0:x4}' -f [int][char]$_.Value }
     } finally {
-        [IO.File]::Delete($image)
-        $tmp.Delete()
+        foreach ($handle in $held) { $handle.Dispose() }
+        if ($tmp) {
+            [IO.File]::Delete($image)
+            $tmp.Delete()
+        }
     }
 }
 

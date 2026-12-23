@@ -377,6 +377,26 @@ if ($LASTEXITCODE) { throw '저장 실패' }
 if ($LASTEXITCODE) { throw '파일 대조 실패' }
 ```
 
+**큰 주문표를 한 건씩 변환하기**　[주문표](examples/data/주문표.omni)는 고객별 합산과 달리 같은 고객의 주문도 입력 순서대로 한 줄씩 쓴다. 다음 예제는 4,096건의 환불 자료를 만든다. 실제 파일은 UTF-8로 첫 행에 `고객,결제,금액`을 적는다. 고객은 정수, 결제는 `승인`·`대기`·`취소` 중 하나, 금액은 정수 또는 빈칸이다. 탭으로 나눈 입력은 `--tsv`를 쓴다. 이 예제의 출력은 항상 CSV다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$dir = New-Item -ItemType Directory -Path (Join-Path build "주문-$([guid]::NewGuid())")
+$program = Join-Path $dir '주문표.obc'
+& $exe build examples/data/결제요약.omni $program --source examples/data/주문표.omni --source src/tools/수읽기.omni --source examples/data/결제표.omni --source src/stdlib/numbers/정수쓰기.omni --lock examples/data/결제.lock --library src/stdlib/relations/관계.ons --library src/stdlib/aggregate/집계.ons
+if ($LASTEXITCODE) { throw '제작 실패' }
+$orders = Join-Path $dir '주문.csv'
+@('고객,결제,금액'; foreach ($n in 1..4096) { "$n,승인,-35" }) | Set-Content -LiteralPath $orders -Encoding utf8NoBOM
+$out = Join-Path $dir '보고서.csv'
+$request = @($program, '--csv', '주문시작', '주문처리', '주문완료', '--read-file', $orders, '--out', $out)
+$review = & $exe --run-memory 64KiB plan-stream @request | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+$out
+$review.plan
+```
+
+`rows`와 `summary`가 모두 4096이고 `outputBytes`가 72682인지 확인한다. 같은 창에서 위의 `save-stream`과 `verify-stream` 두 명령을 사용한다. 두 명령에도 `$exe` 뒤에 `--run-memory 64KiB`를 지정할 수 있다. [행 처리 규칙과 실패 시 동작](docs/implementation/STREAM-BYTES.md#표를-한-행씩-변환하기)을 참고한다.
+
 ### 3-4. 주문을 두 건씩 넘겨 보기
 
 [주문 쪽 조회](examples/data/주문쪽.omni)는 [쪽 조회가 추가된 관계 모듈 판본](src/stdlib/relations/관계-쪽조회.ons)을 쓴다. 8번과 9번 예제는 기존 판본을 그대로 사용한다.

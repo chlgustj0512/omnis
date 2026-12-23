@@ -11,11 +11,13 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from check_relations import ROOT, LIB as REL, digest, invoke, literal, structure
+from check_refactor import run
 
 SRC = ROOT/"src/stdlib/aggregate/집계.omni"
 LIB = SRC.with_suffix(".ons")
 APP = ROOT/"examples/data/결제요약.omni"
 REPORT = APP.with_name("결제표.omni")
+ORDERS = APP.with_name("주문표.omni")
 WRITE = ROOT/"src/stdlib/numbers/정수쓰기.omni"
 READ = ROOT/"src/tools/수읽기.omni"
 LOCK = APP.with_name("결제.lock")
@@ -335,10 +337,57 @@ def decimal_report(exe, home):
     return len(values)
 
 
+def order_report(exe,home):
+    image,source,dest = home/"주문표.obc",home/"주문.csv",home/"주문 내역.csv"
+    invoke(exe,"build",APP,image,"--source",ORDERS,"--source",READ,"--source",REPORT,"--source",WRITE,*LINK)
+    args = [image,"--csv","주문시작","주문처리","주문완료","--read-file",source,"--out",dest]
+    cli = [exe,"--run-memory","64KiB"]
+    head = "고객,결제,금액\r\n"
+    header = "고객,합계,결제모름수,주문수,결제수,금액수\r\n"
+    count = 4096
+    data = (head+"".join(f"{i},승인,-35\r\n" for i in range(1,count+1))).encode()
+    expected = (header+"".join(f"{i},-35,0,1,1,1\r\n" for i in range(1,count+1))).encode()
+    source.write_bytes(data)
+    receipt = json.loads(run(*cli,"plan-stream",*args))
+    plan = receipt["plan"]
+    assert plan["format"]=="omnis-rows/1" and plan["separator"]=="csv"
+    assert (plan["rows"],plan["columns"],plan["summary"])==(count,3,str(count))
+    assert plan["inputSha256"]==digest(source) and not dest.exists()
+    tail = [*args,"--expect",receipt["ticket"]]
+    before = set(home.iterdir())
+    for bad,error in [
+        (data.removesuffix(b"-35\r\n")+b"oops\r\n","E_STREAM_RESULT: 표의 4097번째 기록. E_NUM_SYNTAX"),
+        (data.removesuffix(b",-35\r\n"),"<표 기록>:4097 [-] E_ROWS_WIDTH"),
+        (b"\xef\xbb\xbf"+data,"<표 저장>:1 [-] E_STREAM_STALE"),
+        (b"","E_ROWS_HEADER"),
+        ((head+",승인,1").encode(),"E_CUSTOMER"),
+        ((head+"1,오타,0").encode(),"E_STATUS")]:
+        source.write_bytes(bad)
+        run(*cli,"save-stream",*tail,error=error)
+        assert source.read_bytes()==bad and set(home.iterdir())==before
+    source.write_bytes(data)
+    run(exe,"--run-memory","4KiB","save-stream",*tail,error="E_RESOURCE")
+    assert set(home.iterdir())==before
+    for action in ("save","verify"):
+        assert json.loads(run(*cli,action+"-stream",*tail))==dict(receipt,action=action)
+        assert source.read_bytes()==data and dest.read_bytes()==expected and plan["outputSha256"]==digest(dest)
+    run(*cli,"save-stream",*tail,error="E_STREAM_EXISTS")
+    assert dest.read_bytes()==expected
+    dest.write_bytes(expected[:-3]+b"0\r\n")
+    run(*cli,"verify-stream",*tail,error="<표 기록>:4097 [-] E_STREAM_MISMATCH")
+    # Repeated customers remain separate orders. Zero, no price, pending and cancelled differ.
+    source.write_bytes((head+'7,승인,0\n7,승인,\n7,대기,\n7,취소,25\n"8",승인,"-35"').encode())
+    args[-1] = home/"상태.csv"
+    ticket = json.loads(run(*cli,"plan-stream",*args))["ticket"]
+    run(*cli,"save-stream",*args,"--expect",ticket)
+    assert args[-1].read_bytes()==(header+"7,0,0,1,1,1\r\n7,,0,1,1,0\r\n7,,1,1,0,0\r\n7,,0,1,0,0\r\n8,-35,0,1,1,1\r\n").encode()
+    return count
+
+
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
-    files = (SRC,LIB,REL,LOCK,APP,REPORT,WRITE,READ)
+    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,WRITE,READ)
     hashes = {p.name:digest(p) for p in files}
     with TemporaryDirectory(prefix="집계 검사 ") as tmp:
         home = Path(tmp)
@@ -365,6 +414,7 @@ def check(exe,full=False):
                     importErrors=2,argumentErrors=4,directChecks=8,batch=counts,
                     batchBuilds=2 if full else 1,sqlite=sqlite3.sqlite_version)
         info["integerRoundTrips"]=decimal_report(exe,home)
+        info["orders"]=order_report(exe,home)
         if full: info["stress"]=stress(exe,home)
         assert hashes=={p.name:digest(p) for p in files}
         return info

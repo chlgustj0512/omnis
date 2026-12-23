@@ -179,6 +179,23 @@ def source_lines(exe, home, image):
     assert p.returncode == 0 and not p.stderr and p.stdout.strip() == b"5"
     print("진단 원문 · 줄 번호와 실행 오류 연결, 나뉜 줄바꿈·자모와 끝줄 보존, 없는 줄과 잘린 입력 거절")
 
+    # Not valid programs. A match crosses byte 512 and a second occurrence
+    # on the same line must not cause a duplicate. Overlapping prefixes matter.
+    other = home/"다른 원문.omni"
+    needle = '가가나."'
+    source.write_bytes(b"x"*511 + ('가' + needle*2 + "\r\n가가\n나.\"\n" + needle).encode())
+    other.write_bytes(before + needle.encode())
+    flags = ["-찾기", needle, "-추가원문", other]
+    p = view(source, *flags)
+    assert p.returncode == 0 and not p.stderr and p.stdout.decode().splitlines() == [
+        f"{source}:1", f"{source}:4", f"{other}:2"], (p.stdout, p.stderr)
+    other.write_bytes(other.read_bytes() + b"\xf0\x9f")
+    p = view(source, *flags)
+    assert p.returncode == 2 and not p.stdout and b"E_UTF8" in p.stderr
+    p = view(source, "-Find", "없는 문구")
+    assert p.returncode == 0 and not p.stdout and not p.stderr
+    print("원문 검색 · 반복 접두어·같은 줄·파일 경계 구별, 뒤 파일 오류 시 부분 출력 없음")
+
 
 def check_types(exe, home):
     entries = ["begin", "transform", "finish"]

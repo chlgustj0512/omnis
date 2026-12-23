@@ -6,7 +6,8 @@ param(
     [Parameter(ParameterSetName='Read')][ValidateRange('Positive')][Alias('줄수')][int]$Count=1,
     [Parameter(Mandatory,ParameterSetName='Run')][Alias('실행')][switch]$Run,
     [Parameter(ParameterSetName='Run')][ValidatePattern('^[^-]')][Alias('함수')][string]$Entry,
-    [Parameter(ParameterSetName='Run')][Alias('추가원문')][string[]]$AdditionalSource=@(),
+    [Parameter(Mandatory,ParameterSetName='Find')][ValidateNotNullOrEmpty()][Alias('찾기')][string]$Find,
+    [Parameter(ParameterSetName='Find')][Parameter(ParameterSetName='Run')][Alias('추가원문')][string[]]$AdditionalSource=@(),
     [Parameter(ParameterSetName='Run')][Alias('인자')][string[]]$Argument=@(),
     [Alias('실행기')][string]$Exe=(Join-Path $PSScriptRoot 'build/first/omnis.exe')
 )
@@ -14,16 +15,36 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
 
-function Get-OmnisLines([IO.FileStream]$File, [int]$First, [int]$Length) {
+function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle) {
     $lib=Join-Path $PSScriptRoot 'src/stdlib/text16'
     $stream=Join-Path $PSScriptRoot 'src/stream'
     $tmp=[IO.Directory]::CreateTempSubdirectory('omnis-lines-')
     $image=Join-Path $tmp.FullName 'lines.obc'
     try {
-        $parts=@('--source',"$lib/문자표.omni",'--source',"$lib/이음표.omni",'--source',"$lib/파일읽기.omni",
-                 '--source',"$stream/글자편집.omni",'--source',"$stream/원문줄.omni")
+        $parts=@('--source',"$lib/문자표.omni",'--source',"$lib/이음표.omni",'--source',"$lib/파일읽기.omni")
+        if ($Needle) { $parts+=@('--source',"$stream/문구찾기.omni") }
+        else { $parts+=@('--source',"$stream/글자편집.omni",'--source',"$stream/원문줄.omni") }
         $null=& $Exe build "$lib/문자.omni" $image @parts
         if ($LASTEXITCODE) { throw '원문 줄 도구를 제작하지 못했습니다.' }
+        if ($Needle) {
+            # Build once. Only the search program runs, even for invalid source code.
+            $literal=ConvertTo-Json -InputObject $Needle -Compress
+            $hits=[Collections.Generic.List[string]]::new()
+            foreach ($sourceFile in $Sources) {
+                $response=& $Exe plan-stream $image 문자::검색준비 문자::줄검색 문자::검색완료 --read-file $sourceFile.Name --arg $literal
+                if ($LASTEXITCODE) { throw "원문 검색 실패 · $($sourceFile.Name)" }
+                $plan=($response | ConvertFrom-Json).plan
+                if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceFile)) -ne $plan.inputSha256) {
+                    throw '검색한 원문 판본이 일치하지 않습니다.'
+                }
+                foreach ($number in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
+                    $hits.Add("$($sourceFile.Name):$number")
+                }
+            }
+            # Nothing is published if a later file failed.
+            return $hits
+        }
+        $File=$Sources[0]
         $call=@($image,'문자::줄준비','문자::줄발췌','문자::줄완료','--read-file',$File.Name,'--arg',$First,'--arg',$Length)
         $response=& $Exe plan-stream @call
         if ($LASTEXITCODE) { throw '요청한 원문 줄을 읽지 못했습니다.' }
@@ -60,8 +81,11 @@ try {
         if ([IO.Path]::GetExtension($path) -ne '.omni') { throw '옴니스 원문(.omni)을 지정하세요.' }
         $files.Add([IO.File]::Open($path,'Open','Read','Read'))
     }
-    if ($PSCmdlet.ParameterSetName -eq 'Read') {
-        try { [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count)) }
+    if ($PSCmdlet.ParameterSetName -ne 'Run') {
+        try {
+            if ($PSCmdlet.ParameterSetName -eq 'Find') { Get-OmnisLines -Sources $files.ToArray() -Needle $Find }
+            else { [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count)) }
+        }
         catch {
             [Console]::Error.WriteLine($_.Exception.Message)
             if ((Get-Variable LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue) -eq 3) { exit 3 }

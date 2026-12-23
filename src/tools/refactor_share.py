@@ -2,27 +2,28 @@
 from hashlib import sha256
 import json
 import re
+from unicodedata import normalize
 
+from refactor_fold import visible_fields
 from refactor_ops import Edit, children, compound, index, invariant, one, ordinary, require, rewrite, via_inputs
 from refactor_scope import identity
 
 
-def checked(project, directory, app, lock, owner, selector):
-    source = (directory / app).read_bytes()
-    text = source.removeprefix(b"\xef\xbb\xbf")
-    info = json.loads(project.run("value-linked", directory / app, owner, selector, directory / lock,
-                                  *project.libraries(directory, lock)))
+def checked(info, owner, selector, source_hash, lock_hash, size, pos):
     require(info["format"] == "omnis-linked-value/1" and
-            info["sourceTextSha256"] == sha256(text).hexdigest() and
-            info["lockSha256"] == sha256((directory / lock).read_bytes()).hexdigest(),
+            info["sourceTextSha256"] == source_hash and
+            info["lockSha256"] == lock_hash,
             "E_STALE 계산을 조회한 앱 또는 연결 정보가 달라졌습니다.")
     fn = info["owner"]
     selected = fn.get("module", "") + ("::" if "module" in fn else "") + fn["name"]
     require(selected == owner and info["site"]["path"].startswith(fn["path"] + "-"),
             "E_SCOPE 선택한 함수 밖의 문장입니다.")
+    key = normalize("NFC", selector.partition(".")[0])
+    site = info["site"]
+    require(key == site.get("id") or (site["kind"] == "return" if key in ("반환", "@return")
+                                     else key == site.get("name")), "E_SCOPE 요청한 문장이 아닙니다.")
     start, end = info["startByte"], info["endByte"]
-    invariant(0 <= start < end <= len(text))
-    pos = len(source) - len(text)
+    invariant(0 <= start < end <= size)
     return info, (pos + start, pos + end)
 
 
@@ -148,7 +149,9 @@ class Share:
         self.sites = {}
         self.signature = None
         self.edits = {}
-        self.select(project, project.app, project.lock, alias, a.item, a.name)
+        self.requests = {project.app: [(project.lock, alias, a.item, a.name)]}
+        self.answers = {}
+        self.prepared = {}
         for path, owner, selector in a.also:
             if path == "@main":
                 app, lock, other = project.app, project.lock, alias
@@ -158,10 +161,35 @@ class Share:
                 lock, links = project.consumers[app]
                 other = one((k for k, r in links.items()
                              if identity(r) == self.pair and r["module"] == self.module), self.module)
-            self.select(project, app, lock, other, owner, selector)
+            self.requests.setdefault(app, []).append((lock, other, owner, selector))
 
-    def select(self, project, app, lock, alias, owner, selector):
-        info, span = checked(project, project.base, app, lock, owner, selector)
+    def build(self, project, directory, image, app, lock, args):
+        # The compiler checks the lock's package revisions and resolves
+        # every selection in the exact tree used to write this private image.
+        source = (directory/app).read_bytes()
+        expected = project.checked if directory == project.base else project.checked | project.generated
+        require(sha256(source).hexdigest() == expected[app], f"E_SCOPE 검토 범위 밖의 변경입니다. {app}")
+        text = source.removeprefix(b"\xef\xbb\xbf")
+        source_hash = sha256(text).hexdigest()
+        key = f"v1.{source_hash}.{expected[lock]}"
+        queries = [(owner, selector) for _, _, owner, selector in self.requests[app]]
+        flags = [s for owner, selector in queries for s in ("--linked-value", owner, selector)]
+        report = json.loads(project.run("build", directory/app, image, *args, "--expect-inputs", key, *flags),
+                            object_pairs_hook=visible_fields)
+        linked = report.get("linkedValues")
+        require(isinstance(linked, dict) and isinstance(linked.get("imageSha256"), str),
+                "E_STALE 계산을 조회한 실행 파일을 식별할 수 없습니다.")
+        items = linked.get("items")
+        require(isinstance(items, list) and len(items) == len(queries) and
+                all(isinstance(row, dict) and (row.get("owner"), row.get("selector")) == query
+                    and isinstance(row.get("value"), dict) for row, query in zip(items, queries)),
+                "E_COVERAGE 조회를 요청한 계산과 빌드 기록이 다릅니다.")
+        self.answers[app] = [checked(row["value"], owner, selector, source_hash, expected[lock], len(text), len(source)-len(text))
+                             for row, (owner, selector) in zip(items, queries, strict=True)]
+        invariant(app not in self.prepared)
+        self.prepared[app] = image, linked["imageSha256"]
+
+    def select(self, app, lock, alias, owner, selector, info, span):
         signature, captures, forward = shape(info)
         if self.signature is None:
             self.signature = signature
@@ -170,6 +198,9 @@ class Share:
         self.sites.setdefault(app, []).append((span, lock, alias, owner, selector, info, captures, forward))
 
     def apply(self, project):
+        for app, requests in self.requests.items():
+            for request, answer in zip(requests, self.answers.pop(app), strict=True):
+                self.select(app, *request, *answer)
         doc, _ = project.read(self.file)
         self.helper, self.inputs = create_helper(doc, self.module, self.name, self.signature, self.names)
         project.write(self.file, doc)
@@ -208,11 +239,12 @@ class Share:
         nodes = index(json.loads(raw))
         *params, out, ret = children(nodes, nodes[self.helper])
         invariant([p["id"] for p in params] == self.inputs and out["attributes"]["type"] == self.signature[2])
-        for app, rows in self.sites.items():
+        for i, (app, rows) in enumerate(self.sites.items()):
             require(sha256((project.after / app).read_bytes()).hexdigest() == self.edits[app],
                     f"E_SCOPE 지정한 계산 밖의 변경입니다. {app}")
-            for _, lock, _, owner, selector, old, captures, forward in rows:
-                info, _ = checked(project, project.after, app, lock, owner, selector)
+            project.build(project.after, project.work/f"shared-{i}.obc", app, rows[0][1])
+            for row, (info, _) in zip(rows, self.answers.pop(app), strict=True):
+                *_, old, captures, forward = row
                 args = [[uid, ["ref", row["key"]]] for uid, row in zip(self.inputs, captures)]
                 invariant(all(info[k] == old[k] for k in ("owner", "site", "type")))
                 call = ["call", self.helper, args]

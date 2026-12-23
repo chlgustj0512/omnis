@@ -7,9 +7,32 @@ from tempfile import TemporaryDirectory
 
 from check_binary_stream import APPS, ENTRIES, LIB, LOCK, audio, maps, check_case
 from check_fold_refactor import reject
-from check_refactor import Suite, nodes, read, refactor, run
+from check_refactor import Suite, digest, nodes, read, refactor, run
 from check_workspace import tree
 from source_fixture import pin, fixed_id
+
+
+def compare_views(suite, src, lib, owner, selectors):
+    # A plain build and independent reads exercise the non-batched paths.
+    exe, lock = suite.exe, src.with_suffix(".lock")
+    plain, combined = (suite.home/f"{src.stem}-{i}.obc" for i in (0, 1))
+    links = ["--lock", lock, "--library", lib]
+    build = json.loads(run(exe, "build", src, plain, *links, "--stats"))
+    queries = [part for key in selectors for part in ("--linked-value", owner, key)]
+    report = json.loads(run(exe, "build", src, combined, *links, *queries, "--stats"))
+    views = report.pop("linkedValues")
+    assert plain.read_bytes() == combined.read_bytes() and views["imageSha256"] == digest(plain)
+    assert report == build
+    for row, key in zip(views["items"], selectors, strict=True):
+        separate = json.loads(run(exe, "value-linked", src, owner, key, lock, lib))
+        assert row == dict(owner=owner, selector=key, value=separate)
+    # Failure of a later query must not leave a usable partial image.
+    invalid = suite.home/"rejected.obc"
+    for tail, error in [(["--linked-value", owner, "notFound"], "E_MISSING"),
+                        (["--linked-value", owner], "E_ARGUMENT"),
+                        (["--expect-inputs", "v1."+"0"*64+"."+digest(lock)], "E_INPUT_SOURCE")]:
+        run(exe, "build", src, invalid, *links, *queries, *tail, error=error)
+        assert not invalid.exists()
 
 
 def preparation(exe, folder, wav, terrain):
@@ -80,6 +103,7 @@ def media(suite):
     assert set(new["roots"]) - set(old["roots"]) == {info["helperId"]}
     assert nodes(new)[info["helperId"]]["attributes"] == dict(name="다음위치", module="바이트", visibility="public")
     print("두 앱 · 변경 파일", len(result["changed"]), "· 편집 한 번의 실행기 호출", result["compilerCalls"])
+    assert preview["compilerCalls"] == result["compilerCalls"] <= 21
     for name, cases in [("녹음.omni", audio), (other, maps)]:
         lock = (dest / name).with_suffix(".lock")
         assert read(lock)["imports"] == [dict(read(LOCK)["imports"][0], revision=new["revision"])]
@@ -113,6 +137,7 @@ def media(suite):
     assert tree(dest) == result["after"] and original == tree(work)
     # The linked reader reports a nominal value even in an unpinned source.
     base = work / other
+    compare_views(suite, base, work/LIB.name, "누적", ["기준", "반환.바이트수", "기준"])
     info = json.loads(run(exe, "value-linked", base, "누적", "기준", base.with_suffix(".lock"), work / LIB.name))
     assert info["reads"][0]["type"][0] == "record" and info["expression"][0] == "field"
     run(exe, "value-linked", base, "누적", "반환", base.with_suffix(".lock"), work / LIB.name, error="E_AMBIGUOUS")
@@ -143,6 +168,7 @@ def calculations(suite):
     extra = app("other", "셈", "다른함수", "a", "b", "b+a*b")
     control = app("untouched", "구형", "compute", "x", "y", "x+y*x")
     original = tree(root)
+    compare_views(suite, src, lib, "compute", ["item", "twin", fixed_id("app/0/1-4")])
     op = [src, "share", "foo::muladd", "compute", "item", "--workspace", root, "--case", "compute", 2, 3,
           "--app-case", extra.name, "다른함수", 4, 6, "--app-case", control.name, "compute", 2, 3]
     args = [*op, "--also", extra.name, "다른함수", "item"]
@@ -181,6 +207,31 @@ def calculations(suite):
             super().build(directory, image, app, lock)
 
     reject(suite, WrongSite, op, "E_SCOPE")
+
+    class Broken(refactor.Project):
+        def run(self, *command, **kwargs):
+            raw = super().run(*command, **kwargs)
+            if command[0] != "build" or "--linked-value" not in command:
+                return raw
+            report = json.loads(raw)
+            items = report["linkedValues"]["items"]
+            assert len(items) == 2
+            if fault == "missing":
+                items.pop()
+            elif fault == "repeat":
+                items[1] = items[0]
+            elif fault == "site":
+                items[1]["value"] = items[0]["value"]
+            elif fault == "lock":
+                items[0]["value"]["lockSha256"] = "0"*64
+            elif fault == "image" and command[1].parent == self.after:
+                command[2].write_bytes(command[2].read_bytes()+b"x")
+            return json.dumps(report).encode()
+
+    pair = [*op, "--also", "@main", "compute", "twin"]
+    for fault, error in [("missing", "E_COVERAGE"), ("repeat", "E_COVERAGE"), ("site", "E_SCOPE"),
+                         ("lock", "E_STALE"), ("image", "E_STALE")]:
+        reject(suite, Broken, pair, error)
     denied = home / "denied"
     for options, error in [
         ([*args[:-1], "twin", "--expect", preview["basis"]], "E_STALE"),
@@ -198,7 +249,7 @@ def calculations(suite):
     run(*suite.tool, *args, "--out", denied, "--expect", preview["basis"], error="E_STALE")
     assert not denied.exists()
     extra.write_bytes(saved)
-    two = json.loads(run(*suite.tool, *op, "--also", "@main", "compute", "twin",
+    two = json.loads(run(*suite.tool, *pair,
                          "--then", "extract", "foo::muladd", "반환", "formula"))
     assert [s["operation"] for s in two["steps"]] == ["share", "extract"]
     assert two["steps"][0]["change"]["calls"] == 2 and original == tree(root)

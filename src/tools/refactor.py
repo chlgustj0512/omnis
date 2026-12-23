@@ -2,7 +2,7 @@
 import argparse
 from contextlib import ExitStack, redirect_stdout
 from copy import copy
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from io import StringIO
 import json
 import os
@@ -400,6 +400,7 @@ class Project:
                             any(op in ("signature", "bundle", "reorder") for op in [a.action, *(s[0] for s in a.then)]))
         self.task_sites = {self.base: prior.task_sites[prior.after] if prior else {}, self.after: {}}
         self.packed_sources = {}
+        self.share = None
         self.virt = {self.base: prior.virt[prior.after] if prior else {}, self.after: {}}
         if getattr(a, "require_virt", False):
             require(set(self.tasks) == {self.app, *self.case_locks},
@@ -674,6 +675,8 @@ class Project:
         args = self.library_args(directory, lock)
         if app in self.linked_apps:
             self.linked_apps[app].build(self, directory, image, args)
+        elif self.share and app in self.share.requests:
+            self.share.build(self, directory, image, app, lock, args)
         else:
             self.run("build", directory/app, image, *args)
         if app in self.kept:
@@ -684,9 +687,19 @@ class Project:
                 self.run, directory/app, args, self.tasks[app], self.a, image, phase)
 
     def run_cases(self, directory, image, app, lock, cases):
-        self.build(directory, image, app, lock)
+        # Resolve every replacement before replaying any candidate. Only
+        # these builds have already been made, once, inside this edit.
+        queried = self.share and app in self.share.requests
+        if not queried or directory == self.base:
+            self.build(directory, image, app, lock)
         try:
-            return self.check_image(directory, image, app, lock, cases)
+            if not queried:
+                return self.check_image(directory, image, app, lock, cases)
+            image, expected = self.share.prepared.pop(app)
+            with refactor_fold.read_only(absolute(image)) as stream:
+                require(file_digest(stream, "sha256").hexdigest() == expected,
+                        "E_STALE 계산 조회 이후 실행 파일이 달라졌습니다.")
+                return self.check_image(directory, image, app, lock, cases)
         except Refusal as error:
             limit = getattr(self.a, "run_memory", None)
             if limit is None or "--run-memory" not in str(error):
@@ -1025,6 +1038,7 @@ class Project:
         return info
 
     def verify(self, previous=None):
+        share = self.share = Share(self) if self.a.action == "share" else None
         if previous is None:
             before = self.execute(self.base, self.work/"before.obc")
             baseline = self.check_consumers(self.base, "before")
@@ -1035,7 +1049,6 @@ class Project:
         inputs = self.a.action in ("signature", "bundle", "reorder")
         self.input_change = InputChange(self) if inputs and not self.linked_app else None
         self.task_checks = self.input_change
-        share = Share(self) if self.a.action == "share" else None
         if self.linked_app and inputs:
             from refactor_app_inputs import LinkedInputs
             self.linked_app.inputs = LinkedInputs(self)
@@ -1088,6 +1101,8 @@ class Project:
                 if checks:
                     extra.setdefault(app, {})["readerChecks"] = checks
         after = self.execute(self.after, self.work/"after.obc")
+        if share:
+            invariant(not share.prepared and not share.answers)
         compare_cases(self, self.app, before, after)
         if self.task_checks:
             self.task_checks.verify(self, info)

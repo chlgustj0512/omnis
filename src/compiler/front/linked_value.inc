@@ -1,7 +1,15 @@
 /* Inspect a single checked consumer expression. Positions are UTF-8 byte
-   offsets in the exact source snapshot, after any BOM. Only this query
-   records argument boundaries. Ordinary builds keep no extra AST fields. */
+   offsets in the exact source snapshot, after any BOM. Only requested
+   queries record argument boundaries. Ordinary builds keep no extra fields. */
 #define OM_LINKED_VALUE_USAGE "omnis value-linked 앱 함수 값이름|반환[.칸] 잠금 패키지 [패키지 ...]"
+typedef struct { const char *owner,*selector; } LinkedQuery;
+typedef struct { const char *path,*source_hash,*lock_hash; size_t length; } LinkedSnapshot;
+
+static LinkedSnapshot linked_snapshot(const char *path,const char *source) {
+    size_t n=strlen(source);
+    return (LinkedSnapshot){path,revision_hash(source,n),
+        revision_hash(active_lock->text,strlen(active_lock->text)),n};
+}
 
 static Expr *linked_value_part(Expr *e,const char *field) {
     if(!field) return e;
@@ -49,24 +57,11 @@ static void linked_value_read(Expr *e,void *context) {
     append(out,"}");
 }
 
-static int om_linked_value(int argc,wchar_t **argv) {
-    SetConsoleOutputCP(CP_UTF8);
-    atexit(cleanup);
-    if(argc<7) om_fail("E_ARGUMENT",OM_LINKED_VALUE_USAGE);
-    const char *path=utf8(argv[2]),*name=utf8(argv[3]),*selector=utf8(argv[4]);
-    const char *field=strchr(selector,'.');
-    const char *key=field?om_copy(selector,(size_t)(field-selector)):selector;
-    char **libs=om_alloc((size_t)(argc-6)*sizeof(*libs));
-    for(int i=6;i<argc;++i) libs[i-6]=utf8(argv[i]);
-    open_standalone_checker(NULL,NULL);
-    track_edit_fields=1;
-    value_span_source=path;
-    int packed=0;
-    char *source=standalone_source(path,&packed,utf8(argv[5]),argc-6,libs);
-    value_span_source=NULL;
-    track_edit_fields=0;
-    tool_document_location(path);
-    Node *owner=functions[entry_by_name(name,0)].node;
+static void linked_value_info(Buffer *out,LinkedSnapshot app,LinkedQuery query) {
+    const char *field=strchr(query.selector,'.');
+    const char *key=field?om_copy(query.selector,(size_t)(field-query.selector)):query.selector;
+    tool_document_location(app.path);
+    Node *owner=functions[entry_by_name(query.owner,0)].node;
     field=field?identifier(field+1):NULL;
     Node *site=linked_value_site(owner,identifier(key),field);
     location(site);
@@ -78,29 +73,47 @@ static int om_linked_value(int argc,wchar_t **argv) {
         if(!v) om_fail("E_RANGE","묶음 칸의 원문 위치를 확인하지 못했습니다.");
         span.start=v->start; span.end=v->end;
     }
-    if(span.start>=span.end || span.end>strlen(source) ||
+    if(span.start>=span.end || span.end>app.length ||
        span.start<site->source_start || span.end>site->source_end)
         om_fail("E_RANGE","선택한 식이 문장의 범위를 벗어납니다.");
 
-    Buffer out={0};
-    append(&out,"{\"format\":\"omnis-linked-value/1\",\"sourceTextSha256\":");
-    json_string(&out,revision_hash(source,strlen(source)));
-    append(&out,",\"lockSha256\":"); json_string(&out,revision_hash(active_lock->text,strlen(active_lock->text)));
-    append(&out,",\"owner\":"); write_location(&out,owner,0);
-    append(&out,",\"site\":"); write_location(&out,site,0);
+    append(out,"{\"format\":\"omnis-linked-value/1\",\"sourceTextSha256\":");
+    json_string(out,app.source_hash);
+    append(out,",\"lockSha256\":"); json_string(out,app.lock_hash);
+    append(out,",\"owner\":"); write_location(out,owner,0);
+    append(out,",\"site\":"); write_location(out,site,0);
     char bounds[96];
     snprintf(bounds,sizeof(bounds),",\"startByte\":%zu,\"endByte\":%zu,\"reads\":[",span.start,span.end);
-    append(&out,bounds);
-    ReadSites reads={.out=&out};
+    append(out,bounds);
+    ReadSites reads={.out=out};
     /* ONS references normally use permanent IDs. For unpinned consumer
        nodes only, use their unique path for this read-only snapshot. Never
        mint a persistent ID or pass these transient keys to the package writer. */
     for(int i=0;i<node_count&&!nodes[i]->unit;i++)
         if(!nodes[i]->id) nodes[i]->id=nodes[i]->path_text;
     visit_expressions(e,linked_value_read,&reads);
-    append(&out,"],\"type\":"); write_type(&out,e->type);
-    append(&out,",\"expression\":"); write_expression(&out,e);
-    append(&out,"}");
-    if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","연결한 값 정보를 출력할 수 없습니다.");
-    return 0;
+    append(out,"],\"type\":"); write_type(out,e->type);
+    append(out,",\"expression\":"); write_expression(out,e);
+    append(out,"}");
+    /* A second query must never see a structural path as a permanent ID. */
+    for(int i=0;i<node_count&&!nodes[i]->unit;i++)
+        if(nodes[i]->id==nodes[i]->path_text) nodes[i]->id=NULL;
+}
+
+static Buffer linked_build_info(const char *path,const char *source,Buffer image,
+                                const LinkedQuery *queries,int count) {
+    Buffer out={0};
+    LinkedSnapshot app=linked_snapshot(path,source);
+    append(&out,"{\"imageSha256\":"); json_string(&out,revision_hash(image.data,image.length));
+    append(&out,",\"items\":[");
+    for(int i=0;i<count;i++) {
+        if(i) append(&out,",");
+        append(&out,"{\"owner\":"); json_string(&out,queries[i].owner);
+        append(&out,",\"selector\":"); json_string(&out,queries[i].selector);
+        append(&out,",\"value\":"); linked_value_info(&out,app,queries[i]);
+        append(&out,"}");
+    }
+    append(&out,"]}");
+    tool_document_location(path);
+    return out;
 }

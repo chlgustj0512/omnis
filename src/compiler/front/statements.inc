@@ -246,7 +246,13 @@ static void parse_fields(Node *n) {
 #ifdef OMNIS_BOOTSTRAP_NATIVE
         if(slot && p.pos!=slot->after) mismatch=1;
 #endif
-        if(track_edit_fields) {
+        int keep_field=track_edit_fields;
+#ifdef OM_LINKED_VALUE
+        /* Linked value queries need only the consumer's value offsets.
+           In particular they do not need spans in retained libraries. */
+        if(value_span_source) keep_field=source_name==value_span_source && bit==4;
+#endif
+        if(keep_field) {
             SourceField *span=om_alloc(sizeof(*span));
             *span=(SourceField){field,start,p.t[p.pos-1].end,n->source_fields};
             n->source_fields=span;

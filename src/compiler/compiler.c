@@ -50,7 +50,6 @@ static void gate_table(void) {
 #include "front/blocks.inc"
 #include "front/entry_contract.inc"
 #include "front/app_readers.inc"
-#include "front/linked_value.inc"
 int wmain(int argc,wchar_t **argv) {
     int checked=om_startup(argc,argv);
     if(checked>=0) return checked;
@@ -62,6 +61,7 @@ int wmain(int argc,wchar_t **argv) {
         puts(OM_ENTRY_USAGE);
         puts(OM_READERS_USAGE);
         puts(OM_LINKED_VALUE_USAGE);
+        puts("omnis build 앱 새파일.obc --lock 잠금 --library 패키지 --linked-value 함수 값이름|반환[.칸] ...");
         puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");
         puts(OM_BLOCK_USAGE);
     }

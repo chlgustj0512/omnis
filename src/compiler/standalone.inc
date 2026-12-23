@@ -246,8 +246,28 @@ static char *standalone_source(const char *path,int *packed,const char *lock_pat
 }
 #include "region.inc"
 #include "front/app_view.inc"
+#include "front/linked_value.inc"
 #include "target_report.inc"
 #include "targets/virt/build.inc"
+static int om_linked_value(int argc,wchar_t **argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    atexit(cleanup);
+    if(argc<7) om_fail("E_ARGUMENT",OM_LINKED_VALUE_USAGE);
+    const char *path=utf8(argv[2]);
+    LinkedQuery query={utf8(argv[3]),utf8(argv[4])};
+    char **libs=om_alloc((size_t)(argc-6)*sizeof(*libs));
+    for(int i=6;i<argc;++i) libs[i-6]=utf8(argv[i]);
+    open_standalone_checker(NULL,NULL);
+    value_span_source=path;
+    int packed=0;
+    char *source=standalone_source(path,&packed,utf8(argv[5]),argc-6,libs);
+    value_span_source=NULL;
+    Buffer out={0};
+    linked_value_info(&out,linked_snapshot(path,source),query);
+    if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","연결한 값 정보를 출력할 수 없습니다.");
+    return 0;
+}
+
 static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
     int region_count=0; char **regions=NULL;
@@ -269,9 +289,19 @@ static int standalone_build(int argc,wchar_t **argv) {
     int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
     const char *task_entry=NULL;
     int json_seen=0,edit_view=0,input_sites=0;
+    LinkedQuery *queries=NULL;
+    int query_count=0;
     if(rv64&&first<argc&&wcsncmp(argv[first],L"--",2)) entry=utf8(argv[first++]);
     for(int i=first;i<argc;++i) {
         const wchar_t *arg=argv[i];
+        if(!wcscmp(arg,L"--linked-value")&&!wcscmp(argv[1],L"build")) {
+            if(argc-i<3 || !*argv[i+1] || !*argv[i+2] || !wcsncmp(argv[i+1],L"--",2) || !wcsncmp(argv[i+2],L"--",2))
+                om_fail("E_ARGUMENT","--linked-value에는 함수와 조회할 값이 필요합니다.");
+            if(!queries) queries=om_alloc((size_t)(argc/3)*sizeof(*queries));
+            queries[query_count++]=(LinkedQuery){utf8(argv[i+1]),utf8(argv[i+2])};
+            i+=2;
+            continue;
+        }
         if(inspect&&!wcscmp(arg,L"--json")&&!json_seen) { json_seen=1; continue; }
         if(inspect&&!wcscmp(arg,L"--edit-view")&&!edit_view) { edit_view=1; continue; }
         if(inspect&&!wcscmp(arg,L"--input-sites")&&!input_sites) { input_sites=1; continue; }
@@ -365,6 +395,8 @@ static int standalone_build(int argc,wchar_t **argv) {
         om_fail("E_ARGUMENT","--edit-view에는 .obc 대상과 --json, 잠금 또는 추가 원문이 필요합니다.");
     if(input_sites&&!edit_view) om_fail("E_ARGUMENT","--input-sites에는 --edit-view가 필요합니다.");
     check_input_shape(expected,lock_path);
+    if(queries && (app_source_count || !lock_path || !lib_count || circuit || rv64))
+        om_fail("E_ARGUMENT","--linked-value는 잠금과 패키지를 지정한 단일 앱의 .obc 빌드에 사용하세요.");
     target_view.rv64=rv64;
     if(inspect) {
         if(target_view.fault.expected&&rv64!=5)
@@ -383,9 +415,11 @@ static int standalone_build(int argc,wchar_t **argv) {
     prepare_commands=custom_generator?NULL:keep_expression;
     int packed=0;
     if(edit_view) track_edit_fields=1;
+    if(queries) value_span_source=source_path;
     checked_app.list_files=target_view.json;
     char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected,
                               inspect&&(app_source_count||edit_view)?&checked_app:NULL);
+    value_span_source=NULL;
     if(edit_view) {
         track_edit_fields=0;
         checked_edit_view=application_view(input_sites);
@@ -418,12 +452,16 @@ static int standalone_build(int argc,wchar_t **argv) {
     Buffer region_report={0};
     if(region_count) region_report=om_region_build(image,source_path,region_count,regions);
     if(inspect) return target_ready(image.length,revision_hash(image.data,image.length));
+    /* Resolve all sites on this checked tree before publishing anything. */
+    Buffer linked={0};
+    if(queries) linked=linked_build_info(source_path,source,image,queries,query_count);
     publish_bytes(output,image.data,(DWORD)image.length,0,0);
 
     printf("{\"sites\":%d,\"generated\":%d,\"reused\":%d,\"target\":\"%s\",\"bytes\":%zu",
            sites,generated,sites-generated,build_target_name(circuit,rv64),image.length);
     if(flow) printf(",\"taskFlow\":%s",review.data);
     if(region_count) printf(",\"region\":%s",region_report.data);
+    if(queries) printf(",\"linkedValues\":%s",linked.data);
 #ifdef OMNIS_PORTABLE
     if(stats&&!circuit&&!rv64) printf(",\"checkPasses\":%llu,\"statementChecks\":%llu,\"functionChecks\":%llu",
         checked_documents,checked_statements,checked_functions);

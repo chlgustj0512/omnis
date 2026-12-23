@@ -12,6 +12,7 @@ typedef struct {
 #ifdef OMNIS_ROW_REVIEW
     Value field;
     unsigned width;
+    BCRYPT_HASH_HANDLE input_hash;
 #endif
 } RowInput;
 
@@ -35,6 +36,10 @@ static void row_reserve(RowInput *in,unsigned used,unsigned need) {
 static void row_after(const RowInput *in,FoldPhase event,const char *phase,Value result) {
     fold_observe(event,in->rows-1);
     if(row_observing) row_review_state(phase,in->rows,in->consumed,result);
+}
+static void row_location(uint64_t record) {
+    tool_document_location("<표 기록>");
+    current_line=record<=INT_MAX?(int)record:0;
 }
 #else
 #define row_reserve(in,used,need) ((void)0)
@@ -64,6 +69,11 @@ static int row_byte(RowInput *in) {
         if(!ReadFile(in->file,in->bytes,want,&in->used,NULL))
             om_fail("E_FILE_READ","표를 읽지 못했습니다 (Win32 %lu).",GetLastError());
         if(!in->used||in->used>want) om_fail("E_FILE_READ","예상한 파일 크기보다 일찍 끝났습니다.");
+#ifdef OMNIS_ROW_REVIEW
+        /* Bind the physical input, including BOM, escapes and line endings.
+           A receipt is issued only after every buffered byte was consumed. */
+        if(in->input_hash) row_add(in->input_hash,in->bytes,in->used);
+#endif
         in->fetched+=in->used;
         ++in->reads;
         in->next=0;
@@ -109,8 +119,7 @@ static int row_next(RowInput *in,Value *row,Type list) {
 #ifdef OMNIS_ROW_REVIEW
     /* Logical records may contain several physical lines. Never blame the
        preceding callback for a failure while decoding the next record. */
-    tool_document_location("<표 기록>");
-    current_line=in->rows<INT_MAX?(int)in->rows+1:0;
+    row_location(in->rows+1);
 #endif
     row_continue();
     *row=(Value){.type=list};
@@ -137,6 +146,12 @@ static int row_next(RowInput *in,Value *row,Type list) {
                 row_error(in,column,"E_ROWS_NEWLINE","줄 끝에 LF 또는 CRLF가 필요합니다.");
             row_finish_cell(in,row,n);
             ++in->rows;
+#ifdef OMNIS_ROW_REVIEW
+            if(in->width&&row->length!=in->width)
+                om_fail("E_ROWS_WIDTH","표의 %llu번째 기록에 열 %u개가 필요하지만 %u개입니다.",
+                        (unsigned long long)in->rows,in->width,row->length);
+            in->width=row->length;
+#endif
             return 1;
         }
         if(!c) row_error(in,column,"E_ROWS_NUL","글자에 0바이트가 들어 있습니다.");
@@ -234,7 +249,6 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     unsigned width=args[0].length;
     const char *phase="start";
 #ifdef OMNIS_ROW_REVIEW
-    in.width=width;
     if(row_review.enabled) row_review_start(argv,positions,args,count);
     fold_entry_room(entries[0],0);
 #endif
@@ -255,12 +269,14 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
             row_after(&in,FOLD_FINISH,phase,result);
             break;
         }
+#ifdef OMNIS_ROW_REVIEW
+        phase="step";
+        fold_entry_room(entries[1],0);
+#else
         if(args[1].length!=width)
             om_fail("E_ROWS_WIDTH","표의 %llu번째 기록에 열 %u개가 필요하지만 %u개입니다.",
                     (unsigned long long)in.rows,width,args[1].length);
         phase="step";
-#ifdef OMNIS_ROW_REVIEW
-        fold_entry_room(entries[1],0);
 #endif
         fold_observe(FOLD_READ,in.rows-1);
         result=fold_call(entries[1],args);

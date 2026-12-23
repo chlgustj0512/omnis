@@ -1,7 +1,7 @@
 #include "turns.inc"
 
 /* One command vocabulary for routing, preflight and memory options.
-   Streams stay on the host. Folds enter the standalone image runtime. */
+   Rows and streams run together in the standalone image runtime. */
 typedef enum { DRIVER_NONE, DRIVER_FILE, DRIVER_FILES, DRIVER_ROWS,
                STREAM_PLAN, STREAM_SAVE, STREAM_VERIFY } DriverKind;
 static DriverKind file_driver(const wchar_t *name) {
@@ -19,9 +19,13 @@ static int stream_driver(DriverKind kind) {
 }
 #endif
 #ifdef OMNIS_GENERATOR_EXPORT
+#include "stream/transform.inc"
 #include "driver_contract.inc"
 #endif
 int wmain(int argc,wchar_t **wargv) {
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(argc>=2&&stream_driver(file_driver(wargv[1]))) return stream_command(argc,wargv);
+#endif
     atexit(cleanup);
     SetConsoleOutputCP(CP_UTF8);
     if(argc<2) { usage(); return 0; }

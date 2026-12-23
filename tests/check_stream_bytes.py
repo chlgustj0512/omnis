@@ -48,7 +48,8 @@ def check(exe, image, source, out, expected, entries, args=(), *, limit=None, su
     cli = [exe] if limit is None else [exe, "--run-memory", limit]
     inputs = [image, *entries, "--read-file", source]
     original = source.read_bytes()
-    tail = []
+    table = entries[:1] in (["--csv"], ["--tsv"])
+    tail = ["--out", out] if table else []
     ticket = plan = None
     for action in ("plan", "save", "verify"):
         reply = json.loads(run(*cli, action+"-stream", *inputs, *tail, *args))
@@ -60,7 +61,10 @@ def check(exe, image, source, out, expected, entries, args=(), *, limit=None, su
             assert plan["inputBytes"] == len(original) and plan["inputSha256"] == digest(source)
             assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
             if summary is not None:
-                assert json.loads(plan["summary"]) == summary
+                if table:
+                    assert (plan["rows"], plan["summary"]) == summary
+                else:
+                    assert json.loads(plan["summary"]) == summary
             tail = ["--out", out, "--expect", ticket]
         else:
             assert (reply["ticket"], reply["plan"]) == (ticket, plan)
@@ -378,6 +382,37 @@ def heightmaps(exe, home):
     print(f"높이 저장 · 기존 자료 {good}건과 8비트 확장 1건 대조, 잘못된 자료 {bad}건의 실패 단계와 코드 확인")
 
 
+def table_output(exe, home):
+    src, table = home/"table.omni", home/"input.tsv"
+    src.write_text("""1 record Step
+1-1 field state type:list<text>
+1-2 field data type:list<unsigned<8>>
+2 function begin
+2-1 input header type:list<text>
+2-2 input prefix type:list<unsigned<8>>
+2-3 output result<Step,text>
+2-4 return ok(Step(state:header,data:prefix))
+3 function transform
+3-1 input previous type:list<text>
+3-2 input cells type:list<text>
+3-3 output result<Step,text>
+3-4 return ok(Step(state:cells,data:[128]))
+4 function finish
+4-1 input row type:list<text>
+4-2 output result<text,text>
+4-3 return ok(글자.합치기(row))
+""", encoding="utf8")
+    image = built(exe, src)
+    entries, args = ["--tsv", "begin", "transform", "finish"], ["--arg", "[255,0]"]
+    info = driver(exe, image, "plan-stream", entries, *args)
+    assert providers(info) == [["header", "argument"], ["state", "row"], ["state"]]
+    driver(exe, image, "plan-stream", entries, error=("signature", "E_STREAM_TYPE"))
+    for count in (0, 1000):
+        table.write_bytes(('\ufeff1\t2\r\n' + '"1\n"\t"2"\n'*count).encode())
+        check(exe, image, table, home/f"out{count}.bin", b"\xff\x00"+b"\x80"*count,
+              entries, args, limit="64KiB", summary=(count, "1\n2" if count else "12"))
+
+
 def computed_output(exe, home):
     source = home/"생성.omni"
     source.write_text("""1 function report
@@ -525,6 +560,7 @@ def main():
         source_lines(exe, home, text_program(exe, home/"원문줄.obc", "--source", ROOT/"src/stream/원문줄.omni"))
         audio(exe, home, args.large)
         heightmaps(exe, home)
+        table_output(exe, home)
         with TemporaryDirectory(dir=home) as outputs:
             computed_output(exe, Path(outputs))
         if args.previous:

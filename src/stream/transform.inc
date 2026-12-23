@@ -30,6 +30,9 @@ static volatile LONG stream_interrupted;
 static BOOL WINAPI stream_interrupt(DWORD signal) {
     if(signal!=CTRL_C_EVENT&&signal!=CTRL_BREAK_EVENT) return FALSE;
     InterlockedExchange(&stream_interrupted,1);
+#ifdef OMNIS_ROW_REVIEW
+    row_interrupt(signal); /* Also observed on each refill of a long record. */
+#endif
     return TRUE;
 }
 static void stream_cancel(void) {
@@ -338,35 +341,107 @@ static int stream_result(DriverKind mode,int entry,Expr **literals,int *slots,Ty
     return stream_reply(mode,plan,ticket);
 }
 
+#ifdef OMNIS_ROW_REVIEW
+/* Use the fold-rows decoder and the stream publisher in the same runtime.
+   Each successful read (including the header) pays for exactly one call.
+   Keep the decoder buffer and carried state rooted, never the whole table. */
+static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,Type output,
+                        const char *image,const char *config,char separator,
+                        const wchar_t *path,const wchar_t *expected) {
+    StreamSource *source=stream_io.sources;
+    RowInput in={.file=file_grants[0],.size=source->length,.limit=ROW_MAX_BYTES,
+                 .separator=separator,.input_hash=source->hash};
+    Type list=functions[entries[0]].inputs[0]->declared;
+    wchar_t *full=stream_destination(path);
+    const char *name=utf8(full);
+    const char *location=revision_hash(name,strlen(name));
+    DWORD size=0;
+    FILE_RENAME_INFO *dest=NULL;
+    if(mode==STREAM_SAVE) dest=stream_stage(full,&size);
+    if(mode==STREAM_VERIFY) stream_open_copy(1,full);
+    Value args[MAX_PARAMS]={0};
+    prepare_entry(entries[0],1,args,literals);
+    GcRoot keep,field;
+    gc_push(&keep,args,MAX_PARAMS);
+    gc_push(&field,&in.field,1);
+    uint64_t written=0;
+    for(;;) {
+        stream_cancel();
+        int data=in.rows!=0;
+        if(data) gc_safe();
+        if(!row_next(&in,args+data,list)) break;
+        int fn=entries[data];
+        fold_entry_room(fn,0);
+        Value result=fold_call_slots(fn,args,slots);
+        if(result.tag==V_ERR)
+            om_fail("E_STREAM_RESULT","표의 %llu번째 기록. %s",(unsigned long long)in.rows,unwrap(result).text);
+        core_require(result.tag==V_OK);
+        Value pair=unwrap(result);
+        core_require(pair.storage->items[1].type==output);
+        /* A copy mismatch belongs to this record, not to the last
+           expression of the successful callback. */
+        row_location(in.rows);
+        written=stream_write_value(mode,pair.storage->items[1],written);
+        memset(args,0,sizeof(args));
+        args[0]=pair.storage->items[0];
+    }
+    if(!in.rows) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
+    fold_entry_room(entries[2],0);
+    Value result=fold_call(entries[2],args);
+    if(result.tag==V_ERR) om_fail("E_STREAM_RESULT","표 처리 완료. %s",unwrap(result).text);
+    core_require(result.tag==V_OK);
+    tool_document_location("<표 저장>");
+    Value summary=unwrap(result);
+    gc_pop(&field);
+    gc_pop(&keep);
+    fold_collect_result(summary);
+    stream_cancel();
+    if(in.consumed!=in.size||stream_length(in.file)!=in.size)
+        om_fail("E_STREAM_INPUT","표의 크기가 바뀌었거나 모두 읽지 못했습니다.");
+    if(mode==STREAM_VERIFY&&stream_length(stream_io.copy)!=written)
+        om_fail("E_STREAM_MISMATCH","사본 길이가 일치하지 않습니다.");
+    char before[65],after[65],header[768];
+    stream_digest(source->hash,before);
+    stream_digest(stream_io.output,after);
+    int n=snprintf(header,sizeof(header),"{\"format\":\"omnis-rows/1\",\"imageSha256\":\"%s\","
+            "\"callSha256\":\"%s\",\"separator\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\","
+            "\"outputPathSha256\":\"%s\",\"outputSha256\":\"%s\",\"inputBytes\":%llu,\"outputBytes\":%llu,"
+            "\"rows\":%llu,\"columns\":%u,\"summary\":",image,config,separator==','?"csv":"tsv",
+            source->location,before,location,after,(unsigned long long)in.size,(unsigned long long)written,
+            (unsigned long long)(in.rows-1),in.width);
+    core_require(n>0&&(size_t)n<sizeof(header));
+    Buffer plan={0};
+    append(&plan,header); json_string(&plan,summary.text); append(&plan,"}");
+    char *ticket=stream_confirm(plan,expected);
+    if(mode==STREAM_SAVE) stream_publish(dest,size,written,after);
+    return stream_reply(mode,plan,ticket);
+}
+#endif
+
 static int stream_command(int argc,wchar_t **argv) {
     DriverKind mode=argc>=2?file_driver(argv[1]):DRIVER_NONE;
-    if(!stream_driver(mode)) {
-        if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help")))
-            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
-                 "omnis plan-stream|save-stream|verify-stream 프로그램.obc --result 함수 --out 새파일 [--expect 확인표] [--arg 값 ...]\n"
-                 "  일반 조각은 같은 길이, 선택 조각은 1번부터 원본을 지정해 읽습니다.\n"
-                 "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)");
-        return -1;
-    }
+    if(!stream_driver(mode)) return -1;
     SetConsoleOutputCP(CP_UTF8);
     if(atexit(cleanup)||atexit(file_exit_grants)||atexit(stream_cleanup))
         om_fail("E_RESOURCE","파일 정리를 준비할 수 없습니다.");
     int direct=argc>3&&stream_result_form(mode,argv[3]);
-    int names=direct?4:3,nentries=direct?1:3;
+    char separator=argc>3?stream_separator(mode,argv[3]):0;
+    int names=direct||separator?4:3,nentries=direct?1:3;
     int sources=0,tail=names+nentries;
     while(!direct&&tail+1<argc&&!wcscmp(argv[tail],L"--read-file")) {
         if(!*argv[tail+1]||sources>=STREAM_INPUTS)
             om_fail("E_ARGUMENT","원본마다 파일 이름을 지정하세요 (최대 %d개).",STREAM_INPUTS);
         sources++; tail+=2;
     }
-    int target=direct||mode!=STREAM_PLAN;
+    int target=direct||separator||mode!=STREAM_PLAN;
     int first=tail+(target?2:0)+(mode==STREAM_PLAN?0:2);
-    int review=!direct&&mode==STREAM_PLAN&&argc>first&&!wcscmp(argv[first],L"--review-stream");
+    int review=!target&&argc>first&&!wcscmp(argv[first],L"--review-stream");
     if(review) {
         ++first;
         if(argc>first&&!wcscmp(argv[first],L"--usage")) { ++first; fold_measure(); }
     }
-    if((!direct&&!sources)||argc<first||(argc-first)%2||(argc-first)/2>MAX_PARAMS||
+    int supplied=separator!=0;
+    if((!direct&&!sources)||(separator&&sources!=1)||argc<first||(argc-first)%2||(argc-first)/2>MAX_PARAMS-supplied||
        (target&&(wcscmp(argv[tail],L"--out")||!*argv[tail+1]))||
        (mode!=STREAM_PLAN&&(wcscmp(argv[tail+2],L"--expect")||
            wcslen(argv[tail+3])!=64||wcsspn(argv[tail+3],L"0123456789abcdef")!=64)))
@@ -377,7 +452,9 @@ static int stream_command(int argc,wchar_t **argv) {
     char *program=read_file_bytes(path,ONS_LIMIT,&size);
     if(!obc_input(path,program,size)) om_fail("E_STREAM_PROGRAM","빌드된 프로그램이 필요합니다.");
     char *image=revision_hash(program,size);
+#ifndef OMNIS_GENERATOR_EXPORT
     open_standalone_checker(NULL,NULL);
+#endif
     load_obc(program,size);
     Buffer params={0};
     int entries[3],slots[MAX_PARAMS];
@@ -390,24 +467,27 @@ static int stream_command(int argc,wchar_t **argv) {
     Function *start=&functions[entries[0]];
     int count=(argc-first)/2;
     int selective;
-    Type output=stream_signature(entries,count,sources,&selective);
+    Type output=stream_signature(entries,count,sources,supplied,&selective);
     fold_require_pure(entries,nentries);
     Expr *literals[MAX_PARAMS]={0};
     for(int i=0;i<count;++i) {
         if(wcscmp(argv[first+2*i],L"--arg")) om_fail("E_ARGUMENT","인자마다 --arg를 사용하세요.");
         char *value=utf8(argv[first+2*i+1]);
         json_string(&params,value); append(&params,"\n");
-        literals[i]=entry_data(value,start->inputs[i]->declared);
+        literals[i+supplied]=entry_data(value,start->inputs[i+supplied]->declared);
     }
     char *config=revision_hash(params.data,params.length);
     if(BCryptOpenAlgorithmProvider(&stream_io.alg,BCRYPT_SHA256_ALGORITHM,NULL,0))
         om_fail("E_RESOURCE","파일 지문을 준비할 수 없습니다.");
-    if(!direct) stream_open_inputs(argv+7,sources,selective);
+    if(!direct) stream_open_inputs(argv+names+nentries+1,sources,selective);
     uint64_t chunks=0,written=0;
     stream_begin_hash(&stream_io.output);
     if(!SetConsoleCtrlHandler(stream_interrupt,TRUE)) om_fail("E_STREAM_CANCELLED","취소 처리를 준비할 수 없습니다.");
     const wchar_t *expected=mode==STREAM_PLAN?NULL:argv[tail+3];
     if(direct) return stream_result(mode,entries[0],literals,slots,output,image,config,argv[tail+1],expected);
+#ifdef OMNIS_ROW_REVIEW
+    if(separator) return stream_table(mode,entries,literals,slots,output,image,config,separator,argv[tail+1],expected);
+#endif
     Function *step=&functions[entries[1]];
     DWORD dest_size=0;
     FILE_RENAME_INFO *dest=NULL;

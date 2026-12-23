@@ -44,7 +44,6 @@ static void gate_table(void) {
 #include "examples.inc"
 #include "roles.inc"
 #include "diagnostic.inc"
-#include "transform.inc"
 #include "value_sources.inc"
 #include "memory_cli.inc"
 #include "front/blocks.inc"
@@ -67,9 +66,16 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis build 앱 새파일.obc --lock 잠금 --library 패키지 --linked-value 함수 값이름|반환[.칸] ...");
         puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");
         puts("omnis check-driver 프로그램.obc (plan-stream | save-stream | verify-stream) --result 함수 [--arg 값 ...] [--json]");
+        puts("omnis check-driver 프로그램.obc (plan-stream | save-stream | verify-stream) (--csv | --tsv) 시작 처리 완료 [--arg 값 ...] [--json]");
+        puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc (--csv | --tsv) 시작 처리 완료 --read-file 표 --out 새파일 [--expect 확인표] [--arg 값 ...]");
+        puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
+             "omnis plan-stream|save-stream|verify-stream 프로그램.obc --result 함수 --out 새파일 [--expect 확인표] [--arg 값 ...]\n"
+             "  일반 조각은 같은 길이, 선택 조각은 1번부터 원본을 지정해 읽습니다.\n"
+             "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)");
         puts(OM_BLOCK_USAGE);
     }
-    if(argc>=2 && !wcscmp(argv[1],L"check-driver")) return om_run_image(argc,argv);
+    if(argc>=2 && (!wcscmp(argv[1],L"check-driver") || stream_driver(file_driver(argv[1]))))
+        return om_run_image(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"read-source")) return read_source_command(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"value-linked")) return om_linked_value(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
@@ -86,7 +92,6 @@ int wmain(int argc,wchar_t **argv) {
     if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis build 원본 새파일.elf --rv64-virt [함수] [--uart-block 바이트수] [--stats]\nomnis build 원본 새파일.elf --rv64-virt (--task 함수 | --file-in 파일함수 | --disk-in 파일함수 | --uart-in 입력함수 | --uart-out 출력함수 | --uart-io 입출력함수) ... [--slice-us 마이크로초] [--list-reserve 칸수] [--trace-switches] [--stats]\nomnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");
     int sources=value_sources_command(argc,argv); if(sources>=0) return sources;
-    int transformed=stream_command(argc,argv); if(transformed>=0) return transformed;
     int diag=diagnostic_command(argc,argv); if(diag>=0) return diag;
     int roles=roles_command(argc,argv); if(roles>=0) return roles;
     int examples=examples_command(argc,argv); if(examples>=0) return examples;

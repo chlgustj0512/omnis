@@ -34,8 +34,11 @@ def driver(exe, path, command, entries, *args, error=None):
     assert info["programSha256"] == digest(path) and info["phase"] == "ready"
     roots = info["entries"]
     direct = entries[:1] == ["--result"]
+    table = entries[:1] in (["--csv"], ["--tsv"])
     assert [r["role"] for r in roots] == (["result"] if direct else ["start", "step", "finish"])
-    assert [r["name"] for r in roots] == (entries[1:] if direct else entries)
+    assert [r["name"] for r in roots] == (entries[1:] if direct or table else entries)
+    if table:
+        assert info["streamRows"] == entries[0][2:] and "chunkBytes" not in info
     for r in roots:
         assert [s["slot"] for s in r["inputs"]] == list(range(len(r["inputs"])))
         if path.suffix == ".obc":

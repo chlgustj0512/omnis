@@ -183,7 +183,9 @@ def include_map(zig, stage, meta):
             assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
         assert "ir/instructions.inc" in names, unit
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit
-        assert ("stream/transform_contract.inc" in names) == (unit != "bootstrap/portable/checker.c"), unit
+        # Preflight and publication now run beside the only live row parser.
+        for key in ("stream/transform_contract.inc", "stream/transform.inc"):
+            assert sum(item == key for _, item in result[unit]) == int(unit == ADDRESS_UNIT), (unit, key)
         for key in ("compiler/front/fold_pace.inc", "compiler/front/row_review.inc", "seed/fold_rows.inc",
                     "seed/fold_files.inc", "compiler/front/driver_contract.inc"):
             assert (key in names) == (unit == ADDRESS_UNIT), (unit, key)

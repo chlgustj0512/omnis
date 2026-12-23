@@ -1,6 +1,5 @@
 /* Read-only preflight. Share the verified image runtime with fold jobs.
    There is no data path, output path, or callback execution in this command. */
-#include "stream/transform_contract.inc"
 typedef struct {
     const char *key,*label;
 } DriverInput;
@@ -44,11 +43,12 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     DriverKind kind=file_driver(wide[3]);
     if(kind==DRIVER_NONE) om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
     int direct=argc>4&&stream_result_form(kind,wide[4]);
-    int names=direct?5:4,nentries=direct?1:3;
+    char separator=argc>4?stream_separator(kind,wide[4]):0;
+    int names=direct||separator?5:4,nentries=direct?1:3;
     int arg=names+nentries,sources=direct?0:1;
     if(argc<arg || (argc-arg)%2)
-        om_fail("E_ARGUMENT","check-driver 프로그램 명령 (시작 누적 완료 [--stream-inputs 원본수] | --result 함수) [--arg 값 ...] [--json]");
-    if(!direct&&stream_driver(kind)&&argc>arg&&equal(argv[arg],"--stream-inputs")) {
+        om_fail("E_ARGUMENT","check-driver 프로그램 명령 (시작 누적 완료 [--stream-inputs 원본수] | --result 함수 | --csv 또는 --tsv 시작 처리 완료) [--arg 값 ...] [--json]");
+    if(!direct&&!separator&&stream_driver(kind)&&argc>arg&&equal(argv[arg],"--stream-inputs")) {
         const char *value=argv[arg+1];
         size_t n=strlen(value);
         if(!n||n>2||value[0]=='0'||strspn(value,"0123456789")!=n)
@@ -56,7 +56,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         sources=atoi(value);
         arg+=2;
     }
-    int count=(argc-arg)/2,first=kind==DRIVER_ROWS;
+    int count=(argc-arg)/2,first=kind==DRIVER_ROWS||separator;
     if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && !stream_driver(kind)))
         om_fail("E_ARGUMENT","시작 함수에 직접 전달할 입력 수를 확인하세요.");
     for(int k=0;k<count;k++) if(!equal(argv[arg+2*k],"--arg"))
@@ -89,7 +89,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         case DRIVER_FILES: fold_files_signature(entries); break;
         case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
         case STREAM_PLAN: case STREAM_SAVE: case STREAM_VERIFY:
-            output=stream_signature(entries,count,sources,&selective); break;
+            output=stream_signature(entries,count,sources,separator!=0,&selective); break;
         case DRIVER_NONE: om_fail("E_INTERNAL","실행 명령을 확인하지 못했습니다.");
     }
     driver_phase="effects";
@@ -104,6 +104,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         optional_property(&out,"driver",driver);
         optional_property(&out,"programSha256",revision_hash(data,bytes));
         if(output!=TY_NONE) optional_property(&out,"streamOutput",types[output].spelling);
+        if(separator) optional_property(&out,"streamRows",separator==','?"csv":"tsv");
         if(selective) optional_property(&out,"streamOrder","selected");
         if(sources!=1) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"streamInputs\":%d",sources); append(&out,buf);
@@ -112,7 +113,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
             optional_property(&out,"packageId",package_id);
             optional_property(&out,"revision",loaded_revision);
         }
-        if(kind!=DRIVER_ROWS&&!direct) {
+        if(!first&&!direct) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"chunkBytes\":%u",FOLD_CHUNK_BYTES); append(&out,buf);
         }
         append(&out,",\"entries\":[");
@@ -135,7 +136,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         } else printf("%s · %s → %s\n",labels[k],argv[names+k],types[fn->result].spelling);
         for(int i=0;i<fn->params;i++) {
             Node *n=fn->inputs[i];
-            DriverInput from=driver_input(kind,k,i,sources);
+            DriverInput from=driver_input(separator?DRIVER_ROWS:kind,k,i,sources);
             if(selective&&k==1&&i>=1&&i<=sources)
                 from=(DriverInput){"selected-chunk","이번 원본의 조각, 다른 칸은 없음"};
             if(json) {

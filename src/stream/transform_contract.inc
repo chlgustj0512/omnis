@@ -10,9 +10,20 @@ static int stream_output(Type t) {
 static int stream_result_form(DriverKind kind,const wchar_t *marker) {
     return stream_driver(kind)&&!wcscmp(marker,L"--result");
 }
+static char stream_separator(DriverKind kind,const wchar_t *marker) {
+#ifdef OMNIS_ROW_REVIEW
+    if(stream_driver(kind)) {
+        if(!wcscmp(marker,L"--csv")) return ',';
+        if(!wcscmp(marker,L"--tsv")) return '\t';
+    }
+#else
+    (void)kind; (void)marker;
+#endif
+    return 0;
+}
 /* Two slots always belong to carried state and the final flag. */
 enum { STREAM_INPUTS=MAX_PARAMS-2 };
-static Type stream_signature(const int *entries,int count,int sources,int *selective) {
+static Type stream_signature(const int *entries,int count,int sources,int rows,int *selective) {
     /* Both parsers reserve zero for --result. A missing --read-file or
        an explicit --stream-inputs 0 is rejected before signature checking. */
     Function *start=&functions[entries[0]];
@@ -29,15 +40,28 @@ static Type stream_signature(const int *entries,int count,int sources,int *selec
     if(sources<1||sources>STREAM_INPUTS)
         om_fail("E_ARGUMENT","변환 원본 수를 확인하세요 (1~%d).",STREAM_INPUTS);
     Function *step=&functions[entries[1]],*end=&functions[entries[2]];
-    if(step->params!=sources+2)
+    if(!rows&&step->params!=sources+2)
         om_fail("E_STREAM_TYPE","원본 %d개에는 상태, 원본별 조각, 끝 여부까지 입력 %d개가 필요합니다. 변환 함수의 입력은 %d개입니다.",
                 sources,sources+2,step->params);
-    if(start->params!=count||types[start->result].family!=F_RESULT||types[start->result].second!=TY_TEXT||
+    if(start->params!=count+rows||types[start->result].family!=F_RESULT||types[start->result].second!=TY_TEXT||
        types[step->result].family!=F_RESULT||types[step->result].second!=TY_TEXT||
        end->params!=1||types[end->result].family!=F_RESULT||types[end->result].first!=TY_TEXT||
        types[end->result].second!=TY_TEXT)
         om_fail("E_STREAM_TYPE","시작과 변환은 오류가 글자인 결과, 완료는 결과<글자,글자>여야 합니다.");
     Type state=types[start->result].first,pair=types[step->result].first;
+    if(rows) {
+        /* The header can emit even when the table contains no data. The
+           first field is the only value carried across record boundaries. */
+        Type list=start->inputs[0]->declared;
+        *selective=0;
+        if(sources!=1||types[list].family!=F_LIST||types[list].first!=TY_TEXT||
+           step->params!=2||step->inputs[1]->declared!=list||step->result!=start->result||
+           types[pair].family!=F_RECORD||core_records[pair].count!=2||
+           core_records[pair].fields[0]!=step->inputs[0]->declared||
+           end->inputs[0]->declared!=step->inputs[0]->declared||!stream_output(core_records[pair].fields[1]))
+            om_fail("E_STREAM_TYPE","시작(열들,...)과 처리(상태,행)는 같은 결과<묶음,글자>를 돌려주세요. 묶음은 상태와 출력 두 칸, 열들과 행은 목록<글자>여야 합니다.");
+        return core_records[pair].fields[1];
+    }
     /* Every input slot opts in together. Ordinary chunk callbacks keep
        equal lengths, a common final flag and their original receipts. */
     *selective=sources>1&&types[step->inputs[1]->declared].family==F_OPTION;

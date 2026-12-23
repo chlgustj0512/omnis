@@ -339,6 +339,8 @@ def check_writer(exe, home):
     for path in (WRITER.with_suffix(".omni"), WRITER, image):
         assert run(exe, "run", path, name, "--arg", -129, "--arg", 2,
                    "--arg", "참", "--arg", "참") == "성공([255, 127])"
+        assert run(exe, "run", path, "바이트쓰기::정수이어쓰기", "--arg", -129, "--arg", 2,
+                   "--arg", "참", "--arg", "참", "--arg", "[2,5]") == "성공([2, 5, 255, 127])"
     run(exe, "run", image, name, "--arg", 1, "--arg", 1, "--arg", "모름", "--arg", "거짓", error="E_TYPE")
     return image
 

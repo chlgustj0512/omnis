@@ -42,13 +42,14 @@ def make(exe, home, name, *spec):
     return built(exe, path)
 
 
-def check(exe, image, source, out, expected, entries, args=()):
+def check(exe, image, source, out, expected, entries, args=(), *, limit=None):
+    cli = [exe] if limit is None else [exe, "--run-memory", limit]
     inputs = [image, *entries, "--read-file", source]
     original = source.read_bytes()
     tail = []
     ticket = plan = None
     for action in ("plan", "save", "verify"):
-        reply = json.loads(run(exe, action+"-stream", *inputs, *tail, *args))
+        reply = json.loads(run(*cli, action+"-stream", *inputs, *tail, *args))
         assert reply["action"] == action and source.read_bytes() == original
         if action == "plan":
             ticket, plan = reply["ticket"], reply["plan"]

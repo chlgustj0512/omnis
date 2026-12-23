@@ -38,6 +38,12 @@ def reject(exe, image, entries, source, ticket, args, error):
 def heights(exe, home):
     image = build(exe, home, HEIGHT, "지형.omni")
     source = home/"input.pgm"
+    pixels = bytes(range(256))*6
+    source.write_bytes(b"P5 1536 1 255 " + pixels)
+    for width, limit in [(2, "10KiB"), (3, "12KiB")]:
+        expected = b"".join(v.to_bytes(width, "little") for v in pixels)
+        check(exe, image, source, home/f"compact{width}.bin", expected, HEIGHT,
+              ["--arg", width, "--arg", "거짓"], limit=limit)
     valid = [(raw, meta['가로']*meta['세로']) for raw, meta in maps() if isinstance(meta, dict)]
     for i, ((raw, count), size, width, big) in enumerate([
         (valid[0], 1, 1, False), (valid[1], 1, 8, True),
@@ -91,6 +97,10 @@ def wave_pair(width, low, gain, offset):
 def gain_cases(exe, home):
     image = build(exe, home, GAIN, "녹음.omni")
     source = home/"original.wav"
+    samples = b"".join(i.to_bytes(3, "little", signed=True) for i in range(-768, 768))
+    original = riff(fmt(24, 2), pcm(samples))
+    source.write_bytes(original)
+    check(exe, image, source, home/"unity.wav", original, GAIN, ["--arg", 256], limit="12KiB")
     cases = [(w, 0, 128, 478) for w in range(1, 5)]
     cases += [(1, 0, 0, 510), (3, 4, 173, 456), (4, 8, 128, 454), (4, 31, 128, 510),
               (1, 2, 128, 510), (2, 0, 65536, 510), (3, 0, 256, 476)]

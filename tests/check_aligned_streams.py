@@ -27,7 +27,7 @@ def grants(paths):
     return [part for path in paths for part in ("--read-file", path)]
 
 
-def checked(exe, image, entries, paths, dest, expected, args=(), *, limit=None):
+def checked(exe, image, entries, paths, dest, expected, args=(), *, limit=None, selected=False):
     cli = [exe] if limit is None else [exe, "--run-memory", limit]
     command = [image, *entries, *grants(paths)]
     originals = [p.read_bytes() for p in paths]
@@ -36,14 +36,20 @@ def checked(exe, image, entries, paths, dest, expected, args=(), *, limit=None):
     plan = reply["plan"]
     serialized = json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode()
     assert reply["action"] == "plan" and reply["ticket"] == sha256(serialized).hexdigest()
-    assert plan["format"] == "omnis-stream/2" and plan["imageSha256"] == digest(image)
+    assert plan["format"] == ("omnis-stream/3" if selected else "omnis-stream/2")
+    assert plan["imageSha256"] == digest(image)
     # Windows full paths retain the supplied spelling. resolve() can recase it.
-    assert plan["inputs"] == [
+    inputs = [
         dict(sourcePathSha256=sha256(str(path.absolute()).encode()).hexdigest(),
              inputSha256=digest(path), inputBytes=len(original))
         for path, original in zip(paths, originals)
     ]
-    assert plan["chunks"] == max(1, (len(originals[0])+511)//512)
+    counts = [max(1, (len(data)+511)//512) for data in originals]
+    if selected:
+        for row, count in zip(inputs, counts, strict=True):
+            row["chunks"] = count
+    assert plan["inputs"] == inputs
+    assert plan["chunks"] == (sum(counts) if selected else counts[0])
     assert plan["outputBytes"] == len(expected) and plan["outputSha256"] == sha256(expected).hexdigest()
     preview = json.loads(run(*cli, "plan-stream", *command, "--review-stream", *args))
     assert preview == dict(format="omnis-stream-review/1", phase="finish", status="ok", plan=plan)
@@ -168,6 +174,67 @@ def limits(exe, home):
     refusal(exe, [image, *PASS, *grants(paths)], "E_STREAM_STALE", home/"never.dat", ticket)
     run(exe, "--run-memory", "1MiB", "plan-stream", image, *PASS, *grants(paths))
     print("다중 변환 · 원본 14개와 마지막 입력 전달, 15개 거절, 자료를 열기 전 입력 수·자료형 확인")
+
+
+def selected_inputs(exe, home):
+    # Concatenate binary inputs. An empty file still supplies one final chunk.
+    text = """1 record Step
+1-1 field state type:integer
+1-2 field data type:file.chunk
+1-3 field nextInput type:integer
+2 function begin
+2-1 input advance type:integer
+2-2 output result<integer,text>
+2-3 return ok(advance)
+3 function transform
+3-1 input advance type:integer
+3-2 input a type:option<file.chunk>
+3-3 input b type:option<file.chunk>
+3-4 input last0 type:boolean
+3-5 output result<Step,text>
+3-6 match value:a
+3-6-1 case pattern:some(x)
+3-6-1-1 if value:last0
+3-6-1-1-1 then
+3-6-1-1-1-1 return ok(Step(state:advance,data:x,nextInput:advance))
+3-6-1-1-2 else
+3-6-1-1-2-1 return ok(Step(state:advance,data:x,nextInput:1))
+3-6-2 case pattern:none
+3-6-2-1 match value:b
+3-6-2-1-1 case pattern:some(y)
+3-6-2-1-1-1 if value:last0
+3-6-2-1-1-1-1 then
+3-6-2-1-1-1-1-1 return ok(Step(state:advance,data:y,nextInput:0))
+3-6-2-1-1-1-2 else
+3-6-2-1-1-1-2-1 return ok(Step(state:advance,data:y,nextInput:2))
+3-6-2-1-2 case pattern:none
+3-6-2-1-2-1 return err("missing input")
+4 function finish
+4-1 input state type:integer
+4-2 output result<text,text>
+4-3 return ok("joined")
+"""
+    source = home/"join.omni"
+    source.write_bytes(text.encode())
+    image = built(exe, source)
+    opts = ["--stream-inputs", "2", "--arg", "2"]
+    info = driver(exe, image, "plan-stream", PASS, *opts)
+    assert info["streamOrder"] == "selected"
+    assert providers(info)[1] == ["state", "selected-chunk", "selected-chunk", "last"]
+    a, b = home/"one.bin", home/"two.bin"
+    for j, (left, right) in enumerate([(b"", b""), (b"", bytes(513)), (bytes(512), b""),
+                                        (bytes(range(256))*3, b"\xff\0"*514)]):
+        a.write_bytes(left)
+        b.write_bytes(right)
+        checked(exe, image, PASS, [a, b], home/f"join{j}.dat", left+right, ["--arg", 2], selected=True)
+    for invalid in (-1, 0, 1, 3, 2**90):
+        refusal(exe, [image, *PASS, *grants([a, b])], "E_STREAM_NEXT", home/"rejected.bin",
+                args=["--arg", invalid])
+    mixed = home/"mixed.omni"
+    mixed.write_bytes(text.replace("b type:option<file.chunk>", "b type:file.chunk")
+                      .replace("match value:b", "match value:a").encode())
+    driver(exe, built(exe, mixed), "plan-stream", PASS, *opts, error=("signature", "E_STREAM_TYPE"))
+    print("원본 선택 · 서로 다른 길이와 빈 파일, 미완료 종료·끝난 원본·잘못된 번호와 혼합 선언 거절")
 
 
 def local_edit(suite, a, b, answer, bad):
@@ -442,6 +509,7 @@ if __name__ == "__main__":
         run(runner, "build", APP, binary, *FLAGS)
         applications(runner, binary, folder)
         limits(runner, folder)
+        selected_inputs(runner, folder)
         editor(Suite(folder, runner))
         if options.previous:
             compatibility(runner, options.previous.resolve(strict=True), folder)

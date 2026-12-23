@@ -5,6 +5,7 @@ _Static_assert(STREAM_INPUTS+1<=MAX_FILE_GRANTS,"reserve a separate verification
 typedef struct {
     BCRYPT_HASH_HANDLE hash;
     const char *location;
+    uint64_t length,used,chunks;
 } StreamSource;
 static struct {
     BCRYPT_ALG_HANDLE alg;
@@ -160,22 +161,61 @@ static uint64_t stream_write_value(DriverKind mode,Value emission,uint64_t writt
     } else if(bytes) stream_emit(mode,emission.text,bytes);
     return written+bytes;
 }
-/* One round consumes the same interval in every source. Never invent
-   trailing samples, truncate a longer source or expose host paths. */
-static uint64_t stream_open_inputs(wchar_t **paths,int sources) {
-    uint64_t length=0;
+static void stream_open_inputs(wchar_t **paths,int sources,int selective) {
     for(int i=0;i<sources;i++) {
         wchar_t *absolute=stream_absolute(paths[2*i]);
         char *name=utf8(absolute);
         stream_io.sources[i].location=revision_hash(name,strlen(name));
         HANDLE file=file_open_grant(i,absolute,FILE_SHARE_READ);
         uint64_t size=stream_length(file);
-        if(i&&size!=length)
+        if(i&&!selective&&size!=stream_io.sources[0].length)
             om_fail("E_STREAM_LENGTH","원본 1과 %d의 바이트 수가 다릅니다.",i+1);
-        length=size;
+        stream_io.sources[i].length=size;
         stream_begin_hash(&stream_io.sources[i].hash);
     }
-    return length;
+}
+/* An empty file has exactly one final, zero-byte delivery. Selecting a
+   finished input again, or stopping with any unread input, is an error. */
+static int stream_done(int index) {
+    StreamSource *s=stream_io.sources+index;
+    return s->chunks&&s->used==s->length;
+}
+static int stream_next(Value request,int sources) {
+    unsigned next;
+    if(!num_bounded_unsigned(request.number,(unsigned)sources,&next))
+        om_fail("E_STREAM_NEXT","다음 원본 번호는 1~%d이고 모두 읽은 뒤에는 0입니다.",sources);
+    if(next&&stream_done((int)next-1))
+        om_fail("E_STREAM_NEXT","이미 마지막 조각을 건넨 원본 %u을 다시 요청했습니다.",next);
+    if(!next) for(int i=0;i<sources;++i)
+        if(!stream_done(i)) om_fail("E_STREAM_NEXT","원본 %d을 끝까지 읽기 전에 종료했습니다.",i+1);
+    return (int)next;
+}
+/* A zero selector is the existing aligned protocol. In selected mode
+   inactive positions carry none. The flag belongs to the delivered file. */
+static int stream_round(Value *args,Function *step,int entry,int sources,int selected) {
+    int index=selected?selected-1:0;
+    StreamSource *source=stream_io.sources+index;
+    uint64_t left=source->length-source->used;
+    DWORD n=left<FOLD_CHUNK_BYTES?(DWORD)left:FOLD_CHUNK_BYTES;
+    fold_entry_buffers(entry,n?n:1,selected?1:sources);
+    for(int i=0;i<sources;i++) {
+        Type t=step->inputs[1+i]->declared;
+        Value value={.type=t};
+        if(selected&&index!=i) value.tag=V_NONE;
+        else {
+            StreamSource *s=stream_io.sources+i;
+            char *data=om_alloc(n?n:1);
+            stream_read(file_grants[i],data,n);
+            stream_feed(s->hash,data,n);
+            s->used+=n; ++s->chunks;
+            if(selected) { value.tag=V_SOME; value.inline_type=types[t].first; }
+            value.text=data; value.length=n;
+        }
+        args[1+i]=value;
+    }
+    int last=stream_done(index);
+    args[sources+1]=(Value){.type=TY_BOOLEAN,.boolean=last};
+    return last;
 }
 static void stream_open_copy(int sources,const wchar_t *path) {
     stream_io.copy=file_open_grant(sources,path,FILE_SHARE_READ);
@@ -188,10 +228,10 @@ static void stream_open_copy(int sources,const wchar_t *path) {
             om_fail("E_STREAM_COPY","모든 원본과 구별되는 사본이 필요합니다.");
 }
 
-/* Keep the exact single-source serialization: existing preview tickets are
-   hashes of these bytes. Version 2 binds each ordered path and consumed prefix. */
+/* Retain v1 and v2 ticket bytes. Version 3 also binds per-source progress,
+   including the difference between an empty input and one not yet selected. */
 static void stream_plan(Buffer *plan,int sources,const char *image,const char *config,
-                        uint64_t used,uint64_t written,uint64_t chunks,const char *summary,char after[65]) {
+                        int selective,uint64_t written,uint64_t chunks,const char *summary,char after[65]) {
     char before[65],header[768];
     stream_digest(stream_io.output,after);
     int len;
@@ -200,20 +240,25 @@ static void stream_plan(Buffer *plan,int sources,const char *image,const char *c
         len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/1\",\"imageSha256\":\"%s\","
             "\"callSha256\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\",\"outputSha256\":\"%s\","
             "\"inputBytes\":%llu,\"outputBytes\":%llu,\"chunks\":%llu,\"summary\":",image,config,
-            stream_io.sources[0].location,before,after,(unsigned long long)used,(unsigned long long)written,
+            stream_io.sources[0].location,before,after,(unsigned long long)stream_io.sources[0].used,(unsigned long long)written,
             (unsigned long long)chunks);
     } else {
-        len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/2\",\"imageSha256\":\"%s\","
-                     "\"callSha256\":\"%s\",\"inputs\":[",image,config);
+        len=snprintf(header,sizeof(header),"{\"format\":\"omnis-stream/%d\",\"imageSha256\":\"%s\","
+                     "\"callSha256\":\"%s\",\"inputs\":[",selective?3:2,image,config);
         core_require(len>0&&(size_t)len<sizeof(header));
         append(plan,header);
         for(int i=0;i<sources;i++) {
             StreamSource *source=stream_io.sources+i;
             stream_digest(source->hash,before);
             len=snprintf(header,sizeof(header),"%s{\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\","
-                         "\"inputBytes\":%llu}",i?",":"",source->location,before,(unsigned long long)used);
+                         "\"inputBytes\":%llu",i?",":"",source->location,before,(unsigned long long)source->used);
             core_require(len>0&&(size_t)len<sizeof(header));
             append(plan,header);
+            if(selective) {
+                snprintf(header,sizeof(header),",\"chunks\":%llu",(unsigned long long)source->chunks);
+                append(plan,header);
+            }
+            append(plan,"}");
         }
         len=snprintf(header,sizeof(header),"],\"outputSha256\":\"%s\",\"outputBytes\":%llu,"
                      "\"chunks\":%llu,\"summary\":",after,(unsigned long long)written,(unsigned long long)chunks);
@@ -226,7 +271,8 @@ static int stream_command(int argc,wchar_t **argv) {
     DriverKind mode=argc>=2?file_driver(argv[1]):DRIVER_NONE;
     if(!stream_driver(mode)) {
         if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help")))
-            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 같은길이원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
+            puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
+                 "  일반 조각은 같은 길이, 선택 조각은 1번부터 원본을 지정해 읽습니다.\n"
                  "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)");
         return -1;
     }
@@ -267,7 +313,8 @@ static int stream_command(int argc,wchar_t **argv) {
     }
     Function *start=&functions[entries[0]],*step=&functions[entries[1]];
     int count=(argc-first)/2;
-    Type output=stream_signature(entries,count,sources);
+    int selective;
+    Type output=stream_signature(entries,count,sources,&selective);
     fold_require_pure(entries,3);
     Expr *literals[MAX_PARAMS]={0};
     for(int i=0;i<count;++i) {
@@ -279,7 +326,8 @@ static int stream_command(int argc,wchar_t **argv) {
     char *config=revision_hash(params.data,params.length);
     if(BCryptOpenAlgorithmProvider(&stream_io.alg,BCRYPT_SHA256_ALGORITHM,NULL,0))
         om_fail("E_RESOURCE","파일 지문을 준비할 수 없습니다.");
-    uint64_t length=stream_open_inputs(argv+7,sources),left=length,chunks=0,written=0;
+    stream_open_inputs(argv+7,sources,selective);
+    uint64_t chunks=0,written=0;
     stream_begin_hash(&stream_io.output);
     if(!SetConsoleCtrlHandler(stream_interrupt,TRUE)) om_fail("E_STREAM_CANCELLED","취소 처리를 준비할 수 없습니다.");
     DWORD dest_size=0;
@@ -299,20 +347,13 @@ static int stream_command(int argc,wchar_t **argv) {
     memset(args,0,sizeof(args));
     args[0]=unwrap(result);
     phase="step";
+    int selected=selective?1:0;
     do {
         stream_cancel();
         fold_observe(FOLD_BEGIN,chunks);
         gc_safe();
-        DWORD n=left<FOLD_CHUNK_BYTES?(DWORD)left:FOLD_CHUNK_BYTES;
-        fold_entry_buffers(entries[1],n?n:1,sources);
-        for(int i=0;i<sources;i++) {
-            char *data=om_alloc(n?n:1);
-            stream_read(file_grants[i],data,n);
-            stream_feed(stream_io.sources[i].hash,data,n);
-            args[1+i]=(Value){.type=step->inputs[1+i]->declared,.text=data,.length=n};
-        }
-        left-=n; ++chunks;
-        args[sources+1]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
+        int last=stream_round(args,step,entries[1],sources,selected);
+        ++chunks;
         fold_observe(FOLD_READ,chunks);
         result=fold_call_slots(entries[1],args,slots);
         if(result.tag==V_ERR) {
@@ -322,11 +363,13 @@ static int stream_command(int argc,wchar_t **argv) {
         core_require(result.tag==V_OK);
         Value pair_value=unwrap(result);
         args[0]=pair_value.storage->items[0];
+        if(selective) selected=stream_next(pair_value.storage->items[2],sources);
         core_require(pair_value.storage->items[1].type==output);
         written=stream_write_value(mode,pair_value.storage->items[1],written);
         for(int i=1;i<=sources;i++) args[i]=(Value){0};
         fold_observe(FOLD_STEP,chunks);
-    } while(left);
+        if(selective ? selected==0 : last) break;
+    } while(1);
     phase="finish";
     fold_observe(FOLD_BEGIN,chunks);
     fold_entry_room(entries[2],0);
@@ -340,13 +383,13 @@ report:
     gc_pop(&keep);
     fold_collect_result(summary);
     stream_cancel();
-    for(int i=0;i<sources;i++) if(stream_length(file_grants[i])!=length)
+    for(int i=0;i<sources;i++) if(stream_length(file_grants[i])!=stream_io.sources[i].length)
         om_fail("E_STREAM_INPUT","원본 %d의 크기가 바뀌었습니다.",i+1);
     if(mode==STREAM_VERIFY&&stream_length(stream_io.copy)!=written)
         om_fail("E_STREAM_MISMATCH","사본 길이가 일치하지 않습니다.");
     char after[65];
     Buffer plan={0};
-    stream_plan(&plan,sources,image,config,length-left,written,chunks,summary.text,after);
+    stream_plan(&plan,sources,image,config,selective,written,chunks,summary.text,after);
     /* Only application results reach this point. An early error describes
        the consumed input and accepted output prefixes, never a save ticket. */
     if(review) {

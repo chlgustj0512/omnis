@@ -79,12 +79,13 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[4+k]):find_callable(argv[4+k]);
     driver_phase="signature";
     Type output=TY_NONE;
+    int selective=0;
     switch(kind) {
         case DRIVER_FILE: fold_file_signature(entries); break;
         case DRIVER_FILES: fold_files_signature(entries); break;
         case DRIVER_ROWS: (void)fold_rows_signature(entries,count+first); break;
         case STREAM_PLAN: case STREAM_SAVE: case STREAM_VERIFY:
-            output=stream_signature(entries,count,sources); break;
+            output=stream_signature(entries,count,sources,&selective); break;
         case DRIVER_NONE: om_fail("E_INTERNAL","실행 명령을 확인하지 못했습니다.");
     }
     driver_phase="effects";
@@ -99,6 +100,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         optional_property(&out,"driver",driver);
         optional_property(&out,"programSha256",revision_hash(data,bytes));
         if(output!=TY_NONE) optional_property(&out,"streamOutput",types[output].spelling);
+        if(selective) optional_property(&out,"streamOrder","selected");
         if(sources>1) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"streamInputs\":%d",sources); append(&out,buf);
         }
@@ -113,6 +115,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     } else {
         printf("%s · 호출 형식과 입력 검사 통과 (데이터를 열거나 함수를 실행하지 않음)\n",driver);
         if(output!=TY_NONE) printf("출력 자료형 · %s\n",types[output].spelling);
+        if(selective) puts("1번부터 한 원본씩 읽습니다. 다음 번호는 결과의 셋째 칸으로 지정하고 모두 읽은 뒤 0을 반환하세요.");
     }
     const char *const roles[]={"start","step","finish"};
     const char *const labels[]={"시작","처리","완료"};
@@ -129,6 +132,8 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         for(int i=0;i<fn->params;i++) {
             Node *n=fn->inputs[i];
             DriverInput from=driver_input(kind,k,i,sources);
+            if(selective&&k==1&&i>=1&&i<=sources)
+                from=(DriverInput){"selected-chunk","이번 원본의 조각, 다른 칸은 없음"};
             if(json) {
                 char buf[36]; snprintf(buf,sizeof(buf),"%s{\"slot\":%d",i?",":"",i);
                 append(&out,buf);

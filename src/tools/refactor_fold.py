@@ -232,24 +232,26 @@ def fingerprint(s):
 def check_stream(data, selected, spec, entries, image_hash):
     phase, status, plan = data.get("phase"), data.get("status"), data.get("plan")
     single = len(selected) == 1
+    selective = not single and isinstance(plan, dict) and plan.get("format") == "omnis-stream/3"
     source_keys = {"inputBytes", "inputSha256", "sourcePathSha256"}
+    if selective:
+        source_keys.add("chunks")
     keys = {"format", "imageSha256", "callSha256", "outputSha256", "outputBytes", "chunks", "summary"}
     require(set(data) == {"format", "phase", "status", "plan"} and data["format"] == "omnis-stream-review/1"
             and status in ("ok", "err") and isinstance(plan, dict)
             and set(plan) == (keys | (source_keys if single else {"inputs"}))
-            and plan["format"] == ("omnis-stream/1" if single else "omnis-stream/2")
+            and (selective or plan["format"] == ("omnis-stream/1" if single else "omnis-stream/2"))
             and isinstance(plan["summary"], str),
             "E_FOLD_RESULT 변환 결과의 형식이 다르거나 확인표가 포함됐습니다.")
     inputs = [plan] if single else plan["inputs"]
     require(isinstance(inputs, list) and len(inputs) == len(selected)
             and all(isinstance(row, dict) and (single or set(row) == source_keys) for row in inputs),
             "E_FOLD_RESULT 입력 파일별 증거가 맞지 않습니다.")
-    used, output, count = inputs[0]["inputBytes"], plan["outputBytes"], plan["chunks"]
-    size = selected[0].size
+    output, count = plan["outputBytes"], plan["chunks"]
     # Empty streams still issue one last chunk. A rejected chunk contributes no output.
-    total = max(1, (size + 511) // 512)
-    require(all(type(n) is int and n >= 0 for n in (used, output, count))
-            and used == min(size, count * 512)
+    capacities = [max(1, (p.size + 511) // 512) for p in selected]
+    total = sum(capacities) if selective else capacities[0]
+    require(all(type(n) is int and n >= 0 for n in (output, count))
             and ((phase == "finish" and count == total)
                  or (phase == "start" and status == "err" and count == output == 0)
                  or (phase == "step" and status == "err" and 1 <= count <= total and (count > 1 or not output)))
@@ -258,8 +260,13 @@ def check_stream(data, selected, spec, entries, image_hash):
             "E_FOLD_RESULT 변환 단계와 조각 수 또는 출력 길이·지문이 맞지 않습니다.")
     require(plan["imageSha256"] == image_hash and plan["callSha256"] == spec.request_hash(entries),
             "E_FOLD_RESULT 변환 프로그램·호출 조건이 다릅니다.")
-    for pin, row in zip(selected, inputs):
-        require(pin.size == size and type(row["inputBytes"]) is int and row["inputBytes"] == used
+    counts = [row["chunks"] for row in inputs] if selective else [count]*len(inputs)
+    require(all(type(n) is int and 0 <= n <= cap for n, cap in zip(counts, capacities))
+            and (not selective or (sum(counts) == count and (not count or counts[0]))),
+            "E_FOLD_RESULT 원본별 읽은 조각 수가 맞지 않습니다.")
+    for pin, row, n in zip(selected, inputs, counts):
+        used = min(pin.size, n * 512)
+        require((selective or pin.size == selected[0].size) and type(row["inputBytes"]) is int and row["inputBytes"] == used
                 and row["inputSha256"] == pin.prefix(used)
                 and row["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest(),
                 "E_FOLD_RESULT 변환 입력의 순서·내용·길이가 다릅니다.")

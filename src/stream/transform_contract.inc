@@ -5,9 +5,9 @@ static int stream_output(Type t) {
     Type item=types[t].first;
     return fixed(item)&&fixed_bits[item]==8;
 }
-/* Two slots always belong to carried state and the common final flag. */
+/* Two slots always belong to carried state and the final flag. */
 enum { STREAM_INPUTS=MAX_PARAMS-2 };
-static Type stream_signature(const int *entries,int count,int sources) {
+static Type stream_signature(const int *entries,int count,int sources,int *selective) {
     if(sources<1||sources>STREAM_INPUTS)
         om_fail("E_ARGUMENT","변환 원본 수를 확인하세요 (1~%d).",STREAM_INPUTS);
     Function *start=&functions[entries[0]],*step=&functions[entries[1]],*end=&functions[entries[2]];
@@ -20,11 +20,23 @@ static Type stream_signature(const int *entries,int count,int sources) {
        types[end->result].second!=TY_TEXT)
         om_fail("E_STREAM_TYPE","시작과 변환은 오류가 글자인 결과, 완료는 결과<글자,글자>여야 합니다.");
     Type state=types[start->result].first,pair=types[step->result].first;
-    for(int i=1;i<=sources;i++) if(types[step->inputs[i]->declared].family!=F_FILE_CHUNK)
-        om_fail("E_STREAM_TYPE","원본 %d에 해당하는 변환 함수의 %d번째 입력은 파일.바이트조각이어야 합니다.",i,i+1);
+    /* Every input slot opts in together. Ordinary chunk callbacks keep
+       equal lengths, a common final flag and their original receipts. */
+    *selective=sources>1&&types[step->inputs[1]->declared].family==F_OPTION;
+    for(int i=1;i<=sources;i++) {
+        Type t=step->inputs[i]->declared;
+        if(*selective) {
+            if(types[t].family!=F_OPTION||types[types[t].first].family!=F_FILE_CHUNK)
+                om_fail("E_STREAM_TYPE","원본 %d도 선택<파일.바이트조각>으로 지정하세요.",i);
+        } else if(types[t].family!=F_FILE_CHUNK)
+            om_fail("E_STREAM_TYPE","원본 %d에 해당하는 변환 함수의 %d번째 입력은 파일.바이트조각이어야 합니다.",i,i+1);
+    }
     if(step->inputs[0]->declared!=state||step->inputs[sources+1]->declared!=TY_BOOLEAN||end->inputs[0]->declared!=state||
-       types[pair].family!=F_RECORD||core_records[pair].count!=2||
+       types[pair].family!=F_RECORD||core_records[pair].count!=(*selective?3:2)||
+       (*selective&&core_records[pair].fields[2]!=TY_INTEGER)||
        core_records[pair].fields[0]!=state||!stream_output(core_records[pair].fields[1]))
-        om_fail("E_STREAM_TYPE","변환 결과에 상태와 출력 두 칸이 필요합니다. 출력은 글자, 파일.바이트조각 또는 무부호정수<8>의 목록·배열을 사용하세요.");
+        om_fail("E_STREAM_TYPE",*selective?
+                "선택 읽기는 상태, 출력, 다음에 읽을 원본 번호(정수) 세 칸이 필요합니다. 상태와 끝 여부도 확인하세요.":
+                "변환 결과에 상태와 출력 두 칸이 필요합니다. 출력은 글자, 파일.바이트조각 또는 무부호정수<8>의 목록·배열을 사용하세요.");
     return core_records[pair].fields[1];
 }

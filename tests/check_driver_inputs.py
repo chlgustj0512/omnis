@@ -33,8 +33,9 @@ def driver(exe, path, command, entries, *args, error=None):
         return
     assert info["programSha256"] == digest(path) and info["phase"] == "ready"
     roots = info["entries"]
-    assert [r["role"] for r in roots] == ["start", "step", "finish"]
-    assert [r["name"] for r in roots] == entries
+    direct = entries[:1] == ["--result"]
+    assert [r["role"] for r in roots] == (["result"] if direct else ["start", "step", "finish"])
+    assert [r["name"] for r in roots] == (entries[1:] if direct else entries)
     for r in roots:
         assert [s["slot"] for s in r["inputs"]] == list(range(len(r["inputs"])))
         if path.suffix == ".obc":

@@ -378,6 +378,110 @@ def heightmaps(exe, home):
     print(f"높이 저장 · 기존 자료 {good}건과 8비트 확장 1건 대조, 잘못된 자료 {bad}건의 실패 단계와 코드 확인")
 
 
+def computed_output(exe, home):
+    source = home/"생성.omni"
+    source.write_text("""1 function report
+1-1 input n type:integer
+1-2 output text
+1-3 return "same"
+2 function other
+2-1 input n type:integer
+2-2 output result<text,text>
+2-3 return ok(report(n))
+3 function empty
+3-1 output text
+3-2 return ""
+4 function broken
+4-1 output result<text,text>
+4-2 return err("E_REPORT")
+5 function binary
+5-1 output result<array<unsigned<8>,3>,text>
+5-2 return ok(array<unsigned<8>,3>.of(0,128,255))
+6 function wrong
+6-1 output list<integer>
+6-2 return [0,1]
+7 function divide
+7-1 output text
+7-2 const q value:1/0
+7-3 return "done"
+8 function openChannel
+8-1 output text
+8-2 const rx value:channel.open<boolean>()
+8-3 match value:rx
+8-3-1 case pattern:err(why)
+8-3-1-1 return "bad"
+8-3-2 case pattern:ok(handle)
+8-3-2-1 return "ok"
+9 function nested
+9-1 output text
+9-2 return openChannel()
+10 function many
+10-1 output list<unsigned<8>>
+10-2 var bytes type:list<unsigned<8>> value:[]
+10-3 loop mode:times count:1025
+10-3-1 set target:bytes value:list.append(bytes,unsigned<8>.of(255))
+10-4 return bytes
+""", encoding="utf8")
+    image = built(exe, source)
+    # A different program revision with identical output for report(1).
+    changed = home/"새판.omni"
+    changed.write_text(source.read_text(encoding="utf8").replace("E_REPORT", "E_NEW"), encoding="utf8")
+    revision = built(exe, changed)
+    def round_trip(entry, args, data, kind):
+        dest = home/(entry+" 결과.bin")
+        names = ["--result", entry]
+        target = [image, *names, "--out", dest]
+        for action in ("plan", "save", "verify"):
+            cmd = action+"-stream"
+            info = driver(exe, image, cmd, names, *args)
+            assert info["streamInputs"] == 0 and info["streamOutput"] == kind
+            assert providers(info) == ([["argument"]] if args else [[]])
+            if action == "plan":
+                reply = json.loads(run(exe, cmd, *target, *args))
+                plan = reply["plan"]
+                assert not dest.exists() and plan["format"] == "omnis-output/1"
+                assert plan["imageSha256"] == digest(image)
+                assert plan["outputPathSha256"] == sha256(str(dest.absolute()).encode()).hexdigest()
+                assert plan["outputBytes"] == len(data) and plan["outputSha256"] == sha256(data).hexdigest()
+                assert plan.get("preview") == (data.decode() if kind == "text" else None)
+                ticket = ["--expect", reply["ticket"]]
+            else:
+                assert json.loads(run(exe, cmd, *target, *ticket, *args)) == dict(reply, action=action)
+                assert dest.read_bytes() == data
+        return dest, target, ticket
+
+    round_trip("empty", [], b"", "text")
+    round_trip("binary", [], b"\x00\x80\xff", "array<unsigned<8>,3>")
+    round_trip("many", [], b"\xff"*1025, "list<unsigned<8>>")
+    entry, args = "report", ["--arg", "1"]
+    names = ["--result", entry]
+    dest, target, ticket = round_trip(entry, args, b"same", "text")
+    before = {f.name: digest(f) for f in home.iterdir() if f.is_file()}
+    run(exe, "save-stream", *target, *ticket, *args, error="E_STREAM_EXISTS")
+    # Same bytes in every case. Content comparison alone cannot authorize a save.
+    new = home/"다른 이름.txt"
+    fresh = json.loads(run(exe, "plan-stream", image, *names, "--out", new, *args))
+    other = ["--expect", fresh["ticket"]]
+    for app, fn, pin, value in [(image, entry, ticket, 1), (revision, entry, other, 1),
+                                 (image, "other", other, 1), (image, entry, other, 2)]:
+        run(exe, "save-stream", app, "--result", fn, "--out", new, *pin, "--arg", value, error="E_STREAM_STALE")
+    for fn, error in [("broken", "E_REPORT"), ("divide", "E_ZERO_DIVIDE"),
+                      ("wrong", "E_STREAM_TYPE"), ("nested", "E_FOLD_EFFECT")]:
+        run(exe, "save-stream", image, "--result", fn, "--out", new, *other, error=error)
+    driver(exe, image, "save-stream", ["--result", "wrong"], error=("signature", "E_STREAM_TYPE"))
+    driver(exe, image, "save-stream", ["--result", "nested"], error=("effects", "E_FOLD_EFFECT"))
+    run(exe, "plan-stream", image, *names, "--read-file", dest, "--out", new, *args, error="E_ARGUMENT")
+    run(exe, "plan-stream", image, *names, *args, error="E_ARGUMENT")
+    driver(exe, image, "plan-stream", ["report"]*3, "--stream-inputs", "0", error=("arguments", "E_ARGUMENT"))
+    run(exe, "--run-memory", "1", "save-stream", image, *names, "--out", new, *other, *args, error="E_RESOURCE")
+    assert before == {f.name: digest(f) for f in home.iterdir() if f.is_file()}
+    for wrong in (b"Same", b"same!"):
+        dest.write_bytes(wrong)
+        run(exe, "verify-stream", *target, *ticket, *args, error="E_STREAM_MISMATCH")
+        assert dest.read_bytes() == wrong
+    print("함수 결과 저장 · 빈 글자와 바이트 배열·목록, 같은 출력의 다른 경로·판본·함수·인자 거절, 실패 시 파일 보존")
+
+
 def compatibility(exe, previous, home):
     # Keep the program, path, settings and raw input fixed. The old runner
     # still needs to understand a text ticket after a new runner saves it.
@@ -421,6 +525,8 @@ def main():
         source_lines(exe, home, text_program(exe, home/"원문줄.obc", "--source", ROOT/"src/stream/원문줄.omni"))
         audio(exe, home, args.large)
         heightmaps(exe, home)
+        with TemporaryDirectory(dir=home) as outputs:
+            computed_output(exe, Path(outputs))
         if args.previous:
             compatibility(exe, args.previous.resolve(strict=True), home)
 

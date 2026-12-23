@@ -66,6 +66,7 @@ int wmain(int argc,wchar_t **argv) {
         puts(OM_LINKED_VALUE_USAGE);
         puts("omnis build 앱 새파일.obc --lock 잠금 --library 패키지 --linked-value 함수 값이름|반환[.칸] ...");
         puts("omnis check-driver 프로그램 (fold-file | fold-files | fold-rows | plan-stream | save-stream | verify-stream) 시작 처리 완료 [--arg 값 ...] [--json]");
+        puts("omnis check-driver 프로그램.obc (plan-stream | save-stream | verify-stream) --result 함수 [--arg 값 ...] [--json]");
         puts(OM_BLOCK_USAGE);
     }
     if(argc>=2 && !wcscmp(argv[1],L"check-driver")) return om_run_image(argc,argv);

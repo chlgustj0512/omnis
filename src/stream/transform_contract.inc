@@ -5,12 +5,30 @@ static int stream_output(Type t) {
     Type item=types[t].first;
     return fixed(item)&&fixed_bits[item]==8;
 }
+/* The same command form and output rule serve the host and check-driver.
+   A returned error is never data, even when both alternatives are text. */
+static int stream_result_form(DriverKind kind,const wchar_t *marker) {
+    return stream_driver(kind)&&!wcscmp(marker,L"--result");
+}
 /* Two slots always belong to carried state and the final flag. */
 enum { STREAM_INPUTS=MAX_PARAMS-2 };
 static Type stream_signature(const int *entries,int count,int sources,int *selective) {
+    /* Both parsers reserve zero for --result. A missing --read-file or
+       an explicit --stream-inputs 0 is rejected before signature checking. */
+    Function *start=&functions[entries[0]];
+    if(!sources) {
+        *selective=0;
+        Type t=start->result;
+        if(types[t].family==F_RESULT) t=types[t].first;
+        if(start->params!=count)
+            om_fail("E_STREAM_TYPE","결과 함수의 입력 수가 다릅니다. 필요 %d개, 지정 %d개.",start->params,count);
+        if(!stream_output(t))
+            om_fail("E_STREAM_TYPE","글자 또는 무부호정수<8>의 목록·배열을 직접 반환하거나 성공 값으로 돌려주세요.");
+        return t;
+    }
     if(sources<1||sources>STREAM_INPUTS)
         om_fail("E_ARGUMENT","변환 원본 수를 확인하세요 (1~%d).",STREAM_INPUTS);
-    Function *start=&functions[entries[0]],*step=&functions[entries[1]],*end=&functions[entries[2]];
+    Function *step=&functions[entries[1]],*end=&functions[entries[2]];
     if(step->params!=sources+2)
         om_fail("E_STREAM_TYPE","원본 %d개에는 상태, 원본별 조각, 끝 여부까지 입력 %d개가 필요합니다. 변환 함수의 입력은 %d개입니다.",
                 sources,sources+2,step->params);

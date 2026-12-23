@@ -302,6 +302,14 @@ def decimal_report(exe, home):
     rows = "10,0,0,1,1,1\r\n20,,0,0,0,0\r\n30,4701,1,4,2,2\r\n40,,0,1,1,0\r\n"
     for source, flags in [(APP, options), (image, [])]:
         assert invoke(exe, "run", source, "오늘표", *flags) == f"성공({literal(header+rows)})"
+    dest = home/"오늘 결제.csv"
+    export = [image, "--result", "오늘표", "--out", dest]
+    receipt = json.loads(invoke(exe, "plan-stream", *export))
+    assert not dest.exists() and receipt["plan"]["preview"] == header+rows
+    for action in ("save", "verify"):
+        reply = json.loads(invoke(exe, action+"-stream", *export, "--expect", receipt["ticket"]))
+        assert reply == dict(receipt, action=action)
+        assert dest.read_bytes() == (header+rows).encode()
     assert invoke(exe, "run", image, "결제표", "--arg", "[]") == f"성공({literal(header)})"
     refund = -(10**64+35)
     data = f"[내역(고객:99,합계:있음({refund}),결제모름수:0,주문수:1,결제수:1,금액수:1)]"

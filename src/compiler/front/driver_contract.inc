@@ -40,11 +40,15 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         return equal(error.code,"E_RESOURCE")?3:2;
     }
     review_failure=&error;
-    if(argc<7 || (argc-7)%2) om_fail("E_ARGUMENT","check-driver 프로그램 명령 시작 누적 완료 [--stream-inputs 원본수] [--arg 값 ...] [--json]");
+    if(argc<4) om_fail("E_ARGUMENT","check-driver 프로그램 명령과 호출할 함수를 지정하세요.");
     DriverKind kind=file_driver(wide[3]);
     if(kind==DRIVER_NONE) om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
-    int arg=7,sources=1;
-    if(stream_driver(kind)&&argc>arg&&equal(argv[arg],"--stream-inputs")) {
+    int direct=argc>4&&stream_result_form(kind,wide[4]);
+    int names=direct?5:4,nentries=direct?1:3;
+    int arg=names+nentries,sources=direct?0:1;
+    if(argc<arg || (argc-arg)%2)
+        om_fail("E_ARGUMENT","check-driver 프로그램 명령 (시작 누적 완료 [--stream-inputs 원본수] | --result 함수) [--arg 값 ...] [--json]");
+    if(!direct&&stream_driver(kind)&&argc>arg&&equal(argv[arg],"--stream-inputs")) {
         const char *value=argv[arg+1];
         size_t n=strlen(value);
         if(!n||n>2||value[0]=='0'||strspn(value,"0123456789")!=n)
@@ -75,8 +79,8 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     }
     driver_phase="selection";
     int entries[3];
-    for(int k=0;k<3;k++)
-        entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[4+k]):find_callable(argv[4+k]);
+    for(int k=0;k<nentries;k++)
+        entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[names+k]):find_callable(argv[names+k]);
     driver_phase="signature";
     Type output=TY_NONE;
     int selective=0;
@@ -89,7 +93,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         case DRIVER_NONE: om_fail("E_INTERNAL","실행 명령을 확인하지 못했습니다.");
     }
     driver_phase="effects";
-    fold_require_pure(entries,3);
+    fold_require_pure(entries,nentries);
     driver_phase="arguments";
     for(int k=0;k<count;k++)
         (void)entry_data(argv[arg+2*k+1],functions[entries[0]].inputs[k+first]->declared);
@@ -101,14 +105,14 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         optional_property(&out,"programSha256",revision_hash(data,bytes));
         if(output!=TY_NONE) optional_property(&out,"streamOutput",types[output].spelling);
         if(selective) optional_property(&out,"streamOrder","selected");
-        if(sources>1) {
+        if(sources!=1) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"streamInputs\":%d",sources); append(&out,buf);
         }
         if(packed) {
             optional_property(&out,"packageId",package_id);
             optional_property(&out,"revision",loaded_revision);
         }
-        if(kind!=DRIVER_ROWS) {
+        if(kind!=DRIVER_ROWS&&!direct) {
             char buf[48]; snprintf(buf,sizeof(buf),",\"chunkBytes\":%u",FOLD_CHUNK_BYTES); append(&out,buf);
         }
         append(&out,",\"entries\":[");
@@ -117,9 +121,9 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         if(output!=TY_NONE) printf("출력 자료형 · %s\n",types[output].spelling);
         if(selective) puts("1번부터 한 원본씩 읽습니다. 다음 번호는 결과의 셋째 칸으로 지정하고 모두 읽은 뒤 0을 반환하세요.");
     }
-    const char *const roles[]={"start","step","finish"};
-    const char *const labels[]={"시작","처리","완료"};
-    for(int k=0;k<3;k++) {
+    const char *const roles[]={direct?"result":"start","step","finish"};
+    const char *const labels[]={direct?"결과":"시작","처리","완료"};
+    for(int k=0;k<nentries;k++) {
         Function *fn=functions+entries[k];
         if(json) {
             append(&out,k?",{\"role\":" : "{\"role\":"); json_string(&out,roles[k]);
@@ -128,7 +132,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
             optional_property(&out,"functionId",fn->node->id);
             optional_property(&out,"result",types[fn->result].spelling);
             append(&out,",\"inputs\":[");
-        } else printf("%s · %s → %s\n",labels[k],argv[4+k],types[fn->result].spelling);
+        } else printf("%s · %s → %s\n",labels[k],argv[names+k],types[fn->result].spelling);
         for(int i=0;i<fn->params;i++) {
             Node *n=fn->inputs[i];
             DriverInput from=driver_input(kind,k,i,sources);

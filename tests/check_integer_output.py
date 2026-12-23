@@ -1,15 +1,18 @@
-"""Independent byte answers for the same two Omnis libraries in two applications."""
+"""Independent byte answers for applications using the same two Omnis libraries."""
 import argparse
+import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_aligned_streams import checked, grants, refusal
 from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER, chunk, fmt, maps, pcm, riff
 from check_refactor import group, run
 from check_stream_bytes import check
-from check_wav_channels import extension
+from check_wav_channels import PCM, extension
 
 HEIGHT = ["변환준비", "높이변환", "변환완료"]
 GAIN = ["음량준비", "녹음음량", "음량완료"]
+MIX = ["결합준비", "녹음결합", "결합완료"]
 
 
 def build(exe, home, entries, reader):
@@ -122,6 +125,80 @@ def gain_cases(exe, home):
     print("녹음 음량 · 8~32비트, 유효 자리, 반올림·무음·원음, 소리 밖 보존과 실패 시 미저장 대조")
 
 
+def mix_format(width, channels, valid=None, mask=None):
+    if valid is None:
+        return fmt(width*8, channels)
+    fixed = fmt(width*8, channels, codec=65534)[8:]
+    if mask is None:
+        mask = 3 if channels == 2 else 4
+    return chunk(b"fmt ", fixed + struct.pack("<HHI", 22, valid, mask) + PCM)
+
+
+def mix_pair(width, channels, valid, frames, left, right):
+    # Sum in signed units before converting to the container representation.
+    bits = valid or width*8
+    m = 1 << (bits-1)
+    values = [(-m, 0), (m-1, 0), (0, 0), (0, -1), (0, m-1), (-m, m-1), (-1, 0), (m-1, -m)]
+    pairs = [values[i % len(values)] for i in range(frames*channels)]
+
+    def make(n, header, samples, tail):
+        lead = chunk(b"JUNK", b"data"+bytes(n-12)) if n else b""
+        encoded = b"".join(((v << (width*8-bits)) + (128 if width == 1 else 0))
+                           .to_bytes(width, "little", signed=width > 1) for v in samples)
+        return riff(lead, header, pcm(encoded), chunk(b"LIST", b"odd!"+bytes(tail)))
+
+    first = mix_format(width, channels, valid)
+    second = mix_format(width, channels, bits)
+    return (make(left, first, (x for x, y in pairs), 9),
+            make(right, second, (y for x, y in pairs), 577),
+            make(left, first, (x+y for x, y in pairs), 9))
+
+
+def mix_cases(exe, home):
+    image = build(exe, home, MIX, "녹음.omni")
+    a, b = home/"a.wav", home/"b.wav"
+    command = [image, *MIX, *grants([a, b])]
+    dest = home/"refused.wav"
+    for i, case in enumerate([(3, 2, None, 1203, 466, 4850), (1, 1, None, 513, 0, 2420),
+                              (3, 1, 20, 553, 440, 0), (4, 2, 24, 515, 4550, 442),
+                              (1, 1, 1, 459, 14, 442), (2, 1, None, 0, 0, 4180)]):
+        x, y, expected = mix_pair(*case)
+        a.write_bytes(x)
+        b.write_bytes(y)
+        ticket = checked(exe, image, MIX, [a, b], home/f"mix{i}.wav", expected,
+                         limit="128KiB", selected=True)
+    # Even discarded metadata in the second source is part of the request.
+    run(exe, "verify-stream", *command, "--out", a, "--expect", ticket, error="E_STREAM_COPY")
+    b.write_bytes(y[:-2]+b"X"+y[-1:])
+    refusal(exe, command, "E_STREAM_STALE", dest, ticket)
+    b.write_bytes(y[:-1])
+    refusal(exe, command, "E_WAV_SHORT", dest)
+
+    def wave(header, raw=b""):
+        return riff(header, pcm(raw))
+
+    empty = wave(fmt())
+    partial = mix_format(3, 1, 20)
+    for x, y, error in [
+        (empty, wave(fmt(rate=44100)), "E_MIX_RATE"),
+        (empty, wave(fmt(16, 2)), "E_MIX_CHANNELS"),
+        (wave(fmt(8)), empty, "E_MIX_BITS"),
+        (wave(partial), wave(fmt(24)), "E_MIX_BITS"),
+        (empty, wave(fmt(), bytes(2)), "E_MIX_FRAMES"),
+        (empty, wave(fmt(), bytes(1)), "E_WAV_FRAME"),
+        (empty, wave(mix_format(2, 1, 16, 3)), "E_WAV_LAYOUT"),
+        (wave(partial, b"\1\0\0"), wave(partial, b"\xff"*3), "E_PCM_PADDING"),
+        (wave(partial, bytes(3)), wave(partial, b"\1\0\0"), "E_PCM_PADDING"),
+        (wave(fmt(8), b"\0"), wave(fmt(8), b"\x7f"), "E_BYTE_RANGE"),
+        (wave(fmt(), bytes(1024)+b"\xff\x7f"), wave(fmt(), bytes(1024)+b"\1\0"), "E_BYTE_RANGE"),
+        (wave(fmt(), bytes(1024)+b"\0\x80"), wave(fmt(), bytes(1024)+b"\xff\xff"), "E_BYTE_RANGE"),
+    ]:
+        a.write_bytes(x)
+        b.write_bytes(y)
+        refusal(exe, command, error, dest)
+    print("녹음 결합 · 다른 길이의 머리말과 부가 자료, 분할된 표본, 형식·범위 오류와 원본 보존 확인")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
@@ -131,3 +208,4 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-encode-") as tmp:
         heights(runner, Path(tmp))
         gain_cases(runner, Path(tmp))
+        mix_cases(runner, Path(tmp))

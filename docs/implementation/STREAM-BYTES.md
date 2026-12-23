@@ -11,6 +11,7 @@
 | [지형 높이 내보내기](../../examples/media/높이내보내기.omni) | [기존 지형 프로그램](../../examples/media/지형.omni)에서 읽는 P5 그림 한 장 | 한 점당 2바이트씩 낮은 자리부터 저장한다. 8비트의 255는 그대로 255다. 높이값을 0~65,535 범위로 다시 환산하지 않는다. 가로와 세로, 상한 정보는 원본에서 따로 보관한다. |
 | [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 두 통로 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
 | [여러 원본의 표본 합치기](#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기) | 같은 길이의 원시 음향 또는 높이 자료 두 개 | 소리의 합 또는 지형 높이의 변화량을 저장한다. |
+| [두 WAV 녹음 합치기](#10-3-4-64-9--두-wav-녹음-합치기) | 머리말과 전체 크기가 달라도 같은 형식과 프레임 수인 녹음 | 첫 파일의 소리 구간만 두 녹음의 합으로 교체한 사본을 저장한다. |
 
 ## 10-3-4-64-1 · 바로 실행해 보기
 
@@ -265,3 +266,31 @@ if ($LASTEXITCODE -or ([IO.File]::ReadAllBytes($dst) -join ',') -ne '44,1,212,25
 - [재현 검사](../../tests/check_aligned_streams.py)에 `--exe 새실행기 --previous 직전실행기`를 주면 [직전판](https://github.com/chlgustj0512/omnis/commit/d50cf38d22244ed062f1c1c08d59245a99929b98)의 글자·바이트 확인표로 새 실행기가 저장하고 직전판이 대조한다. [예산 검사](../../tests/check_memory_budget.py)는 원본 1개와 2개에서 30조각을 내보낸 뒤 최종 요약의 메모리 부족으로 실패할 때 사본이 남지 않는지 확인한다.
 
 Windows에서 `samples(3, …)`를 반복해 원본당 48,000표본으로 맞췄다. 실행 한도 1MiB로 282회 처리해 저장하고 다시 읽은 결과가 독립 계산과 일치했다. 전체 검사 중 `--review-stream --usage`를 한 번 예열한 뒤 3회 측정했다. 프로세스 실행 시간 중앙값은 소리 합산 790ms, 지형 차이 803ms였고 관리 메모리 최고치는 564,776바이트와 676,944바이트였다. 실시간 음향 장치 처리와 가상 기기 저장은 검증하지 않았다.
+
+## 10-3-4-64-9 · 두 WAV 녹음 합치기
+
+[녹음결합](../../examples/media/녹음결합.omni)은 파일의 첫 바이트 대신 첫 소리 표본끼리 맞춘다. 예를 들어 둘째 녹음에 긴 설명이 앞서면 첫째의 소리 조각을 보관하고 둘째에서 소리가 나올 때까지 읽는다. 각 파일의 머리말을 [공통 읽기 함수](../../examples/media/녹음.omni)로 해석한다.
+
+저장소 루트의 PowerShell 7에서 `$exe`는 새 실행기, `$a`와 `$b`는 읽을 두 파일, `$dst`는 아직 없는 사본의 경로다.
+
+```powershell
+$image = Join-Path build "mix-$([guid]::NewGuid()).obc"
+& $exe build examples/media/녹음결합.omni $image --source examples/media/녹음.omni `
+    --lock examples/media/정수변환.lock --library src/stdlib/binary/바이트.ons --library src/stdlib/binary/바이트쓰기.ons
+if ($LASTEXITCODE) { throw '제작 실패' }
+$call = @($image,'결합준비','녹음결합','결합완료','--read-file',$a,'--read-file',$b)
+$review = & $exe plan-stream @call | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
+$copy = @('--out',$dst,'--expect',$review.ticket)
+& $exe save-stream @call @copy
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @call @copy
+if ($LASTEXITCODE) { throw '사본 불일치' }
+```
+
+- **입력과 합산**　8·16·24·32비트 정수 PCM에서 초당 프레임 수, 통로 수, 표본 너비, 유효 비트 수와 프레임 수가 모두 같아야 한다. 확장 형식은 [Microsoft의 배치와 유효 비트 정의](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible) 중 전면 중앙 모노(4)와 좌우 스테레오(3)만 받는다. 두 입력의 비어 있어야 할 하위 비트를 각각 확인한다. 8비트의 무음은 128이다. 합이 범위를 넘으면 `E_BYTE_RANGE`로 중단한다. 자동 음량 조절이나 속도 변환은 없다.
+- **보존 범위**　첫 파일의 소리 바깥은 그대로 복사한다. 둘째 파일의 부가 정보는 옮기지 않는다. 첫 파일에 기록된 음량 통계 등도 다시 계산하지 않는다. 두 파일 모두 끝까지 읽어야 저장할 수 있다. 둘째 파일의 부가 정보만 달라져도 확인표가 달라진다.
+- **원본 선택**　[공통 호출 규칙](../../src/stream/transform_contract.inc)에서 원본 2~14개를 모두 `선택<파일.바이트조각>`으로 받으면 `check-driver`가 `streamOrder`에 `selected`를 표시한다. 1번부터 매번 한 원본만 최대 512바이트를 건네고 다른 칸은 `없음`이다. 끝 표시는 그 원본에만 해당한다. 빈 파일도 마지막 빈 조각 한 번을 받는다. 처리 결과는 다음 상태, 출력, 다음 원본 번호 순서다. 전부 읽은 뒤에는 0을 돌려준다. 조기 종료, 끝난 원본 재요청과 범위 밖 번호는 `E_STREAM_NEXT`로 거절한다.
+- **검증**　`omnis-stream/3`은 원본별 `inputs`에 읽은 조각 수도 포함한다. 전체 `chunks`는 그 합이다. [편집](../../src/tools/refactor_fold.py)에는 `--multi-stream-case 결합준비 녹음결합 결합완료 2 첫째.wav 둘째.wav`를 준다. 일반 조각을 받는 기존 앱은 계속 같은 길이가 필요하며 기존 확인표를 쓴다.
+
+Windows에서 [mix_pair](../../tests/check_integer_output.py)에 `(3, 2, None, 48000, 466, 442)`를 주고 둘째의 앞 구간만 256KiB 늘려 비교했다. 두 경우 모두 관리 메모리 최고치는 77,384바이트였다. 전체 검사와 함께 `--run-memory 128KiB --memory-stats plan-stream … --review-stream --usage`를 한 번씩 예열하고 세 번씩 측정한 프로세스 경과 시간 중앙값은 각각 1,313ms와 1,225ms였다. 시간 차이를 속도 개선으로 해석하지 않는다. 긴 쪽은 저장·재검증과 독립 계산한 사본 대조도 마쳤다. 메모리 수치는 실행 중 관리 영역에 한하며 실시간 처리를 보장하지 않는다.

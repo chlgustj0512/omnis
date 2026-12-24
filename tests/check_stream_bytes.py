@@ -556,6 +556,17 @@ def quote_report(exe, home):
     # The product of the two denominators would exceed the numeric budget.
     publish([["갑", "1", "1e-2048", ""], ["을", "1", "1e-2049", ""]], "1MiB", fractions=True)
 
+    decimal = ["분수견적시작", "십진견적처리", "십진견적완료"]
+    rows = [["차", "3", "0.750", "두\n줄"], ["물", "1", "1/3", ""], ["잔", "1", "2/3", ""]]
+    fields = io.StringIO(newline="")
+    csv.writer(fields, delimiter="\t").writerows([header, *rows])
+    source.write_bytes(fields.getvalue().encode())
+    result = [header+["금액"]]+[row+[price] for row, price in zip(rows, ["2.25","1/3","2/3"])]
+    expected = io.StringIO(newline="")
+    csv.writer(expected, quoting=csv.QUOTE_ALL).writerows(result)
+    check(exe, image, source, home/"소수.csv", expected.getvalue().encode(),
+          ["--tsv", *decimal], limit="64KiB", summary=(3, "3.25"))
+
     out = home/"미완성.csv"
     prefix = '상품,수량,단가,메모\r\n"A\nB",3,40,\r\n'
     source.write_bytes((prefix+"부품,1,1,").encode())
@@ -567,6 +578,9 @@ def quote_report(exe, home):
     assert plan["plan"]["outputSha256"] == plain["plan"]["outputSha256"]
     before = set(home.iterdir())
     run(exe, "save-stream", *exact, "--expect", ticket, error="E_STREAM_STALE")
+    # Same integer outputs, different selected operation.
+    run(exe, "save-stream", image, "--csv", *decimal, "--read-file", source, "--out", out,
+        "--expect", plan["ticket"], error="E_STREAM_STALE")
     assert set(home.iterdir()) == before
     for last, error in [(",1,1,", "E_ITEM"), ("부품,0,1,", "E_QUANTITY"), ("부품,1,-1,", "E_PRICE"),
                         ("부품,1,,", "E_NUM_EMPTY"), ("부품,1,x,", "E_NUM_SYNTAX"),

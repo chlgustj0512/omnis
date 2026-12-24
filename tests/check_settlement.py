@@ -49,6 +49,13 @@ def settlement_report(exe, work):
     assert saved.read_bytes() == prior
     report(EXAMPLE,"보류",6,[("우유",1,Fraction(1,2))])
     report(EXAMPLE,"예약",6,[])
+    exact = ('"구분","상품","건수","합계"\r\n"상품","차","3","0.3"\r\n'
+             '"상품","우유","1","1"\r\n"상품","물","1","0"\r\n"총합","","5","1.3"\r\n')
+    for prefix, extra in [("", []), ("큰", ["--arg", 3])]:
+        publish(exe,image,EXAMPLE,work/f"{prefix}십진.csv",exact.encode(),
+                ["--csv",prefix+"정산시작",prefix+"정산처리",prefix+"십진정산완료"],
+                ["--arg",'"확정"',*extra],limit="1MiB",summary=(6,"1.3"))
+    print("십진 표기 · 기본·큰 정산의 환불, 0원과 유한소수, 기존 분수 표기 보존")
     source = work/"별도.tsv"
     text = '상태\t수량\t상품\t단가\n확정\t2\t"큰 ""차""\n잔"\t-1/6\n확정\t1\t접시\t1/3\n취소\t1\t컵\t1/0'
     source.write_bytes(text.encode())
@@ -104,6 +111,22 @@ def settlement_report(exe, work):
                 groups.append((name,1,Fraction(qty,3)))
         report(orders,"확정",size,groups,maximum=size,memory=budget)
     print("큰정산 마감 · 129종과 16,384종의 인용·줄바꿈·분수, 저장한 전체 CSV를 독립 계산과 대조")
+    # Converting one place per pass exhausted the finish budget here.
+    # All 16,384 groups have an exact sixteen-place fractional part.
+    count = 16384
+    amount = "0.0000152587890625"
+    assert Fraction(amount) == Fraction(1,65536) and count*Fraction(amount) == Fraction(1,4)
+    orders = work/"십진주문.csv"
+    orders.write_bytes(("상품,수량,단가,상태\n"+"".join(f"상품{i},1,1/65536,확정\n" for i in range(count))).encode())
+    out = StringIO(newline="")
+    writer = csv.writer(out,quoting=csv.QUOTE_ALL)
+    writer.writerow(["구분","상품","건수","합계"])
+    writer.writerows(["상품",f"상품{i}",1,amount] for i in range(count))
+    writer.writerow(["총합","",count,"0.25"])
+    publish(exe,image,orders,work/"십진마감.csv",out.getvalue().encode(),
+            ["--csv","큰정산시작","큰정산처리","큰십진정산완료"],
+            ["--arg",'"확정"',"--arg",count],limit="16MiB",summary=(count,"0.25"))
+    print("십진 마감 · 16,384종의 1/65536을 열여섯 자리로 저장하고 총합 0.25와 대조")
 
 
 def check(exe):

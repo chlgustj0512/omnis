@@ -19,7 +19,7 @@ def settlement_report(exe, work):
 
     image = work/"정산표.obc"
     run(exe,"build","--inputs",ROOT/"정산표.omapp",image,"--recheck-libraries")
-    def report(source, state, count, groups):
+    def report(source, state, count, groups, *, maximum=None):
         total = sum((amount for _,_,amount in groups), Fraction()) if groups else ""
         out = StringIO(newline="")
         table = csv.writer(out,quoting=csv.QUOTE_ALL)
@@ -27,10 +27,13 @@ def settlement_report(exe, work):
         for group in groups:
             table.writerow(["상품",*group])
         table.writerow(["총합","",sum(n for _,n,_ in groups),total])
-        entries = ["--tsv" if source.suffix==".tsv" else "--csv","정산시작","정산처리","정산완료"]
+        mode = "큰" if maximum is not None else ""
+        entries = ["--tsv" if source.suffix==".tsv" else "--csv", *(mode+"정산"+s for s in ("시작","처리","완료"))]
         args = ["--arg", json.dumps(state,ensure_ascii=False)]
-        publish(exe,image,source,work/f"{source.stem}-{state}.csv",out.getvalue().encode(),
-                entries,args,limit="1MiB",summary=(count,str(total)))
+        if mode:
+            args += ["--arg", maximum]
+        publish(exe,image,source,work/f"{source.stem}-{state}{mode}.csv",out.getvalue().encode(),
+                entries,args,limit="8MiB" if mode else "1MiB",summary=(count,str(total)))
 
     report(EXAMPLE,"확정",6,[("차",3,Fraction(3,10)),("우유",1,1),("물",1,0)])
     report(EXAMPLE,"보류",6,[("우유",1,Fraction(1,2))])
@@ -44,6 +47,36 @@ def settlement_report(exe, work):
         "--out",work/"미완성.csv","--arg",'"취소"',error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
     assert source.read_bytes()==text.encode() and set(work.iterdir())==before
     print("정산표 · 상품별 분수·환불, 선택 없음과 0원, CSV·TSV 입력과 저장 사본 대조")
+
+    report(source,"확정",3,[('큰 "차"\n잔',1,Fraction(-1,3)),("접시",1,Fraction(1,3))],maximum=2)
+    report(EXAMPLE,"예약",6,[],maximum=1)
+    # The first two names share a bucket. Composed and decomposed text,
+    # quotes, newlines and an empty key must all keep distinct positions.
+    names = ["초코우유","우유음료","가","가",'컵, "큰"\n잔',"","A","a"]
+    names.extend(f"종류{i}" for i in reversed(range(4096-len(names))))
+    orders = work/"섞인주문.csv"
+    with orders.open("w",encoding="utf8",newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["상품","단가","수량","상태"])
+        writer.writerows((name,"1/3",i,"확정") for i,name in enumerate(names))
+        writer.writerow(["제외","1/0",1,"보류"])
+        writer.writerows((name,"1/6",-1,"확정") for name in reversed(names))
+    report(orders,"확정",8193,[(name,2,Fraction(2*i-1,6)) for i,name in enumerate(names)],maximum=4096)
+
+    before = set(work.iterdir())
+    original = orders.read_bytes()
+    for mode,extra,error in [
+            ("", [], "표의 258번째 기록. E_SUM_GROUPS"),
+            ("큰", ["--arg",256], "표의 258번째 기록. E_SUM_GROUPS"),
+            ("큰", ["--arg",4095], "표의 4097번째 기록. E_SUM_GROUPS"),
+            ("큰", ["--arg",0], "E_SUM_LIMIT")]:
+        run(exe,"plan-stream",image,"--csv",*(mode+"정산"+s for s in ("시작","처리","완료")),
+            "--read-file",orders,"--out",work/"미완성.csv","--arg",'"확정"',*extra,error=error)
+        assert orders.read_bytes()==original and set(work.iterdir())==before
+    run(exe,"plan-stream",image,"--tsv","큰정산시작","큰정산처리","큰정산완료","--read-file",source,
+        "--out",work/"미완성.csv","--arg",'"취소"',"--arg",1,error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
+    assert source.read_bytes()==text.encode() and set(work.iterdir())==before
+    print("큰정산표 · 상품 4,096종과 역순 환불, 이름 충돌과 순서, 256종 기본 한도와 별도 한도 대조")
 
 
 def check(exe):

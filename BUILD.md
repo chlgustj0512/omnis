@@ -137,7 +137,7 @@ $report.root.payload.fields.총합
 
 [정산 실행 도구](src/tools/정산.ps1)는 호출마다 네 옴니스 원문을 임시 폴더에 빌드한 뒤 기존 [표계산](src/tools/표계산.ps1)을 호출한다. 배포 묶음이나 기존 합산 실행 파일이 필요 없다. `-파일`로 직접 표를 지정하면 `-숫자열`이 필요하고 나머지 열은 선택이다. UTF-8 CSV와 TSV를 확장자로 구별한다. 한 행 최대 1 MiB, 열 4,096개, 묶음 최대 256개다. 다른 파일 형식, 선택된 행의 숫자 오류, 열 개수 불일치, 기존 결과 파일이 있을 때는 새 결과를 확정하지 않는다. 소수와 분수는 단가에 사용할 수 있으며 수량은 정수다.
 
-**상품별 정산표를 CSV로 저장하기**　[정산표](examples/data/정산표.omni)는 [기존 계산](src/tools/열합계.omni)과 [표쓰기](src/stdlib/rows/표쓰기.omni)를 연결한다. 표 머리에는 `상품`, `수량`, `단가`, `상태`가 필요하다. 선택한 상태의 주문을 상품별로 묶고 마지막에 총합을 쓴다. 입력은 CSV 또는 TSV이고 한 번에 상품 256종까지 집계한다.
+**상품별 정산표를 CSV로 저장하기**　[정산표](examples/data/정산표.omni)는 [기존 계산](src/tools/열합계.omni)과 [표쓰기](src/stdlib/rows/표쓰기.omni)를 연결한다. 표 머리에는 `상품`, `수량`, `단가`, `상태`가 필요하다. 선택한 상태의 주문을 상품별로 묶고 마지막에 총합을 쓴다. 입력은 CSV 또는 TSV이고 기본 방식은 한 번에 상품 256종까지 집계한다.
 
 ```powershell
 $exe = '.\build\first\omnis.exe'
@@ -165,6 +165,22 @@ Get-Content -LiteralPath $out -Encoding utf8
 ```
 
 다른 상태를 선택할 때는 새 출력 경로로 계획부터 다시 만든다. `$state = '"보류"'`이면 총액은 `1/2`이다. 해당 주문이 없으면 총액 칸과 요약은 비고 건수는 0이다. 실제 합계 0은 `0`으로 쓴다. 탭 입력 파일에는 `--tsv`를 쓴다.
+
+**상품이 256종을 넘을 때**　같은 프로그램에서 [큰정산표](examples/data/큰정산표.omni)를 선택한다. 위에서 만든 `$exe`, `$dir`, `$program`을 그대로 사용한다. 두 번째 인자는 선택한 주문에서 허용할 상품 종류 수다. 아래 예제는 최대 4,096종을 허용한다. 실행 메모리는 별도의 한도다.
+
+```powershell
+$large = @($program, '--csv', '큰정산시작', '큰정산처리', '큰정산완료',
+           '--read-file', 'src/tools/주문금액.csv', '--out', (Join-Path $dir '큰정산.csv'))
+$options = @('--arg', '"확정"', '--arg', '4096')
+$plan = & $exe --run-memory 8MiB plan-stream @large @options | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+& $exe --run-memory 8MiB save-stream @large --expect $plan.ticket @options
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe --run-memory 8MiB verify-stream @large --expect $plan.ticket @options
+if ($LASTEXITCODE) { throw '대조 실패' }
+```
+
+[글자색인](src/stdlib/groups/글자색인.omni)은 `시작`으로 만든 색인에 `등록`하면 갱신한 색인과 처음 받은 순번(1부터), 신규 여부를 돌려준다. `조회`는 등록하지 않은 이름에 `없음`을 돌려준다. 같은 칸에 배정돼도 이름 전체를 비교하며 공백·대소문자·한글 자모 표기를 그대로 구별한다. 두 정산 방식 모두 처음 나온 상품 순서를 따르고 서로 다른 이름의 합은 UTF-8로 1MiB까지다. 적은 종류로 반복 주문할 때는 기본 방식을 권한다.
 
 ### 1-3. 빌드와 실행에 쓸 공간을 따로 지정하기
 

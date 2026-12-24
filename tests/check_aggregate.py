@@ -19,6 +19,7 @@ APP = ROOT/"examples/data/결제요약.omni"
 REPORT = APP.with_name("결제표.omni")
 ORDERS = APP.with_name("주문표.omni")
 CUSTOMERS = APP.with_name("고객표.omni")
+INPUTS = ROOT/"고객표.omapp"
 WRITE = ROOT/"src/stdlib/numbers/정수쓰기.omni"
 READ = ROOT/"src/tools/수읽기.omni"
 LOCK = APP.with_name("결제.lock")
@@ -388,8 +389,11 @@ def order_report(exe,home):
 def customer_report(exe,home):
     from check_stream_bytes import check as publish
     image,source = home/"고객표.obc",home/"고객 주문.csv"
-    invoke(exe,"build",APP,image,"--source",ORDERS,"--source",CUSTOMERS,"--source",READ,
+    explicit = home/"고객표-직접.obc"
+    invoke(exe,"build",APP,explicit,"--source",ORDERS,"--source",CUSTOMERS,"--source",READ,
            "--source",REPORT,"--source",WRITE,*LINK)
+    invoke(exe,"build","--inputs",INPUTS,image,"--recheck-libraries")
+    assert explicit.read_bytes() == image.read_bytes()
     entries = ["--csv","고객시작","고객처리","고객완료"]
     head = "고객,결제,금액\r\n"
     header = "고객,합계,결제모름수,주문수,결제수,금액수\r\n"
@@ -428,7 +432,7 @@ def customer_report(exe,home):
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
-    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,CUSTOMERS,WRITE,READ)
+    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,CUSTOMERS,WRITE,READ,INPUTS)
     hashes = {p.name:digest(p) for p in files}
     with TemporaryDirectory(prefix="집계 검사 ") as tmp:
         home = Path(tmp)

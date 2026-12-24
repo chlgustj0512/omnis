@@ -59,6 +59,8 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 한 번 실행하려면 `run 첫원문.omni 함수 --source 추가원문`을 쓴다. `go`와 `trace-tasks`도 같은 원문 목록을 받는다. 실행할 때마다 다시 제작하므로 반복 실행에는 저장한 `.obc`를 권한다.
 
+같은 파일을 계속 쓸 때는 [고객표.omapp](고객표.omapp)처럼 한 번 적어 둔다. `build`, `check-target`, `run`, `go`, `trace-tasks`의 첫 원문 자리에 `--inputs 목록파일`을 쓴다. 예를 들어 `.\build\first\omnis.exe run --inputs 고객표.omapp 오늘표`로 예제 자료를 출력한다. [경로와 판본 규칙](docs/implementation/LINKED-SOURCES.md#10-3-4-56-6--앱-입력-목록)
+
 [검토한 여러 파일로 제작](docs/implementation/SOURCE-KEYS.md)하려면 `review-upgrade`의 앱별 `candidateInputKey` 또는 `check-target --json`의 `inputKey`를 보관한다. `build`나 원문 직접 실행에 같은 순서로 원문을 지정하고 `--expect-inputs` 뒤에 보관한 키를 준다. 단일 원문 키와 여러 원문 키는 구별한다.
 
 함수 위치를 모르면 [여러 원문에서 계산 찾기](docs/implementation/APP-EXPLORE.md)의 `refactor.ps1 첫원문 explore --request '찾을 내용'` 뒤에 제작할 때의 `--source`와 잠금·패키지를 준다. 후보를 선택한 뒤 `--seen`으로 조회 판본을 확인할 수 있다.
@@ -383,7 +385,7 @@ if ($LASTEXITCODE) { throw '파일 대조 실패' }
 $exe = '.\build\first\omnis.exe'
 $dir = New-Item -ItemType Directory -Path (Join-Path build "주문-$([guid]::NewGuid())")
 $program = Join-Path $dir '주문표.obc'
-& $exe build examples/data/결제요약.omni $program --source examples/data/주문표.omni --source examples/data/고객표.omni --source src/tools/수읽기.omni --source examples/data/결제표.omni --source src/stdlib/numbers/정수쓰기.omni --lock examples/data/결제.lock --library src/stdlib/relations/관계.ons --library src/stdlib/aggregate/집계.ons
+& $exe build --inputs 고객표.omapp $program
 if ($LASTEXITCODE) { throw '제작 실패' }
 $orders = Join-Path $dir '주문.csv'
 @('고객,결제,금액'; foreach ($n in 1..4096) { "$n,승인,-35" }) | Set-Content -LiteralPath $orders -Encoding utf8NoBOM

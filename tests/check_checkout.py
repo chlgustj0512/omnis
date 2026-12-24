@@ -65,6 +65,7 @@ def test(exe):
     report=aggregate["groupedReport"]
     print(f"고객표 · 주문 {report['orders']:,}건을 {report['customers']:,}명으로 집계, 마지막 고객과 역순 거절 확인")
     print(f"미정렬 고객표 · 1MiB로 주문 {report['mixedOrders']:,}건, 고객 {report['mixedCustomers']:,}명 저장 및 재대조")
+    print(f"색인 고객표 · 역순 {report['indexedCustomers']:,}명을 8MiB로 저장하고 고객순 결과와 대조")
     print(f"결제표 · 정수 표기와 복원 {aggregate['integerRoundTrips']}건, 금액 없음과 0원·환불·결제 모름 구분")
     print(f"결제 집계 · SQL로 그룹 {aggregate['batch']['sqlGroups']}개 대조, 두 모듈 연결 {aggregate['linkedCases']}건 확인")
     paged=check_pagination.check(exe)

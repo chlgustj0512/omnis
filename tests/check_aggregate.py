@@ -19,6 +19,8 @@ APP = ROOT/"examples/data/결제요약.omni"
 REPORT = APP.with_name("결제표.omni")
 ORDERS = APP.with_name("주문표.omni")
 CUSTOMERS = APP.with_name("고객표.omni")
+INDEX_APP = APP.with_name("고객색인.omni")
+INDEX = ROOT/"src/stdlib/groups/정수색인.omni"
 INPUTS = ROOT/"고객표.omapp"
 WRITE = ROOT/"src/stdlib/numbers/정수쓰기.omni"
 READ = ROOT/"src/tools/수읽기.omni"
@@ -391,7 +393,7 @@ def customer_report(exe,home):
     image,source = home/"고객표.obc",home/"고객 주문.csv"
     explicit = home/"고객표-직접.obc"
     invoke(exe,"build",APP,explicit,"--source",ORDERS,"--source",CUSTOMERS,"--source",READ,
-           "--source",REPORT,"--source",WRITE,*LINK)
+           "--source",REPORT,"--source",WRITE,"--source",INDEX_APP,"--source",INDEX,*LINK)
     invoke(exe,"build","--inputs",INPUTS,image,"--recheck-libraries")
     assert explicit.read_bytes() == image.read_bytes()
     entries = ["--csv","고객시작","고객처리","고객완료"]
@@ -426,13 +428,14 @@ def customer_report(exe,home):
     assert publish(exe,image,source,out,expected,entries,limit="64KiB",summary=(len(orders),str(count)))==ticket
     out.write_bytes(expected[:-3]+b"9\r\n")
     run(exe,"verify-stream",*args,"--expect",ticket,error="<표 마감>:1 [-] E_STREAM_MISMATCH")
-    # The second mode retains one summary per customer, then sorts only those keys.
     mixed = ["--csv","미정렬시작","미정렬처리","미정렬완료"]
+    indexed = ["--csv","색인시작","색인처리","색인완료"]
+    modes = [("미정렬",mixed),("색인",indexed)]
     for i,(rows,groups,body) in enumerate(cases):
-        scrambled = list(reversed(rows))
-        source.write_bytes((head+"\r\n".join(scrambled)).encode())
-        publish(exe,image,source,home/f"미정렬{i}.csv",(header+body).encode(),mixed,
-                limit="1MiB",summary=(len(rows),str(groups)))
+        source.write_bytes((head+"\r\n".join(reversed(rows))).encode())
+        for mode,functions in modes:
+            publish(exe,image,source,home/f"{mode}{i}.csv",(header+body).encode(),functions,
+                    limit="1MiB",summary=(len(rows),str(groups)))
 
     # Give each customer signed keys, refunds and an extra pending payment on some keys.
     rows, lines = [], [header]
@@ -447,28 +450,39 @@ def customer_report(exe,home):
         lines.append(f"{key},{total},{3 if key%5 == 0 else 2},8,4,3\r\n")
     random.Random(1701).shuffle(rows)
     source.write_bytes((head+"\r\n".join(rows)).encode())
-    out = home/"섞인주문.csv"
-    args = [image,*mixed,"--read-file",source,"--out",out]
-    before = set(home.iterdir())
-    original = source.read_bytes()
-    ticket = json.loads(run(exe,"--run-memory","1MiB","plan-stream",*args))["ticket"]
-    run(exe,"--run-memory","256KiB","save-stream",*args,"--expect",ticket,error="E_RESOURCE")
-    assert source.read_bytes()==original and set(home.iterdir())==before
-    bad = original+"\r\n1,없는상태,1".encode()
-    source.write_bytes(bad)
-    run(exe,"--run-memory","1MiB","save-stream",*args,"--expect",ticket,
-        error=f"E_STREAM_RESULT: 표의 {len(rows)+2}번째 기록. E_STATUS")
-    assert source.read_bytes()==bad and set(home.iterdir())==before
-    source.write_bytes(original)
-    assert publish(exe,image,source,out,"".join(lines).encode(),mixed,limit="1MiB",
-                   summary=(len(rows),"512"))==ticket
-    return dict(orders=len(orders),customers=count,mixedOrders=len(rows),mixedCustomers=len(lines)-1)
+    for mode,functions in modes:
+        out = home/f"{mode}-섞인주문.csv"
+        args = [image,*functions,"--read-file",source,"--out",out]
+        before = set(home.iterdir())
+        original = source.read_bytes()
+        ticket = json.loads(run(exe,"--run-memory","1MiB","plan-stream",*args))["ticket"]
+        run(exe,"--run-memory","256KiB","save-stream",*args,"--expect",ticket,error="E_RESOURCE")
+        assert source.read_bytes()==original and set(home.iterdir())==before
+        bad = original+"\r\n1,없는상태,1".encode()
+        source.write_bytes(bad)
+        run(exe,"--run-memory","1MiB","save-stream",*args,"--expect",ticket,
+            error=f"E_STREAM_RESULT: 표의 {len(rows)+2}번째 기록. E_STATUS")
+        assert source.read_bytes()==bad and set(home.iterdir())==before
+        source.write_bytes(original)
+        assert publish(exe,image,source,out,"".join(lines).encode(),functions,limit="1MiB",
+                       summary=(len(rows),"512"))==ticket
+
+    # Distinct amounts expose a row that moved to the wrong key when a page split.
+    distinct = [f"{k},승인,{k-count//2}" for k in range(count)]
+    expected = (header+"".join(f"{k},{k-count//2},0,1,1,1\r\n" for k in range(count))).encode()
+    for name,functions,ordered,limit in [("고객순",entries,distinct,"64KiB"),
+                                          ("역순",indexed,reversed(distinct),"8MiB")]:
+        source.write_bytes((head+"\r\n".join(ordered)).encode())
+        publish(exe,image,source,home/f"{name}-개별.csv",expected,functions,
+                limit=limit,summary=(count,str(count)))
+    return dict(orders=len(orders),customers=count,mixedOrders=len(rows),mixedCustomers=len(lines)-1,
+                indexedCustomers=len(distinct))
 
 
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
-    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,CUSTOMERS,WRITE,READ,INPUTS)
+    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,CUSTOMERS,INDEX_APP,INDEX,WRITE,READ,INPUTS)
     hashes = {p.name:digest(p) for p in files}
     with TemporaryDirectory(prefix="집계 검사 ") as tmp:
         home = Path(tmp)

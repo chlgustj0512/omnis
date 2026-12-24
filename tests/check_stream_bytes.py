@@ -472,14 +472,16 @@ def quote_report(exe, home):
     run(exe, "build", "--inputs", ROOT/"견적표.omapp", image)
     header = ["상품", "수량", "단가", "메모"]
     callbacks = ["견적시작", "견적처리", "견적완료"]
-    # Cross the writer's byte boundary inside UTF-8 and inside a doubled quote.
+    # Keep the old 512-byte boundaries and exercise entire long fields too.
     small = [['케이블, 2m', '02', '3500', '오전 "우선"\r\n배송'], ['한글', '1', '0', ''],
              ['"거치대"', '3', '12345678901234567890', '\t🔧\r\n받침'],
              ['가', '1', '12', 'a'*511+'한🙂'], ['나', '2', '9', 'b'*510+'🔧'],
              ['다', '1', '8', 'c'*511+'"'+'끝']]
     for tag, sep, rows, cap in [("csv", ",", [], "64KiB"), ("tsv", "\t", small, "64KiB"),
                                 ("csv", ",", [small[0]]*4096, "64KiB"),
-                                ("csv", ",", [["긴 글", "1", "7", "z"*32767+'"']], "256KiB")]:
+                                ("csv", ",", [["긴 글", "1", "7", "z"*32767+'"']], "256KiB"),
+                                ("csv", ",", [["긴 글", "1", "7", "z"*65536],
+                                              ["인용", "2", "8", '"'*65536]], "1MiB")]:
         out = home/f"견적{len(rows)}.csv"
         entries = ["--"+tag, *callbacks]
         raw = io.StringIO(newline="")
@@ -506,7 +508,7 @@ def quote_report(exe, home):
         source.write_bytes(bad)
         run(exe, "save-stream", *args, "--expect", ticket, error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
         assert source.read_bytes() == bad and set(home.iterdir()) == before
-    print("견적표 · 상품·메모와 정수 금액 대조, 4,096건 저장, 32KiB 칸과 뒤늦은 오류 확인")
+    print("견적표 · 상품·메모와 정수 금액 대조, 4,096건 저장, 32·64KiB 칸과 뒤늦은 오류 확인")
 
 
 def computed_output(exe, home):

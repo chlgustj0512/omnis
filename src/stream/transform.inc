@@ -169,6 +169,7 @@ static uint64_t stream_write_value(DriverKind mode,Value emission,uint64_t writt
     return written+bytes;
 }
 static void stream_open_inputs(wchar_t **paths,int sources,int selective,int exact) {
+    tool_document_location("<원본 열기>");
     for(int i=0;i<sources;i++) {
         wchar_t *absolute=stream_absolute(paths[2*i]);
         char *name=utf8(absolute);
@@ -337,6 +338,7 @@ static int stream_result(DriverKind mode,int entry,Expr **literals,int *slots,Ty
         json_string(&plan,value.text);
     }
     append(&plan,"}");
+    tool_document_location("<결과 저장>");
     char *ticket=stream_confirm(plan,expected);
     stream_cancel();
     if(mode!=STREAM_PLAN) {
@@ -480,6 +482,8 @@ static int stream_command(int argc,wchar_t **argv) {
     open_standalone_checker(NULL,NULL);
 #endif
     load_obc(program,size);
+    /* A linked image may leave the loader pointing at its last package. */
+    tool_document_location(path);
     Buffer params={0};
     int entries[3],slots[MAX_PARAMS];
     for(int i=0;i<MAX_PARAMS;i++) slots[i]=i;
@@ -504,6 +508,7 @@ static int stream_command(int argc,wchar_t **argv) {
     if(BCryptOpenAlgorithmProvider(&stream_io.alg,BCRYPT_SHA256_ALGORITHM,NULL,0))
         om_fail("E_RESOURCE","파일 지문을 준비할 수 없습니다.");
     if(!direct) stream_open_inputs(argv+names+nentries+1,sources,selective,exact);
+    tool_document_location("<사본 준비>");
     uint64_t chunks=0,written=0;
     stream_begin_hash(&stream_io.output);
     if(!SetConsoleCtrlHandler(stream_interrupt,TRUE)) om_fail("E_STREAM_CANCELLED","취소 처리를 준비할 수 없습니다.");
@@ -573,6 +578,9 @@ report:
     char after[65];
     Buffer plan={0};
     stream_plan(&plan,sources,image,config,selective,written,chunks,summary.text,after);
+    /* Serializing the application's summary can still exhaust its budget.
+       Keep the return site until that value has been fully recorded. */
+    tool_document_location("<파일 저장>");
     /* Only application results reach this point. An early error describes
        the consumed input and accepted output prefixes, never a save ticket. */
     if(review) {

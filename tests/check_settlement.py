@@ -32,10 +32,21 @@ def settlement_report(exe, work):
         args = ["--arg", json.dumps(state,ensure_ascii=False)]
         if mode:
             args += ["--arg", maximum]
-        publish(exe,image,source,work/f"{source.stem}-{state}{mode}.csv",out.getvalue().encode(),
-                entries,args,limit=memory or ("8MiB" if mode else "1MiB"),summary=(count,str(total)))
+        dest = work/f"{source.stem}-{state}{mode}.csv"
+        ticket = publish(exe,image,source,dest,out.getvalue().encode(),
+                         entries,args,limit=memory or ("8MiB" if mode else "1MiB"),summary=(count,str(total)))
+        return dest, ticket
 
-    report(EXAMPLE,"확정",6,[("차",3,Fraction(3,10)),("우유",1,1),("물",1,0)])
+    saved, ticket = report(EXAMPLE,"확정",6,[("차",3,Fraction(3,10)),("우유",1,1),("물",1,0)])
+    # The last package loaded by this image is the number reader. Neither
+    # opening an input nor refusing an existing output belongs to its code.
+    prior = saved.read_bytes()
+    start = [image,"--csv","정산시작","정산처리","정산완료","--read-file"]
+    run(exe,"save-stream",*start,EXAMPLE,"--out",saved,"--expect",ticket,"--arg",'"확정"',
+        error="<사본 준비>:1 [-] E_STREAM_EXISTS")
+    run(exe,"plan-stream",*start,work/"없는.csv","--out",saved,"--arg",'"확정"',
+        error="<원본 열기>:1 [-] E_FILE_GRANT")
+    assert saved.read_bytes() == prior
     report(EXAMPLE,"보류",6,[("우유",1,Fraction(1,2))])
     report(EXAMPLE,"예약",6,[])
     source = work/"별도.tsv"
@@ -44,7 +55,7 @@ def settlement_report(exe, work):
     report(source,"확정",3,[('큰 "차"\n잔',1,Fraction(-1,3)),("접시",1,Fraction(1,3))])
     before = set(work.iterdir())
     run(exe,"plan-stream",image,"--tsv","정산시작","정산처리","정산완료","--read-file",source,
-        "--out",work/"미완성.csv","--arg",'"취소"',error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
+        "--out",work/"미완성.csv","--arg",'"취소"',error="정산표.omni:36 [35-4-1-1] E_STREAM_RESULT: 표의 4번째 기록. E_ZERO_DIVIDE · 단가")
     assert source.read_bytes()==text.encode() and set(work.iterdir())==before
     print("정산표 · 상품별 분수·환불, 선택 없음과 0원, CSV·TSV 입력과 저장 사본 대조")
 

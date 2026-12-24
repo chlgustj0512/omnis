@@ -369,8 +369,8 @@ def audio(exe, home, large):
         assert {p.name: digest(p) for p in home.iterdir()} == snapshot
 
     reject(data, "E_STREAM_EXISTS")
-    reject(copy, "E_STREAM_EXISTS")
-    reject(dest, "E_STREAM_STALE", "0"*64)
+    reject(copy, "<사본 준비>:1 [-] E_STREAM_EXISTS")
+    reject(dest, "<파일 저장>:1 [-] E_STREAM_STALE", "0"*64)
     data.write_bytes(raw[::-1])
     reject(dest, "E_STREAM_STALE")
     for extra in range(1, 6):
@@ -638,7 +638,7 @@ def computed_output(exe, home):
     names = ["--result", entry]
     dest, target, ticket = round_trip(entry, args, b"same", "text")
     before = {f.name: digest(f) for f in home.iterdir() if f.is_file()}
-    run(exe, "save-stream", *target, *ticket, *args, error="E_STREAM_EXISTS")
+    run(exe, "save-stream", *target, *ticket, *args, error="<결과 저장>:1 [-] E_STREAM_EXISTS")
     # Same bytes in every case. Content comparison alone cannot authorize a save.
     new = home/"다른 이름.txt"
     fresh = json.loads(run(exe, "plan-stream", image, *names, "--out", new, *args))
@@ -658,7 +658,7 @@ def computed_output(exe, home):
     assert before == {f.name: digest(f) for f in home.iterdir() if f.is_file()}
     for wrong in (b"Same", b"same!"):
         dest.write_bytes(wrong)
-        run(exe, "verify-stream", *target, *ticket, *args, error="E_STREAM_MISMATCH")
+        run(exe, "verify-stream", *target, *ticket, *args, error="<결과 저장>:1 [-] E_STREAM_MISMATCH")
         assert dest.read_bytes() == wrong
     print("함수 결과 저장 · 빈 글자와 바이트 배열·목록, 같은 출력의 다른 경로·판본·함수·인자 거절, 실패 시 파일 보존")
 

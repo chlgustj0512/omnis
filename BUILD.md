@@ -423,6 +423,21 @@ $review.plan
 
 `rows`는 주문 16,384건, `summary`는 고객 4,096명이다. 확인 후 위의 저장과 대조 명령을 같은 창에서 실행한다. `Get-Content -LiteralPath $out -Tail 1`로 마지막 고객을 보면 `4096,3465,1,4,2,2`가 나온다. 승인 3,500원에 환불 −35원을 더한 금액이 3,465원이고 대기 한 건은 따로 센다.
 
+**주문이 뒤섞여 있을 때**　같은 고객표 프로그램에서 아래 세 함수를 선택한다. 고객별 누계만 남기고 마지막에 고객 번호순으로 정렬한다. 입력이 이미 고객순이면 위의 `고객시작` 방식이 더 적은 메모리를 사용한다.
+
+```powershell
+$items = Join-Path $dir '섞인주문.csv'
+@('고객,결제,금액', '1,승인,800', '2,대기,', '1,승인,-35') |
+    Set-Content -LiteralPath $items -Encoding utf8NoBOM
+$out = Join-Path $dir '미정렬집계.csv'
+$request = @($program, '--csv', '미정렬시작', '미정렬처리', '미정렬완료', '--read-file', $items, '--out', $out)
+$review = & $exe --run-memory 1MiB plan-stream @request | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+$review.plan
+```
+
+앞에서 사용한 `save-stream`과 `verify-stream`에도 같은 `--run-memory 1MiB`를 사용한다. 고객 1의 합계는 765원이고 고객 2의 합계는 비어 있다. 고객 2의 대기 건수는 1이다. 고객 수가 많아질수록 누계를 찾는 일과 마지막 정렬·출력 비용이 커진다. 주문 4,096건에 고객 512명은 1MiB에서 확인했다. 전부 다른 고객인 역순 4,096건은 16MiB에서도 계산 한도로 중단됐다. 이 경우 먼저 고객순으로 정렬해 위의 순차 처리 방식을 사용한다.
+
 **상품명과 메모가 있는 견적표 만들기**　[견적표](examples/data/견적표.omni)는 `상품,수량,단가,메모` 순서의 자료에 `금액` 칸을 붙인다. 수량은 양의 정수, 단가는 0 이상의 정수다. 상품명·수량·단가가 비면 중단한다. 원래 네 칸의 글자를 보존하며 수량과 단가의 곱을 더해 `summary`로 돌려준다.
 
 ```powershell

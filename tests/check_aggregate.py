@@ -426,7 +426,43 @@ def customer_report(exe,home):
     assert publish(exe,image,source,out,expected,entries,limit="64KiB",summary=(len(orders),str(count)))==ticket
     out.write_bytes(expected[:-3]+b"9\r\n")
     run(exe,"verify-stream",*args,"--expect",ticket,error="<표 마감>:1 [-] E_STREAM_MISMATCH")
-    return dict(orders=len(orders),customers=count)
+    # The second mode retains one summary per customer, then sorts only those keys.
+    mixed = ["--csv","미정렬시작","미정렬처리","미정렬완료"]
+    for i,(rows,groups,body) in enumerate(cases):
+        scrambled = list(reversed(rows))
+        source.write_bytes((head+"\r\n".join(scrambled)).encode())
+        publish(exe,image,source,home/f"미정렬{i}.csv",(header+body).encode(),mixed,
+                limit="1MiB",summary=(len(rows),str(groups)))
+
+    # Give each customer signed keys, refunds and an extra pending payment on some keys.
+    rows, lines = [], [header]
+    for key in range(-256,256):
+        payments = ["승인,3500","취소,9","대기,","승인,-35","승인,","취소,","승인,0","대기,100"]
+        if key%3 == 0:
+            payments[0] = f"승인,{key}"
+        if key%5 == 0:
+            payments[1] = "대기,"
+        rows.extend(f"{key},{payment}" for payment in payments)
+        total = (key if key%3 == 0 else 3500)-35
+        lines.append(f"{key},{total},{3 if key%5 == 0 else 2},8,4,3\r\n")
+    random.Random(1701).shuffle(rows)
+    source.write_bytes((head+"\r\n".join(rows)).encode())
+    out = home/"섞인주문.csv"
+    args = [image,*mixed,"--read-file",source,"--out",out]
+    before = set(home.iterdir())
+    original = source.read_bytes()
+    ticket = json.loads(run(exe,"--run-memory","1MiB","plan-stream",*args))["ticket"]
+    run(exe,"--run-memory","256KiB","save-stream",*args,"--expect",ticket,error="E_RESOURCE")
+    assert source.read_bytes()==original and set(home.iterdir())==before
+    bad = original+"\r\n1,없는상태,1".encode()
+    source.write_bytes(bad)
+    run(exe,"--run-memory","1MiB","save-stream",*args,"--expect",ticket,
+        error=f"E_STREAM_RESULT: 표의 {len(rows)+2}번째 기록. E_STATUS")
+    assert source.read_bytes()==bad and set(home.iterdir())==before
+    source.write_bytes(original)
+    assert publish(exe,image,source,out,"".join(lines).encode(),mixed,limit="1MiB",
+                   summary=(len(rows),"512"))==ticket
+    return dict(orders=len(orders),customers=count,mixedOrders=len(rows),mixedCustomers=len(lines)-1)
 
 
 def check(exe,full=False):

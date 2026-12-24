@@ -62,10 +62,11 @@ static void write_expression(Buffer *b,Expr *e) {
                 write_expression(b,item);
             }
             append(b,"]"); break;
-        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE:
+        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_REPLACE:
             append(b,"\"text."); append(b,e->name); append(b,"\"");
             append(b,","); write_expression(b,e->left);
             if(e->right) { append(b,","); write_expression(b,e->right); }
+            if(e->elements) { append(b,","); write_expression(b,e->elements); }
             break;
         case EX_FILE_OPEN: case EX_FILE_BYTE: case EX_FILE_CODE: case EX_FILE_OS_CODE: case EX_FILE_RECEIVE: case EX_FILE_MOVE:
         case EX_FILE_CHUNK: case EX_CHUNK_LENGTH: case EX_CHUNK_AT:
@@ -329,10 +330,12 @@ static void restore_expression(Decoder *d,Json *expr,int depth,int parent_prec,i
         }
         append(out,")"); return;
     }
-    if(equal(kind,"text.byte_length")||equal(kind,"text.byte_at")||equal(kind,"text.join")||equal(kind,"text.from_utf8")) {
-        require_count(expr,'[',equal(kind,"text.byte_at")?3:2);
+    if(!strncmp(kind,"text.",5)&&text_arity(kind+5)) {
+        require_count(expr,'[',1+text_arity(kind+5));
         append(out,kind); append(out,"("); restore_expression(d,operand,depth+1,0,0);
-        if(operand->next) { append(out,","); restore_expression(d,operand->next,depth+1,0,0); }
+        for(Json *item=operand->next;item;item=item->next) {
+            append(out,","); restore_expression(d,item,depth+1,0,0);
+        }
         append(out,")"); return;
     }
     if(!strncmp(kind,"array.",6)) {

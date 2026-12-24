@@ -233,6 +233,7 @@ static Value text_decode(Type result,Value list) {
         return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_UTF8"};
     return (Value){.type=result,.tag=V_OK,.inline_type=TY_TEXT,.text=s,.length=list.length};
 }
+#include "seed/text_replace.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     if(kind==EX_TEXT_AT) {
         unsigned size=text_bytes(a),offset;
@@ -367,7 +368,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         result.type=frame->result_type; frame->failure=result; frame->propagating=1;
         return (Value){0};
     }
-    if(e->kind==EX_REPLACE) {
+    if(e->kind==EX_REPLACE||e->kind==EX_TEXT_REPLACE) {
         Value args[3]={0};
         GcRoot root;
         gc_push(&root,args,3);
@@ -375,7 +376,9 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
         current_line=e->line;
-        Value value=frame->propagating?(Value){0}:replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
+        Value value=frame->propagating?(Value){0}:e->kind==EX_TEXT_REPLACE?
+            text_replace(e->type,args[0],args[1],args[2]):
+            replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
         gc_pop(&root);
         return value;
     }

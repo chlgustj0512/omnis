@@ -29,6 +29,7 @@ static int starts_constructor(Parser p) {
     }
     return !nesting && take(&p,".");
 }
+#include "seed/text_call.inc"
 static Expr *primary(Parser *p,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식의 중첩 한도를 넘었습니다.");
     Token t=*peek(p); current_line=t.line;
@@ -59,26 +60,7 @@ static Expr *primary(Parser *p,int depth) {
         if(e->slot==CH_SEND) { expect(p,","); e->right=expression(p,1,depth+1); }
         expect(p,")"); return e;
     }
-    /* Only the exact member calls are syntax. Preserve identifiers,
-       qualified calls and fields with the same spelling. */
-    Parser text_probe=*p;
-    if(t.kind==T_NAME&&equal(c,"text")&&equal(word(&text_probe),"text")&&take(&text_probe,".")&&
-       peek(&text_probe)->kind==T_NAME&&text_probe.pos+1<text_probe.n&&
-       punctuation(&text_probe.t[text_probe.pos+1],"(")) {
-        const char *op=member_name(peek(&text_probe)->s);
-        if(equal(op,"byte_length")||equal(op,"byte_at")||equal(op,"join")||equal(op,"from_utf8")) {
-            syntax_word(p); expect(p,".");
-            int start=p->pos;
-            e->name=read_word(p,1);
-            if(p->pos>start+1&&!punctuation(peek(p),"(")) p->pos=start+1;
-            mark_word(p,start);
-            e->kind=equal(op,"byte_length")?EX_TEXT_LENGTH:equal(op,"byte_at")?EX_TEXT_AT:
-                    equal(op,"join")?EX_TEXT_JOIN:EX_TEXT_DECODE;
-            expect(p,"("); e->left=expression(p,1,depth+1);
-            if(e->kind==EX_TEXT_AT) { expect(p,","); e->right=expression(p,1,depth+1); }
-            expect(p,")"); return e;
-        }
-    }
+    if(t.kind==T_NAME&&equal(c,"text")&&parse_text_call(p,e,depth)) return e;
     Parser file_probe=*p;
     if(t.kind==T_NAME && equal(member_name(t.s),"file") &&
        equal(read_word(&file_probe,1),"file") && take(&file_probe,".") &&

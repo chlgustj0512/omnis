@@ -1,6 +1,7 @@
 """Cross-check the whole OBC1 table before compiling even an unrelated example."""
 import argparse
 from collections import Counter
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -76,6 +77,50 @@ def cross_run(exe, previous, work):
     print(f"이전판과 예제 {len(PROGRAMS)}개 명령 파일 및 양방향 실행 일치")
 
 
+def replace_text(exe, seed, work):
+    source, image, package = (work / ("교체." + ext) for ext in ("omni", "obc", "ons"))
+    source.write_text("""1 함수 바꿔
+1-1 입력 원문 종류:글자
+1-2 입력 찾을글 종류:글자
+1-3 입력 새글 종류:글자
+1-4 출력 결과<글자,글자>
+1-5 반환 글자.교체(원문,찾을글,새글)
+2 function main
+2-1 output result<text,text>
+2-2 return text.replace("aababab","abab","한")
+""", encoding="utf8")
+    run(exe, "pack", package, source)
+    run(exe, "build", package, image)
+    assert decode(image.read_bytes())["counts"]["text.replace"] == 2
+    for runner in (exe, seed):
+        for doc in (source, package, image):
+            assert run(runner, "run", doc) == '성공("a한ab")'
+
+    def args(*values):
+        return [part for value in values for part in ("--arg", json.dumps(value, ensure_ascii=False))]
+
+    for text, needle, new in [("", "a", ""), ("aaaaa", "aa", "b"), ("ab", "ab", ""),
+                              ("가🙂가", "가", "가가"), ("é/e\u0301", "é", "글"),
+                              ("a"*2048+"b", "a"*511+"b", "끝"), ("hello", "", "x")]:
+        expected = f'성공("{text.replace(needle, new)}")' if needle else '실패("E_EMPTY")'
+        assert run(exe, "run", image, "바꿔", *args(text, needle, new)) == expected
+    # Packages can reorder declarations. Trace the return that uses parameters.
+    site, = (node["id"] for node in read(package)["nodes"] if node["kind"] == "return"
+             and node["attributes"]["value"][1][0] == "ref")
+    for n, limit, reason in [(1024, "256KiB", "--run-memory"), (8192, "128MiB", "계산 예산")]:
+        for doc, location in [(source, "[1-5]"), (image, f"[id={site}]")]:
+            failure = subprocess.run([exe, "--run-memory", limit, "run", doc, "바꿔", *args("a"*n, "a", "b"*n)],
+                                     capture_output=True, timeout=60)
+            error = failure.stderr.decode()
+            assert failure.returncode == 3 and not failure.stdout
+            assert "E_RESOURCE" in error and reason in error and location in error, error
+    for operands in ['1,"",""', '"",1,""', '"","",1', '"",""', '"","","",""']:
+        source.write_text("1 function main\n1-1 output result<text,text>\n"
+                          f"1-2 return text.replace({operands})\n", encoding="utf8")
+        run(exe, "run", source, error="[1-2] " + ("E_TYPE" if "1" in operands else "E_SYNTAX"))
+    print("글자 교체 · 한영 원문·패키지·명령 파일, 겹침·빈 찾을글·유니코드·실행 한도")
+
+
 def reordered_seed(zig, seed, work):
     """Recompile a private copy after permuting only the internal operation IDs."""
     import os
@@ -117,6 +162,7 @@ def check(exe, base, work, previous=None):
     assert previous != exe, "choose a different comparison runner"
     runners = (exe, previous) if previous else (exe,)
     seed = base / "seed.exe"
+    replace_text(exe, seed, work)
     src = base / "first/contracts.omni"
     path = work / "contracts.ons"
     run(seed, "pack", path, src)

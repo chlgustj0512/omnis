@@ -189,6 +189,12 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(types[err].family!=F_FILE_ERROR) om_fail("E_FILE_TYPE","파일 오류값이 필요합니다.");
         return e->type=e->kind==EX_FILE_CODE?TY_TEXT:compound_type(F_OPTION,TY_INTEGER,0);
     }
+    if(e->kind==EX_TEXT_REPLACE) {
+        require_value(TY_TEXT,check_expr_as(e->left,env,depth+1,TY_TEXT),e->left);
+        require_value(TY_TEXT,check_expr_as(e->right,env,depth+1,TY_TEXT),e->right);
+        require_value(TY_TEXT,check_expr_as(e->elements,env,depth+1,TY_TEXT),e->elements);
+        return e->type=compound_type(F_RESULT,TY_TEXT,TY_TEXT);
+    }
     if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE) {
         Type list=compound_type(F_LIST,e->kind==EX_TEXT_JOIN?TY_TEXT:TY_INTEGER,0);
         require_type(list,check_expr_as(e->left,env,depth+1,list));

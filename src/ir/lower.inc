@@ -153,11 +153,11 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
             else if(e->slot==ARR_GET) core_emit(f,n,e->right->line,IR_TICK,0,0,0,0);
             core_emit(f,n,line,IR_ARRAY_OP,e->type,e->left->type,e->slot,(int)e->length);
             break;
-        case EX_REPLACE:
+        case EX_TEXT_REPLACE: case EX_REPLACE:
             lower_expr(f,n,e->left);
             lower_expr(f,n,e->right);
             lower_expr(f,n,e->elements);
-            core_emit(f,n,line,IR_LIST_REPLACE,e->type,0,0,0);
+            core_emit(f,n,line,e->kind==EX_TEXT_REPLACE?IR_TEXT_REPLACE:IR_LIST_REPLACE,e->type,0,0,0);
             break;
         case EX_BINARY: case EX_TEXT_AT: case EX_STRUCTURE_EQUAL: case EX_AT: case EX_APPEND: {
             lower_expr(f,n,e->left);

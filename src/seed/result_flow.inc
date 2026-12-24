@@ -47,6 +47,11 @@ static int result_scalar_expression(Expr *e,ResultFlow *flow,int consume,const S
             return left||right;
         }
         case EX_REPLACE: return collection_replace(e,flow,consume,staged);
+        case EX_TEXT_REPLACE:
+            result_expression(e->left,flow,0,staged);
+            result_expression(e->right,flow,0,staged);
+            result_expression(e->elements,flow,0,staged);
+            return 1;
         case EX_REF: case EX_FIELD: case EX_RECORD: case EX_COPY: break;
         case EX_VARIANT: {
             int inner=e->left && result_expression(e->left,flow,consume,staged);

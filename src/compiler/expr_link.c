@@ -49,7 +49,7 @@ static PlanCommand *plan_command(const char *op,const int *indices,int count,con
 }
 
 static Expr *operand(Expr *e,int index) {
-    if((e->kind==EX_REPLACE || e->kind==EX_FILE_CHUNK) && index==2) {
+    if((e->kind==EX_REPLACE || e->kind==EX_TEXT_REPLACE || e->kind==EX_FILE_CHUNK) && index==2) {
         require_plan(e->elements!=NULL);
         return e->elements;
     }
@@ -208,6 +208,9 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *root) {
             core_mark(f,labels[--open]);
         } else if(equal(op,"file") || equal(op,"task") || equal(op,"channel") || equal(op,"array")) {
             emit_effect(f,n,e,op,word);
+        } else if(equal(op,"text.replace")) {
+            require_plan(e->kind==EX_TEXT_REPLACE);
+            core_emit(f,n,line,IR_TEXT_REPLACE,e->type,0,0,0);
         } else if(equal(op,"list.replace")) {
             require_plan(e->kind==EX_REPLACE);
             core_emit(f,n,line,IR_LIST_REPLACE,e->type,0,0,0);

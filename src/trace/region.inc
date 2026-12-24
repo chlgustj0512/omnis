@@ -64,7 +64,7 @@ static int om_region_operation(const CoreInst *i) {
             }
         case IR_MAKE_LIST: return i->a?RG_STORAGE:RG_OK;
         case IR_MAKE_VARIANT: return payload_type(i->type,i->a)?RG_STORAGE:RG_OK;
-        case IR_MAKE_RECORD: case IR_MAKE_COPY: case IR_LIST_REPLACE: return RG_STORAGE;
+        case IR_MAKE_RECORD: case IR_MAKE_COPY: case IR_LIST_REPLACE: case IR_TEXT_REPLACE: return RG_STORAGE;
         case IR_START: case IR_SCOPE: case IR_CLEANUP: case IR_CANCEL: case IR_CANCELLED:
         case IR_ISSUES: case IR_REASON: case IR_ISSUE_ID: case IR_CHILD_FAILED:
         case IR_IS_CLEANUP: return RG_TASK;

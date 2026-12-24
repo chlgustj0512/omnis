@@ -11,8 +11,8 @@ task.child_failed task.cleanup task.is_cleanup file.open_read file.byte_at file.
 file.os_code file.receive_here file.move_read channel file.read_chunk file.chunk_length
 file.chunk_at list.replace array""".split()
 # Keep OPS fixed for archived coverage reports about the 45-command corpus.
-CURRENT_OPS=OPS+['file.read_chunk_max']
-NO_ARGS={0,4,9,13,17,37,43}
+CURRENT_OPS=OPS+['file.read_chunk_max','text.replace']
+NO_ARGS={0,4,9,13,17,37,43,46}
 ONE={2,3,10,15,18,21,23,24,25,27,28,29,30,32,33,34,35,36,40,41,42}
 TWO={5,7,12,14,38,39}
 THREE={6,11,16}

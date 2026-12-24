@@ -70,7 +70,7 @@ static void print_inst(CoreInst *i) {
             printf(",\"operation\":\"%s\",\"inputType\":%d",array_words[i->b],i->a);
             if(i->b==ARR_GET) printf(",\"offset\":%d",i->c);
             break;
-        case IR_LIST_REPLACE: case IR_FILE_RECEIVE: case IR_RETURN: case IR_END: break;
+        case IR_TEXT_REPLACE: case IR_LIST_REPLACE: case IR_FILE_RECEIVE: case IR_RETURN: case IR_END: break;
         case IR_MAKE_COPY: case IR_MAKE_RECORD:
             fputs(",\"fieldSlots\":",stdout); print_numbers(i->arg_slots,i->b); break;
     }

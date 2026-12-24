@@ -508,7 +508,6 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
     }
 #ifdef OM_WIRE_HOST
     if(s->writer && !s->mirror) {
-        obc_expect(opcode<OBC_OPCODE||s->cleanups||s->list_replace||s->arrays);
         wire_put(s,(OmWireCell){OM_WIRE_OP,(unsigned)opcode,i->type,same});
     } else
 #endif
@@ -518,13 +517,14 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
         if(untyped) tag|=OBC_UNTYPED;
         tag=obc_uint(s,tag,127);
         if((tag&OBC_OPCODE)==OBC_OPCODE) {
-            obc_expect(s->cleanups||s->list_replace||s->arrays);
             opcode=OBC_OPCODE+obc_uint(s,s->cursor?0:opcode-OBC_OPCODE,OBC_COUNT(obc_ops)-1-OBC_OPCODE);
         } else opcode=tag&OBC_OPCODE;
         same=tag&OBC_SAME_LOCATION;
         untyped=tag&OBC_UNTYPED;
     }
     i->op=obc_ops[opcode];
+    obc_expect(opcode<OBC_OPCODE||s->cleanups||s->list_replace||s->arrays||
+               (s->text_build&&i->op==IR_TEXT_REPLACE));
     switch(core_features[i->op]) {
         case IRF_BASE: break;
         case IRF_TASK: obc_expect(s->tasks); break;
@@ -551,6 +551,9 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             obc_expect(s->arrays); i->a=wire_type(s,i->a); i->b=obc_uint(s,i->b,ARR_COUNT-1);
             if(i->b==ARR_GET) i->c=obc_uint(s,i->c,ARRAY_LIMIT);
             obc_expect(array_instruction_types(i->a,i->b,i->c,t)); break;
+        case IR_TEXT_REPLACE:
+            obc_expect(s->text_build&&types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT);
+            break;
         case IR_LIST_REPLACE:
             obc_expect(s->list_replace&&types[t].family==F_OPTION&&types[types[t].first].family==F_LIST);
             break;
@@ -797,7 +800,7 @@ static int text_profiles(void) {
         for(int pc=0;pc<core_functions[j].count;++pc) {
             CoreInst *i=core_functions[j].code+pc;
             if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&i->c==EX_TEXT_AT)) mask|=1;
-            if(i->op==IR_UNARY&&(i->b==EX_TEXT_JOIN||i->b==EX_TEXT_DECODE)) mask|=2;
+            if(i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&(i->b==EX_TEXT_JOIN||i->b==EX_TEXT_DECODE))) mask|=2;
         }
     return mask;
 }

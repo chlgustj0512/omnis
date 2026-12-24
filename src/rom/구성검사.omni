@@ -1,9 +1,9 @@
 1 함수 구성목록
 1-1 출력 목록<목록<글자>>
 1-2 반환 [
-    ["generator.obc","생성기","230965","5f0adaecfaf92993fcccc8cb7309af7e05cc87246932eb13f1294e9df0dc8d18"],
-    ["contracts.obc","검사기","123271","518a2fd938ac8e03eb4ae9b2fa9614c5774130068abb53b1657f59fe1bbb0955"],
-    ["profile.obc","실행규격","27971","b15b0bc4bda61a4b558537c7ceb058f8ea8334447b9e0bedf29fc264253f61f9"],
+    ["generator.obc","생성기","231246","0635db03591eef18280c1b189551dca8554633ce0b8f836195a8a9fb512bd827"],
+    ["contracts.obc","검사기","123380","b149dfbdfa9a7ffa15694f458212852ba75965d60b84e0d4028cc42bdee092f0"],
+    ["profile.obc","실행규격","28050","714aaf2ef58203204bbbe0e93eae48e4405c022fd1b42c77e78d629a77e3a437"],
     ["spans.obc","원문구간","5266","c53bae32e1bbf7b6c6c40aa5b2ad17790f7d569724e13e9f781ec7fdef78e1fc"],
     ["quantities.obc","수량근거","1988","084ef0c814e878963aea08a7b52d8249cf0acd1dabbc3b24ff359dc1d6092332"],
     ["contrast.obc","구별입력","2009","d0462dbb187b49681dc91bd820b3fdde9f0d7a9a3f4b767885ca443c208b4a85"],

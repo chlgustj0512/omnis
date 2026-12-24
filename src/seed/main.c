@@ -462,7 +462,7 @@ static Value append_list(Value list,Value element) {
 }
 #endif
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
-               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE } ExprKind;
+               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE } ExprKind;
 typedef enum { CH_OPEN,CH_DIRECT,CH_SENDER,CH_ARM,CH_SEND,CH_RECEIVE,CH_CLOSE,CH_RECOVER,CH_CODE,CH_COUNT } ChannelOp;
 typedef enum { ARR_GET,ARR_AT,ARR_LENGTH,ARR_FROM,ARR_TO,ARR_COUNT } ArrayOp;
 static const char *const array_words[ARR_COUNT]={"get","at","length","from_list","to_list"};
@@ -612,6 +612,7 @@ static int starts_constructor(Parser p) {
     }
     return !nesting && take(&p,".");
 }
+#include "text_call.inc"
 static Expr *primary(Parser *p,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식의 중첩 한도를 넘었습니다.");
     Token t=*peek(p); current_line=t.line;
@@ -642,26 +643,7 @@ static Expr *primary(Parser *p,int depth) {
         if(e->slot==CH_SEND) { expect(p,","); e->right=expression(p,1,depth+1); }
         expect(p,")"); return e;
     }
-    /* Only the exact member calls are syntax. Preserve identifiers,
-       qualified calls and fields with the same spelling. */
-    Parser text_probe=*p;
-    if(t.kind==T_NAME&&equal(c,"text")&&equal(word(&text_probe),"text")&&take(&text_probe,".")&&
-       peek(&text_probe)->kind==T_NAME&&text_probe.pos+1<text_probe.n&&
-       punctuation(&text_probe.t[text_probe.pos+1],"(")) {
-        const char *op=member_name(peek(&text_probe)->s);
-        if(equal(op,"byte_length")||equal(op,"byte_at")||equal(op,"join")||equal(op,"from_utf8")) {
-            syntax_word(p); expect(p,".");
-            int start=p->pos;
-            e->name=read_word(p,1);
-            if(p->pos>start+1&&!punctuation(peek(p),"(")) p->pos=start+1;
-            mark_word(p,start);
-            e->kind=equal(op,"byte_length")?EX_TEXT_LENGTH:equal(op,"byte_at")?EX_TEXT_AT:
-                    equal(op,"join")?EX_TEXT_JOIN:EX_TEXT_DECODE;
-            expect(p,"("); e->left=expression(p,1,depth+1);
-            if(e->kind==EX_TEXT_AT) { expect(p,","); e->right=expression(p,1,depth+1); }
-            expect(p,")"); return e;
-        }
-    }
+    if(t.kind==T_NAME&&equal(c,"text")&&parse_text_call(p,e,depth)) return e;
     Parser file_probe=*p;
     if(t.kind==T_NAME && equal(member_name(t.s),"file") &&
        equal(read_word(&file_probe,1),"file") && take(&file_probe,".") &&
@@ -1702,6 +1684,7 @@ static Value text_decode(Type result,Value list) {
         return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_UTF8"};
     return (Value){.type=result,.tag=V_OK,.inline_type=TY_TEXT,.text=s,.length=list.length};
 }
+#include "text_replace.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     if(kind==EX_TEXT_AT) {
         unsigned size=text_bytes(a),offset;
@@ -1842,7 +1825,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         result.type=frame->result_type; frame->failure=result; frame->propagating=1;
         return (Value){0};
     }
-    if(e->kind==EX_REPLACE) {
+    if(e->kind==EX_REPLACE||e->kind==EX_TEXT_REPLACE) {
         Value args[3]={0};
         GcRoot root;
         gc_push(&root,args,3);
@@ -1850,7 +1833,9 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
         current_line=e->line;
-        Value value=frame->propagating?(Value){0}:replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
+        Value value=frame->propagating?(Value){0}:e->kind==EX_TEXT_REPLACE?
+            text_replace(e->type,args[0],args[1],args[2]):
+            replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
         gc_pop(&root);
         return value;
     }

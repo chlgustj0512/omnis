@@ -39,13 +39,13 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 둘째 예제처럼 다른 파일에 있는 자료형을 아직 연결하지 않아도 된다. 자료형이나 고정 ID를 확인할 때는 전체 검사를 거치는 기존 `locate`를 사용한다.
 
-**기존 제작 폴더를 재사용할 때**　[길이 제한 읽기](docs/implementation/BOUNDED-READ.md) 도입 전에 만든 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
+**기존 제작 폴더를 재사용할 때**　글자 교체 명령을 지원하지 않는 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
 
 기본 빌드의 `rebuild.json`에 [컴파일러 입력과 사용처](docs/implementation/PORTABLE-POSITION.md#10-3-4-42-1)를 기록한다. `current`는 최종 컴파일에 필요한 프로젝트 원문, `staged`는 초기 제작본에서 받은 파일과 이번에 생성한 헤더, `dependencies`는 각 컴파일 단위가 사용한 경로다. 두 세대의 목록과 지문이 다르면 최종 실행기를 내지 않는다.
 
 [제작 절차](build-sources.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
-[컴파일러 내부 명령표](docs/implementation/INSTRUCTION-TABLE.md)는 씨앗과 최종판에서 공유한다. 검사기가 반환한 명령의 이름이나 기록 항목이 다르면 해당 명령을 사용하지 않은 프로그램도 `E_INSTRUCTION`으로 빌드를 거절한다. 먼저 안내된 명령표와 [옴니스 기록 순서](src/bootstrap/lower/명령배치.omni)를 대조한다. 길이 제한 읽기를 지원한 직전 공개판 dd86563의 승인 제작본은 재사용할 수 있다.
+[컴파일러 내부 명령표](docs/implementation/INSTRUCTION-TABLE.md)는 씨앗과 최종판에서 공유한다. 검사기가 반환한 명령의 이름이나 기록 항목이 다르면 해당 명령을 사용하지 않은 프로그램도 `E_INSTRUCTION`으로 빌드를 거절한다. 먼저 안내된 명령표와 [옴니스 기록 순서](src/bootstrap/lower/명령배치.omni)를 대조한다. 기존 저장 번호 0~45를 유지하고 46번에 `text.replace`를 추가했다. 새 명령을 사용한 실행 파일에는 이 명령을 지원하는 실행기가 필요하다.
 
 현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. [목록과 기기 명령 생성](docs/implementation/DIRECT-INPUTS.md)에 이어 [검색·검산과 내부 생성기](docs/implementation/PORTABLE-INPUTS.md), [주소 계산](docs/implementation/ADDRESS-INPUTS.md), [보드 결과와 글자](docs/implementation/BOARD-INPUTS.md), [낱말과 패키지 가져오기](docs/implementation/LINK-INPUTS.md), [회로와 연결](docs/implementation/CIRCUIT-INPUTS.md)도 원문을 직접 사용한다. [초기 RISC-V 변환](docs/implementation/RV-INPUTS.md)과 파일 출력도 원문을 직접 쓴다. [씨앗과 목록](docs/implementation/SEED-INPUTS.md)까지 원문에서 직접 읽는다. 다섯 제작 명령은 [원문 선택 절차](src/assembly/inputs.ps1)를 공유한다. 그중 pages·dense·rom 세 명령은 [내장 구성 검사](src/rom/manifest.ps1)도 공유한다. 초기 제작 폴더의 각 세대에 있는 `host-plan.json`은 선택한 원문을 기록한다. [줄 이동 검사](docs/implementation/SEED-INPUTS-CHECK.json)는 선택한 8개 입력의 줄 위치를 바꿔 컴파일러에 전달되는 내용을 대조한다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. 같은 폴더의 `compiler-inputs.json`은 각 프로젝트 입력의 내용 지문과 사용처를 담는다. 초기 제작본, 현재 원문과 새로 조립한 파일을 구분하고 내장한 실행용 자료까지 대조한다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
 
@@ -444,6 +444,8 @@ Import-Csv -LiteralPath $out
 첫 상품은 `케이블, 2m` 한 칸이고 메모는 두 줄이다. `--tsv`로 탭으로 나눈 자료도 읽을 수 있다. 견적표의 출력은 항상 CSV다.
 
 다른 앱에서는 [표쓰기](src/stdlib/rows/표쓰기.omni)를 원문에 추가한다. `표쓰기::쉼표행`(`csv_row`)과 `표쓰기::탭행`(`tsv_row`)은 `목록<글자>`를 받아 `결과<글자,글자>`를 돌려준다. 모든 칸을 따옴표로 감싸고 내부 따옴표를 두 번 쓰며 줄 끝에 CRLF를 붙인다. `[""]`는 비어 있는 한 칸이고 `[]`는 열이 없어 `E_ROWS_COLUMNS`로 실패한다. 큰 표는 한 행씩 처리한다. 한 행의 계산 한도를 넘으면 `E_RESOURCE`로 중단한다.
+
+`글자.교체(원문,찾을글,새글)` 또는 `text.replace`는 일반 실행기에서 `결과<글자,글자>`를 돌려준다. 왼쪽부터 정확히 일치하는 부분을 겹치지 않게 바꾼다. `글자.교체("aaaaa","aa","b")`는 `성공("bba")`다. 새로 넣은 글자는 다시 찾지 않는다. 새글이 비면 삭제하고, 찾을글이 비면 `실패("E_EMPTY")`다. 유니코드 표기를 자동으로 통일하지 않는다. 긴 결과에도 기존 메모리·계산 한도가 적용된다.
 
 ### 3-4. 주문을 두 건씩 넘겨 보기
 

@@ -467,6 +467,48 @@ def quoted_rows(exe, home):
     print("표쓰기 · 한영 CSV·TSV, 빈 칸과 열 없음, 따옴표·탭·줄바꿈 보존")
 
 
+def quote_report(exe, home):
+    image, source = home/"견적표.obc", home/"상품.csv"
+    run(exe, "build", "--inputs", ROOT/"견적표.omapp", image)
+    header = ["상품", "수량", "단가", "메모"]
+    callbacks = ["견적시작", "견적처리", "견적완료"]
+    # Cross the writer's byte boundary inside UTF-8 and inside a doubled quote.
+    small = [['케이블, 2m', '02', '3500', '오전 "우선"\r\n배송'], ['한글', '1', '0', ''],
+             ['"거치대"', '3', '12345678901234567890', '\t🔧\r\n받침'],
+             ['가', '1', '12', 'a'*511+'한🙂'], ['나', '2', '9', 'b'*510+'🔧'],
+             ['다', '1', '8', 'c'*511+'"'+'끝']]
+    for tag, sep, rows, cap in [("csv", ",", [], "64KiB"), ("tsv", "\t", small, "64KiB"),
+                                ("csv", ",", [small[0]]*4096, "64KiB"),
+                                ("csv", ",", [["긴 글", "1", "7", "z"*32767+'"']], "256KiB")]:
+        out = home/f"견적{len(rows)}.csv"
+        entries = ["--"+tag, *callbacks]
+        raw = io.StringIO(newline="")
+        csv.writer(raw, delimiter=sep).writerows([header, *rows])
+        source.write_bytes(raw.getvalue().removesuffix("\r\n").encode())
+        amounts = [int(row[1])*int(row[2]) for row in rows]
+        result = [header+["금액"], *(r+[str(n)] for r, n in zip(rows, amounts))]
+        expected = io.StringIO(newline="")
+        csv.writer(expected, quoting=csv.QUOTE_ALL).writerows(result)
+        check(exe, image, source, out, expected.getvalue().encode(), entries,
+              limit=cap, summary=(len(rows), str(sum(amounts))))
+        with out.open(encoding="utf8", newline="") as file:
+            assert list(csv.reader(file, strict=True)) == result
+
+    out = home/"미완성.csv"
+    prefix = '상품,수량,단가,메모\r\n"A\nB",3,40,\r\n'
+    source.write_bytes((prefix+"부품,1,1,").encode())
+    args = [image, "--csv", *callbacks, "--read-file", source, "--out", out]
+    ticket = json.loads(run(exe, "plan-stream", *args))["ticket"]
+    before = set(home.iterdir())
+    for last, error in [(",1,1,", "E_ITEM"), ("부품,0,1,", "E_QUANTITY"), ("부품,1,-1,", "E_PRICE"),
+                        ("부품,1,,", "E_NUM_EMPTY"), ("부품,1,x,", "E_NUM_SYNTAX")]:
+        bad = (prefix+last).encode()
+        source.write_bytes(bad)
+        run(exe, "save-stream", *args, "--expect", ticket, error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
+        assert source.read_bytes() == bad and set(home.iterdir()) == before
+    print("견적표 · 상품·메모와 정수 금액 대조, 4,096건 저장, 32KiB 칸과 뒤늦은 오류 확인")
+
+
 def computed_output(exe, home):
     source = home/"생성.omni"
     source.write_text("""1 function report
@@ -616,6 +658,7 @@ def main():
         heightmaps(exe, home)
         table_output(exe, home)
         quoted_rows(exe, home)
+        quote_report(exe, home)
         with TemporaryDirectory(dir=home) as outputs:
             computed_output(exe, Path(outputs))
         if args.previous:

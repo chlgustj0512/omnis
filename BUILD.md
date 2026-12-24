@@ -419,6 +419,32 @@ $review.plan
 
 `rows`는 주문 16,384건, `summary`는 고객 4,096명이다. 확인 후 위의 저장과 대조 명령을 같은 창에서 실행한다. `Get-Content -LiteralPath $out -Tail 1`로 마지막 고객을 보면 `4096,3465,1,4,2,2`가 나온다. 승인 3,500원에 환불 −35원을 더한 금액이 3,465원이고 대기 한 건은 따로 센다.
 
+**상품명과 메모가 있는 견적표 만들기**　[견적표](examples/data/견적표.omni)는 `상품,수량,단가,메모` 순서의 자료에 `금액` 칸을 붙인다. 수량은 양의 정수, 단가는 0 이상의 정수다. 상품명·수량·단가가 비면 중단한다. 원래 네 칸의 글자를 보존하며 수량과 단가의 곱을 더해 `summary`로 돌려준다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$dir = New-Item -ItemType Directory -Path (Join-Path build "견적-$([guid]::NewGuid())")
+$program = Join-Path $dir '견적표.obc'
+& $exe build --inputs 견적표.omapp $program
+if ($LASTEXITCODE) { throw '제작 실패' }
+$items = Join-Path $dir '상품.csv'
+@('상품,수량,단가,메모', '"케이블, 2m",2,3500,"오전 ""우선""', '배송"', '거치대,1,0,') |
+    Set-Content -LiteralPath $items -Encoding utf8NoBOM
+$out = Join-Path $dir '견적.csv'
+$request = @($program, '--csv', '견적시작', '견적처리', '견적완료', '--read-file', $items, '--out', $out)
+$review = & $exe plan-stream @request | ConvertFrom-Json
+if ($LASTEXITCODE -or $review.plan.rows -ne 2 -or $review.plan.summary -ne '7000') { throw '계산 확인 실패' }
+& $exe save-stream @request --expect $review.ticket
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @request --expect $review.ticket
+if ($LASTEXITCODE) { throw '대조 실패' }
+Import-Csv -LiteralPath $out
+```
+
+첫 상품은 `케이블, 2m` 한 칸이고 메모는 두 줄이다. `--tsv`로 탭으로 나눈 자료도 읽을 수 있다. 견적표의 출력은 항상 CSV다.
+
+다른 앱에서는 [표쓰기](src/stdlib/rows/표쓰기.omni)를 원문에 추가한다. `표쓰기::쉼표행`(`csv_row`)과 `표쓰기::탭행`(`tsv_row`)은 `목록<글자>`를 받아 `결과<글자,글자>`를 돌려준다. 모든 칸을 따옴표로 감싸고 내부 따옴표를 두 번 쓰며 줄 끝에 CRLF를 붙인다. `[""]`는 비어 있는 한 칸이고 `[]`는 열이 없어 `E_ROWS_COLUMNS`로 실패한다. 큰 표는 한 행씩 처리한다. 한 행의 계산 한도를 넘으면 `E_RESOURCE`로 중단한다.
+
 ### 3-4. 주문을 두 건씩 넘겨 보기
 
 [주문 쪽 조회](examples/data/주문쪽.omni)는 [쪽 조회가 추가된 관계 모듈 판본](src/stdlib/relations/관계-쪽조회.ons)을 쓴다. 8번과 9번 예제는 기존 판본을 그대로 사용한다.

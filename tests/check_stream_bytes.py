@@ -503,7 +503,16 @@ def quoted_rows(exe, home):
                 expected = io.StringIO(newline="")
                 csv.writer(expected, delimiter=sep, quoting=csv.QUOTE_ALL).writerow(fields)
                 assert plan["preview"] == expected.getvalue() and not output.exists()
-    print("표쓰기 · 한영 CSV·TSV, 빈 칸과 열 없음, 따옴표·탭·줄바꿈 보존")
+    # A single field can be embedded in a fixed row. It has no record terminator.
+    for name in ("인용칸", "quoted_field"):
+        for field in ("", '  "차",\t컵\r\n잔🙂  '):
+            expected = io.StringIO(newline="")
+            csv.writer(expected, quoting=csv.QUOTE_ALL).writerow([field])
+            answer = run(exe, "plan-stream", image, "--result", "표쓰기::"+name, "--out", output,
+                         "--arg", json.dumps(field, ensure_ascii=False))
+            assert json.loads(answer)["plan"]["preview"] == expected.getvalue().removesuffix("\r\n")
+            assert not output.exists()
+    print("표쓰기 · 한영 CSV·TSV와 개별 칸, 빈 칸과 열 없음, 따옴표·탭·줄바꿈 보존")
 
 
 def quote_report(exe, home):

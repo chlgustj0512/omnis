@@ -19,7 +19,7 @@ def settlement_report(exe, work):
 
     image = work/"정산표.obc"
     run(exe,"build","--inputs",ROOT/"정산표.omapp",image,"--recheck-libraries")
-    def report(source, state, count, groups, *, maximum=None):
+    def report(source, state, count, groups, *, maximum=None, memory=None):
         total = sum((amount for _,_,amount in groups), Fraction()) if groups else ""
         out = StringIO(newline="")
         table = csv.writer(out,quoting=csv.QUOTE_ALL)
@@ -33,7 +33,7 @@ def settlement_report(exe, work):
         if mode:
             args += ["--arg", maximum]
         publish(exe,image,source,work/f"{source.stem}-{state}{mode}.csv",out.getvalue().encode(),
-                entries,args,limit="8MiB" if mode else "1MiB",summary=(count,str(total)))
+                entries,args,limit=memory or ("8MiB" if mode else "1MiB"),summary=(count,str(total)))
 
     report(EXAMPLE,"확정",6,[("차",3,Fraction(3,10)),("우유",1,1),("물",1,0)])
     report(EXAMPLE,"보류",6,[("우유",1,Fraction(1,2))])
@@ -77,6 +77,22 @@ def settlement_report(exe, work):
         "--out",work/"미완성.csv","--arg",'"취소"',"--arg",1,error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
     assert source.read_bytes()==text.encode() and set(work.iterdir())==before
     print("큰정산표 · 상품 4,096종과 역순 환불, 이름 충돌과 순서, 256종 기본 한도와 별도 한도 대조")
+
+    # Include both a partial block and a full last block. Use signed amounts
+    # and fields containing quotes and newlines across every block boundary.
+    for size, budget in [(129,"1MiB"), (16384,"16MiB")]:
+        orders = work/f"마감{size}.csv"
+        groups = []
+        with orders.open("w", encoding="utf8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["상품","수량","단가","상태"])
+            for i in range(size):
+                name = f'"분류,{i}"\r\n세트' if i % 128 in (0,126,127) else f"물품{i}"
+                qty = i % 13 - 6
+                writer.writerow([name,qty,"1/3","확정"])
+                groups.append((name,1,Fraction(qty,3)))
+        report(orders,"확정",size,groups,maximum=size,memory=budget)
+    print("큰정산 마감 · 129종과 16,384종의 인용·줄바꿈·분수, 저장한 전체 CSV를 독립 계산과 대조")
 
 
 def check(exe):

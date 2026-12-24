@@ -1,6 +1,8 @@
 """Exercise typed byte output through the same preflight, ticket and publication as text."""
 import argparse
+import csv
 from hashlib import sha256
+import io
 import json
 import os
 from pathlib import Path
@@ -449,6 +451,22 @@ def table_output(exe, home):
     assert set(home.iterdir()) == before
 
 
+def quoted_rows(exe, home):
+    image = home/"표쓰기.obc"
+    run(exe, "build", ROOT/"src/stdlib/rows/표쓰기.omni", image)
+    output = home/"행.csv"
+    for sep, names in [(",", ("쉼표행", "csv_row")), ("\t", ("탭행", "tsv_row"))]:
+        for name in names:
+            args = ["plan-stream", image, "--result", "표쓰기::"+name, "--out", output, "--arg"]
+            run(exe, *args, "[]", error="E_ROWS_COLUMNS")
+            for fields in [[""], ["\ufeff앞", "", '1,2\t3', '"', 'a\rb\nc\r\nd', "한", ""]]:
+                plan = json.loads(run(exe, *args, json.dumps(fields, ensure_ascii=False)))["plan"]
+                expected = io.StringIO(newline="")
+                csv.writer(expected, delimiter=sep, quoting=csv.QUOTE_ALL).writerow(fields)
+                assert plan["preview"] == expected.getvalue() and not output.exists()
+    print("표쓰기 · 한영 CSV·TSV, 빈 칸과 열 없음, 따옴표·탭·줄바꿈 보존")
+
+
 def computed_output(exe, home):
     source = home/"생성.omni"
     source.write_text("""1 function report
@@ -597,6 +615,7 @@ def main():
         audio(exe, home, args.large)
         heightmaps(exe, home)
         table_output(exe, home)
+        quoted_rows(exe, home)
         with TemporaryDirectory(dir=home) as outputs:
             computed_output(exe, Path(outputs))
         if args.previous:

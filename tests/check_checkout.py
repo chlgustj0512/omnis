@@ -62,6 +62,8 @@ def test(exe):
     print(f"표 결합 · SQL과 {relations['batch']['sqlComparisons']}건 대조, 주문 없음과 0원 구분 확인")
     aggregate=check_aggregate.check(exe)
     print(f"주문표 · {aggregate['orders']:,}행 저장과 재대조, 마지막 행 오류 시 원본 보존")
+    report=aggregate["groupedReport"]
+    print(f"고객표 · 주문 {report['orders']:,}건을 {report['customers']:,}명으로 집계, 마지막 고객과 역순 거절 확인")
     print(f"결제표 · 정수 표기와 복원 {aggregate['integerRoundTrips']}건, 금액 없음과 0원·환불·결제 모름 구분")
     print(f"결제 집계 · SQL로 그룹 {aggregate['batch']['sqlGroups']}개 대조, 두 모듈 연결 {aggregate['linkedCases']}건 확인")
     paged=check_pagination.check(exe)

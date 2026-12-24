@@ -18,6 +18,7 @@ LIB = SRC.with_suffix(".ons")
 APP = ROOT/"examples/data/결제요약.omni"
 REPORT = APP.with_name("결제표.omni")
 ORDERS = APP.with_name("주문표.omni")
+CUSTOMERS = APP.with_name("고객표.omni")
 WRITE = ROOT/"src/stdlib/numbers/정수쓰기.omni"
 READ = ROOT/"src/tools/수읽기.omni"
 LOCK = APP.with_name("결제.lock")
@@ -384,10 +385,50 @@ def order_report(exe,home):
     return count
 
 
+def customer_report(exe,home):
+    from check_stream_bytes import check as publish
+    image,source = home/"고객표.obc",home/"고객 주문.csv"
+    invoke(exe,"build",APP,image,"--source",ORDERS,"--source",CUSTOMERS,"--source",READ,
+           "--source",REPORT,"--source",WRITE,*LINK)
+    entries = ["--csv","고객시작","고객처리","고객완료"]
+    head = "고객,결제,금액\r\n"
+    header = "고객,합계,결제모름수,주문수,결제수,금액수\r\n"
+    # Empty input after the header, one long group, then transitions to the last group.
+    cases = [([],0,""), (["7,승인,1"]*4096,1,"7,4096,0,4096,4096,4096\r\n"),
+             (["-1,대기,","-1,취소,5","0,승인,","1,승인,5","1,승인,-5","2,승인,0",
+               "30,승인,3500","30,취소,88","30,대기,","30,승인,1201","40,승인,"],6,
+              "-1,,1,2,0,0\r\n0,,0,1,1,0\r\n1,0,0,2,2,2\r\n2,0,0,1,1,1\r\n30,4701,1,4,2,2\r\n40,,0,1,1,0\r\n")]
+    count = 4096
+    orders = [f"{n},{payment}" for n in range(1,count+1)
+              for payment in ("승인,3500","취소,9","대기,","승인,-35")]
+    for i,(rows,groups,expected) in enumerate(cases):
+        source.write_bytes((head+"\r\n".join(rows)).encode())
+        publish(exe,image,source,home/f"고객{i}.csv",(header+expected).encode(),entries,
+                limit="64KiB",summary=(len(rows),str(groups)))
+    data = (head+"\r\n".join(orders)).encode()  # No line terminator on the final order.
+    expected = (header+"".join(f"{i},3465,1,4,2,2\r\n" for i in range(1,count+1))).encode()
+    source.write_bytes(data)
+    out = home/"고객별.csv"
+    args = [image,*entries,"--read-file",source,"--out",out]
+    ticket = json.loads(run(exe,"--run-memory","64KiB","plan-stream",*args))["ticket"]
+    # Even a late order violation after thousands of emitted rows must not publish a prefix.
+    bad = data+b"\r\n"+'1,승인,1'.encode()
+    source.write_bytes(bad)
+    before = set(home.iterdir())
+    run(exe,"--run-memory","64KiB","save-stream",*args,"--expect",ticket,
+        error=f"E_STREAM_RESULT: 표의 {len(orders)+2}번째 기록. E_GROUP_ORDER")
+    assert source.read_bytes()==bad and set(home.iterdir())==before
+    source.write_bytes(data)
+    assert publish(exe,image,source,out,expected,entries,limit="64KiB",summary=(len(orders),str(count)))==ticket
+    out.write_bytes(expected[:-3]+b"9\r\n")
+    run(exe,"verify-stream",*args,"--expect",ticket,error="<표 마감>:1 [-] E_STREAM_MISMATCH")
+    return dict(orders=len(orders),customers=count)
+
+
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
-    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,WRITE,READ)
+    files = (SRC,LIB,REL,LOCK,APP,REPORT,ORDERS,CUSTOMERS,WRITE,READ)
     hashes = {p.name:digest(p) for p in files}
     with TemporaryDirectory(prefix="집계 검사 ") as tmp:
         home = Path(tmp)
@@ -415,6 +456,7 @@ def check(exe,full=False):
                     batchBuilds=2 if full else 1,sqlite=sqlite3.sqlite_version)
         info["integerRoundTrips"]=decimal_report(exe,home)
         info["orders"]=order_report(exe,home)
+        info["groupedReport"]=customer_report(exe,home)
         if full: info["stress"]=stress(exe,home)
         assert hashes=={p.name:digest(p) for p in files}
         return info

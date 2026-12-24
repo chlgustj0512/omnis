@@ -383,7 +383,7 @@ if ($LASTEXITCODE) { throw '파일 대조 실패' }
 $exe = '.\build\first\omnis.exe'
 $dir = New-Item -ItemType Directory -Path (Join-Path build "주문-$([guid]::NewGuid())")
 $program = Join-Path $dir '주문표.obc'
-& $exe build examples/data/결제요약.omni $program --source examples/data/주문표.omni --source src/tools/수읽기.omni --source examples/data/결제표.omni --source src/stdlib/numbers/정수쓰기.omni --lock examples/data/결제.lock --library src/stdlib/relations/관계.ons --library src/stdlib/aggregate/집계.ons
+& $exe build examples/data/결제요약.omni $program --source examples/data/주문표.omni --source examples/data/고객표.omni --source src/tools/수읽기.omni --source examples/data/결제표.omni --source src/stdlib/numbers/정수쓰기.omni --lock examples/data/결제.lock --library src/stdlib/relations/관계.ons --library src/stdlib/aggregate/집계.ons
 if ($LASTEXITCODE) { throw '제작 실패' }
 $orders = Join-Path $dir '주문.csv'
 @('고객,결제,금액'; foreach ($n in 1..4096) { "$n,승인,-35" }) | Set-Content -LiteralPath $orders -Encoding utf8NoBOM
@@ -396,6 +396,26 @@ $review.plan
 ```
 
 `rows`와 `summary`가 모두 4096이고 `outputBytes`가 72682인지 확인한다. 같은 창에서 위의 `save-stream`과 `verify-stream` 두 명령을 사용한다. 두 명령에도 `$exe` 뒤에 `--run-memory 64KiB`를 지정할 수 있다. [행 처리 규칙과 실패 시 동작](docs/implementation/STREAM-BYTES.md#표를-한-행씩-변환하기)을 참고한다.
+
+**고객별로 한 줄씩 저장하기**　[고객표](examples/data/고객표.omni)는 위에서 만든 `$program`을 그대로 쓴다. 주문에 등장한 고객만 집계한다. 고객 번호가 작아지면 `E_GROUP_ORDER`와 해당 기록 번호를 알리고 중단한다. 주문이 없는 고객까지 포함하려면 앞의 고객 명단을 사용하는 `결제집계`를 쓴다.
+
+```powershell
+$sorted = Join-Path $dir '고객순.csv'
+@('고객,결제,금액'; foreach ($n in 1..4096) {
+    "$n,승인,3500"
+    "$n,취소,9"
+    "$n,대기,"
+    "$n,승인,-35"
+}) | Set-Content -LiteralPath $sorted -Encoding utf8NoBOM
+$out = Join-Path $dir '고객별.csv'
+$request = @($program, '--csv', '고객시작', '고객처리', '고객완료', '--read-file', $sorted, '--out', $out)
+$review = & $exe --run-memory 64KiB plan-stream @request | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+$out
+$review.plan
+```
+
+`rows`는 주문 16,384건, `summary`는 고객 4,096명이다. 확인 후 위의 저장과 대조 명령을 같은 창에서 실행한다. `Get-Content -LiteralPath $out -Tail 1`로 마지막 고객을 보면 `4096,3465,1,4,2,2`가 나온다. 승인 3,500원에 환불 −35원을 더한 금액이 3,465원이고 대기 한 건은 따로 센다.
 
 ### 3-4. 주문을 두 건씩 넘겨 보기
 

@@ -168,12 +168,23 @@ static uint64_t stream_write_value(DriverKind mode,Value emission,uint64_t writt
     } else if(bytes) stream_emit(mode,emission.text,bytes);
     return written+bytes;
 }
-static void stream_open_inputs(wchar_t **paths,int sources,int selective) {
+static void stream_open_inputs(wchar_t **paths,int sources,int selective,int exact) {
     for(int i=0;i<sources;i++) {
         wchar_t *absolute=stream_absolute(paths[2*i]);
         char *name=utf8(absolute);
         stream_io.sources[i].location=revision_hash(name,strlen(name));
         HANDLE file=file_open_grant(i,absolute,FILE_SHARE_READ);
+        /* A source list has already resolved the physical name. Check the
+           handle that will supply the bytes, even after a directory move. */
+        if(exact) {
+            size_t n=wcslen(absolute);
+            wchar_t *actual=om_alloc((n+1)*sizeof(*actual));
+            if(GetFinalPathNameByHandleW(file,actual,(DWORD)n+1,FILE_NAME_NORMALIZED)!=n ||
+               wcscmp(actual,absolute)) {
+                tool_document_location(name);
+                om_fail("E_INPUT_PATH","검색할 원문 파일의 실제 위치가 달라졌습니다.");
+            }
+        }
         uint64_t size=stream_length(file);
         if(i&&!selective&&size!=stream_io.sources[0].length)
             om_fail("E_STREAM_LENGTH","원본 1과 %d의 바이트 수가 다릅니다.",i+1);
@@ -440,7 +451,8 @@ static int stream_command(int argc,wchar_t **argv) {
     char separator=argc>3?stream_separator(mode,argv[3]):0;
     int names=direct||separator?4:3,nentries=direct?1:3;
     int sources=0,tail=names+nentries;
-    while(!direct&&tail+1<argc&&!wcscmp(argv[tail],L"--read-file")) {
+    int exact=mode==STREAM_PLAN&&!direct&&!separator&&tail+1<argc&&!wcscmp(argv[tail],L"--read-exact");
+    while(!direct&&tail+1<argc&&!wcscmp(argv[tail],exact?L"--read-exact":L"--read-file")) {
         if(!*argv[tail+1]||sources>=STREAM_INPUTS)
             om_fail("E_ARGUMENT","원본마다 파일 이름을 지정하세요 (최대 %d개).",STREAM_INPUTS);
         sources++; tail+=2;
@@ -491,7 +503,7 @@ static int stream_command(int argc,wchar_t **argv) {
     char *config=revision_hash(params.data,params.length);
     if(BCryptOpenAlgorithmProvider(&stream_io.alg,BCRYPT_SHA256_ALGORITHM,NULL,0))
         om_fail("E_RESOURCE","파일 지문을 준비할 수 없습니다.");
-    if(!direct) stream_open_inputs(argv+names+nentries+1,sources,selective);
+    if(!direct) stream_open_inputs(argv+names+nentries+1,sources,selective,exact);
     uint64_t chunks=0,written=0;
     stream_begin_hash(&stream_io.output);
     if(!SetConsoleCtrlHandler(stream_interrupt,TRUE)) om_fail("E_STREAM_CANCELLED","취소 처리를 준비할 수 없습니다.");

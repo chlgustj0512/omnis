@@ -64,6 +64,11 @@ static const char *app_label(int document) {
     return app_source_count?app_sources[document].label:NULL;
 }
 
+static void check_source_labels(void) {
+    if(app_source_count&&!unique_source_labels(app_sources,app_source_count))
+        om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
+}
+
 static void append_app_file(Buffer *files,const char *label,const char *hash) {
     append(files,files->length?",{\"file\":" : "{\"file\":"); json_string(files,label);
     optional_property(files,"sourceTextSha256",hash); append(files,"}");
@@ -96,8 +101,7 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
         append(&manifest,digest); append(&manifest,"\n");
         if(files) append_app_file(files,file->label,digest);
     }
-    if(!unique_source_labels(app_sources,app_source_count))
-        om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
+    check_source_labels();
     if(hash) *hash=revision_hash(manifest.data,manifest.length);
     multiple_app_files=1;
     tool_document_location(path);

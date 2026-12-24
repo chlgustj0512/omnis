@@ -1,6 +1,6 @@
 /* A lexical view of unfinished source. Use the embedded Omnis readers,
    never the type checker, package loader or an entry in the user's file. */
-#define OM_READ_SOURCE_USAGE "omnis read-source 원문 번호 [번호 ...] [--tokens | --declaration] [--expect-sha256 파일지문]"
+#define OM_READ_SOURCE_USAGE "omnis read-source 원문 번호 [번호 ...] [--tokens | --declaration] [--expect-sha256 파일지문]\nomnis read-source --inputs 입력목록"
 typedef struct ReadSelection {
     const char *path;
     OmSourceRow *row;
@@ -78,9 +78,40 @@ static int read_selection(Buffer *out,ReadSelection *item,const char *text,enum 
     return 0;
 }
 
+/* A source search can include unfinished documents. Resolve the same names
+   as a build without parsing the documents or opening packages or locks. */
+static int source_paths(const char *path) {
+    const char *lock=NULL;
+    char **libs=NULL;
+    int count=0;
+    read_input_list(&path,&lock,&count,&libs);
+    Buffer out={0};
+    append(&out,"{\"format\":\"omnis-source-paths/1\",\"sources\":[");
+    for(int i=0;i<app_document_count();++i) {
+        const char *name=i?app_sources[i].path:path;
+        if(app_source_count) app_sources[i].label=obc_basename(name);
+        tool_document_location(name);
+        HANDLE h=CreateFileW(wide(name),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+        if(h==INVALID_HANDLE_VALUE) om_fail("E_IO","원문 파일을 열 수 없습니다.");
+        const wchar_t *actual=app_member_location(h,input_folder);
+        CloseHandle(h);
+        if(!actual) om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
+        append(&out,i?",{\"path\":" : "{\"path\":"); json_string(&out,name);
+        append(&out,",\"resolved\":"); json_string(&out,utf8(actual)); append(&out,"}");
+    }
+    check_source_labels();
+    append(&out,"]}");
+    if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","앱 원문 목록을 출력하지 못했습니다.");
+    return 0;
+}
+
 static int read_source_command(int argc,wchar_t **argv) {
     atexit(cleanup);
     SetConsoleOutputCP(CP_UTF8);
+    if(take_input_list(&argc,argv)) {
+        if(argc!=3) om_fail("E_ARGUMENT",OM_READ_SOURCE_USAGE);
+        return source_paths(utf8(argv[2]));
+    }
     if(argc<4) om_fail("E_ARGUMENT",OM_READ_SOURCE_USAGE);
     const char *file=utf8(argv[2]),*expected=NULL;
     enum LocateDetail mode=LOCATE_SOURCE;

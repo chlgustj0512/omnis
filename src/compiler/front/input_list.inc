@@ -4,13 +4,17 @@ static const char *renew_absolute(const wchar_t *path);
 static const wchar_t *renew_final(HANDLE h);
 static const wchar_t *input_folder;
 
-static void check_app_input_file(FILE *file) {
-    HANDLE h=(HANDLE)_get_osfhandle(_fileno(file));
+static const wchar_t *app_member_location(HANDLE h,const wchar_t *root) {
     if(h!=INVALID_HANDLE_VALUE&&GetFileType(h)==FILE_TYPE_DISK) {
         const wchar_t *actual=renew_final(h);
-        size_t n=wcslen(app_read_root);
-        if(!wcsncmp(actual,app_read_root,n)&&(app_read_root[n-1]==L'\\'||actual[n]==L'\\')) return;
+        size_t n=wcslen(root);
+        if(!wcsncmp(actual,root,n)&&(root[n-1]==L'\\'||actual[n]==L'\\')) return actual;
     }
+    return NULL;
+}
+
+static void check_app_input_file(FILE *file) {
+    if(app_member_location((HANDLE)_get_osfhandle(_fileno(file)),app_read_root)) return;
     fclose(file);
     om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
 }

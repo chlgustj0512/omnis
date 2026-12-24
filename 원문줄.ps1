@@ -15,8 +15,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
 
-function Get-OmnisLinePlan($Tool,[IO.FileStream]$File,[string[]]$Entries,[string[]]$Values,[string]$Failure) {
-    $response=& $Exe plan-stream $Tool.path @Entries --read-file $File.Name @Values
+function Get-OmnisLinePlan($Tool,[IO.FileStream]$File,[string[]]$Entries,[string[]]$Values,[string]$Failure,
+                          [string]$Access='--read-file') {
+    $response=& $Exe plan-stream $Tool.path @Entries $Access $File.Name @Values
     if ($LASTEXITCODE) { throw $Failure }
     $plan=($response | ConvertFrom-Json).plan
     if ($plan.imageSha256 -ne $Tool.sha256 -or
@@ -26,7 +27,7 @@ function Get-OmnisLinePlan($Tool,[IO.FileStream]$File,[string[]]$Entries,[string
     return $plan
 }
 
-function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle) {
+function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle, $Listed) {
     . (Join-Path $PSScriptRoot 'src/stream/line-program.ps1')
     $held=[Collections.Generic.List[IO.FileStream]]::new()
     $tmp=$null
@@ -39,15 +40,18 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
             New-OmnisLineProgram $Exe $image (Get-OmnisLineSources $mode)
             $tool=@{path=$image;sha256=(Get-OmnisLineDigest $image $held)}
         }
+        $access=if ($Listed) { '--read-exact' } else { '--read-file' }
         if ($Needle) {
             # Only the search program runs, even for invalid source code.
             $literal=ConvertTo-Json -InputObject $Needle -Compress
             $hits=[Collections.Generic.List[string]]::new()
             $entries=@('문자::검색준비','문자::묶어검색','문자::검색완료')
-            foreach ($sourceFile in $Sources) {
-                $plan=Get-OmnisLinePlan $tool $sourceFile $entries @('--arg',$literal) "원문 검색 실패 · $($sourceFile.Name)"
+            for ($i=0; $i -lt $Sources.Count; $i++) {
+                $sourceFile=$Sources[$i]
+                $name=if ($Listed) { $Listed.sources[$i].path } else { $sourceFile.Name }
+                $plan=Get-OmnisLinePlan $tool $sourceFile $entries @('--arg',$literal) "원문 검색 실패 · $name" $access
                 foreach ($number in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
-                    $hits.Add("$($sourceFile.Name):$number")
+                    $hits.Add("${name}:$number")
                 }
             }
             # Nothing is published if a later file failed.
@@ -55,7 +59,7 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
         }
         $File=$Sources[0]
         $entries=@('문자::줄준비','문자::줄발췌','문자::줄완료')
-        $plan=Get-OmnisLinePlan $tool $File $entries @('--arg',$First,'--arg',$Length) '요청한 원문 줄을 읽지 못했습니다.'
+        $plan=Get-OmnisLinePlan $tool $File $entries @('--arg',$First,'--arg',$Length) '요청한 원문 줄을 읽지 못했습니다.' $access
         $range=$plan.summary | ConvertFrom-Json
         # Only Omnis determines the range. Match both the held source and the
         # exact proposed bytes before displaying anything from this file.
@@ -82,26 +86,40 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
 
 $Exe=(Get-Item -LiteralPath $Exe).FullName
 $files=[Collections.Generic.List[IO.FileStream]]::new()
+$manifest=$null
 $encoding=[Console]::OutputEncoding
 try {
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-    foreach ($item in (@($Source) + $AdditionalSource)) {
-        $path=(Get-Item -LiteralPath $item).FullName
-        if ([IO.Path]::GetExtension($path) -ne '.omni') { throw '옴니스 원문(.omni)을 지정하세요.' }
-        $files.Add([IO.File]::Open($path,'Open','Read','Read'))
-    }
-    if ($PSCmdlet.ParameterSetName -ne 'Run') {
-        try {
-            if ($PSCmdlet.ParameterSetName -eq 'Find') { Get-OmnisLines -Sources $files.ToArray() -Needle $Find }
-            else { [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count)) }
+    $listed=$null
+    try {
+        if ($PSCmdlet.ParameterSetName -ne 'Read' -and [IO.Path]::GetExtension($Source) -eq '.omapp') {
+            if ($AdditionalSource.Count) { throw '입력 목록과 추가 원문을 함께 사용할 수 없습니다.' }
+            $manifest=[IO.File]::OpenRead((Get-Item -LiteralPath $Source).FullName)
+            $result=& $Exe read-source --inputs $manifest.Name
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $listed=$result | ConvertFrom-Json
+            if ($listed.format -cne 'omnis-source-paths/1' -or !$listed.sources.Count) {
+                throw '원문 목록을 확인하지 못했습니다.'
+            }
+            foreach ($member in $listed.sources) { $files.Add([IO.File]::OpenRead($member.resolved)) }
+        } else {
+            foreach ($item in (@($Source) + $AdditionalSource)) {
+                $path=(Get-Item -LiteralPath $item).FullName
+                if ([IO.Path]::GetExtension($path) -ne '.omni') { throw '옴니스 원문(.omni)을 지정하세요.' }
+                $files.Add([IO.File]::Open($path,'Open','Read','Read'))
+            }
         }
-        catch {
-            [Console]::Error.WriteLine($_.Exception.Message)
-            if ((Get-Variable LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue) -eq 3) { exit 3 }
-            exit 2
+        if ($PSCmdlet.ParameterSetName -eq 'Find') {
+            Get-OmnisLines -Sources $files.ToArray() -Needle $Find -Listed $listed
+        } elseif ($PSCmdlet.ParameterSetName -eq 'Read') {
+            [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count))
         }
-        exit 0
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        if ((Get-Variable LASTEXITCODE -ValueOnly -ErrorAction SilentlyContinue) -eq 3) { exit 3 }
+        exit 2
     }
+    if ($PSCmdlet.ParameterSetName -ne 'Run') { exit 0 }
     if (!$Run) { throw '실행하려면 -Run을 지정하세요.' }
     # Keep stdout and the exit code of run. Never open a path from stderr.
     $start=[Diagnostics.ProcessStartInfo]::new($Exe)
@@ -109,11 +127,17 @@ try {
     $start.RedirectStandardError=$true
     $start.StandardErrorEncoding=[Text.Encoding]::UTF8
     $start.ArgumentList.Add('run')
-    $start.ArgumentList.Add($files[0].Name)
+    if ($listed) {
+        # The native loader owns lock and library checks, including the root boundary.
+        $start.ArgumentList.Add('--inputs')
+        $start.ArgumentList.Add($manifest.Name)
+    } else { $start.ArgumentList.Add($files[0].Name) }
     if ($Entry) { $start.ArgumentList.Add($Entry) }
-    for ($i=1; $i -lt $files.Count; $i++) {
-        $start.ArgumentList.Add('--source')
-        $start.ArgumentList.Add($files[$i].Name)
+    if (!$listed) {
+        for ($i=1; $i -lt $files.Count; $i++) {
+            $start.ArgumentList.Add('--source')
+            $start.ArgumentList.Add($files[$i].Name)
+        }
     }
     foreach ($value in $Argument) {
         $start.ArgumentList.Add('--arg')
@@ -130,10 +154,13 @@ try {
     if ($status -and $diagnostic -cmatch "\A([^\r\n]+?):([1-9][0-9]*) \[[0-9]+(?:-[0-9]+)*\] E_[A-Z0-9_]+: ") {
         $label=$Matches[1]
         $number=[int]$Matches[2]
-        $owners=@($files | Where-Object { $_.Name -ceq $label -or [IO.Path]::GetFileName($_.Name) -ceq $label })
+        $owners=@(for ($i=0; $i -lt $files.Count; $i++) {
+            $name=if ($listed) { $listed.sources[$i].path } else { $files[$i].Name }
+            if ($name -ceq $label -or [IO.Path]::GetFileName($name) -ceq $label) { $files[$i] }
+        })
         if ($owners.Count -eq 1) {
             try {
-                $excerpt=Get-OmnisLines $owners[0] $number 1
+                $excerpt=Get-OmnisLines $owners[0] $number 1 -Listed $listed
                 [Console]::Error.WriteLine("  $number | " + ($excerpt -replace '\r?\n\z',''))
             } catch { [Console]::Error.WriteLine($_.Exception.Message) }
         }
@@ -141,5 +168,6 @@ try {
     exit $status
 } finally {
     foreach ($file in $files) { $file.Dispose() }
+    if ($manifest) { $manifest.Dispose() }
     [Console]::OutputEncoding=$encoding
 }

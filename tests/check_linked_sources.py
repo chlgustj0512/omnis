@@ -155,6 +155,12 @@ def applications(exe, work):
     manifest.write_text("omnis-inputs/1\n" + "".join(f"원문 {p.name}\n" for p in paths)
                         + "lock 처음.lock\nlibrary 새로.ons\n", encoding="utf8")
     run(exe, "build", "--inputs", manifest, bad, error="E_REVISION")
+    # An editor can search a broken project, but running it still checks the lock.
+    resolved = json.loads(run(exe, "read-source", "--inputs", manifest))
+    assert [Path(item["path"]).name for item in resolved["sources"]] == [p.name for p in paths]
+    blocked = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1",
+                              manifest, "-Run", "-Exe", exe], capture_output=True, timeout=60)
+    assert blocked.returncode == 2 and not blocked.stdout and b"E_REVISION" in blocked.stderr, blocked
     run(exe, "run", "--inputs", manifest, *key, error="E_INPUT_LOCK")
     assert not bad.exists()
     run(exe, "build", sources("편집비용")[0], bad, *link("편집비용", revised, new_lock), *key, error="E_INPUT_SOURCE")
@@ -243,14 +249,18 @@ def locations(exe, work):
                        ("원문 추가.ons", "E_INPUT_PATH"), ("잠금 처음.lock", "E_INPUT_LIST")]:
         manifest.write_bytes(f"omnis-inputs/1\n원문 시작.omni\n{line}\n".encode())
         run(exe, "build", *listed, moved, error=code)
+        run(exe, "read-source", *listed, error=code)
         assert not moved.exists()
     # Both files have a fourth line. Resolve the diagnostic against the owner
     # held open by the wrapper, including when just a basename is reported.
-    display = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", first,
-                              "-실행", "-함수", "시작", "-추가원문", other, "-인자", "0", "-Exe", exe],
-                             capture_output=True, timeout=60)
-    assert display.returncode == 2 and not display.stdout
-    assert display.stderr.decode().splitlines()[-1] == "  4 | 2-3 반환 1/분모"
+    manifest.write_bytes("omnis-inputs/1\nsource 시작.omni\n원문 추가.omni\n".encode())
+    for args in [(first, "-추가원문", other), (manifest,)]:
+        display = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", *args,
+                                  "-실행", "-함수", "시작", "-인자", "0", "-Exe", exe],
+                                 capture_output=True, timeout=60)
+        assert display.returncode == 2 and not display.stdout
+        assert display.stderr.decode().splitlines()[-1] == "  4 | 2-3 반환 1/분모"
+        assert display.stderr.decode().splitlines()[:-1] == error.stderr.decode().splitlines()
     for flags in [["--source"], ["--expect-inputs"], ["--source", ""], ["--source", "--arg"],
                   [*guard, "--expect-inputs", token], ["--expect-inputs", token]]:
         run(exe, "run", first, "시작", *flags, error="E_ARGUMENT")

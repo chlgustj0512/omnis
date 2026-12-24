@@ -202,9 +202,23 @@ def source_lines(exe, home, image):
     for row, (path, number) in zip(p.stdout.decode().splitlines(), expected, strict=True):
         name, line = row.rsplit(":", 1)
         assert Path(name).is_absolute() and Path(name).samefile(path) and line == number, (row, path, number)
+    # Search only the named sources. Neither a buildable program nor installed
+    # dependencies are required to find text in a work in progress.
+    manifest = home/"원문 목록.omapp"
+    manifest.write_bytes(f"omnis-inputs/1\r\n원문 {source.name}\r\nsource {other.name}\r\n"
+                         "잠금 아직.lock\r\nlibrary 아직.ons\r\n".encode("utf-8-sig"))
+    listed = view(manifest, "-찾기", needle)
+    assert listed.returncode == 0 and not listed.stderr and listed.stdout == p.stdout, listed
+    conflict = view(manifest, "-Find", needle, "-AdditionalSource", other)
+    assert conflict.returncode == 2 and not conflict.stdout and "추가 원문" in conflict.stderr.decode()
     other.write_bytes(other.read_bytes() + b"\xf0\x9f")
-    p = view(source, *flags)
-    assert p.returncode == 2 and not p.stdout and b"E_UTF8" in p.stderr
+    for args in [(source, *flags), (manifest, "-Find", needle)]:
+        p = view(*args)
+        assert p.returncode == 2 and not p.stdout and b"E_UTF8" in p.stderr
+    manifest.write_bytes(f"omnis-inputs/1\nsource {source.name}\n원문 ../다른.omni\n".encode())
+    p = view(manifest, "-찾기", needle)
+    assert p.returncode == 2 and not p.stdout and b"E_INPUT_PATH" in p.stderr
+    print("앱 원문 검색 · 작성 중인 한영 원문과 직접 지정 결과 일치, 경로 이탈·추가 원문·잘린 입력 거절")
     p = view(source, "-Find", "없는 문구")
     assert p.returncode == 0 and not p.stdout and not p.stderr
     print("원문 검색 · 반복 접두어·같은 줄·파일 경계 구별, 뒤 파일 오류 시 부분 출력 없음")

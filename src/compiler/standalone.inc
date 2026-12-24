@@ -199,7 +199,7 @@ static int generate_program(const char *source,int *sites) {
    a persistent image and a one-shot execution. */
 static int recheck_libraries;
 #include "front/app_inputs.inc"
-static char *build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
+static char *load_build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
                           ExpectedInputs expected,AppManifest *report) {
     tool_document_location(path);
     if(!lock_path) {
@@ -241,6 +241,13 @@ static char *build_source(const char *path,int *packed,const char *lock_path,int
     readback_drop();
     return source;
 }
+static char *build_source(const char *path,int *packed,const char *lock_path,int count,char **libs,
+                          ExpectedInputs expected,AppManifest *report) {
+    app_read_root=input_folder;
+    char *source=load_build_source(path,packed,lock_path,count,libs,expected,report);
+    app_read_root=NULL;
+    return source;
+}
 static char *standalone_source(const char *path,int *packed,const char *lock_path,int count,char **libs) {
     return build_source(path,packed,lock_path,count,libs,(ExpectedInputs){0},NULL);
 }
@@ -279,8 +286,10 @@ static int standalone_build(int argc,wchar_t **argv) {
     FindView selection={0},*find=NULL;
 #endif
     int inspect=target_view.active;
+    int listed=(inspect||!wcscmp(argv[1],L"build"))&&take_input_list(&argc,argv);
     int first=(map||preview||inspect)?3:4;
-    if(argc<first) om_fail("E_ARGUMENT","빌드 또는 기계어 검증에 필요한 파일을 지정하세요.");
+    if(argc<first||(listed&&!inspect&&(!*argv[3]||!wcsncmp(argv[3],L"--",2))))
+        om_fail("E_ARGUMENT","빌드 또는 기계어 검증에 필요한 파일을 지정하세요.");
     atexit(cleanup);
     const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview||inspect)?NULL:utf8(argv[verify?2:3]);
     const char *entry="",*lock_path=NULL,*generator=NULL,*checker=NULL;
@@ -386,6 +395,7 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
         else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
     }
+    if(listed) read_input_list(&source_path,&lock_path,&lib_count,&libs);
     if(app_source_count && (circuit||rv64))
         om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
     if(edit_view&&(!json_seen||circuit||rv64||(!app_source_count&&!lock_path)))

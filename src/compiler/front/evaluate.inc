@@ -437,9 +437,18 @@ static Value eval(Expr *e,Frame *frame,int depth) {
     return binary_value(e->kind,e->name,e->type,a,b);
 }
 static int source_has_bom;
+#ifdef OMNIS_APP_INPUTS
+/* Only source, lock and package reads made by a listed build are scoped.
+   Check the actual opened file before reading any bytes, never a path probe. */
+static const wchar_t *app_read_root;
+static void check_app_input_file(FILE *file);
+#endif
 static char *read_file_bytes(const char *path,long limit,size_t *size) {
     FILE *file=_wfopen(wide(path),L"rb");
     if(!file) om_fail("E_IO","소스 파일을 열 수 없습니다.");
+#ifdef OMNIS_APP_INPUTS
+    if(app_read_root) check_app_input_file(file);
+#endif
     if(fseek(file,0,SEEK_END)) { fclose(file); om_fail("E_IO","파일 크기를 읽을 수 없습니다."); }
     long length=ftell(file);
     if(length<0) { fclose(file); om_fail("E_IO","파일 크기를 읽을 수 없습니다."); }

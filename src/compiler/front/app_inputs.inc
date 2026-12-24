@@ -26,6 +26,8 @@ static void add_app_source(const char *path,int capacity) {
     app_sources[app_source_count++].path=path;
 }
 
+#include "input_list.inc"
+
 /* Collect the ordered sources and their optional review key before loading
    any of them. A later --source may still change the shape of the key. */
 static int app_snapshot_option(const wchar_t *option,const wchar_t *value,int capacity,ExpectedInputs *expected) {

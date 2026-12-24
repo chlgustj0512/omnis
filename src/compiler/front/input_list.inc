@@ -1,0 +1,97 @@
+/* A list names only build inputs. No recursive lists, command expansion,
+   execution options, data grants, outputs or implicit directory discovery. */
+static const char *renew_absolute(const wchar_t *path);
+static const wchar_t *renew_final(HANDLE h);
+static const wchar_t *input_folder;
+
+static void check_app_input_file(FILE *file) {
+    HANDLE h=(HANDLE)_get_osfhandle(_fileno(file));
+    if(h!=INVALID_HANDLE_VALUE&&GetFileType(h)==FILE_TYPE_DISK) {
+        const wchar_t *actual=renew_final(h);
+        size_t n=wcslen(app_read_root);
+        if(!wcsncmp(actual,app_read_root,n)&&(app_read_root[n-1]==L'\\'||actual[n]==L'\\')) return;
+    }
+    fclose(file);
+    om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
+}
+
+/* Leave every positional argument (including trace options) in its usual
+   slot. File names in the list never enter the command-line parser. */
+static int take_input_list(int *argc,wchar_t **argv) {
+    if(*argc<3||wcscmp(argv[2],L"--inputs")) return 0;
+    if(*argc<4||!*argv[3]||!wcsncmp(argv[3],L"--",2))
+        om_fail("E_ARGUMENT","--inputs 뒤에 입력 목록 파일을 지정하세요.");
+    memmove(argv+2,argv+3,(size_t)(*argc-2)*sizeof(*argv));
+    --*argc;
+    return 1;
+}
+
+static const char *input_member(const char *folder,char *name,const char *suffix) {
+    const char *part=name;
+    for(char *p=name;;++p) {
+        if(*p=='/') *p='\\';
+        if(!*p||*p=='\\') {
+            if(p==part||*part==' '||p[-1]=='.'||p[-1]==' ')
+                om_fail("E_INPUT_PATH","빈 폴더 이름과 상위 경로, 끝의 점·공백은 사용할 수 없습니다.");
+            if(!*p) break;
+            part=p+1;
+        } else if((unsigned char)*p<32||strchr(":*?\"<>|",*p))
+            om_fail("E_INPUT_PATH","입력 목록에는 폴더 안의 상대 경로를 적어 주세요.");
+    }
+    const char *ext=strrchr(part,'.');
+    if(!ext||ext==part||_stricmp(ext,suffix))
+        om_fail("E_INPUT_PATH","이 항목에는 %s 파일이 필요합니다.",suffix);
+    return join_text(folder,"",name);
+}
+
+static void read_input_list(const char **path,const char **lock_path,int *count,char ***libs) {
+    if(app_source_count||*lock_path||*count)
+        om_fail("E_ARGUMENT","--inputs와 --source, --lock, --library를 함께 사용할 수 없습니다.");
+    tool_document_location(*path);
+    const char *absolute=renew_absolute(wide(*path));
+    const char *slash=strrchr(absolute,'\\');
+    if(!slash) om_fail("E_INPUT_PATH","입력 목록 폴더를 확인하세요.");
+    const char *folder=om_copy(absolute,(size_t)(slash-absolute)+1);
+    HANDLE dir=CreateFileW(wide(folder),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE,
+                           NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
+    if(dir==INVALID_HANDLE_VALUE) om_fail("E_INPUT_PATH","입력 목록 폴더를 열 수 없습니다.");
+    input_folder=renew_final(dir);
+    CloseHandle(dir);
+    char *line=read_source(absolute);
+    int capacity=1;
+    for(char *p=line;*p;++p) if(*p=='\n'&&capacity<MAX_NODES) ++capacity;
+    *libs=om_alloc((size_t)capacity*sizeof(**libs));
+    const char *first=NULL;
+    for(int number=1;line;number++) {
+        current_line=number;
+        char *next=strchr(line,'\n');
+        if(next) {
+            if(next>line&&next[-1]=='\r') next[-1]=0;
+            *next++=0;
+        }
+        if(number==1) {
+            if(!equal(line,"omnis-inputs/1")) om_fail("E_INPUT_LIST","첫 줄에 omnis-inputs/1을 적어 주세요.");
+        } else if(*line) {
+            char *name=strpbrk(line," \t");
+            if(!name) om_fail("E_INPUT_LIST","종류 뒤에 입력 파일 경로가 필요합니다.");
+            *name++=0;
+            name+=strspn(name," \t");
+            if(equal(line,"원문")||equal(line,"source")) {
+                const char *file=input_member(folder,name,".omni");
+                if(!first) first=file;
+                else add_app_source(file,capacity);
+            } else if(equal(line,"잠금")||equal(line,"lock")) {
+                if(*lock_path) om_fail("E_INPUT_LIST","잠금 파일을 한 번만 지정하세요.");
+                *lock_path=input_member(folder,name,".lock");
+            } else if(equal(line,"패키지")||equal(line,"library")) {
+                if(*count>=capacity) om_fail("E_RESOURCE","패키지 수가 한도를 넘었습니다.");
+                (*libs)[(*count)++]=(char *)input_member(folder,name,".ons");
+            } else om_fail("E_INPUT_LIST","원문(source), 잠금(lock), 패키지(library)만 지정할 수 있습니다.");
+        }
+        line=next;
+    }
+    if(!first) om_fail("E_INPUT_LIST","입력 목록에 원문이 필요합니다.");
+    if(!!*count!=!!*lock_path) om_fail("E_INPUT_LIST","잠금과 패키지를 함께 지정하세요.");
+    *path=first;
+    tool_document_location(first);
+}

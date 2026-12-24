@@ -60,6 +60,7 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis build 첫원문 새파일.obc --source 추가원문 ... [--lock 잠금 --library 패키지 ...]\nomnis check-target 첫원문 --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--json]");
         puts(OM_ENTRY_USAGE);
         puts("omnis run|go|trace-tasks 첫원문.omni [함수] --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] [실행 옵션]");
+        puts("omnis build --inputs 입력목록 새파일.obc [빌드 옵션]\nomnis check-target --inputs 입력목록 [--json]\nomnis run|go|trace-tasks --inputs 입력목록 [함수] [실행 옵션]");
         puts(OM_READERS_USAGE);
         puts(OM_READ_SOURCE_USAGE);
         puts(OM_LINKED_VALUE_USAGE);
@@ -81,6 +82,11 @@ int wmain(int argc,wchar_t **argv) {
     if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
     if(argc>=4 && !wcscmp(argv[1],L"review-readers") && (argc>4||!wcsncmp(argv[3],L"--",2)))
         return app_reader_review(argc,argv);
+    if(argc>=3 && !wcscmp(argv[2],L"--inputs") &&
+       (!wcscmp(argv[1],L"run")||!wcscmp(argv[1],L"trace-tasks"))) {
+        SetConsoleOutputCP(CP_UTF8);
+        return portable_go(argc,argv);
+    }
     if(argc>=3 && !wcscmp(argv[1],L"trace-tasks")) {
         const wchar_t *ext=wcsrchr(argv[2],L'.');
         if(ext&&(!_wcsicmp(ext,L".omni")||!_wcsicmp(ext,L".ons"))) {

@@ -148,6 +148,15 @@ def applications(exe, work):
     assert rows[0]["sourceSetSha256"] != rows[1]["sourceSetSha256"]
     assert all(r["candidateLockSha256"] == digest(new_lock) for r in rows)
     key = ["--expect-inputs", rows[0]["candidateInputKey"]]
+    manifest = work / "정산.omapp"
+    paths = sources("정산")
+    for path in paths:
+        copyfile(path, work / path.name)
+    manifest.write_text("omnis-inputs/1\n" + "".join(f"원문 {p.name}\n" for p in paths)
+                        + "lock 처음.lock\nlibrary 새로.ons\n", encoding="utf8")
+    run(exe, "build", "--inputs", manifest, bad, error="E_REVISION")
+    run(exe, "run", "--inputs", manifest, *key, error="E_INPUT_LOCK")
+    assert not bad.exists()
     run(exe, "build", sources("편집비용")[0], bad, *link("편집비용", revised, new_lock), *key, error="E_INPUT_SOURCE")
     run(exe, "build", sources("정산")[0], bad, *link("정산"), *key, error="E_INPUT_LOCK")
     run(exe, "run", sources("정산")[0], *link("정산"), *key, error="E_INPUT_LOCK")
@@ -208,12 +217,33 @@ def locations(exe, work):
     for path in (first, other):
         copyfile(path, folder / path.name)
     moved = folder / image.name
-    token = inspect(exe, first, "--source", other)["inputKey"]
+    preview = inspect(exe, first, "--source", other)
+    token = preview["inputKey"]
     guard = ["--source", other, "--expect-inputs", token]
     assert run(exe, "run", first, *guard) == audit[-1]["value"]
     assert run(exe, "go", first, "시작", "--arg", 2, *guard) == "1/2"
     direct = subprocess.run([exe, "run", first, "시작", *guard, "--arg", "0"], capture_output=True, timeout=20)
     assert direct.returncode == error.returncode and not direct.stdout and direct.stderr == error.stderr
+    manifest = work / "앱 목록.omapp"
+    manifest.write_bytes("\ufeffomnis-inputs/1\r\nsource 시작.omni\r\n원문 추가.omni".encode())
+    listed = ["--inputs", manifest]
+    key = ["--expect-inputs", token]
+    assert json.loads(run(exe, "check-target", *listed, "--json")) == preview
+    assert run(exe, "go", *listed, "시작", "--arg", 2, *key) == "1/2"
+    assert run(exe, "trace-tasks", *listed, "--turns", *key) == run(exe, "trace-tasks", first, "--turns", *guard)
+    failed = subprocess.run([exe, "run", *listed, "시작", *key, "--arg", "0"], cwd=folder,
+                            capture_output=True, timeout=20)
+    assert failed.returncode == error.returncode and not failed.stdout and failed.stderr == error.stderr
+    for flag, path in [("--source", other), ("--lock", LOCKS["정산"]), ("--library", READER)]:
+        run(exe, "build", *listed, moved, flag, path, error="E_ARGUMENT")
+    manifest.write_bytes("omnis-inputs/1\n원문 추가.omni\n원문 시작.omni\n".encode())
+    run(exe, "run", *listed, *key, error="E_INPUT_SOURCE")
+    for line, code in [("--read-file 자료", "E_INPUT_LIST"), ("--inputs 앱 목록.omapp", "E_INPUT_LIST"),
+                       ("원문 ../추가.omni", "E_INPUT_PATH"), (f"source {other}", "E_INPUT_PATH"),
+                       ("원문 추가.ons", "E_INPUT_PATH"), ("잠금 처음.lock", "E_INPUT_LIST")]:
+        manifest.write_bytes(f"omnis-inputs/1\n원문 시작.omni\n{line}\n".encode())
+        run(exe, "build", *listed, moved, error=code)
+        assert not moved.exists()
     # Both files have a fourth line. Resolve the diagnostic against the owner
     # held open by the wrapper, including when just a basename is reported.
     display = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT/"원문줄.ps1", first,

@@ -3,6 +3,9 @@
    shell, or separately implemented expression interpreter. */
 static int portable_go(int argc,wchar_t **argv) {
     atexit(cleanup);
+#ifdef OMNIS_APP_INPUTS
+    int listed=take_input_list(&argc,argv);
+#endif
     if(argc<3) om_fail("E_ARGUMENT","omnis go 원본 [함수] [--lock 잠금 --library 패키지] [--arg 값 | --read-file 파일 ...]");
     const char *path=utf8(argv[2]);
     int at=3;
@@ -44,6 +47,9 @@ static int portable_go(int argc,wchar_t **argv) {
         offsets[count++]=i;
     }
 
+#ifdef OMNIS_APP_INPUTS
+    if(listed) read_input_list(&path,&lock_path,&lib_count,&libs);
+#endif
     open_standalone_checker(NULL,NULL);
     prepare_commands=keep_expression;
     int packed=0,sites=0;

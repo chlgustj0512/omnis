@@ -22,25 +22,29 @@ static void rx_store(RvEmit *e,int reg,int base,unsigned off) {
 }
 /* Forward labels are resolved by the existing two passes. No label is
    inferred from a line number, generated program or host function address. */
-enum {
-    RX_copy, RX_copyLoop, RX_copyDone, RX_cmp, RX_cmpLoop, RX_cmpUnequal,
-    RX_cmpEqual, RX_trim, RX_trimLoop, RX_trimDone, RX_trimOk, RX_add,
-    RX_sub, RX_addStart, RX_addSize, RX_addLoop, RX_addRight, RX_addCarry,
-    RX_addBorrow, RX_addWrite, RX_addEnd, RX_mul, RX_mulSize, RX_mulClear,
-    RX_mulOuter, RX_mulInner, RX_mulZero, RX_divmod, RX_divStart, RX_divSmallLoop,
-    RX_divMany, RX_divClear, RX_divNext, RX_divShift, RX_divSearch, RX_divTrial,
-    RX_divCompare, RX_divLow, RX_divHigh, RX_divFound, RX_divSubtract, RX_divStore,
-    RX_divWrite, RX_save, RX_toLow, RX_gcStart, RX_gcRoot, RX_gcCopy,
-    RX_gcUpdate, RX_gcNext, RX_gcEnd, RX_pack, RX_success, RX_limit,
-    RX_zeroDivide, RX_badPower, RX_normalize, RX_nonzero, RX_gcdInit, RX_gcd,
-    RX_reduce, RX_negate, RX_remainder, RX_divide, RX_multiply, RX_compare,
-    RX_difference, RX_sum, RX_sameSigns, RX_cross, RX_aligned, RX_combine,
-    RX_different, RX_rightLarger, RX_power, RX_exponent, RX_invert, RX_powerSign,
-    RX_powerCompute, RX_raise, RX_powerLoop, RX_powerShift, RX_powerDone,
-    RX_smallGcd, RX_intNeg, RX_intRem, RX_intMul, RX_intCmp, RX_intSame,
-    RX_intDiff, RX_intSum, RX_intOpposite, RX_intReverse, RX_intPow,
-    RX_intExponent, RX_intRaise, RX_intFinish, RX_intPublish, RX_LABELS
-};
+/* One list gives each emitted label its key and its diagnostic spelling. */
+#define RX_LABEL_LIST(L) \
+    L(copy) L(copyLoop) L(copyDone) L(cmp) L(cmpLoop) L(cmpUnequal) \
+    L(cmpEqual) L(trim) L(trimLoop) L(trimDone) L(trimOk) L(add) \
+    L(sub) L(addStart) L(addSize) L(addLoop) L(addRight) L(addCarry) \
+    L(addBorrow) L(addWrite) L(addEnd) L(mul) L(mulSize) L(mulClear) \
+    L(mulOuter) L(mulInner) L(mulZero) L(divmod) L(divStart) L(divSmallLoop) \
+    L(divMany) L(divClear) L(divNext) L(divShift) L(divSearch) L(divTrial) \
+    L(divCompare) L(divLow) L(divHigh) L(divFound) L(divSubtract) L(divStore) \
+    L(divWrite) L(save) L(toLow) L(gcStart) L(gcRoot) L(gcCopy) \
+    L(gcUpdate) L(gcNext) L(gcEnd) L(pack) L(success) L(limit) \
+    L(zeroDivide) L(badPower) L(normalize) L(nonzero) L(gcdInit) L(gcd) \
+    L(reduce) L(negate) L(remainder) L(divide) L(multiply) L(compare) \
+    L(difference) L(sum) L(sameSigns) L(cross) L(aligned) L(combine) \
+    L(different) L(rightLarger) L(power) L(exponent) L(invert) L(powerSign) \
+    L(powerCompute) L(raise) L(powerLoop) L(powerShift) L(powerDone) \
+    L(smallGcd) L(intNeg) L(intRem) L(intMul) L(intCmp) L(intSame) \
+    L(intDiff) L(intSum) L(intOpposite) L(intReverse) L(intPow) \
+    L(intExponent) L(intRaise) L(intFinish) L(intPublish) \
+    L(trimSize) L(overflow) L(noProduct) L(common) L(rescale)
+#define RX_ENUM(name) RX_##name,
+enum { RX_LABEL_LIST(RX_ENUM) RX_LABELS };
+#undef RX_ENUM
 /* Only the optional compact images use this graph. Record edges from the
    actual emitter, including exceptional exits, both conditional arms and
    call continuations. Blocks keep their order. No source line, sample
@@ -93,7 +97,8 @@ static void rx_jump(RvEmit *e,int rd,int label,int conditional) {
 #define QPTR(d,x) do { QLD(d,x,0); QI(d,d,1); QSHL(d,d,3); QADD(d,d,x); } while(0)
 #define QONE(d) do { QI(T0,0,1); QSD(T0,d,0); QSD(T0,d,8); } while(0)
 #define QCOPY(dst,x) do { QLI(A0,dst); QM(A1,x); QCALL(copy); } while(0)
-#define QPROD(dst,x,y) do { QLI(A0,dst); QM(A1,x); QM(12,y); QCALL(mul); } while(0)
+#define QPRODUCT(dst,x,y,onLimit) do { QLI(A0,dst); QM(A1,x); QM(12,y); QCALL(mul); QEQ(A0,0,onLimit); } while(0)
+#define QPROD(dst,x,y) QPRODUCT(dst,x,y,limit)
 
 /* a0 = destination, a1/a2 = nonnegative magnitudes. A magnitude is an
    aligned length followed by that many digits. Zero has length zero. */
@@ -114,16 +119,20 @@ static void rx_magnitudes(RvEmit *e) {
     QLABEL(cmpUnequal); QLT(A0,T1,T0); QSHL(A0,A0,1); QI(A0,A0,-1); QRET(RA);
     QLABEL(cmpEqual); QM(A0,0); QRET(RA);
 
-    /* Trim a0. Used by subtraction, products and remainders. */
-    QLABEL(trim);
+    /* A product can report magnitude overflow to its caller. Even a zero
+       product returns a nonzero RAM address. Other operations still trap. */
+    QLABEL(trim); QM(12,0);
+    QLABEL(trimSize);
     QLD(T0,A0,0);
     QLABEL(trimLoop); QEQ(T0,0,trimDone);
     QSHL(T1,T0,3); QADD(T1,A0,T1); QLD(T1,T1,0);
     QNE(T1,0,trimDone); QI(T0,T0,-1); QJ(trimLoop);
     QLABEL(trimDone); QSD(T0,A0,0);
-    QI(T1,T0,-RX_DIGITS); QNEG(T1,trimOk); QNE(T1,0,limit);
+    QI(T1,T0,-RX_DIGITS); QNEG(T1,trimOk); QNE(T1,0,overflow);
     QSHL(T1,T0,3); QADD(T1,A0,T1); QLD(T1,T1,0);
-    QI(T1,T1,-10); QNEG(T1,trimOk); QJ(limit);
+    QI(T1,T1,-10); QNEG(T1,trimOk);
+    QLABEL(overflow); QEQ(12,0,limit);
+    QLABEL(noProduct); QM(A0,0);
     QLABEL(trimOk); QRET(RA);
 
     /* Add or subtract with a signed carry. Subtraction requires x >= y. */
@@ -154,8 +163,11 @@ static void rx_magnitudes(RvEmit *e) {
        may be zero, so allow one extra limb until the final trim. */
     QLABEL(mul);
     QLD(13,A1,0); QLD(14,12,0); QEQ(13,0,mulZero); QEQ(14,0,mulZero);
-    QADD(T0,13,14); QI(T1,T0,-RX_DIGITS-2); QNEG(T1,mulSize); QJ(limit);
-    QLABEL(mulSize); QSD(T0,A0,0); QSHL(T0,T0,3);
+    QADD(T0,13,14); QI(T1,T0,-RX_DIGITS-2); QNEG(T1,mulSize); QJ(noProduct);
+    /* The first row reads only the right operand's width. Its carry
+       overwrites the next cell, even when zero, before the next row
+       can read it. The final carry likewise needs no prior clear. */
+    QLABEL(mulSize); QSD(T0,A0,0); QSHL(T0,14,3);
     QLABEL(mulClear); QADD(T1,A0,T0); QSD(0,T1,0); QI(T0,T0,-8); QNE(T0,0,mulClear);
     QSHL(13,13,3); QSHL(14,14,3); QM(15,0);
     QLABEL(mulOuter);
@@ -167,7 +179,7 @@ static void rx_magnitudes(RvEmit *e) {
     QI(16,16,8); QNE(16,14,mulInner);
     QADD(T1,29,14); QSD(17,T1,8);
     QI(15,15,8); QNE(15,13,mulOuter);
-    QJ(trim);
+    QI(12,0,1); QJ(trimSize);
     QLABEL(mulZero); QSD(0,A0,0); QRET(RA);
 }
 
@@ -289,13 +301,18 @@ static void rx_storage(RvEmit *e) {
     QLABEL(smallGcd);
     QREM(T2,T0,T1); QM(T0,T1); QM(T1,T2); QNE(T1,0,smallGcd);
     QDIV(A0,A0,T0); QDIV(A1,A1,T0); QSD(A0,20,8); QSD(A1,21,8); QJ(save);
-    QLABEL(gcdInit);
+    /* X20,X21 are inputs. Return their gcd in X20, spare in X22.
+       X23 is the link. Both normalization and alignment use this loop. */
+    QLABEL(common);
     QCOPY(RX_G,20); QCOPY(RX_H,21);
     QLI(20,RX_G); QLI(21,RX_H); QLI(22,RX_R);
     QLABEL(gcd);
     QLI(A0,RX_K); QM(A1,20); QM(12,21); QM(13,22); QCALL(divmod);
     QM(T0,20); QM(20,21); QM(21,22); QM(22,T0);
     QLD(T0,21,0); QNE(T0,0,gcd);
+    QRET(23);
+    QLABEL(gcdInit);
+    rx_jump(e,23,RX_common,0);
     QLD(T0,20,0); QI(T0,T0,-1); QNE(T0,0,reduce);
     QLD(T0,20,8); QI(T0,T0,-1); QEQ(T0,0,save);
     QLABEL(reduce);
@@ -332,8 +349,8 @@ static void rx_arithmetic(RvEmit *e) {
     QCOPY(RX_P,20); QCOPY(RX_Q,22); QCOPY(RX_D,21);
     QJ(aligned);
     QLABEL(cross);
-    QPROD(RX_P,20,23); QPROD(RX_Q,22,21); QNE(26,0,aligned);
-    QPROD(RX_D,21,23);
+    QPRODUCT(RX_P,20,23,rescale); QPRODUCT(RX_Q,22,21,rescale); QNE(26,0,aligned);
+    QPRODUCT(RX_D,21,23,rescale);
     QLABEL(aligned);
     QLI(A1,RX_P); QLI(12,RX_Q); QCALL(cmp); QEQ(26,0,combine);
     QMUL(A0,A0,24); QJ(success);
@@ -345,6 +362,23 @@ static void rx_arithmetic(RvEmit *e) {
     QLABEL(rightLarger);
     QM(T0,A1); QM(A1,12); QM(12,T0); QM(24,25);
     QCALL(sub); QJ(normalize);
+
+    /* On a wide cross product, use the least common denominator once.
+       N is not live until combine. Save the four immutable operand pointers
+       there across gcd and division. No allocation or GC occurs here. */
+    QLABEL(rescale);
+    QLI(T0,RX_N);
+    for(int k=0;k<4;k++) QSD(20+k,T0,8*k);
+    QM(20,21); QM(21,23); rx_jump(e,23,RX_common,0);
+    for(int k=0;k<2;k++) {
+        QLI(A0,k?RX_D:RX_K); QLI(T0,RX_N); QLD(A1,T0,8+16*k);
+        QM(12,20); QM(13,22); QCALL(divmod);
+    }
+    QLI(T0,RX_N); QLD(20,T0,0); QLD(22,T0,16);
+    QLI(21,RX_K); QLI(23,RX_D);
+    QPROD(RX_P,20,23); QPROD(RX_Q,22,21); QNE(26,0,aligned);
+    QLI(T0,RX_N); QLD(23,T0,24);
+    QPROD(RX_D,21,23); QJ(aligned);
 
     /* A power of a reduced fraction is already reduced. Exponentiation by
        squaring works on both magnitudes and supports negative exponents. */
@@ -581,3 +615,4 @@ static void rx_count(RvEmit *e) {
 #undef QONE
 #undef QCOPY
 #undef QPROD
+#undef QPRODUCT

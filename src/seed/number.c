@@ -7,9 +7,10 @@
 #define MAX_LIMBS 1024u
 /* 4096 decimal digits per intermediate magnitude is a seed resource budget,
    not an integer wraparound boundary or a permanent language restriction. */
-static void check_length(size_t n) {
-    if (n > MAX_LIMBS) om_fail("E_RESOURCE", "정확한 수의 임시 저장 한도(4096자리)를 넘었습니다.");
+static void magnitude_limit(void) {
+    om_fail("E_RESOURCE", "정확한 수의 임시 저장 한도(4096자리)를 넘었습니다.");
 }
+static void check_length(size_t n) { if (n > MAX_LIMBS) magnitude_limit(); }
 static Big fresh(size_t n) {
     check_length(n);
     Big x = {n, om_alloc((n ? n : 1) * sizeof(uint32_t))};
@@ -53,8 +54,11 @@ static Big sub(Big a, Big b) {
     }
     return trim(c);
 }
-static Big mul(Big a, Big b) {
-    if (!a.n || !b.n) return small(0);
+/* Only the magnitude limit is recoverable. Memory and step faults still
+   stop the program at the original expression. */
+static int try_mul(Big a, Big b, Big *out) {
+    if (!a.n || !b.n) { *out=small(0); return 1; }
+    if (a.n + b.n - 1 > MAX_LIMBS) return 0;
     Big c = guarded(a.n + b.n - 1);
     for (size_t i = 0; i < a.n; ++i) {
         om_tick(); uint64_t carry = 0;
@@ -64,7 +68,15 @@ static Big mul(Big a, Big b) {
         }
         c.d[i+b.n] = (uint32_t)carry;
     }
-    return finished(c);
+    c=trim(c);
+    if(c.n>MAX_LIMBS) return 0;
+    *out=c;
+    return 1;
+}
+static Big mul(Big a, Big b) {
+    Big p;
+    if(!try_mul(a,b,&p)) magnitude_limit();
+    return p;
 }
 /* Long division with a bounded binary search for each base-10000 digit.
    Scratch arrays are reused so trial quotients don't consume the arena. */
@@ -255,6 +267,19 @@ Number num_literal(const char *s) {
 }
 Number num_neg(Number a) { a.sign=-a.sign; return a; }
 int num_is_integer(Number a) { return a.word?a.d==1:is_one(a.den); }
+/* Keep the original cost whenever the direct products fit. Otherwise use
+   b.den/g and a.den/g as the scales, with g = gcd(a.den,b.den).
+   Comparison needs only aligned numerators, never a new denominator. */
+static void align_fractions(Number a,Number b,Big *x,Big *y,Big *den) {
+    if(try_mul(a.num,b.den,x) && try_mul(b.num,a.den,y) &&
+       (!den || try_mul(a.den,b.den,den))) return;
+    Big g=gcd(a.den,b.den);
+    if(is_one(g)) magnitude_limit();
+    Big left=quotient(b.den,g),right=quotient(a.den,g);
+    *x=mul(a.num,left);
+    *y=mul(b.num,right);
+    if(den) *den=mul(a.den,left);
+}
 int num_compare(Number a, Number b) {
     if(a.sign!=b.sign) return a.sign>b.sign?1:-1;
     if(a.word && b.word) {
@@ -268,7 +293,9 @@ int num_compare(Number a, Number b) {
     Scratch left,right;
     a=expanded(a,&left); b=expanded(b,&right);
     if(cmp(a.den,b.den)==0) return a.sign*cmp(a.num,b.num);
-    return a.sign*cmp(mul(a.num,b.den),mul(b.num,a.den));
+    Big x,y;
+    align_fractions(a,b,&x,&y,NULL);
+    return a.sign*cmp(x,y);
 }
 Number num_binary(const char *op, Number a, Number b) {
     if(!strcmp(op,"-")) { b=num_neg(b); op="+"; }
@@ -295,7 +322,7 @@ Number num_binary(const char *op, Number a, Number b) {
     if(!strcmp(op,"+")) {
         Big an=a.num,bn=b.num,d=a.den;
         if(cmp(a.den,b.den)!=0) {
-            an=mul(a.num,b.den); bn=mul(b.num,a.den); d=mul(a.den,b.den);
+            align_fractions(a,b,&an,&bn,&d);
         } else if(d.d==left.d) {
             /* A shared denominator is the only operand that can escape
                this call. Reuse the arena operand, or make a lasting copy. */

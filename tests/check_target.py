@@ -1,5 +1,6 @@
 """A target check must predict exactly the image or rejection that build produces."""
 import argparse
+from fractions import Fraction
 import json
 from pathlib import Path
 import subprocess
@@ -199,6 +200,42 @@ def suite(exe, home, previous=None):
         board = sample.with_suffix(".elf")
         run(exe, "build", sample, board, "--rv64", "--exact-opt")
         run(exe, "verify-rv64", board, sample, "--exact-opt", error=fault)
+
+    # Exercise both wide numerators and a wide denominator. Independent
+    # results must fit; a genuinely oversized magnitude must still trap.
+    a, b = Fraction(1, 10**2048), Fraction(1, 10**2049)
+    for i, (expr, kind, want) in enumerate([
+        ("1e-2048 + 1e-2049", "rational", str(a+b)),
+        ("1e-2049 - 1e-2048", "rational", str(b-a)),
+        ("(1 + 1e-2048) > (1 + 1e-2049)", "boolean", "참"),
+        ("1e-4095 + 1/11", "rational", None),
+        ("9 * 10^4095 + 10^4095", "integer", None),
+    ]):
+        sample = source("common" + str(i), main(expr, kind))
+        fault = "[1-2] E_RESOURCE" if want is None else None
+        host = run(exe, "run", sample, error=fault)
+        if not fault:
+            assert host == want
+        for flag in ("--exact", "--exact-small", "--exact-opt"):
+            board = sample.with_suffix("."+flag[2:]+".bin")
+            run(exe, "build", sample, board, "--rv64", flag)
+            value = run(exe, "verify-rv64", board, sample, flag, error=fault)
+            if not fault:
+                assert value == want
+    print("공통분모 · 분수 덧셈·뺄셈·비교와 실제 한도 초과 위치, 일반 실행과 세 정확 연산 경로 대조")
+
+    # This existing workload was below the board's instruction limit before
+    # wide-fraction recovery. Do not raise the limit to absorb its overhead.
+    loop = source("분수누적", fn(1, "inc", [("x", "rational")], "rational", ["return x+1/3"]) +
+                  fn(2, "main", [], "rational", ["var total type:rational value:(1/17)",
+                     "loop mode:times count:40000\n@-1 set target:total value:inc(total)", "return total+1/17"]))
+    board = loop.with_suffix(".bin")
+    run(exe, "build", loop, board, "--rv64", "--exact-opt")
+    assert run(exe, "verify-rv64", board, loop, "--exact-opt") == str(Fraction(2, 17)+Fraction(40000, 3))
+    helpers = json.loads(run(exe, "explain-rv64", loop, "--exact-opt"))["helpers"]["rows"]
+    names = {row["label"] for row in helpers}
+    assert len(names) == len(helpers) and all(name.isidentifier() for name in names)
+    print("분수 누적 · 기기 명령 한도에서 40,000회 계산과 연산 구간 이름 대조")
 
     unused = source("미사용", main("1") + fn(2, "frac", [], "rational", ["return 1 / 3"]))
     assert not compare(unused, TARGET)["runtimeChecks"]

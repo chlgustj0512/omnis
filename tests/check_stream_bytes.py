@@ -553,6 +553,8 @@ def quote_report(exe, home):
              ["지수", "2", "1e-25", "탭\t뒤"], ["영", "1", "-0.0", ""],
              ["큰 수", "7", "12345678901234567890123456789/7", ""]], sep="\t", fractions=True)
     publish([["반복", "2", "1/3", ""]]*4096, fractions=True)
+    # The product of the two denominators would exceed the numeric budget.
+    publish([["갑", "1", "1e-2048", ""], ["을", "1", "1e-2049", ""]], "1MiB", fractions=True)
 
     out = home/"미완성.csv"
     prefix = '상품,수량,단가,메모\r\n"A\nB",3,40,\r\n'
@@ -583,6 +585,10 @@ def quote_report(exe, home):
         run(exe, "save-stream", *exact, "--expect", plan["ticket"],
             error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
         assert source.read_bytes() == bad and set(home.iterdir()) == before
+    too_large = (prefix+"부품,10,1e4095,").encode()
+    source.write_bytes(too_large)
+    run(exe, "save-stream", *exact, "--expect", plan["ticket"], error="[10-5-2-1] E_RESOURCE")
+    assert source.read_bytes() == too_large and set(home.iterdir()) == before
     print("분수 견적 · 소수·분수·지수와 원래 칸 보존, 4,096건 합계, 잘못된 단가와 다른 확인표 거절")
 
 

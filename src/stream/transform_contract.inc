@@ -45,9 +45,11 @@ static Type stream_signature(const int *entries,int count,int sources,int rows,i
                 sources,sources+2,step->params);
     if(start->params!=count+rows||types[start->result].family!=F_RESULT||types[start->result].second!=TY_TEXT||
        types[step->result].family!=F_RESULT||types[step->result].second!=TY_TEXT||
-       end->params!=1||types[end->result].family!=F_RESULT||types[end->result].first!=TY_TEXT||
+       end->params!=1||types[end->result].family!=F_RESULT||(!rows&&types[end->result].first!=TY_TEXT)||
        types[end->result].second!=TY_TEXT)
-        om_fail("E_STREAM_TYPE","시작과 변환은 오류가 글자인 결과, 완료는 결과<글자,글자>여야 합니다.");
+        om_fail("E_STREAM_TYPE",rows?
+                "표 시작과 처리는 오류가 글자인 결과, 완료는 상태 하나를 받아 오류가 글자인 결과를 돌려주세요.":
+                "시작과 변환은 오류가 글자인 결과, 완료는 결과<글자,글자>여야 합니다.");
     Type state=types[start->result].first,pair=types[step->result].first;
     if(rows) {
         /* The header can emit even when the table contains no data. The
@@ -60,7 +62,13 @@ static Type stream_signature(const int *entries,int count,int sources,int rows,i
            core_records[pair].fields[0]!=step->inputs[0]->declared||
            end->inputs[0]->declared!=step->inputs[0]->declared||!stream_output(core_records[pair].fields[1]))
             om_fail("E_STREAM_TYPE","시작(열들,...)과 처리(상태,행)는 같은 결과<묶음,글자>를 돌려주세요. 묶음은 상태와 출력 두 칸, 열들과 행은 목록<글자>여야 합니다.");
-        return core_records[pair].fields[1];
+        /* A row handler sees no synthetic last row. An optional final
+           emission uses the same output type and a text summary. */
+        Type output=core_records[pair].fields[1],finish=types[end->result].first;
+        if(finish!=TY_TEXT&&(types[finish].family!=F_RECORD||core_records[finish].count!=2||
+           core_records[finish].fields[0]!=TY_TEXT||core_records[finish].fields[1]!=output))
+            om_fail("E_STREAM_TYPE","표 완료의 성공 값은 요약 글자 또는 요약 글자와 처리 때와 같은 자료형의 출력 두 칸을 가진 묶음이어야 합니다.");
+        return output;
     }
     /* Every input slot opts in together. Ordinary chunk callbacks keep
        equal lengths, a common final flag and their original receipts. */

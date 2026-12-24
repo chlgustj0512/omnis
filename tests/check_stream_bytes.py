@@ -401,6 +401,28 @@ def table_output(exe, home):
 4-1 input row type:list<text>
 4-2 output result<text,text>
 4-3 return ok(글자.합치기(row))
+5 record Footer
+5-1 field summary type:text
+5-2 field data type:list<unsigned<8>>
+6 function footer
+6-1 input row type:list<text>
+6-2 output result<Footer,text>
+6-3 return ok(Footer(summary:글자.합치기(row),data:[0,254]))
+7 function broken
+7-1 input row type:list<text>
+7-2 output result<Footer,text>
+7-3 return err("E_FINAL")
+8 function badSummary
+8-1 input row type:list<text>
+8-2 output result<Step,text>
+8-3 return err("E_BAD")
+9 record Wrong
+9-1 field summary type:text
+9-2 field data type:list<integer>
+10 function badOutput
+10-1 input row type:list<text>
+10-2 output result<Wrong,text>
+10-3 return err("E_BAD")
 """, encoding="utf8")
     image = built(exe, src)
     entries, args = ["--tsv", "begin", "transform", "finish"], ["--arg", "[255,0]"]
@@ -411,6 +433,20 @@ def table_output(exe, home):
         table.write_bytes(('\ufeff1\t2\r\n' + '"1\n"\t"2"\n'*count).encode())
         check(exe, image, table, home/f"out{count}.bin", b"\xff\x00"+b"\x80"*count,
               entries, args, limit="64KiB", summary=(count, "1\n2" if count else "12"))
+        final = [*entries[:3], "footer"]
+        driver(exe, image, "save-stream", final, *args)
+        check(exe, image, table, home/f"end{count}.bin", b"\xff\x00"+b"\x80"*count+b"\x00\xfe",
+              final, args, limit="64KiB", summary=(count, "1\n2" if count else "12"))
+    out = home/"refused.bin"
+    for fn in ("badSummary", "badOutput"):
+        bad = [*entries[:3], fn]
+        driver(exe, image, "plan-stream", bad, *args, error=("signature", "E_STREAM_TYPE"))
+        run(exe, "plan-stream", image, *bad, "--read-file", home/"missing.tsv", "--out", out,
+            *args, error="E_STREAM_TYPE")
+    before = set(home.iterdir())
+    run(exe, "save-stream", image, *entries[:3], "broken", "--read-file", table, "--out", out,
+        "--expect", "0"*64, *args, error="E_STREAM_RESULT: 표 처리 완료. E_FINAL")
+    assert set(home.iterdir()) == before
 
 
 def computed_output(exe, home):

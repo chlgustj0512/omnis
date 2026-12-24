@@ -342,6 +342,14 @@ static int stream_result(DriverKind mode,int entry,Expr **literals,int *slots,Ty
 }
 
 #ifdef OMNIS_ROW_REVIEW
+/* Start and step carry state. Finish can carry a summary instead. Consume
+   the output while the callback result is live, before collecting it. */
+static Value stream_row_pair(DriverKind mode,Value pair,Type output,uint64_t *written) {
+    core_require(pair.storage->items[1].type==output);
+    *written=stream_write_value(mode,pair.storage->items[1],*written);
+    return pair.storage->items[0];
+}
+
 /* Use the fold-rows decoder and the stream publisher in the same runtime.
    Each successful read (including the header) pays for exactly one call.
    Keep the decoder buffer and carried state rooted, never the whole table. */
@@ -376,22 +384,26 @@ static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,
         if(result.tag==V_ERR)
             om_fail("E_STREAM_RESULT","표의 %llu번째 기록. %s",(unsigned long long)in.rows,unwrap(result).text);
         core_require(result.tag==V_OK);
-        Value pair=unwrap(result);
-        core_require(pair.storage->items[1].type==output);
         /* A copy mismatch belongs to this record, not to the last
            expression of the successful callback. */
         row_location(in.rows);
-        written=stream_write_value(mode,pair.storage->items[1],written);
+        Value state=stream_row_pair(mode,unwrap(result),output,&written);
         memset(args,0,sizeof(args));
-        args[0]=pair.storage->items[0];
+        args[0]=state;
     }
     if(!in.rows) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
     fold_entry_room(entries[2],0);
     Value result=fold_call(entries[2],args);
     if(result.tag==V_ERR) om_fail("E_STREAM_RESULT","표 처리 완료. %s",unwrap(result).text);
     core_require(result.tag==V_OK);
-    tool_document_location("<표 저장>");
     Value summary=unwrap(result);
+    if(summary.type!=TY_TEXT) {
+        tool_document_location("<표 마감>");
+        stream_cancel();
+        summary=stream_row_pair(mode,summary,output,&written);
+        core_require(summary.type==TY_TEXT);
+    }
+    tool_document_location("<표 저장>");
     gc_pop(&field);
     gc_pop(&keep);
     fold_collect_result(summary);

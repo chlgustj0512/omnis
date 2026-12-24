@@ -1,6 +1,7 @@
 """Exercise typed byte output through the same preflight, ticket and publication as text."""
 import argparse
 import csv
+from fractions import Fraction
 from hashlib import sha256
 import io
 import json
@@ -520,22 +521,20 @@ def quote_report(exe, home):
     run(exe, "build", "--inputs", ROOT/"견적표.omapp", image)
     header = ["상품", "수량", "단가", "메모"]
     callbacks = ["견적시작", "견적처리", "견적완료"]
+    precise = ["분수견적시작", "분수견적처리", "분수견적완료"]
     # Keep the old 512-byte boundaries and exercise entire long fields too.
     small = [['케이블, 2m', '02', '3500', '오전 "우선"\r\n배송'], ['한글', '1', '0', ''],
              ['"거치대"', '3', '12345678901234567890', '\t🔧\r\n받침'],
              ['가', '1', '12', 'a'*511+'한🙂'], ['나', '2', '9', 'b'*510+'🔧'],
              ['다', '1', '8', 'c'*511+'"'+'끝']]
-    for tag, sep, rows, cap in [("csv", ",", [], "64KiB"), ("tsv", "\t", small, "64KiB"),
-                                ("csv", ",", [small[0]]*4096, "64KiB"),
-                                ("csv", ",", [["긴 글", "1", "7", "z"*32767+'"']], "256KiB"),
-                                ("csv", ",", [["긴 글", "1", "7", "z"*65536],
-                                              ["인용", "2", "8", '"'*65536]], "1MiB")]:
-        out = home/f"견적{len(rows)}.csv"
-        entries = ["--"+tag, *callbacks]
+    def publish(rows, cap="64KiB", sep=",", *, fractions=False):
+        functions, price = (precise, Fraction) if fractions else (callbacks, int)
+        out = home/f"{functions[0]}-{len(rows)}.csv"
+        entries = ["--csv" if sep == "," else "--tsv", *functions]
         raw = io.StringIO(newline="")
         csv.writer(raw, delimiter=sep).writerows([header, *rows])
         source.write_bytes(raw.getvalue().removesuffix("\r\n").encode())
-        amounts = [int(row[1])*int(row[2]) for row in rows]
+        amounts = [int(row[1])*price(row[2]) for row in rows]
         result = [header+["금액"], *(r+[str(n)] for r, n in zip(rows, amounts))]
         expected = io.StringIO(newline="")
         csv.writer(expected, quoting=csv.QUOTE_ALL).writerows(result)
@@ -544,19 +543,47 @@ def quote_report(exe, home):
         with out.open(encoding="utf8", newline="") as file:
             assert list(csv.reader(file, strict=True)) == result
 
+    publish([])
+    publish(small, sep="\t")
+    publish([small[0]]*4096)
+    publish([["긴 글", "1", "7", "z"*32767+'"']], "256KiB")
+    publish([["긴 글", "1", "7", "z"*65536], ["인용", "2", "8", '"'*65536]], "1MiB")
+    publish([], fractions=True)
+    publish([['이름, "원문"', "03", "1/3", "두\r\n줄"], ["소수", "3", "0.750", ""],
+             ["지수", "2", "1e-25", "탭\t뒤"], ["영", "1", "-0.0", ""],
+             ["큰 수", "7", "12345678901234567890123456789/7", ""]], sep="\t", fractions=True)
+    publish([["반복", "2", "1/3", ""]]*4096, fractions=True)
+
     out = home/"미완성.csv"
     prefix = '상품,수량,단가,메모\r\n"A\nB",3,40,\r\n'
     source.write_bytes((prefix+"부품,1,1,").encode())
     args = [image, "--csv", *callbacks, "--read-file", source, "--out", out]
-    ticket = json.loads(run(exe, "plan-stream", *args))["ticket"]
+    exact = [image, "--csv", *precise, "--read-file", source, "--out", out]
+    plain = json.loads(run(exe, "plan-stream", *args))
+    plan = json.loads(run(exe, "plan-stream", *exact))
+    ticket = plain["ticket"]
+    assert plan["plan"]["outputSha256"] == plain["plan"]["outputSha256"]
     before = set(home.iterdir())
+    run(exe, "save-stream", *exact, "--expect", ticket, error="E_STREAM_STALE")
+    assert set(home.iterdir()) == before
     for last, error in [(",1,1,", "E_ITEM"), ("부품,0,1,", "E_QUANTITY"), ("부품,1,-1,", "E_PRICE"),
-                        ("부품,1,,", "E_NUM_EMPTY"), ("부품,1,x,", "E_NUM_SYNTAX")]:
+                        ("부품,1,,", "E_NUM_EMPTY"), ("부품,1,x,", "E_NUM_SYNTAX"),
+                        ("부품,1,1/3,", "E_NUM_SYNTAX"), ("부품,1,0.75,", "E_NUM_SYNTAX")]:
         bad = (prefix+last).encode()
         source.write_bytes(bad)
         run(exe, "save-stream", *args, "--expect", ticket, error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
         assert source.read_bytes() == bad and set(home.iterdir()) == before
     print("견적표 · 상품·메모와 정수 금액 대조, 4,096건 저장, 32·64KiB 칸과 뒤늦은 오류 확인")
+    for last, error in [("부품,1,1/0,", "E_ZERO_DIVIDE · 단가"), ("부품,1,-1/3,", "E_PRICE · 단가"),
+                        ("부품,1,,", "E_NUM_EMPTY · 단가"), ("부품,1,1.2/3,", "E_NUM_SYNTAX · 단가"),
+                        ("부품,1,1e-4096,", "E_NUM_LIMIT · 단가"), ("부품,0,1/3,", "E_QUANTITY"),
+                        ("부품,1/3,1/3,", "E_NUM_SYNTAX")]:
+        bad = (prefix+last).encode()
+        source.write_bytes(bad)
+        run(exe, "save-stream", *exact, "--expect", plan["ticket"],
+            error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
+        assert source.read_bytes() == bad and set(home.iterdir()) == before
+    print("분수 견적 · 소수·분수·지수와 원래 칸 보존, 4,096건 합계, 잘못된 단가와 다른 확인표 거절")
 
 
 def computed_output(exe, home):

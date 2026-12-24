@@ -555,6 +555,8 @@ def quote_report(exe, home):
     publish([["반복", "2", "1/3", ""]]*4096, fractions=True)
     # The product of the two denominators would exceed the numeric budget.
     publish([["갑", "1", "1e-2048", ""], ["을", "1", "1e-2049", ""]], "1MiB", fractions=True)
+    long_price = "0." + str((10**2276 + 991797) * 2**4090).zfill(4095)
+    publish([["재입력", "1", long_price, ""]], "1MiB", fractions=True)
 
     decimal = ["분수견적시작", "십진견적처리", "십진견적완료"]
     rows = [["차", "3", "0.750", "두\n줄"], ["물", "1", "1/3", ""], ["잔", "1", "2/3", ""]]

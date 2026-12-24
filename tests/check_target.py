@@ -208,6 +208,8 @@ def suite(exe, home, previous=None):
         ("1e-2048 + 1e-2049", "rational", str(a+b)),
         ("1e-2049 - 1e-2048", "rational", str(b-a)),
         ("(1 + 1e-2048) > (1 + 1e-2049)", "boolean", "참"),
+        ("-(10^72 + 10^36 + 17) % (10^36 + 1)", "integer", "-17"),
+        ("(10^72 + 10^36) / (10^36 + 1)", "rational", str(10**36)),
         ("1e-4095 + 1/11", "rational", None),
         ("9 * 10^4095 + 10^4095", "integer", None),
     ]):

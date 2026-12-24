@@ -78,17 +78,32 @@ static Big mul(Big a, Big b) {
     if(!try_mul(a,b,&p)) magnitude_limit();
     return p;
 }
-/* Long division with a bounded binary search for each base-10000 digit.
-   Scratch arrays are reused so trial quotients don't consume the arena. */
-static void divmod(Big a, Big b, Big *qout, Big *rout) {
+/* One division for quotient, remainder and reduction. A row and trial
+   product need at most the smaller width plus one carry. Reuse them only
+   for non-increasing widths and never alias a live operand. */
+static Big divide(Big a, Big b, Big *qout, Big *row, Big *probe) {
     if (!b.n) om_fail("E_ZERO_DIVIDE", "0으로 나눌 수 없습니다.");
-    Big q = fresh(a.n), r = guarded(b.n), trial = guarded(b.n);
-    r.n = 0;
-    for (size_t pos = a.n; pos--;) {
+    size_t width = a.n < b.n ? a.n : b.n;
+    if (!row->d) *row = guarded(width);
+    Big r = *row;
+    /* The first b.n-1 digits cannot reach b. Charge their bulk copy
+       per 16 limbs, then every actual quotient position, including zeros. */
+    size_t prefix = a.n < b.n ? a.n : b.n - 1;
+    for (size_t i = 0; i < prefix; i += 16) om_tick();
+    r.n = prefix;
+    if (prefix) memcpy(r.d, a.d + (a.n - prefix), prefix * sizeof(*r.d));
+    if (qout) *qout = fresh(a.n - prefix);
+    for (size_t pos = a.n - prefix; pos--;) {
         om_tick();
         memmove(r.d + 1, r.d, r.n * sizeof(uint32_t));
         r.d[0] = a.d[pos]; ++r.n; r = trim(r);
-        uint32_t lo = 0, hi = BASE - 1, best = 0;
+        if (cmp(r,b) < 0) {
+            if (qout) qout->d[pos] = 0;
+            continue;
+        }
+        if (!probe->d) *probe = guarded(width);
+        Big trial = *probe;
+        uint32_t lo = 1, hi = BASE - 1, best = 0;
         while (lo <= hi) {
             uint32_t mid = lo + (hi-lo)/2; uint64_t carry = 0;
             for (size_t j = 0; j < b.n; ++j) {
@@ -97,9 +112,9 @@ static void divmod(Big a, Big b, Big *qout, Big *rout) {
             }
             trial.d[b.n] = (uint32_t)carry; trial.n = b.n + 1; trial = trim(trial);
             if (cmp(trial, r) <= 0) { best = mid; lo = mid + 1; }
-            else { if (!mid) break; hi = mid - 1; }
+            else hi = mid - 1;
         }
-        q.d[pos] = best;
+        if (qout) qout->d[pos] = best;
         uint64_t carry = 0; int64_t borrow = 0;
         for (size_t j = 0; j < r.n; ++j) {
             uint64_t t = (j < b.n ? (uint64_t)b.d[j] * best : 0) + carry;
@@ -109,11 +124,24 @@ static void divmod(Big a, Big b, Big *qout, Big *rout) {
         }
         r = trim(r);
     }
-    *qout = trim(q); *rout = finished(r);
+    if (qout) *qout = trim(*qout);
+    return finished(r);
 }
-static Big quotient(Big a, Big b) { Big q,r; divmod(a,b,&q,&r); return q; }
+static Big divmod(Big a, Big b, Big *q) {
+    Big row = {0}, probe = {0};
+    return divide(a,b,q,&row,&probe);
+}
+static Big quotient(Big a, Big b) { Big q; divmod(a,b,&q); return q; }
 static Big gcd(Big a, Big b) {
-    while (b.n) { Big q,r; divmod(a,b,&q,&r); a=b; b=r; }
+    /* Two preceding remainders can still be inputs. Only the third
+       slot is free for the next remainder. Never write to the originals. */
+    Big rows[3] = {0}, probe = {0};
+    size_t next = 0;
+    while (b.n) {
+        Big r = divide(a,b,NULL,&rows[next],&probe);
+        a=b; b=r;
+        next=(next+1)%3;
+    }
     return a;
 }
 static int is_one(Big a) { return a.n == 1 && a.d[0] == 1; }
@@ -139,8 +167,7 @@ static Number expanded(Number a, Scratch *s) {
     if(!a.word) return a;
     return (Number){.sign=a.sign,.num=widen(a.n,s->n),.den=widen(a.d,s->d)};
 }
-/* A word needs at most five base-10000 digits. Debit the same steps
-   as long division (dividend) or multiplication (left operand). */
+/* Keep the native word charge per dividend or left operand digit. */
 static void charge(uint64_t x) {
     while(x) { om_tick(); x/=BASE; }
 }
@@ -345,7 +372,7 @@ Number num_binary(const char *op, Number a, Number b) {
     if(!strcmp(op,"/")) return normalized(a.sign*b.sign,mul(a.num,b.den),mul(a.den,b.num));
     if(!strcmp(op,"%")) {
         if(!num_is_integer(a)||!num_is_integer(b)) om_fail("E_TYPE","나머지는 정수끼리 계산합니다.");
-        Big q,r; divmod(a.num,b.num,&q,&r); return normalized(a.sign,r,small(1));
+        return normalized(a.sign,divmod(a.num,b.num,NULL),small(1));
     }
     om_fail("E_INTERNAL","알 수 없는 수 연산입니다.");
 }

@@ -184,6 +184,15 @@ def exact_text(exe, seed, work):
         canonical = str(Fraction(value))
         assert run(exe,"run",image,"원래값","--arg",value) == expected+" "+canonical
         assert run(exe,"run",reader,"수읽기::분수읽기","--arg",json.dumps(expected)) == f"성공(있음({canonical}))"
+    # Same exact amount via two different reductions at the reader's digit limit.
+    n = 10**2276 + 991797
+    fraction = f"-{n}/{2**5 * 5**4095}"
+    decimal = "-0." + str(n * 2**4090).zfill(4095)
+    assert str(Fraction(decimal)) == fraction
+    assert run(exe,"run",image,"십진","--arg",fraction) == decimal
+    for spelling in (fraction, decimal):
+        assert run(exe,"run",reader,"수읽기::분수읽기","--arg",json.dumps(spelling)) == f"성공(있음({fraction}))"
+    print("큰 수 · 4,095자리 소수와 약분된 분수를 다시 읽어 같은 값 확인")
     for op in ("수에서","정확소수"):
         for arg in ['"7"', "논리.모름", "없음", "있음(5)", "signed<8>.of(7)", "0b10"]:
             source.write_text(f"1 함수 main\n1-1 출력 글자\n1-2 반환 글자.{op}({arg})\n",encoding="utf8")

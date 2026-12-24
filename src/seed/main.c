@@ -174,7 +174,7 @@ static const Alias aliases[]={
    spelled variable, field or free function keeps its original spelling. */
 static const Alias contextual_words[]={
     {"get","고정조회"},{"to_list","목록으로"},{"from_list","목록에서"},
-    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},
+    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},
     {"channel","연결"},{"send_end","송신끝"},{"receive_end","수신끝"},{"open","열기"},
     {"direct","직접열기"},{"sender","보낼곳"},{"arm","받을준비"},{"send","보내기"},
     {"receive","받기"},{"close","닫기"},{"recover","회수"},
@@ -1722,7 +1722,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
     if(kind==EX_FIXED) return fixed_convert(op,type,a.number);
     if(fixed(a.type)&&equal(op,"-")) return fixed_convert(op,type,num_neg(a.number));
     Value result={.type=type};
-    if(kind==EX_TEXT_NUMBER) return text_from_number(a.number);
+    if(kind==EX_TEXT_NUMBER) return text_from_number(op,a.number);
     if(kind==EX_TEXT_JOIN) return text_join(a);
     if(kind==EX_TEXT_DECODE) return text_decode(type,a);
     if(kind==EX_TEXT_LENGTH) {

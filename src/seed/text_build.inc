@@ -32,9 +32,9 @@ static Value text_decode(Type result,Value list) {
 /* Canonical spelling is shared with arguments, packages and diagnostics.
    Charge the language operation for every 16 base-10000 limbs (at most
    64 digits), without charging diagnostic output to the running code. */
-static Value text_from_number(Number n) {
+static Value text_from_number(const char *op,Number n) {
     size_t limbs=n.word?1:n.num.n+n.den.n;
     for(size_t i=0;i<limbs;i+=16) om_tick();
-    const char *text=num_text(n);
+    const char *text=equal(op,"exact_decimal")?num_decimal_text(n):num_text(n);
     return (Value){.type=TY_TEXT,.text=text,.length=(unsigned)strlen(text)};
 }

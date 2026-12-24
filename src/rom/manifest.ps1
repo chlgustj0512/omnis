@@ -3,7 +3,7 @@ function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
     New-OmnisObject $Tool (Join-Path $PSScriptRoot '구성검사.omni') $check
     $seal=Get-OmnisDigest $check
-    if ($seal -cne '7a6c83e523cf5627434b53169cd8958fa6f3aec77663045011ae9c2381a171ae') { throw 'E_COMPONENT_RULE' }
+    if ($seal -cne '10b10c13798d3f6f984841cc72da5feb18f59148da943b6104217a945a9793b3') { throw 'E_COMPONENT_RULE' }
     $names='generator','contracts','profile','spans','quantities','contrast','logic','relocation','doctor'
     $entries='om_builtin_generator','om_builtin_contracts','om_builtin_profile','om_span_code','om_quantity_code','om_contrast_code','om_logic_code','om_address_data','om_doctor_data'
     $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate

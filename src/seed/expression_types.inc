@@ -197,7 +197,8 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     }
     if(e->kind==EX_TEXT_NUMBER) {
         Type input=check_expr_as(e->left,env,depth+1,0);
-        if(!numeric(input)) om_fail("E_TYPE","글자.수에서에는 정수나 분수가 필요합니다.");
+        if(!numeric(input)) om_fail("E_TYPE","글자.%s에는 정수나 분수가 필요합니다.",
+                                   equal(e->name,"exact_decimal")?"정확소수":"수에서");
         return e->type=TY_TEXT;
     }
     if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE) {

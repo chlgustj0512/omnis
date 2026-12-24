@@ -20,4 +20,5 @@ int num_is_integer(Number a);
 int num_nonnegative_i64(Number a,uint64_t *out);
 int num_bounded_unsigned(Number a,unsigned limit,unsigned *out);
 char *num_text(Number a);
+char *num_decimal_text(Number a);
 #endif

@@ -265,7 +265,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
     if(kind==EX_FIXED) return fixed_convert(op,type,a.number);
     if(fixed(a.type)&&equal(op,"-")) return fixed_convert(op,type,num_neg(a.number));
     Value result={.type=type};
-    if(kind==EX_TEXT_NUMBER) return text_from_number(a.number);
+    if(kind==EX_TEXT_NUMBER) return text_from_number(op,a.number);
     if(kind==EX_TEXT_JOIN) return text_join(a);
     if(kind==EX_TEXT_DECODE) return text_decode(type,a);
     if(kind==EX_TEXT_LENGTH) {

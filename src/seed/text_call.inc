@@ -5,7 +5,8 @@ static const struct TextOperation {
 } text_operations[]={
     {"byte_length",EX_TEXT_LENGTH,1},{"byte_at",EX_TEXT_AT,2},
     {"join",EX_TEXT_JOIN,1},{"from_utf8",EX_TEXT_DECODE,1},
-    {"replace",EX_TEXT_REPLACE,3},{"from_number",EX_TEXT_NUMBER,1}
+    {"replace",EX_TEXT_REPLACE,3},{"from_number",EX_TEXT_NUMBER,1},
+    {"exact_decimal",EX_TEXT_NUMBER,1}
 };
 static const struct TextOperation *text_operation(const char *op) {
     for(size_t j=0;j<sizeof(text_operations)/sizeof(*text_operations);++j)

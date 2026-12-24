@@ -14,4 +14,5 @@
 #define num_is_integer OM_PRIVATE(num_is_integer)
 #define num_nonnegative_i64 OM_PRIVATE(num_nonnegative_i64)
 #define num_bounded_unsigned OM_PRIVATE(num_bounded_unsigned)
+#define num_decimal_text OM_PRIVATE(num_decimal_text)
 #define num_text OM_PRIVATE(num_text)

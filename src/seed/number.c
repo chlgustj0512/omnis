@@ -368,3 +368,80 @@ char *num_text(Number a) {
     else sprintf(s,"%s%s/%s",a.sign<0?"-":"",n,d);
     return s;
 }
+
+/* Presentation only. The reduced denominator must divide 10^scale.
+   Cancel factors of ten and move any missing factors of two or five
+   into the coefficient. Stop before violating either limit of the reader:
+   4096 digits including the leading zero, and 4095 fractional places.
+   A longer or repeating expansion keeps the original exact spelling. */
+char *num_decimal_text(Number a) {
+    if(num_is_integer(a)) return num_text(a);
+    Scratch scratch;
+    Number parts=expanded(a,&scratch);
+    Big den=parts.den;
+    if(den.d[0]%2 && den.d[0]%5) return num_text(a);
+    if(!a.word) {
+        den=fresh(den.n);
+        memcpy(den.d,a.den.d,den.n*sizeof(*den.d));
+    }
+    /* For each factor 2 or 5 removed, the multiplier is at most the
+       cube of that factor. Five limbs per word therefore need at most
+       twenty limbs in all. Never modify either borrowed magnitude. */
+    uint32_t local[20];
+    size_t capacity=parts.num.n+3*den.n;
+    if(capacity>MAX_LIMBS) capacity=MAX_LIMBS;
+    Big num={parts.num.n,capacity<=20?local:om_alloc(capacity*sizeof(*num.d))};
+    memcpy(num.d,parts.num.d,num.n*sizeof(*num.d));
+    size_t scale=0;
+    while(!is_one(den)) {
+        if(!den.d[0]) {
+            ++den.d; --den.n; scale+=4;
+            if(scale>=4*MAX_LIMBS) return num_text(a);
+            continue;
+        }
+        /* The low three base-10000 limbs determine the common factors
+           with 10^12. Divide and scale once per group. Even a remainder
+           shifted by one limb is below 10^16 and fits in uint64_t. */
+        uint64_t low=0,divisor=1,factor=1;
+        for(size_t i=den.n<3?den.n:3;i--;) low=low*BASE+den.d[i];
+        for(unsigned place=0;place<12;++place) {
+            unsigned cancel=low%10==0?10:low%2==0?2:low%5==0?5:1;
+            if(cancel==1) break;
+            divisor*=cancel;
+            factor*=10/cancel;
+            low/=cancel;
+            ++scale;
+        }
+        if(divisor==1||scale>=4*MAX_LIMBS) return num_text(a);
+        size_t work=den.n+(factor==1?0:num.n);
+        for(size_t i=0;i<work;i+=16) om_tick();
+        uint64_t carry=0;
+        for(size_t i=den.n;i--;) {
+            uint64_t x=carry*BASE+den.d[i];
+            den.d[i]=(uint32_t)(x/divisor);
+            carry=x%divisor;
+        }
+        den=trim(den);
+        if(factor==1) continue;
+        for(size_t i=0;i<num.n;++i) {
+            uint64_t x=num.d[i]*factor+carry;
+            num.d[i]=(uint32_t)(x%BASE);
+            carry=x/BASE;
+        }
+        while(carry) {
+            if(num.n==capacity) return num_text(a);
+            num.d[num.n++]=(uint32_t)(carry%BASE);
+            carry/=BASE;
+        }
+    }
+    char *digits=big_text(num);
+    size_t count=strlen(digits),whole=count>scale?count-scale:0;
+    char *text=om_alloc((whole?count:scale+1)+3),*p=text;
+    if(a.sign<0) *p++='-';
+    if(whole) { memcpy(p,digits,whole); p+=whole; }
+    else *p++='0';
+    *p++='.';
+    if(scale>count) { memset(p,'0',scale-count); p+=scale-count; }
+    strcpy(p,digits+whole);
+    return text;
+}

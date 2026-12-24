@@ -31,7 +31,7 @@ static const char *const obc_primitives[]={
     "of","checked","wrap","saturate","widen","wrap_add","wrap_sub","wrap_mul",
     "saturate_add","saturate_sub","saturate_mul",
     "bit_and","bit_or","bit_xor","bit_not","shift_left","shift_right","concat","slice","reinterpret",
-    "byte_length","byte_at","join","from_utf8","from_number"
+    "byte_length","byte_at","join","from_utf8","from_number","exact_decimal"
 };
 #define OBC_COUNT(a) ((int)(sizeof(a)/sizeof((a)[0])))
 enum { OBC_OPCODE=31, OBC_SAME_LOCATION=32, OBC_UNTYPED=64 };
@@ -401,7 +401,8 @@ static void obc_operator(ObcStream *s,CoreInst *i) {
     p=obc_uint(s,p,OBC_COUNT(obc_primitives)-1);
     const char *op=obc_primitives[p]; Type t=i->type;
     Type a=wire_type(s,i->a); i->a=a; i->primitive=op; obc_expect(t);
-    if(equal(op,"from_number")) {
+    const struct TextOperation *text=text_operation(op);
+    if(text&&text->kind==EX_TEXT_NUMBER) {
         obc_expect(s->text_build&&i->op==IR_UNARY&&numeric(a)&&t==TY_TEXT);
         i->b=EX_TEXT_NUMBER;
         return;

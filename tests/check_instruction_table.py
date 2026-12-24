@@ -136,13 +136,26 @@ def exact_text(exe, seed, work):
 3 함수 main
 3-1 출력 글자
 3-2 반환 글자.수에서(-26/20)
+4 함수 십진
+4-1 입력 값 종류:분수
+4-2 출력 글자
+4-3 반환 글자(text).정확소수(exact_decimal)(값)
+5 function decimalInteger
+5-1 input exact_decimal type:integer
+5-2 output text
+5-3 return text.exact_decimal(exact_decimal)
+6 함수 원래값
+6-1 입력 값 종류:분수
+6-2 출력 글자
+6-3 반환 글자.합치기([글자.정확소수(값)," ",글자.수에서(값)])
 """, encoding="utf8")
     run(exe, "pack", package, source)
     run(exe, "build", package, image)
     raw = image.read_bytes()
     operands = []
     decode(raw, operands)
-    assert sorted(o["inputs"] for o in operands if o["data"] == "from_number" and o["type"] == 4) == [[1],[2],[2]]
+    assert sorted(o["inputs"] for o in operands if o["data"] == "from_number" and o["type"] == 4) == [[1],[2],[2],[2]]
+    assert sorted(o["inputs"] for o in operands if o["data"] == "exact_decimal" and o["type"] == 4) == [[1],[2],[2]]
     assert json.loads(run(exe,"profile",image,"--why"))["textBuild"]
     reader = work/"수읽기.obc"
     run(exe, "build", ROOT/"src/tools/수읽기.omni", reader)
@@ -150,6 +163,8 @@ def exact_text(exe, seed, work):
         for program in (source, package, image):
             assert run(runner,"run",program) == "-13/10"
             assert run(runner,"run",program,"integerText","--arg",-73) == "-73"
+            assert run(runner,"run",program,"decimalInteger","--arg",-73) == "-73"
+            assert run(runner,"run",program,"십진","--arg","-26/20") == "-1.3"
         run(runner,"run",image,"표기","--arg","1/0",error="E_ZERO_DIVIDE")
     for value in ("-0/7","-3/6","1.25e-1","33/11","1/3",f"{2**64-1}/{2**64-2}",
                   f"-{2**64}/3","9"*4096+"/7","1/"+"9"*4096):
@@ -157,17 +172,31 @@ def exact_text(exe, seed, work):
         actual = run(exe, "run", image, "표기", "--arg", value)
         assert actual == expected
         assert run(exe,"run",reader,"수읽기::분수읽기","--arg",json.dumps(actual)) == f"성공(있음({expected}))"
-    for arg in ['"7"', "논리.모름", "없음", "있음(5)", "signed<8>.of(7)", "0b10"]:
-        source.write_text(f"1 함수 main\n1-1 출력 글자\n1-2 반환 글자.수에서({arg})\n",encoding="utf8")
-        run(exe,"run",source,error="[1-2] E_TYPE")
+    # The reader counts both the leading zero and the integer part.
+    # Check each independent bound and keep borrowed large values intact.
+    for value, expected in [
+            ("-0/7","0"), ("-31/125","-0.248"), ("-1/3","-1/3"), ("19/600","19/600"),
+            ("-1/10000","-0.0001"), ("1e-4095","0."+"0"*4094+"1"),
+            (f"1/{2**4095}","0."+str(5**4095).zfill(4095)),
+            (f"1/{2**4096}",f"1/{2**4096}"),
+            (f"{2*10**4095-1}/2","9"*4095+".5"),
+            (f"{2*10**4095+1}/2",f"{2*10**4095+1}/2")]:
+        canonical = str(Fraction(value))
+        assert run(exe,"run",image,"원래값","--arg",value) == expected+" "+canonical
+        assert run(exe,"run",reader,"수읽기::분수읽기","--arg",json.dumps(expected)) == f"성공(있음({canonical}))"
+    for op in ("수에서","정확소수"):
+        for arg in ['"7"', "논리.모름", "없음", "있음(5)", "signed<8>.of(7)", "0b10"]:
+            source.write_text(f"1 함수 main\n1-1 출력 글자\n1-2 반환 글자.{op}({arg})\n",encoding="utf8")
+            run(exe,"run",source,error="[1-2] E_TYPE")
     # Keep a valid digest while changing only the primitive's declared input or result.
-    body, marker = raw[:-64], bytes([0x25,4,43,1])
-    assert body.count(marker)==1
-    for replacement in (bytes([0x25,4,43,3]),bytes([0x25,1,43,1])):
-        bad = body.replace(marker,replacement)
-        image.write_bytes(bad+sha256(bad).hexdigest().encode())
-        for runner in (exe,seed):
-            run(runner,"run",image,error="E_OBC")
+    for code in (43,44):
+        body, marker = raw[:-64], bytes([0x25,4,code,1])
+        assert body.count(marker)==1
+        for replacement in (bytes([0x25,4,code,3]),bytes([0x25,1,code,1])):
+            bad = body.replace(marker,replacement)
+            image.write_bytes(bad+sha256(bad).hexdigest().encode())
+            for runner in (exe,seed):
+                run(runner,"run",image,error="E_OBC")
     print("수 표기 · 정수와 분수의 한영 표기, 약분·재입력과 잘못된 자료형 거절")
 
 

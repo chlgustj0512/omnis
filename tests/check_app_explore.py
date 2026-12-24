@@ -89,10 +89,15 @@ def links(suite):
     first = sources("편집비용")[0]
     flags = link("편집비용")
     area = lookup(suite, first, *flags)
-    assert len(area["functions"]) == 20 and area["hasMore"] and area["total"] == 22
+    original = {"건당", "검색누적", "검색시작", "검색완료", "모두맞음", "비용누적", "비용시작", "비용완료",
+                "열검사", "열번호", "열확인", "주함수", "준비", "집계누적", "집계시작", "집계완료", "칸읽기",
+                "합산누적", "합산시작", "합산완료", "행계산", "횟수읽기"}
+    expected = original | {"합산행읽기", "항목반영"}
+    assert len(area["functions"]) == 20 and area["hasMore"] and area["total"] == len(expected)
     second = lookup(suite, first, *flags, "--page", 2, "--seen", area["seen"])
     assert not second["hasMore"] and second["page"] == 2
-    assert len({r["target"] for r in [*area["functions"], *second["functions"]]}) == 22
+    names = [r["target"] for r in [*area["functions"], *second["functions"]]]
+    assert len(names) == len(expected) and set(names) == expected
     run(*suite.tool, first, "explore", *flags, "--page", 3, error="E_RANGE")
     view = lookup(suite, first, "열검사", *flags, "--callers", "--choices", "--app-file", "열합계.omni")
     assert {r["file"] for r in view["incoming"]} == {"과제비용.omni", "열합계.omni"}
@@ -105,7 +110,7 @@ def links(suite):
     missing = lookup(suite, first, *flags, "--request", "사이트 제목을 꾸며 줘")
     assert not missing["functions"] and missing["question"]
     run(*suite.tool, first, "explore", *link("정산"), "--seen", area["seen"], error="E_STALE")
-    print("연결 조회 · 22개 함수, 별명과 외부 호출, 다른 파일의 호출 위치, 다중 반환과 실패 전파 거절")
+    print("연결 조회 · 기존 22개와 정산 공용 함수 2개, 별명과 외부 호출, 다른 파일의 호출 위치, 다중 반환과 실패 전파 거절")
 
 
 def adversarial(suite):

@@ -209,10 +209,15 @@ def source_lines(exe, home, image):
                          "잠금 아직.lock\r\nlibrary 아직.ons\r\n".encode("utf-8-sig"))
     listed = view(manifest, "-찾기", needle)
     assert listed.returncode == 0 and not listed.stderr and listed.stdout == p.stdout, listed
+    contents = ["x"*511 + "가" + needle*2, needle, needle]
+    rows = [f"{label} | {line}" for label, line in zip(p.stdout.decode().splitlines(), contents, strict=True)]
+    for args in [(source, *flags, "-내용"), (manifest, "-Find", needle, "-ShowLine")]:
+        matched = view(*args)
+        assert not matched.returncode and not matched.stderr and matched.stdout.decode().splitlines() == rows, matched
     conflict = view(manifest, "-Find", needle, "-AdditionalSource", other)
     assert conflict.returncode == 2 and not conflict.stdout and "추가 원문" in conflict.stderr.decode()
     other.write_bytes(other.read_bytes() + b"\xf0\x9f")
-    for args in [(source, *flags), (manifest, "-Find", needle)]:
+    for args in [(source, *flags), (manifest, "-Find", needle), (manifest, "-Find", needle, "-ShowLine")]:
         p = view(*args)
         assert p.returncode == 2 and not p.stdout and b"E_UTF8" in p.stderr
     manifest.write_bytes(f"omnis-inputs/1\nsource {source.name}\n원문 ../다른.omni\n".encode())
@@ -223,6 +228,14 @@ def source_lines(exe, home, image):
     assert p.returncode == 0 and not p.stdout and not p.stderr
     print("원문 검색 · 반복 접두어·같은 줄·파일 경계 구별, 뒤 파일 오류 시 부분 출력 없음")
 
+    # CR and LF straddle a read. Preserve spaces, bare CR and the last
+    # unterminated line without letting control characters fake more hits.
+    source.write_bytes(b" "*510 + b"X\r\n\nX\r\t\x1b" + "\u2028\u202eX\r".encode())
+    p = view(source, "-Find", "X", "-ShowLine")
+    shown = [row.rsplit(":", 1)[-1] for row in p.stdout.decode().splitlines()]
+    assert not p.returncode and not p.stderr and shown == [
+        "1 | " + " "*510 + "X", "3 | X\\u000d\t\\u001b\\u2028\\u202eX\\u000d"], p
+
     search = text_program(exe, home/"검색.obc", "--source", ROOT/"src/stream/문구찾기.omni")
     source.write_bytes("옴니스\n".encode() * 4096)
     expected_lines = "".join(f"{i}\n" for i in range(1, 4097))
@@ -232,6 +245,13 @@ def source_lines(exe, home, image):
         plan = json.loads(result)["plan"]
         assert plan["inputSha256"] == digest(source) and plan["summary"] == expected_lines
     print("원문 검색 · 4,096줄 전부 일치, 조각별 집계로 128KiB에서 순서와 줄 번호 보존")
+
+    ranges = run(exe, "--run-memory", "512KiB", "plan-stream", search, "문자::범위준비", "문자::범위검색",
+                 "문자::범위완료", "--read-file", source, "--arg", '"옴니스"')
+    plan = json.loads(ranges)["plan"]
+    assert plan["inputSha256"] == digest(source) and plan["outputBytes"] == 0
+    assert plan["summary"] == "".join(f"{i+1} {10*i} {10*(i+1)}\n" for i in range(4096))
+    print("검색 내용 · 일치 줄만 한 번씩 표시, 제어문자 구분과 4,096개 바이트 구간 대조")
 
     # No temporary build is possible in this subprocess. A current companion
     # must still work. Exercise only copies when simulating stale installations.
@@ -251,6 +271,11 @@ def source_lines(exe, home, image):
 
         p = no_temp()
         assert p.returncode == 0 and not p.stderr and p.stdout == text, p
+        original = cmd[-1]
+        cmd[-1] = original.replace("-Line 3", "-Find '반환' -ShowLine")
+        p = no_temp()
+        assert not p.returncode and not p.stderr and p.stdout.decode().rstrip().endswith(":3 | 1-2 반환 값:(1 / 0)"), p
+        cmd[-1] = original
         record = tool/"rebuild.json"
         for change in ("compiler", "revision"):
             data = json.loads((exe.parent/"rebuild.json").read_bytes())

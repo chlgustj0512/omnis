@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Run')][Alias('실행')][switch]$Run,
     [Parameter(ParameterSetName='Run')][ValidatePattern('^[^-]')][Alias('함수')][string]$Entry,
     [Parameter(Mandatory,ParameterSetName='Find')][ValidateNotNullOrEmpty()][Alias('찾기')][string]$Find,
+    [Parameter(ParameterSetName='Find')][Alias('내용')][switch]$ShowLine,
     [Parameter(ParameterSetName='Find')][Parameter(ParameterSetName='Run')][Alias('추가원문')][string[]]$AdditionalSource=@(),
     [Parameter(ParameterSetName='Run')][Alias('인자')][string[]]$Argument=@(),
     [Alias('실행기')][string]$Exe=(Join-Path $PSScriptRoot 'build/first/omnis.exe')
@@ -27,7 +28,31 @@ function Get-OmnisLinePlan($Tool,[IO.FileStream]$File,[string[]]$Entries,[string
     return $plan
 }
 
-function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle, $Listed) {
+# Always read from the same held file whose full digest the plan matched.
+# Search ranges include LF when present. A lone CR is part of the source.
+function Read-OmnisExcerpt([IO.FileStream]$File, [long]$StartByte, [long]$EndByte,
+                          [string]$Digest, [switch]$SingleLine) {
+    if ($StartByte -lt 0 -or $StartByte -ge $EndByte -or $EndByte -gt $File.Length) {
+        throw '원문 발췌 범위가 올바르지 않습니다.'
+    }
+    if ($File.Position -ne $StartByte) { $File.Position=$StartByte }
+    $bytes=[byte[]]::new($EndByte-$StartByte)
+    $File.ReadExactly($bytes,0,$bytes.Length)
+    if (!$SingleLine -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ne $Digest) {
+        throw '발췌한 원문이 미리보기와 다릅니다.'
+    }
+    $text=[Text.Encoding]::UTF8.GetString($bytes)
+    # Keep original line endings in excerpts. Never print a second line
+    # or a direction override in a single search result.
+    $controls='\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]'
+    if ($SingleLine) {
+        $text=$text -replace '\r?\n\z',''
+        $controls+='|[\r\n\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]'
+    }
+    return $text -replace $controls, { '\u{0:x4}' -f [int][char]$_.Value }
+}
+
+function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle, $Listed, [switch]$IncludeLine) {
     . (Join-Path $PSScriptRoot 'src/stream/line-program.ps1')
     $held=[Collections.Generic.List[IO.FileStream]]::new()
     $tmp=$null
@@ -45,13 +70,24 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
             # Only the search program runs, even for invalid source code.
             $literal=ConvertTo-Json -InputObject $Needle -Compress
             $hits=[Collections.Generic.List[string]]::new()
-            $entries=@('문자::검색준비','문자::묶어검색','문자::검색완료')
+            $entries=if ($IncludeLine) {
+                @('문자::범위준비','문자::범위검색','문자::범위완료')
+            } else {
+                @('문자::검색준비','문자::묶어검색','문자::검색완료')
+            }
             for ($i=0; $i -lt $Sources.Count; $i++) {
                 $sourceFile=$Sources[$i]
                 $name=if ($Listed) { $Listed.sources[$i].path } else { $sourceFile.Name }
                 $plan=Get-OmnisLinePlan $tool $sourceFile $entries @('--arg',$literal) "원문 검색 실패 · $name" $access
-                foreach ($number in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
-                    $hits.Add("${name}:$number")
+                foreach ($hit in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
+                    if (!$IncludeLine) {
+                        $hits.Add("${name}:$hit")
+                        continue
+                    }
+                    if ($hit -cnotmatch '\A([1-9][0-9]*) ([0-9]+) ([0-9]+)\z') { throw '검색 구간을 읽지 못했습니다.' }
+                    $number=$Matches[1]
+                    $excerpt=Read-OmnisExcerpt $sourceFile $Matches[2] $Matches[3] -SingleLine
+                    $hits.Add("${name}:$number | $excerpt")
                 }
             }
             # Nothing is published if a later file failed.
@@ -66,15 +102,7 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
         if ($range.endByte-$range.startByte -ne $plan.outputBytes) {
             throw '원문 발췌 범위가 일치하지 않습니다.'
         }
-        $File.Position=$range.startByte
-        $bytes=[byte[]]::new($plan.outputBytes)
-        $File.ReadExactly($bytes,0,$bytes.Length)
-        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ne $plan.outputSha256) {
-            throw '발췌한 원문이 미리보기와 다릅니다.'
-        }
-        # A single CR, ESC or other control must not rewrite the terminal.
-        $text=[Text.Encoding]::UTF8.GetString($bytes)
-        return $text -replace '\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', { '\u{0:x4}' -f [int][char]$_.Value }
+        return Read-OmnisExcerpt $File $range.startByte $range.endByte -Digest $plan.outputSha256
     } finally {
         foreach ($handle in $held) { $handle.Dispose() }
         if ($tmp) {
@@ -110,7 +138,7 @@ try {
             }
         }
         if ($PSCmdlet.ParameterSetName -eq 'Find') {
-            Get-OmnisLines -Sources $files.ToArray() -Needle $Find -Listed $listed
+            Get-OmnisLines -Sources $files.ToArray() -Needle $Find -Listed $listed -IncludeLine:$ShowLine
         } elseif ($PSCmdlet.ParameterSetName -eq 'Read') {
             [Console]::Out.Write((Get-OmnisLines $files[0] $Line $Count))
         }

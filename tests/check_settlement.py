@@ -11,11 +11,47 @@ TOOL = ROOT/"src/tools/정산.ps1"
 EXAMPLE = TOOL.with_name("주문금액.csv")
 
 
+def settlement_report(exe, work):
+    import csv
+    from io import StringIO
+    from check_refactor import run
+    from check_stream_bytes import check as publish
+
+    image = work/"정산표.obc"
+    run(exe,"build","--inputs",ROOT/"정산표.omapp",image,"--recheck-libraries")
+    def report(source, state, count, groups):
+        total = sum((amount for _,_,amount in groups), Fraction()) if groups else ""
+        out = StringIO(newline="")
+        table = csv.writer(out,quoting=csv.QUOTE_ALL)
+        table.writerow(["구분","상품","건수","합계"])
+        for group in groups:
+            table.writerow(["상품",*group])
+        table.writerow(["총합","",sum(n for _,n,_ in groups),total])
+        entries = ["--tsv" if source.suffix==".tsv" else "--csv","정산시작","정산처리","정산완료"]
+        args = ["--arg", json.dumps(state,ensure_ascii=False)]
+        publish(exe,image,source,work/f"{source.stem}-{state}.csv",out.getvalue().encode(),
+                entries,args,limit="1MiB",summary=(count,str(total)))
+
+    report(EXAMPLE,"확정",6,[("차",3,Fraction(3,10)),("우유",1,1),("물",1,0)])
+    report(EXAMPLE,"보류",6,[("우유",1,Fraction(1,2))])
+    report(EXAMPLE,"예약",6,[])
+    source = work/"별도.tsv"
+    text = '상태\t수량\t상품\t단가\n확정\t2\t"큰 ""차""\n잔"\t-1/6\n확정\t1\t접시\t1/3\n취소\t1\t컵\t1/0'
+    source.write_bytes(text.encode())
+    report(source,"확정",3,[('큰 "차"\n잔',1,Fraction(-1,3)),("접시",1,Fraction(1,3))])
+    before = set(work.iterdir())
+    run(exe,"plan-stream",image,"--tsv","정산시작","정산처리","정산완료","--read-file",source,
+        "--out",work/"미완성.csv","--arg",'"취소"',error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
+    assert source.read_bytes()==text.encode() and set(work.iterdir())==before
+    print("정산표 · 상품별 분수·환불, 선택 없음과 0원, CSV·TSV 입력과 저장 사본 대조")
+
+
 def check(exe):
     if not __debug__: raise ValueError("Assertions required")
     initial = EXAMPLE.read_bytes()
     with TemporaryDirectory(prefix="정산 파일 ") as tmp:
         work = Path(tmp)
+        settlement_report(exe, work)
         dest = work/"결과 1.json"
         def invoke(*args, error=None):
             p = subprocess.run(["pwsh","-NoProfile","-NonInteractive","-File",TOOL,"-Exe",exe,*args],

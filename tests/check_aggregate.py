@@ -331,13 +331,15 @@ def decimal_report(exe, home):
 104-4-1 바꾸기 대상:모음 값:목록.추가(모음,내역(고객:목록.길이(모음)+1,합계:있음(-35),결제모름수:0,주문수:1,결제수:1,금액수:1))
 104-5 반환 결제표(모음)
 """, encoding="utf8")
-    bulk, dest = home/"환불.obc", home/"환불.csv"
+    bulk = home/"환불.obc"
     invoke(exe, "build", APP, bulk, "--source", batch, *options)
-    export = [bulk, "--result", "내역표", "--out", dest]
-    receipt = json.loads(invoke(exe, "plan-stream", *export, "--arg", 1024))
-    assert not dest.exists() and "preview" not in receipt["plan"]
-    invoke(exe, "save-stream", *export, "--expect", receipt["ticket"], "--arg", 1024)
-    assert dest.read_bytes() == (header + "".join(f"{i},-35,0,1,1,1\r\n" for i in range(1,1025))).encode()
+    for count in (1024,4096):
+        dest = home/f"환불{count}.csv"
+        export = [bulk, "--result", "내역표", "--out", dest]
+        receipt = json.loads(invoke(exe, "plan-stream", *export, "--arg", count))
+        assert not dest.exists() and "preview" not in receipt["plan"]
+        invoke(exe, "save-stream", *export, "--expect", receipt["ticket"], "--arg", count)
+        assert dest.read_bytes() == (header + "".join(f"{i},-35,0,1,1,1\r\n" for i in range(1,count+1))).encode()
     return len(values)
 
 

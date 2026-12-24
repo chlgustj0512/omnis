@@ -43,7 +43,7 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 둘째 예제처럼 다른 파일에 있는 자료형을 아직 연결하지 않아도 된다. 자료형이나 고정 ID를 확인할 때는 전체 검사를 거치는 기존 `locate`를 사용한다.
 
-**기존 제작 폴더를 재사용할 때**　글자 교체 명령을 지원하지 않는 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
+**기존 제작 폴더를 재사용할 때**　수 표기 연산을 지원하지 않는 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
 
 기본 빌드의 `rebuild.json`에 [컴파일러 입력과 사용처](docs/implementation/PORTABLE-POSITION.md#10-3-4-42-1)를 기록한다. `current`는 최종 컴파일에 필요한 프로젝트 원문, `staged`는 초기 제작본에서 받은 파일과 이번에 생성한 헤더, `dependencies`는 각 컴파일 단위가 사용한 경로다. 두 세대의 목록과 지문이 다르면 최종 실행기를 내지 않는다.
 
@@ -135,6 +135,35 @@ $report.root.payload.fields.총합
 기본 예제의 확정 주문은 5건으로 총합은 `13/10`이다. 두 번째 명령은 보류 주문만 합쳐 `1/2`을 얻는다. 세 번째 명령은 [같은 입력](src/tools/주문금액.csv)을 직접 지정해 확정 주문을 집계한다. 숫자는 JSON 안에서도 문자열로 보존한다. 합계의 `tag`가 `some`이면 `payload.value`를 읽고, `none`이면 해당 주문이 없다. 0원과 구별한다.
 
 [정산 실행 도구](src/tools/정산.ps1)는 호출마다 네 옴니스 원문을 임시 폴더에 빌드한 뒤 기존 [표계산](src/tools/표계산.ps1)을 호출한다. 배포 묶음이나 기존 합산 실행 파일이 필요 없다. `-파일`로 직접 표를 지정하면 `-숫자열`이 필요하고 나머지 열은 선택이다. UTF-8 CSV와 TSV를 확장자로 구별한다. 한 행 최대 1 MiB, 열 4,096개, 묶음 최대 256개다. 다른 파일 형식, 선택된 행의 숫자 오류, 열 개수 불일치, 기존 결과 파일이 있을 때는 새 결과를 확정하지 않는다. 소수와 분수는 단가에 사용할 수 있으며 수량은 정수다.
+
+**상품별 정산표를 CSV로 저장하기**　[정산표](examples/data/정산표.omni)는 [기존 계산](src/tools/열합계.omni)과 [표쓰기](src/stdlib/rows/표쓰기.omni)를 연결한다. 표 머리에는 `상품`, `수량`, `단가`, `상태`가 필요하다. 선택한 상태의 주문을 상품별로 묶고 마지막에 총합을 쓴다. 입력은 CSV 또는 TSV이고 한 번에 상품 256종까지 집계한다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$dir = New-Item -ItemType Directory -Path (Join-Path build "정산-$([guid]::NewGuid())")
+$program = Join-Path $dir '정산표.obc'
+& $exe build --inputs 정산표.omapp $program
+if ($LASTEXITCODE) { throw '제작 실패' }
+$out = Join-Path $dir '상품별.csv'
+$request = @($program, '--csv', '정산시작', '정산처리', '정산완료',
+             '--read-file', 'src/tools/주문금액.csv', '--out', $out)
+$state = '"확정"'
+$review = & $exe --run-memory 1MiB plan-stream @request --arg $state | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+$review.plan
+```
+
+예제의 `rows`는 6이고, 확정 주문은 5건, `summary`는 `13/10`이다. 같은 창에서 계획을 확인한 뒤 새 파일로 저장하고 대조한다.
+
+```powershell
+& $exe --run-memory 1MiB save-stream @request --expect $review.ticket --arg $state
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe --run-memory 1MiB verify-stream @request --expect $review.ticket --arg $state
+if ($LASTEXITCODE) { throw '대조 실패' }
+Get-Content -LiteralPath $out -Encoding utf8
+```
+
+다른 상태를 선택할 때는 새 출력 경로로 계획부터 다시 만든다. `$state = '"보류"'`이면 총액은 `1/2`이다. 해당 주문이 없으면 총액 칸과 요약은 비고 건수는 0이다. 실제 합계 0은 `0`으로 쓴다. 탭 입력 파일에는 `--tsv`를 쓴다.
 
 ### 1-3. 빌드와 실행에 쓸 공간을 따로 지정하기
 
@@ -355,6 +384,8 @@ python -B -X utf8 .\src\tools\guard_demo.py
 .\build\first\omnis.exe run .\examples\data\결제요약.omni 오늘표 --source .\examples\data\결제표.omni --source .\src\stdlib\numbers\정수쓰기.omni --lock .\examples\data\결제.lock --library .\src\stdlib\relations\관계.ons --library .\src\stdlib\aggregate\집계.ons
 .\build\first\omnis.exe run .\src\stdlib\numbers\정수쓰기.omni 수표기::정수쓰기 --arg -100000000000000000000
 ```
+
+일반 실행기에서 `글자.수에서(26/20)` 또는 `text.from_number(26/20)`의 결과는 글자 `"13/10"`이다. 정수와 분수를 받아 약분하고, 분모가 1이면 분모를 쓰지 않는다. 소수로 반올림하지 않는다. 선택값의 없음과 관측값의 미확인은 먼저 대조해서 처리한다. 이 연산을 쓰는 원문·패키지·실행 파일과 아래 정수쓰기 원문에는 새 실행기가 필요하다. RISC-V용 제작은 지원하지 않는다.
 
 [정수쓰기](src/stdlib/numbers/정수쓰기.omni)의 영어 이름은 `수표기::format_integer`다. 음수의 부호를 유지하며 앞에 불필요한 0을 붙이지 않는다. 두 번째 예제는 `성공("-100000000000000000000")`을 돌려준다.
 

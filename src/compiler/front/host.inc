@@ -80,6 +80,11 @@ static unsigned long steps;
 static const char *source_name="<입력>", *current_path="-";
 static const char *located_id,*located_file,*located_path;
 static int current_line=1;
+#ifdef OMNIS_GENERATOR_EXPORT
+/* Additional input location for a synchronous table callback. Zero
+   outside it. The ordinary instruction still owns the source and ID. */
+static uint64_t executing_record;
+#endif
 static void release_since(Allocation *base,size_t base_bytes) {
     while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
     allocated=base_bytes;
@@ -143,6 +148,9 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     fprintf(stderr,"%s:%d [%s] %s: ",source_name,current_line,current_path,code);
     va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
     fputs(extra,stderr);
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(executing_record) fprintf(stderr," [표의 %llu번째 기록]",(unsigned long long)executing_record);
+#endif
     if(located_id&&located_file==source_name&&located_path==current_path)
         fprintf(stderr," [id=%s]",located_id);
     fputc('\n',stderr);

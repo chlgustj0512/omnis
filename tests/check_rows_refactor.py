@@ -12,6 +12,7 @@ from check_refactor import CLI, SHOP, Suite, digest, refactor, run
 from check_fold_refactor import altered_files, reject
 from check_refactor_guide import choose, save
 from check_workspace import tree
+from source_fixture import fixed_id, pin
 
 PROGRAM = """1 함수 시작
 1-1 입력 열들 종류:목록<글자>
@@ -351,6 +352,27 @@ def row_budget(suite):
     assert before == (digest(app), digest(data))
 
 
+def row_locations(suite):
+    data = table(suite, "위치.tsv", '가격\t메모\r\nA\t"비공개\n메모"\n')
+    overflow = "4 함수 넘침\n4-1 출력 정수\n4-2 반환 10 * 1"+"0"*4095+"\n"
+    marker = fixed_id("position/1/4-2")
+    for expr, record in [("초기", 1), ("누계+1", 2), ("합계", None)]:
+        body = PROGRAM.replace(f"성공({expr})", "성공(넘침())")+overflow
+        src = table(suite, f"위치{expr}.omni", pin(body, "position", 1, True))
+        image = src.with_suffix(".obc")
+        run(suite.exe, "build", src, image)
+        args = ["fold-rows", image, *CALLS, "--read-file", data, "--tsv", "--arg", "2"]
+        for cmd, at in [(args, record), (["run", image, "넘침"], None)]:
+            failure = subprocess.run([suite.exe, *cmd], capture_output=True, timeout=120)
+            msg = failure.stderr.decode().strip()
+            assert failure.returncode == 3 and not failure.stdout, msg
+            assert "[4-2] E_RESOURCE" in msg and msg.endswith(f"[id={marker}]"), msg
+            assert msg.count("[표의 ") == int(at is not None) and "비공개" not in msg, msg
+            if at:
+                assert f"[표의 {at}번째 기록]" in msg, msg
+    print("표 처리 위치 · 머리글과 본문의 계산에만 기록 번호 표시, 마감과 일반 호출의 오류 위치·고정 ID 보존")
+
+
 def widths(suite):
     image = suite.home/"너비.obc"
     run(suite.exe, "build", CLI.parent/"마지막행.omni", image)
@@ -463,6 +485,7 @@ def main(exe):
         examples(suite)
         stream(suite)
         row_budget(suite)
+        row_locations(suite)
         widths(suite)
         print("표 실행 한도 · 흐르는 행과 누적 보관, 넓은 표, 한도 역전·기록 비용·분리 후 중단 검사")
         linked(suite)

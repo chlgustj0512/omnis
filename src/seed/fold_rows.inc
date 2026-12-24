@@ -41,6 +41,17 @@ static void row_location(uint64_t record) {
     tool_document_location("<표 기록>");
     current_line=record<=INT_MAX?(int)record:0;
 }
+/* Both table drivers run the header and each decoded record here. Keep
+   the record through frame preparation and nested calls, never through
+   result handling, publication, or the separate finish call. */
+static Value row_call(const RowInput *in,int entry,const Value *args,const int *slots) {
+    executing_record=in->rows;
+    fold_entry_room(entry,0);
+    if(in->rows>1) fold_observe(FOLD_READ,in->rows-1);
+    Value result=fold_call_slots(entry,args,slots);
+    executing_record=0;
+    return result;
+}
 #else
 #define row_reserve(in,used,need) ((void)0)
 #define row_after(in,event,phase,result) ((void)0)
@@ -250,9 +261,10 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     const char *phase="start";
 #ifdef OMNIS_ROW_REVIEW
     if(row_review.enabled) row_review_start(argv,positions,args,count);
-    fold_entry_room(entries[0],0);
-#endif
+    Value result=row_call(&in,entries[0],args,slots);
+#else
     Value result=fold_call_slots(entries[0],args,slots);
+#endif
     row_after(&in,FOLD_START,phase,result);
     memset(args+1,0,(MAX_PARAMS-1)*sizeof(Value));
     while(result.tag==V_OK) {
@@ -271,15 +283,15 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
         }
 #ifdef OMNIS_ROW_REVIEW
         phase="step";
-        fold_entry_room(entries[1],0);
+        result=row_call(&in,entries[1],args,(int[]){0,1});
 #else
         if(args[1].length!=width)
             om_fail("E_ROWS_WIDTH","표의 %llu번째 기록에 열 %u개가 필요하지만 %u개입니다.",
                     (unsigned long long)in.rows,width,args[1].length);
         phase="step";
-#endif
         fold_observe(FOLD_READ,in.rows-1);
         result=fold_call(entries[1],args);
+#endif
         row_after(&in,FOLD_STEP,phase,result);
     }
 #ifdef OMNIS_ROW_REVIEW

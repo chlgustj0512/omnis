@@ -391,9 +391,7 @@ static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,
         int data=in.rows!=0;
         if(data) gc_safe();
         if(!row_next(&in,args+data,list)) break;
-        int fn=entries[data];
-        fold_entry_room(fn,0);
-        Value result=fold_call_slots(fn,args,slots);
+        Value result=row_call(&in,entries[data],args,slots);
         if(result.tag==V_ERR)
             om_fail("E_STREAM_RESULT","표의 %llu번째 기록. %s",(unsigned long long)in.rows,unwrap(result).text);
         core_require(result.tag==V_OK);

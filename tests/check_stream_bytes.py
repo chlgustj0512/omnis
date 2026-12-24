@@ -585,10 +585,28 @@ def quote_report(exe, home):
         run(exe, "save-stream", *exact, "--expect", plan["ticket"],
             error="E_STREAM_RESULT: 표의 3번째 기록. "+error)
         assert source.read_bytes() == bad and set(home.iterdir()) == before
-    too_large = (prefix+"부품,10,1e4095,").encode()
-    source.write_bytes(too_large)
-    run(exe, "save-stream", *exact, "--expect", plan["ticket"], error="[10-5-2-1] E_RESOURCE")
-    assert source.read_bytes() == too_large and set(home.iterdir()) == before
+    # Keep the same calculation site while moving the offending input.
+    # A newline inside a quoted field must not advance the record number.
+    for record, extra in ((3, ""), (4098, '상품,1,1/3,"가\r\n나"\r\n'*4095)):
+        too_large = (prefix+extra+"부품,10,1e4095,").encode()
+        source.write_bytes(too_large)
+        failure = subprocess.run([exe, "save-stream", *exact, "--expect", plan["ticket"]],
+                                 capture_output=True, timeout=120)
+        message = failure.stderr.decode()
+        assert failure.returncode == 3 and not failure.stdout, message
+        assert "[10-5-2-1] E_RESOURCE" in message and message.strip().endswith(f"[표의 {record}번째 기록]"), message
+        assert source.read_bytes() == too_large and set(home.iterdir()) == before
+    # Retrieve the actual record from the last failed quote by its reported number.
+    lookup = home/"표기록.obc"
+    run(exe, "build", ROOT/"src/tools/표기록.omni", lookup)
+    pick = [exe, "--run-memory", "64KiB", "fold-rows", lookup, "시작", "갱신", "완료",
+            "--read-file", source, "--arg"]
+    for number, cells in [(1, header), (2, ["A\nB", "3", "40", ""]), (4098, ["부품", "10", "1e4095", ""])]:
+        found = json.loads(run(*pick, number))["root"]["payload"]
+        assert found["tag"] == "some" and [v["value"] for v in found["payload"]["list"]] == cells
+    assert json.loads(run(*pick, 4099))["root"]["payload"]["tag"] == "none"
+    assert json.loads(run(*pick, 0))["root"]["payload"]["value"] == "E_RECORD_NUMBER"
+    assert source.read_bytes() == too_large
     print("분수 견적 · 소수·분수·지수와 원래 칸 보존, 4,096건 합계, 잘못된 단가와 다른 확인표 거절")
 
 

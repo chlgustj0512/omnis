@@ -39,7 +39,7 @@ static int om_region_operation(const CoreInst *i) {
         case IR_UNARY:
             switch(i->b) {
                 case EX_FIXED: case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: return RG_OK;
-                case EX_TEXT_JOIN: case EX_TEXT_DECODE: return RG_STORAGE;
+                case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER: return RG_STORAGE;
                 default: return RG_UNSUPPORTED;
             }
         case IR_BINARY:

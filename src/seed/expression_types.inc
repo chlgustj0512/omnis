@@ -195,6 +195,11 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         require_value(TY_TEXT,check_expr_as(e->elements,env,depth+1,TY_TEXT),e->elements);
         return e->type=compound_type(F_RESULT,TY_TEXT,TY_TEXT);
     }
+    if(e->kind==EX_TEXT_NUMBER) {
+        Type input=check_expr_as(e->left,env,depth+1,0);
+        if(!numeric(input)) om_fail("E_TYPE","글자.수에서에는 정수나 분수가 필요합니다.");
+        return e->type=TY_TEXT;
+    }
     if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE) {
         Type list=compound_type(F_LIST,e->kind==EX_TEXT_JOIN?TY_TEXT:TY_INTEGER,0);
         require_type(list,check_expr_as(e->left,env,depth+1,list));

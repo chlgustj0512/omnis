@@ -18,6 +18,7 @@ TWO={5,7,12,14,38,39}
 THREE={6,11,16}
 CALLS={8,22,26,31}
 SYMBOLS="""+ - * / % ^ = != < > <= >= and or not length at append structural_equal of checked wrap saturate widen wrap_add wrap_sub wrap_mul saturate_add saturate_sub saturate_mul bit_and bit_or bit_xor bit_not shift_left shift_right concat slice reinterpret byte_length byte_at join from_utf8""".split()
+CURRENT_SYMBOLS=SYMBOLS+["from_number"]
 
 def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=None):
     body=data[:-64]
@@ -135,7 +136,7 @@ def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=
             if op in NO_ARGS:pass
             elif op in ONE or op==45:u()
             elif op in (5,6):
-                symbol=SYMBOLS[u()]
+                symbol=CURRENT_SYMBOLS[u()]
                 inputs=[u()for _ in range(op-4)]
                 if operands is not None:
                     operands.append(dict(slot=slot,pc=pc,origin=origin,line=line,type=t,data=symbol,inputs=inputs))

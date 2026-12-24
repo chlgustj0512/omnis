@@ -174,7 +174,7 @@ static const Alias aliases[]={
    spelled variable, field or free function keeps its original spelling. */
 static const Alias contextual_words[]={
     {"get","고정조회"},{"to_list","목록으로"},{"from_list","목록에서"},
-    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},
+    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},
     {"channel","연결"},{"send_end","송신끝"},{"receive_end","수신끝"},{"open","열기"},
     {"direct","직접열기"},{"sender","보낼곳"},{"arm","받을준비"},{"send","보내기"},
     {"receive","받기"},{"close","닫기"},{"recover","회수"},
@@ -462,7 +462,7 @@ static Value append_list(Value list,Value element) {
 }
 #endif
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
-               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE } ExprKind;
+               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE,EX_TEXT_NUMBER } ExprKind;
 typedef enum { CH_OPEN,CH_DIRECT,CH_SENDER,CH_ARM,CH_SEND,CH_RECEIVE,CH_CLOSE,CH_RECOVER,CH_CODE,CH_COUNT } ChannelOp;
 typedef enum { ARR_GET,ARR_AT,ARR_LENGTH,ARR_FROM,ARR_TO,ARR_COUNT } ArrayOp;
 static const char *const array_words[ARR_COUNT]={"get","at","length","from_list","to_list"};
@@ -1653,37 +1653,9 @@ static unsigned array_offset(Value source,Value index) {
 static unsigned text_bytes(Value text) {
     return text.length?text.length:(unsigned)strlen(text.text);
 }
-/* Join immutable values once. The sum cannot silently wrap or be truncated.
-   A decoded byte list must meet the same NUL-free UTF-8 invariant as literals. */
-static Value text_join(Value list) {
-    size_t total=0;
-    for(unsigned i=0;i<list.length;++i) {
-        unsigned n=text_bytes(SEED_LIST_ITEM(list,i));
-        if(n>=MEMORY_LIMIT-total) om_fail("E_RESOURCE","합친 글자가 실행기 메모리 한도를 넘습니다.");
-        total+=n;
-    }
-    if(!total) return (Value){.type=TY_TEXT,.text=""};
-    if(list.length==1) return SEED_LIST_ITEM(list,0);
-    char *s=om_alloc(total+1),*dst=s;
-    for(unsigned i=0;i<list.length;++i) {
-        Value v=SEED_LIST_ITEM(list,i); unsigned n=text_bytes(v);
-        memcpy(dst,v.text,n); dst+=n;
-    }
-    return (Value){.type=TY_TEXT,.text=s,.length=(unsigned)total};
-}
-static Value text_decode(Type result,Value list) {
-    char *s=om_alloc((size_t)list.length+1);
-    for(unsigned i=0;i<list.length;++i) {
-        unsigned part;
-        if(!num_bounded_unsigned(SEED_LIST_ITEM(list,i).number,255,&part))
-            return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_BYTE_RANGE"};
-        if(!part) return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_TEXT_NUL"};
-        s[i]=(char)part;
-    }
-    if(list.length&&!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,(int)list.length,NULL,0))
-        return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_UTF8"};
-    return (Value){.type=result,.tag=V_OK,.inline_type=TY_TEXT,.text=s,.length=list.length};
-}
+#define TEXT_ITEM SEED_LIST_ITEM
+#include "text_build.inc"
+#undef TEXT_ITEM
 #include "text_replace.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     if(kind==EX_TEXT_AT) {
@@ -1750,6 +1722,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
     if(kind==EX_FIXED) return fixed_convert(op,type,a.number);
     if(fixed(a.type)&&equal(op,"-")) return fixed_convert(op,type,num_neg(a.number));
     Value result={.type=type};
+    if(kind==EX_TEXT_NUMBER) return text_from_number(a.number);
     if(kind==EX_TEXT_JOIN) return text_join(a);
     if(kind==EX_TEXT_DECODE) return text_decode(type,a);
     if(kind==EX_TEXT_LENGTH) {
@@ -1885,7 +1858,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         return array_value((ArrayOp)e->slot,e->type,a,offset);
     }
     if(e->kind==EX_FIELD) return a.storage->items[e->slot];
-    if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE||e->kind==EX_TEXT_LENGTH||e->kind==EX_LENGTH||e->kind==EX_UNARY||(e->kind==EX_FIXED&&!e->right))
+    if(text_build_unary(e->kind)||e->kind==EX_TEXT_LENGTH||e->kind==EX_LENGTH||e->kind==EX_UNARY||(e->kind==EX_FIXED&&!e->right))
         return unary_value(e->kind,e->name,e->type,a);
     if(e->kind==EX_BINARY && equal(e->name,"and")&&a.boolean==LOGIC_FALSE) { result.boolean=0; return result; }
     if(e->kind==EX_BINARY && equal(e->name,"or")&&a.boolean==LOGIC_TRUE) { result.boolean=1; return result; }

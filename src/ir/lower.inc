@@ -142,7 +142,7 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
                 core_emit(f,n,line,IR_BINARY,e->type,e->left->type,e->right->type,EX_FIXED)->primitive=e->name;
             } else core_emit(f,n,line,IR_UNARY,e->type,e->left->type,EX_FIXED,0)->primitive=e->name;
             break;
-        case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: case EX_TEXT_JOIN: case EX_TEXT_DECODE:
+        case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER:
             lower_expr(f,n,e->left);
             core_emit(f,n,line,IR_UNARY,e->type,e->left->type,e->kind,0)->primitive=
                 e->kind==EX_LENGTH?"length":e->name;

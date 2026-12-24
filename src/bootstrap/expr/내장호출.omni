@@ -100,7 +100,7 @@
 600-13-1 참일때
 600-13-1-1 반환 "two"
 600-13-2 거짓일때
-600-14 조건 값:family="text" 그리고 (member="byte_length" 또는 member="join" 또는 member="from_utf8")
+600-14 조건 값:family="text" 그리고 (member="byte_length" 또는 member="join" 또는 member="from_utf8" 또는 member="from_number")
 600-14-1 참일때
 600-14-1-1 반환 "one"
 600-14-2 거짓일때

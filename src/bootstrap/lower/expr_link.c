@@ -59,7 +59,7 @@ static const char *primitive(Expr *e) {
         case EX_AT: return "at";
         case EX_APPEND: return "append";
         case EX_STRUCTURE_EQUAL: return "structural_equal";
-        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE:
+        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER:
         case EX_FIXED: case EX_UNARY: case EX_BINARY: return e->name;
         default: return "";
     }

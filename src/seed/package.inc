@@ -62,7 +62,7 @@ static void write_expression(Buffer *b,Expr *e) {
                 write_expression(b,item);
             }
             append(b,"]"); break;
-        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_REPLACE:
+        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER: case EX_TEXT_REPLACE:
             append(b,"\"text."); append(b,e->name); append(b,"\"");
             append(b,","); write_expression(b,e->left);
             if(e->right) { append(b,","); write_expression(b,e->right); }
@@ -330,8 +330,9 @@ static void restore_expression(Decoder *d,Json *expr,int depth,int parent_prec,i
         }
         append(out,")"); return;
     }
-    if(!strncmp(kind,"text.",5)&&text_arity(kind+5)) {
-        require_count(expr,'[',1+text_arity(kind+5));
+    const struct TextOperation *text_op=!strncmp(kind,"text.",5)?text_operation(kind+5):NULL;
+    if(text_op) {
+        require_count(expr,'[',1+text_op->count);
         append(out,kind); append(out,"("); restore_expression(d,operand,depth+1,0,0);
         for(Json *item=operand->next;item;item=item->next) {
             append(out,","); restore_expression(d,item,depth+1,0,0);

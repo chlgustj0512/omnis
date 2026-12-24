@@ -121,6 +121,56 @@ def replace_text(exe, seed, work):
     print("글자 교체 · 한영 원문·패키지·명령 파일, 겹침·빈 찾을글·유니코드·실행 한도")
 
 
+def exact_text(exe, seed, work):
+    from fractions import Fraction
+    from hashlib import sha256
+    source, image, package = (work / ("수표기." + ext) for ext in ("omni", "obc", "ons"))
+    source.write_text("""1 함수 표기
+1-1 입력 값 종류:분수
+1-2 출력 글자
+1-3 반환 글자(text).수에서(from_number)(값)
+2 function integerText
+2-1 input from_number type:integer
+2-2 output text
+2-3 return text.from_number(from_number)
+3 함수 main
+3-1 출력 글자
+3-2 반환 글자.수에서(-26/20)
+""", encoding="utf8")
+    run(exe, "pack", package, source)
+    run(exe, "build", package, image)
+    raw = image.read_bytes()
+    operands = []
+    decode(raw, operands)
+    assert sorted(o["inputs"] for o in operands if o["data"] == "from_number" and o["type"] == 4) == [[1],[2],[2]]
+    assert json.loads(run(exe,"profile",image,"--why"))["textBuild"]
+    reader = work/"수읽기.obc"
+    run(exe, "build", ROOT/"src/tools/수읽기.omni", reader)
+    for runner in (exe, seed):
+        for program in (source, package, image):
+            assert run(runner,"run",program) == "-13/10"
+            assert run(runner,"run",program,"integerText","--arg",-73) == "-73"
+        run(runner,"run",image,"표기","--arg","1/0",error="E_ZERO_DIVIDE")
+    for value in ("-0/7","-3/6","1.25e-1","33/11","1/3",f"{2**64-1}/{2**64-2}",
+                  f"-{2**64}/3","9"*4096+"/7","1/"+"9"*4096):
+        expected = str(Fraction(value))
+        actual = run(exe, "run", image, "표기", "--arg", value)
+        assert actual == expected
+        assert run(exe,"run",reader,"수읽기::분수읽기","--arg",json.dumps(actual)) == f"성공(있음({expected}))"
+    for arg in ['"7"', "논리.모름", "없음", "있음(5)", "signed<8>.of(7)", "0b10"]:
+        source.write_text(f"1 함수 main\n1-1 출력 글자\n1-2 반환 글자.수에서({arg})\n",encoding="utf8")
+        run(exe,"run",source,error="[1-2] E_TYPE")
+    # Keep a valid digest while changing only the primitive's declared input or result.
+    body, marker = raw[:-64], bytes([0x25,4,43,1])
+    assert body.count(marker)==1
+    for replacement in (bytes([0x25,4,43,3]),bytes([0x25,1,43,1])):
+        bad = body.replace(marker,replacement)
+        image.write_bytes(bad+sha256(bad).hexdigest().encode())
+        for runner in (exe,seed):
+            run(runner,"run",image,error="E_OBC")
+    print("수 표기 · 정수와 분수의 한영 표기, 약분·재입력과 잘못된 자료형 거절")
+
+
 def reordered_seed(zig, seed, work):
     """Recompile a private copy after permuting only the internal operation IDs."""
     import os
@@ -163,6 +213,7 @@ def check(exe, base, work, previous=None):
     runners = (exe, previous) if previous else (exe,)
     seed = base / "seed.exe"
     replace_text(exe, seed, work)
+    exact_text(exe, seed, work)
     src = base / "first/contracts.omni"
     path = work / "contracts.ons"
     run(seed, "pack", path, src)

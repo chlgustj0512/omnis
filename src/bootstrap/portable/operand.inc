@@ -23,7 +23,7 @@ static int operand_mask(const char *name) {
     if(!arity) arity=bit_arity(name);
     if(arity) return arity;
     if(equal(name,"not")||equal(name,"length")||equal(name,"byte_length")||
-       equal(name,"join")||equal(name,"from_utf8")) return 1;
+       equal(name,"join")||equal(name,"from_utf8")||equal(name,"from_number")) return 1;
     return 2;
 }
 static void operand_load(void) {

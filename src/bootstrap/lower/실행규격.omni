@@ -215,7 +215,7 @@
 954-13-3-2-3-1 참일때
 954-13-3-2-3-1-1 바꾸기 대상:readAt 값:index
 954-13-3-2-3-2 거짓일때
-954-13-3-2-4 조건 값:buildAt=0 그리고 (f.name="text.replace" 또는 (f.name="unary" 그리고 (f.detail="join" 또는 f.detail="from_utf8")))
+954-13-3-2-4 조건 값:buildAt=0 그리고 (f.name="text.replace" 또는 (f.name="unary" 그리고 (f.detail="join" 또는 f.detail="from_utf8" 또는 f.detail="from_number")))
 954-13-3-2-4-1 참일때
 954-13-3-2-4-1-1 바꾸기 대상:buildAt 값:index
 954-13-3-2-4-2 거짓일때

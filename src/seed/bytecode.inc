@@ -31,7 +31,7 @@ static const char *const obc_primitives[]={
     "of","checked","wrap","saturate","widen","wrap_add","wrap_sub","wrap_mul",
     "saturate_add","saturate_sub","saturate_mul",
     "bit_and","bit_or","bit_xor","bit_not","shift_left","shift_right","concat","slice","reinterpret",
-    "byte_length","byte_at","join","from_utf8"
+    "byte_length","byte_at","join","from_utf8","from_number"
 };
 #define OBC_COUNT(a) ((int)(sizeof(a)/sizeof((a)[0])))
 enum { OBC_OPCODE=31, OBC_SAME_LOCATION=32, OBC_UNTYPED=64 };
@@ -401,6 +401,11 @@ static void obc_operator(ObcStream *s,CoreInst *i) {
     p=obc_uint(s,p,OBC_COUNT(obc_primitives)-1);
     const char *op=obc_primitives[p]; Type t=i->type;
     Type a=wire_type(s,i->a); i->a=a; i->primitive=op; obc_expect(t);
+    if(equal(op,"from_number")) {
+        obc_expect(s->text_build&&i->op==IR_UNARY&&numeric(a)&&t==TY_TEXT);
+        i->b=EX_TEXT_NUMBER;
+        return;
+    }
     if(equal(op,"join")||equal(op,"from_utf8")) {
         obc_expect(s->text_build&&i->op==IR_UNARY&&types[a].family==F_LIST);
         if(equal(op,"join")) {
@@ -800,7 +805,7 @@ static int text_profiles(void) {
         for(int pc=0;pc<core_functions[j].count;++pc) {
             CoreInst *i=core_functions[j].code+pc;
             if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&i->c==EX_TEXT_AT)) mask|=1;
-            if(i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&(i->b==EX_TEXT_JOIN||i->b==EX_TEXT_DECODE))) mask|=2;
+            if(i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b))) mask|=2;
         }
     return mask;
 }

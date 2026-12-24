@@ -202,37 +202,9 @@ static unsigned text_bytes(Value text) {
     ROW_TOUCH(text,'B');
     return text.length?text.length:(unsigned)strlen(text.text);
 }
-/* Join immutable values once. The sum cannot silently wrap or be truncated.
-   A decoded byte list must meet the same NUL-free UTF-8 invariant as literals. */
-static Value text_join(Value list) {
-    size_t total=0;
-    for(unsigned i=0;i<list.length;++i) {
-        unsigned n=text_bytes(list_item(list,i));
-        if(n>=MEMORY_LIMIT-total) om_fail("E_RESOURCE","합친 글자가 실행기 메모리 한도를 넘습니다.");
-        total+=n;
-    }
-    if(!total) return (Value){.type=TY_TEXT,.text=""};
-    if(list.length==1) return list_item(list,0);
-    char *s=om_alloc(total+1),*dst=s;
-    for(unsigned i=0;i<list.length;++i) {
-        Value v=list_item(list,i); unsigned n=text_bytes(v);
-        memcpy(dst,v.text,n); dst+=n;
-    }
-    return (Value){.type=TY_TEXT,.text=s,.length=(unsigned)total};
-}
-static Value text_decode(Type result,Value list) {
-    char *s=om_alloc((size_t)list.length+1);
-    for(unsigned i=0;i<list.length;++i) {
-        unsigned part;
-        if(!num_bounded_unsigned(list_item(list,i).number,255,&part))
-            return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_BYTE_RANGE"};
-        if(!part) return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_TEXT_NUL"};
-        s[i]=(char)part;
-    }
-    if(list.length&&!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,(int)list.length,NULL,0))
-        return (Value){.type=result,.tag=V_ERR,.inline_type=TY_TEXT,.text="E_UTF8"};
-    return (Value){.type=result,.tag=V_OK,.inline_type=TY_TEXT,.text=s,.length=list.length};
-}
+#define TEXT_ITEM list_item
+#include "seed/text_build.inc"
+#undef TEXT_ITEM
 #include "seed/text_replace.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     if(kind==EX_TEXT_AT) {
@@ -293,6 +265,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
     if(kind==EX_FIXED) return fixed_convert(op,type,a.number);
     if(fixed(a.type)&&equal(op,"-")) return fixed_convert(op,type,num_neg(a.number));
     Value result={.type=type};
+    if(kind==EX_TEXT_NUMBER) return text_from_number(a.number);
     if(kind==EX_TEXT_JOIN) return text_join(a);
     if(kind==EX_TEXT_DECODE) return text_decode(type,a);
     if(kind==EX_TEXT_LENGTH) {
@@ -428,7 +401,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         return array_value((ArrayOp)e->slot,e->type,a,offset);
     }
     if(e->kind==EX_FIELD) return a.storage->items[e->slot];
-    if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE||e->kind==EX_TEXT_LENGTH||e->kind==EX_LENGTH||e->kind==EX_UNARY||(e->kind==EX_FIXED&&!e->right))
+    if(text_build_unary(e->kind)||e->kind==EX_TEXT_LENGTH||e->kind==EX_LENGTH||e->kind==EX_UNARY||(e->kind==EX_FIXED&&!e->right))
         return unary_value(e->kind,e->name,e->type,a);
     if(e->kind==EX_BINARY && equal(e->name,"and")&&a.boolean==LOGIC_FALSE) { result.boolean=0; return result; }
     if(e->kind==EX_BINARY && equal(e->name,"or")&&a.boolean==LOGIC_TRUE) { result.boolean=1; return result; }

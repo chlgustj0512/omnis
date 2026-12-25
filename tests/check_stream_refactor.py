@@ -195,6 +195,56 @@ def table_stream(suite):
     print("표 변환 분리 · CSV 합계와 빈 조건, TSV 중간 실패 위치·미리 읽은 뒷부분·출력 지문, 64 KiB와 원본 보존")
 
 
+def direct_table(suite):
+    src, table = suite.home/"종료.omni", suite.home/"표.csv"
+    # Keep physical line breaks and leave unrelated, unpinned statements alone.
+    original = b"\xef\xbb\xbf" + """1 record Step
+1-1 field state type:integer
+1-2 field data type:text
+2 function begin
+2-1 input header type:list<text>
+2-2 output result<Step,text>
+2-3 return ok(Step(state:0,data:"H"))
+3 function transform
+3-1 input state type:integer
+3-2 input row type:list<text>
+3-3 output result<Step,text>
+3-4 const next value:state+1
+3-5 return ok(Step(state:next,data:"R"))
+4 function finish
+4-1 input state type:integer
+4-2 output result<text,text>
+4-3 return err("END")""".replace("\n", "\r\n").encode()
+    src.write_bytes(original)
+    table.write_bytes(b"x\r\n1\r\n2\r\n")
+    args = [src, "extract", "transform", "next", "advance",
+            "--table-stream-case", "begin", "transform", "finish", "csv", table]
+    seen = json.loads(run(*suite.tool, src, "explore", "transform"))["seen"]
+    dest, report = suite.edit("단독 변환", *args, "--seen", seen)
+    assert list(dest.iterdir()) == [dest/src.name] and src.read_bytes() == original
+    edited = (dest/src.name).read_bytes()
+    before, after = original.split(b"state+1")
+    assert edited.startswith(before + b"advance(state:state)" + after + b"\r\n")
+    assert b"@id" not in edited and b"\n" not in edited.replace(b"\r\n", b"")
+    row, = report["results"]
+    failure = output(row, "finish", "err", b"HRR")
+    assert failure["summary"] == "END"
+    assert failure["failure"] == dict(file=src.name, path="4-3", line=17)
+
+    class Moved(refactor.Project):
+        def build(self, directory, image, app, lock):
+            super().build(directory, image, app, lock)
+            if directory == self.after:
+                # Recompile an otherwise identical copy with the same basename.
+                shifted = self.work/app
+                shifted.write_bytes((directory/app).read_bytes().replace(b"4-3 return", b"\r\n4-3 return"))
+                self.run("build", shifted, self.work/"moved.obc")
+                (self.work/"moved.obc").replace(image)
+
+    reject(suite, Moved, args, "E_BEHAVIOR", "종료.omni:17 [4-3]", "종료.omni:18 [4-3]")
+    print("단독 표 변환 · 원문 보존, 마무리 실패와 출력 유지, 같은 오류가 다른 줄로 옮겨진 사본 거절")
+
+
 def consumer(suite):
     work, other = suite.home/"연결", "변환.omni"
     shutil.copytree(SHOP, work)
@@ -217,4 +267,5 @@ if __name__ == "__main__":
         heights(suite)
         consumer(suite)
         table_stream(suite)
+        direct_table(suite)
         print("변환 구조 편집 · 소리·지형·연결 앱 출력 대조, 세 단계 실패 보존, 같은 길이·요약의 다른 바이트 거절")

@@ -331,7 +331,7 @@ int wmain(int argc,wchar_t **argv) {
              "omnis-build audit-tasks 실행파일.obc (--review-files [--stream] | --usage-files) 함수 [--arg 값 | --read-file 파일]... [--chunk-bytes 예산] [실행 옵션]\n"
              "omnis-build review-upgrade 후보.ons [선언ID] --consumer 이름 잠금 원본 [--source 추가원문 ...] 라이브러리... [--consumer ...]\n"
              "  build와 check-target에서 --expect-inputs에 해당 앱의 candidateInputKey를 지정하면 원문과 후보 잠금 정보를 확인합니다.\n"
-             "  check-target 첫원문 --source 추가원문 ... --json --edit-view로 연결한 앱의 문장·자료형·효과를 조회합니다.\n"
+             "  check-target 첫원문 [--source 추가원문 ...] --json --edit-view로 앱의 문장·자료형·효과를 조회합니다.\n"
              "  --input-sites를 함께 지정하면 앱 함수의 호출과 입력을 바꿀 때 필요한 바이트 위치를 표시합니다.");
         puts("omnis-build review-readers 원본 [함수 구조번호 또는 고정ID]\n"
              "omnis-build review-readers-linked 함수 잠금 소비자 라이브러리...\n"

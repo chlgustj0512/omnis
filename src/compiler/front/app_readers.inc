@@ -1,6 +1,6 @@
 /* A numeric path belongs to one file. Do not reinterpret it as a
    package path or take the first match in a concatenated document. */
-#define OM_READERS_USAGE "omnis review-readers 첫원문 [함수ID | 구조번호 --app-file 파일명] [--source 추가원문 ...] [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] (추가 원문 또는 잠금 필요)\nomnis review-readers --inputs 목록 [함수ID | 구조번호 --app-file 파일명] [--expect-inputs inputKey]"
+#define OM_READERS_USAGE "omnis review-readers 첫원문 [함수ID | 구조번호 --app-file 파일명] [--source 추가원문 ...] [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] (단일 원문은 구조번호와 --app-file 지정)\nomnis review-readers --inputs 목록 [함수ID | 구조번호 --app-file 파일명] [--expect-inputs inputKey]"
 
 static Node *app_reader_selection(const char *selector,const char *file) {
     if(!selector) return NULL;
@@ -47,7 +47,7 @@ static int app_reader_review(int argc,wchar_t **argv) {
         else om_fail("E_ARGUMENT",OM_READERS_USAGE);
     }
     if(listed) read_input_list(&path,&lock,&count,&libs);
-    if((!listed&&!app_source_count&&!lock)||(file&&!selector)) om_fail("E_ARGUMENT",OM_READERS_USAGE);
+    if((!listed&&!app_source_count&&!lock&&!file)||(file&&!selector)) om_fail("E_ARGUMENT",OM_READERS_USAGE);
     check_input_shape(expected,lock);
     check_input_libraries(expected,lock,count);
     open_standalone_checker(NULL,NULL);

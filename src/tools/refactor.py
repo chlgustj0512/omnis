@@ -53,7 +53,7 @@ def cli():
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
     p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
                    help="앱 함수 조회·분리와 입력 변경 시 제작 순서대로 추가 원문을 지정합니다.")
-    p.add_argument("--app-file", help="연결한 앱에서 조회·수정할 범위를 한 원문 파일로 제한합니다.")
+    p.add_argument("--app-file", help="한 원문만 조회·수정합니다. 단독 .omni도 앱 원문으로 편집해 기존 표기를 보존합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사. 추가 앱 예시에 변경 대상 .ons를 지정하면 그 패키지도 단독 실행")
@@ -149,8 +149,8 @@ def cli():
         if a.extra_sources or a.lock or a.library or a.workspace:
             p.error("E_SCOPE 입력 목록에 --source, --lock, --library, --workspace를 함께 쓸 수 없습니다.")
     if a.app_file is not None and not listed:
-        if not a.extra_sources and (not a.lock or a.workspace):
-            p.error("E_SCOPE 단일 원문의 --app-file은 --lock으로 연결한 한 앱에 사용합니다.")
+        if not a.extra_sources and a.workspace:
+            p.error("E_SCOPE 단일 원문의 --app-file은 작업 폴더 전체와 함께 사용할 수 없습니다.")
         if a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
             p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
     if listed or a.extra_sources or a.app_file:
@@ -380,7 +380,7 @@ class Project:
         use_view = bool(self.input_list) or len(self.sources) > 1
         if prior:
             use_view = prior.linked_app is not None
-        elif self.lock and not use_view:
+        elif not use_view and suffix == ".omni":
             use_view = refactor_app.single_app_view(a, self.imports)
         if use_view:
             self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
@@ -455,7 +455,10 @@ class Project:
         scope = [self.sources, a.app_file] if self.linked_app else self.app
         def fingerprint(selection):
             return digest(encode([selection, self.lock, observed, list(self.tools.values())]))
-        self.seen = fingerprint(scope)
+        # Both projections of a single file observe exactly the same input.
+        # The approval below still binds the specific editing mode.
+        single = len(self.sources) == 1 and not self.input_list and not self.lock
+        self.seen = fingerprint(self.app if single else scope)
         seen = getattr(a, "seen", None)
         # An app-wide inquiry can be narrowed to one file. A file-only
         # inquiry cannot be widened or switched to a different file.

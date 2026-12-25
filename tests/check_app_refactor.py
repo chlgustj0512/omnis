@@ -121,6 +121,25 @@ def pinned(suite):
     print("고정 참조 분리 · 다른 파일의 같은 번호, 외부 묶음 자료형, 기존 ID와 줄바꿈 보존")
 
 
+def direct(suite):
+    source = ROOT/"examples/refactor/03-차액.omni"
+    before = source.read_bytes()
+    view = inspect(suite.exe, source, "--edit-view")
+    assert "inputKey" not in view and view["sources"] == [
+        dict(file=source.name, sourceTextSha256=sha256(before).hexdigest())]
+    flags = ["--app-file", source.name]
+    seen = json.loads(run(*suite.tool, source, "explore", "차액", *flags))["seen"]
+    args = [source, "extract", "차액", "반환", "계산", "--case", "주함수", "--seen", seen]
+    dest, report = suite.edit("단독 원문", *args, *flags)
+    change = report["change"]
+    assert (change["preservedIds"], change["addedIds"], report["results"][0]["value"]) == (8, 5, "5")
+    edited = (dest/source.name).read_bytes().splitlines(keepends=True)
+    assert [i for i, line in enumerate(before.splitlines(keepends=True), 1) if edited[i-1] != line] == [5]
+    assert all(row["node"]["id"].encode() in edited[row["line"]-1] for row in view["editView"]["statements"])
+    suite.edit("다른 저장 형식", *args, "--expect", report["basis"], error="E_STALE")
+    assert source.read_bytes() == before
+
+
 def scope(suite):
     home, exe = suite.home, suite.exe
     first, left, right = [home/(name+".omni") for name in ("main", "left", "right")]
@@ -149,7 +168,11 @@ def scope(suite):
     assert steps["changed"] == [left.name, right.name]
     a, b = [s["change"]["inputKeys"] for s in steps["steps"]]
     assert a["after"] == b["before"] and a["before"] != b["after"]
-    inspect(exe, first, "--edit-view", error="E_ARGUMENT")
+    # A single source is now inspectable. Without its two dependencies
+    # this particular source must still fail at the unresolved call.
+    missing = inspect(exe, first, "--edit-view", error="E_NAME")
+    assert missing["error"] == inspect(exe, first, error="E_NAME")["error"]
+    inspect(exe, first, "--edit-view", "--rv64-virt", error="E_ARGUMENT")
     inspect(exe, first, *flags[:4], "--edit-view", "--edit-view", error="E_ARGUMENT")
     print("앱 변경 범위 · 동명 함수 선택, 두 단계 분리, 파일·순서·미수정 원문의 변경 거절")
 
@@ -314,6 +337,7 @@ if __name__ == "__main__":
         suite = Suite(Path(tmp), cli.exe.absolute())
         settlement(suite)
         pinned(suite)
+        direct(suite)
         scope(suite)
         row_limit(suite)
         effects(suite)

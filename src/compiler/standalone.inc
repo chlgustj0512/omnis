@@ -213,8 +213,8 @@ static char *load_build_source(const char *path,int *packed,const char *lock_pat
         }
         char *source=load_checked(path,packed);
         if(report&&report->list_files) {
-            /* A one-source list has neither a lock nor a multi-source
-               review key. Report its actual source digest only. */
+            /* A single unlocked source has no composite review key.
+               Report the digest of the exact text parsed above. */
             if(*packed) om_fail("E_INPUT_LIST","원문에는 .omni 원문 파일을 지정하세요.");
             append_app_file(&report->files,obc_basename(path),revision_hash(source,strlen(source)),NULL);
         }
@@ -405,8 +405,8 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(listed) read_input_list(&source_path,&lock_path,&lib_count,&libs);
     if(app_source_count && (circuit||rv64))
         om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
-    if(edit_view&&(!json_seen||circuit||rv64||(!listed&&!app_source_count&&!lock_path)))
-        om_fail("E_ARGUMENT","--edit-view에는 .obc 대상과 --json, 입력 목록·잠금·추가 원문 중 하나가 필요합니다.");
+    if(edit_view&&(!json_seen||circuit||rv64))
+        om_fail("E_ARGUMENT","--edit-view에는 앱 원문과 .obc 대상, --json이 필요합니다.");
     if(input_sites&&!edit_view) om_fail("E_ARGUMENT","--input-sites에는 --edit-view가 필요합니다.");
     check_input_shape(expected,lock_path);
     if(queries && (app_source_count || !lock_path || !lib_count || circuit || rv64))

@@ -178,13 +178,14 @@ def listed_scope(suite):
     home, exe = suite.home, suite.exe
     run(exe, "review-readers", "--inputs", error="E_ARGUMENT")
     save(home/"문구.omni", helper)
-    for module in ("", "표시::"):
+    for title, module, flags in (("원문 단독", "", ["--app-file", "동작.omni"]),
+                                 ("목록 단독", "", []), ("목록 모듈", "표시::", [])):
         call = module + "설명"
         entry = text.replace("실패(파일.오류코드(오류값))", f"실패({call}(사유:파일.오류코드(오류값)))")
         save(home/"동작.omni", entry if module else entry + "\n" + helper)
         listed = save(home/"만료.omapp", "omnis-inputs/1\nsource 동작.omni\n" +
                       ("module 표시 문구.omni\n" if module else ""))
-        _, report = suite.edit("목록 모듈" if module else "목록 단독", listed, "extract", call, "@return", "알림",
+        _, report = suite.edit(title, home/"동작.omni" if flags else listed, "extract", call, "@return", "알림", *flags,
                                "--task-case", "주함수", "file:자료", "--task-file", "자료", DATA)
         check, = report["change"]["readerChecks"]
         assert check["entry"] == "주함수" and check["findings"] == 1

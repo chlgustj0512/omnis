@@ -328,6 +328,12 @@ def single_app_view(a, imports):
         return False
     if a.action != "explore" and a.action not in APP_EDITS:
         return False
+    if not a.lock:
+        # Table callbacks report physical failure sites. Repacking could
+        # move even untouched statements. Require a source-capable sequence
+        # up front, never switch identity policies after a failed comparison.
+        return bool(getattr(a, "app_file", None) or
+                    (getattr(a, "table_stream_case", None) and not view_option_error(a)))
     steps = [(a.action, a.target), *(step[:2] for step in a.then)]
     local = any(target and target.rpartition("::")[0] not in imports
                 for op, target in steps if op == "explore" or op in APP_EDITS)
@@ -388,7 +394,7 @@ class Application:
         require(view["format"] == "omnis-app-view/1" and report["buildable"] and
                 [r["file"] for r in report["sources"]] == self.labels,
                 "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
-        standalone = listed and len(self.files) == 1 and not project.lock
+        standalone = len(self.files) == 1 and not self.lock(project)
         key = report.get("inputKey")
         require(key is None if standalone else isinstance(key, str) and key,
                 "E_STALE 편집할 앱의 제작 입력 키를 확인할 수 없습니다.")
@@ -397,9 +403,10 @@ class Application:
             if directory == project.after:
                 require(modules == self.modules, "E_SCOPE 입력 목록의 모듈 소속이 바뀌었습니다.")
             self.modules = modules
+        if listed or standalone:
             for file, row in zip(self.files, report["sources"], strict=True):
                 require(self.source_digest(project, directory, file) == row["sourceTextSha256"],
-                        f"E_STALE 입력 목록에서 확인한 원문이 달라졌습니다. {file}")
+                        f"E_STALE 편집을 위해 확인한 원문이 달라졌습니다. {file}")
         if project.scope:
             lock = self.lock(project)
             expected = project.checked[lock]
@@ -453,7 +460,7 @@ class Application:
         data = project.run("review-readers", *source, path, "--app-file", file, *options)
         if not key:
             # A standalone, unlocked file has only a source digest.
-            invariant(project.input_list and len(self.files) == 1 and not project.lock)
+            invariant(len(self.files) == 1 and not self.lock(project))
             digest = self.source_digest(project, directory, self.files[0])
             require(data["sources"] == [dict(file=file, sourceTextSha256=digest)],
                     "E_READER 작업 실행과 읽기표 검사의 원문이 다릅니다.")

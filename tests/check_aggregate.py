@@ -481,6 +481,47 @@ def customer_report(exe,home):
                 indexedCustomers=len(distinct))
 
 
+def selected_customers(exe, home):
+    from check_stream_bytes import check as publish
+    image, source = home/"선별.obc", home/"결제.csv"
+    inputs = ["--inputs", ROOT/"선별고객.omapp"]
+    run(exe, "build", *inputs, image, "--recheck-libraries")
+    assert run(exe, "run", image) == PREVIEW
+    # The original query still finds exact row numbers under its qualified name.
+    query = ["--arg", '["고객","결제"]', "--arg", '[["3","대기"],["2","승인"]]',
+             "--arg", '[검색::정확히(개수:1,조건들:[검색::일치(열:"결제",내용:"승인")])]']
+    assert run(exe, "run", *inputs, "검색::주함수", *query) == "성공([2])"
+    entries = ["--csv", "선별시작", "선별처리", "선별완료"]
+    prefix = "고객,합계,결제모름수,주문수,결제수,금액수\r\n"
+    rows = ("고객,결제,금액\r\n3,대기,\r\n2,승인,0\r\n1,승인,7\r\n4,승인,\r\n"
+            "3,승인,-7\r\n2,취소,300\r\n1,승인,-8\r\n")
+    source.write_bytes(rows.encode())
+    paid = '검색::일치(열:"결제",내용:"승인")'
+    absent = '검색::일치(열:"금액",내용:"")'
+    for i, (terms, count, body) in enumerate([
+            ([paid], 4, "1,-1,0,2,2,2\r\n2,0,0,1,1,1\r\n3,-7,0,1,1,1\r\n4,,0,1,1,0\r\n"),
+            ([absent], 2, "3,,1,1,0,0\r\n4,,0,1,1,0\r\n"),
+            ([paid, absent], 1, "4,,0,1,1,0\r\n"),
+            ([paid.replace("승인", "취소"), absent], 0, "")]):
+        publish(exe, image, source, home/f"선별{i}.csv", (prefix+body).encode(), entries,
+                ["--arg", vector(terms)], limit="64KiB", summary=(7, str(count)))
+    out = home/"미저장.csv"
+    args = [image, *entries, "--read-file", source, "--out", out]
+    for invalid, code in [([], "EMPTY"), ([paid, paid], "REPEAT"), ([paid.replace("결제", "상태")], "COLUMN")]:
+        run(exe, "plan-stream", *args, "--arg", vector(invalid), error="E_QUERY_"+code)
+    # These two conditions return identical rows. The user's selection still matters.
+    customer = '검색::일치(열:"고객",내용:"4")'
+    ticket = json.loads(run(exe, "plan-stream", *args, "--arg", vector([customer])))["ticket"]
+    run(exe, "save-stream", *args, "--expect", ticket, "--arg", vector([paid, absent]), error="E_STREAM_STALE")
+    assert source.read_bytes() == rows.encode() and not out.exists()
+    bad = (rows+"4,오타,1\r\n").encode()
+    source.write_bytes(bad)
+    run(exe, "save-stream", *args, "--expect", ticket, "--arg", vector([customer]),
+        error="표의 9번째 기록. E_STATUS")
+    assert source.read_bytes() == bad and not out.exists()
+    print("조건별 고객 집계 · 같은 앱의 두 진입점, 환불·대기·빈칸·0원 구분과 원래 오류 위치 확인")
+
+
 def check(exe,full=False):
     if not __debug__: raise ValueError("Assertions required")
     exe = Path(exe).resolve(strict=True)
@@ -513,6 +554,7 @@ def check(exe,full=False):
         info["integerRoundTrips"]=decimal_report(exe,home)
         info["orders"]=order_report(exe,home)
         info["groupedReport"]=customer_report(exe,home)
+        selected_customers(exe,home)
         if full: info["stress"]=stress(exe,home)
         assert hashes=={p.name:digest(p) for p in files}
         return info

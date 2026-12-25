@@ -502,6 +502,25 @@ $review.plan
 
 다른 앱에서도 [정수색인](src/stdlib/groups/정수색인.omni)을 원문으로 추가할 수 있다. `정수색인::시작()`에서 출발해 `등록` 성공값의 `다음`을 이어 쓴다. 새 키에 1부터 순번을 주고, 같은 키에는 기존 순번과 `신규:거짓`을 돌려준다. `조회`는 키가 없으면 `성공(없음)`이다. 30, 10, 30을 등록하면 순번은 1, 2, 1이고 `순서`는 키가 작은 것부터 순번을 모아 `[2, 1]`을 돌려준다.
 
+**조건에 맞는 고객만 집계하기**　[선별고객.omapp](선별고객.omapp)은 순서가 섞인 주문에서 원하는 행만 골라 고객 번호순으로 집계한다. 아래는 위에서 정한 `$exe`, `$dir`, `$orders`로 승인 건만 모으는 예시다. `summary`는 선택된 고객 수다.
+
+```powershell
+$selected = Join-Path $dir '선별.obc'
+& $exe build --inputs 선별고객.omapp $selected
+if ($LASTEXITCODE) { throw '제작 실패' }
+$job = @($selected, '--csv', '선별시작', '선별처리', '선별완료', '--read-file', $orders, '--out', (Join-Path $dir '승인.csv'))
+$terms = @('--arg', '[검색::일치(열:"결제",내용:"승인")]')
+$review = & $exe --run-memory 8MiB plan-stream @job @terms | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '미리 보기 실패' }
+$review.plan
+& $exe --run-memory 8MiB save-stream @job --expect $review.ticket @terms
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe --run-memory 8MiB verify-stream @job --expect $review.ticket @terms
+if ($LASTEXITCODE) { throw '대조 실패' }
+```
+
+여러 조건은 목록에 쉼표로 넣는다. 원래 칸의 글자가 모든 조건과 일치해야 한다. `03`과 `3`은 여기서 구별한다. 빈 조건 목록, 같은 열의 반복, 없는 열은 거절한다. 머리글과 행 폭은 표 전체에서 확인하고, 고객 번호·상태·금액은 선택한 주문만 해석한다. 일치한 주문이 없으면 머리글만 저장한다. 조건을 바꾸면 새 출력 경로와 확인표를 쓴다.
+
 **상품명과 메모가 있는 견적표 만들기**　[견적표](examples/data/견적표.omni)는 `상품,수량,단가,메모` 순서의 자료에 `금액` 칸을 붙인다. 수량은 양의 정수, 단가는 0 이상의 정수다. 상품명·수량·단가가 비면 중단한다. 원래 네 칸의 글자를 보존하며 수량과 단가의 곱을 더해 `summary`로 돌려준다.
 
 ```powershell

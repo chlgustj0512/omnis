@@ -1,0 +1,15 @@
+omnis-inputs/1
+원문 examples/data/결제요약.omni
+원문 examples/data/주문표.omni
+원문 examples/data/고객표.omni
+원문 src/tools/수읽기.omni
+원문 examples/data/결제표.omni
+원문 src/stdlib/numbers/정수쓰기.omni
+원문 examples/data/고객색인.omni
+원문 src/stdlib/groups/정수색인.omni
+모듈 검색 src/tools/조건찾기.omni
+모듈 검색 src/tools/표누적.omni
+원문 examples/data/선별고객.omni
+잠금 examples/data/결제.lock
+패키지 src/stdlib/relations/관계.ons
+패키지 src/stdlib/aggregate/집계.ons

@@ -29,7 +29,7 @@ static void rx_store(RvEmit *e,int reg,int base,unsigned off) {
     L(sub) L(addStart) L(addSize) L(addLoop) L(addRight) L(addCarry) \
     L(addBorrow) L(addWrite) L(addEnd) L(mul) L(mulSize) L(mulClear) \
     L(mulOuter) L(mulInner) L(mulZero) L(divmod) L(divStart) L(divSmallLoop) \
-    L(divMany) L(divClear) L(divNext) L(divShift) L(divSearch) L(divTrial) \
+    L(divMany) L(divPrefix) L(divNext) L(divShift) L(divSearch) L(divTrial) \
     L(divCompare) L(divLow) L(divHigh) L(divFound) L(divSubtract) L(divStore) \
     L(divWrite) L(save) L(toLow) L(gcStart) L(gcRoot) L(gcCopy) \
     L(gcUpdate) L(gcNext) L(gcEnd) L(pack) L(success) L(limit) \
@@ -41,7 +41,7 @@ static void rx_store(RvEmit *e,int reg,int base,unsigned off) {
     L(smallGcd) L(intNeg) L(intRem) L(intMul) L(intCmp) L(intSame) \
     L(intDiff) L(intSum) L(intOpposite) L(intReverse) L(intPow) \
     L(intExponent) L(intRaise) L(intFinish) L(intPublish) \
-    L(trimSize) L(overflow) L(noProduct) L(common) L(rescale)
+    L(trimSize) L(overflow) L(noProduct) L(common) L(rescale) L(cancel) L(reducePair)
 #define RX_ENUM(name) RX_##name,
 enum { RX_LABEL_LIST(RX_ENUM) RX_LABELS };
 #undef RX_ENUM
@@ -202,9 +202,15 @@ static void rx_division(RvEmit *e) {
     QI(14,14,-8); QNE(14,0,divSmallLoop);
     QLT(T0,0,17); QSD(T0,13,0); QSD(17,13,8); QJ(trim);
 
-    QLABEL(divMany); QLI(16,RX_W); QSHL(15,15,3); QM(31,15);
-    QLABEL(divClear); QADD(T0,13,31); QSD(0,T0,8);
-    QI(31,31,-8); QNEG(31,divNext); QJ(divClear);
+    /* As in the host division, start with the top (divisor length - 1)
+       limbs. They cannot reach the divisor. X14 now indexes only possible
+       quotient digits. Zero the one high cell read by the first shift. */
+    QLABEL(divMany); QLI(16,RX_W); QSHL(15,15,3); QI(31,15,-8);
+    QSUB(14,14,31); QSHR(T0,14,3); QSD(T0,A0,0);
+    QADD(T2,A1,14); QADD(T0,13,15); QSD(0,T0,0);
+    QLABEL(divPrefix);
+    QADD(T0,T2,31); QLD(T1,T0,0); QADD(T0,13,31); QSD(T1,T0,0);
+    QI(31,31,-8); QNE(31,0,divPrefix);
     QLABEL(divNext);
     QM(31,15);
     QLABEL(divShift);
@@ -337,7 +343,15 @@ static void rx_arithmetic(RvEmit *e) {
     QM(T0,22); QM(22,23); QM(23,T0);
     QLABEL(multiply);
     QMUL(24,24,25);
-    QPROD(RX_N,20,22); QPROD(RX_D,21,23); QJ(normalize);
+    QPRODUCT(RX_N,20,22,cancel); QPRODUCT(RX_D,21,23,cancel); QJ(normalize);
+    /* Both inputs are reduced. After cancelling opposite pairs no common
+       factor remains. Consume D as a factor before writing the final D. */
+    QLABEL(cancel);
+    QM(25,22); QM(26,21); /* retain the second pair across the first call */
+    QM(21,23); QLI(22,RX_P); QLI(23,RX_Q); QCALL(reducePair);
+    QM(20,25); QM(21,26); QLI(22,RX_D); QLI(23,RX_K); QCALL(reducePair);
+    QLI(20,RX_P); QLI(22,RX_D); QPROD(RX_N,20,22);
+    QLI(21,RX_Q); QLI(23,RX_K); QPROD(RX_D,21,23); QJ(save);
 
     QLABEL(compare); QI(26,0,1); QEQ(24,25,sameSigns);
     rv_r(e,2,0,A0,25,24); QSHL(A0,A0,1); QI(A0,A0,-1); QJ(success);
@@ -363,21 +377,28 @@ static void rx_arithmetic(RvEmit *e) {
     QM(T0,A1); QM(A1,12); QM(12,T0); QM(24,25);
     QCALL(sub); QJ(normalize);
 
-    /* On a wide cross product, use the least common denominator once.
-       N is not live until combine. Save the four immutable operand pointers
-       there across gcd and division. No allocation or GC occurs here. */
-    QLABEL(rescale);
+    /* Reduce X20/X21 into separate destinations X22/X23. Use the first
+       five dead cells of N for the arguments and return address. Common
+       borrows G/H/R/K, so K may hold only the last pair's output. */
+    QLABEL(reducePair);
     QLI(T0,RX_N);
     for(int k=0;k<4;k++) QSD(20+k,T0,8*k);
-    QM(20,21); QM(21,23); rx_jump(e,23,RX_common,0);
+    QSD(RA,T0,32);
+    rx_jump(e,23,RX_common,0);
     for(int k=0;k<2;k++) {
-        QLI(A0,k?RX_D:RX_K); QLI(T0,RX_N); QLD(A1,T0,8+16*k);
+        QLI(T0,RX_N); QLD(A0,T0,16+8*k); QLD(A1,T0,8*k);
         QM(12,20); QM(13,22); QCALL(divmod);
     }
-    QLI(T0,RX_N); QLD(20,T0,0); QLD(22,T0,16);
+    QLI(T0,RX_N); QLD(RA,T0,32); QRET(RA);
+
+    /* Keep live pointers above the five scratch cells of reducePair. */
+    QLABEL(rescale);
+    QLI(T0,RX_N); QSD(20,T0,40); QSD(22,T0,48); QSD(23,T0,56);
+    QM(20,21); QM(21,23); QLI(22,RX_K); QLI(23,RX_D); QCALL(reducePair);
+    QLI(T0,RX_N); QLD(20,T0,40); QLD(22,T0,48);
     QLI(21,RX_K); QLI(23,RX_D);
     QPROD(RX_P,20,23); QPROD(RX_Q,22,21); QNE(26,0,aligned);
-    QLI(T0,RX_N); QLD(23,T0,24);
+    QLI(T0,RX_N); QLD(23,T0,56);
     QPROD(RX_D,21,23); QJ(aligned);
 
     /* A power of a reduced fraction is already reduced. Exponentiation by

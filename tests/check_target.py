@@ -210,11 +210,24 @@ def suite(exe, home, previous=None):
         ("(1 + 1e-2048) > (1 + 1e-2049)", "boolean", "참"),
         ("-(10^72 + 10^36 + 17) % (10^36 + 1)", "integer", "-17"),
         ("(10^72 + 10^36) / (10^36 + 1)", "rational", str(10**36)),
-        ("1e-4095 + 1/11", "rational", None),
-        ("9 * 10^4095 + 10^4095", "integer", None),
+        ("1e-4095 + 1/11", "rational", "E_RESOURCE"),
+        ("9 * 10^4095 + 10^4095", "integer", "E_RESOURCE"),
+        # Cancel across either or both pairs, including denominator overflow
+        # after the original numerator product already fit.
+        ("1e3000 * (1 + 1e-3000)", "rational", str(10**3000 + 1)),
+        ("1e-3000 * (1e3000 / (1e3000 + 1))", "rational", str(Fraction(1, 10**3000 + 1))),
+        ("(-3 * (1 + 1e-2200)) / (7 * (1 + 1e-2200))", "rational", "-3/7"),
+        # Both cross factors cancel. Computing the leading zero quotient
+        # digits separately used to exhaust the board instruction budget.
+        ("((3 * (1 + 1e-3908)) / 11) * ((13 / (1 + 1e-3908)) / 17)", "rational", "39/187"),
+        ("1e-4095 / (1 + 1e-4095)", "rational", str(Fraction(1, 10**4095 + 1))),
+        ("1e4095 * (9 + 1e-4095)", "rational", str(9 * 10**4095 + 1)),
+        ("1e4095 * 10", "rational", "E_RESOURCE"),
+        ("1e-4095 * 1e-1", "rational", "E_RESOURCE"),
+        ("1e4095 / 0", "rational", "E_ZERO_DIVIDE"),
     ]):
         sample = source("common" + str(i), main(expr, kind))
-        fault = "[1-2] E_RESOURCE" if want is None else None
+        fault = "[1-2] " + want if want.startswith("E_") else None
         host = run(exe, "run", sample, error=fault)
         if not fault:
             assert host == want
@@ -225,6 +238,7 @@ def suite(exe, home, previous=None):
             if not fault:
                 assert value == want
     print("공통분모 · 분수 덧셈·뺄셈·비교와 실제 한도 초과 위치, 일반 실행과 세 정확 연산 경로 대조")
+    print("교차 약분 · 분자·분모의 중간 곱과 실제 한도 초과, 나눗셈과 0 오류 위치 대조")
 
     # This existing workload was below the board's instruction limit before
     # wide-fraction recovery. Do not raise the limit to absorb its overhead.

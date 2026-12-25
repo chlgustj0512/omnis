@@ -307,6 +307,29 @@ static void align_fractions(Number a,Number b,Big *x,Big *y,Big *den) {
     *y=mul(b.num,right);
     if(den) *den=mul(a.den,left);
 }
+static void cancel_pair(Big *x,Big *y) {
+    if(is_one(*x)||is_one(*y)) return;
+    Big g=gcd(*x,*y);
+    if(!is_one(g)) {
+        *x=quotient(*x,g);
+        *y=quotient(*y,g);
+    }
+}
+/* Inputs are reduced. Only factors across the two fractions can cancel.
+   Keep the direct path and its charges when both products fit. */
+static Number multiply_fractions(Number a,Number b) {
+    int sign=a.sign*b.sign;
+    Big n,d;
+    if(try_mul(a.num,b.num,&n) && try_mul(a.den,b.den,&d))
+        return normalized(sign,n,d);
+    cancel_pair(&a.num,&b.den);
+    cancel_pair(&b.num,&a.den);
+    n=mul(a.num,b.num);
+    d=mul(a.den,b.den);
+    uint64_t x,y;
+    if(fits(n,&x) && fits(d,&y)) return pair(sign,x,y);
+    return (Number){.sign=sign,.num=n,.den=d};
+}
 int num_compare(Number a, Number b) {
     if(a.sign!=b.sign) return a.sign>b.sign?1:-1;
     if(a.word && b.word) {
@@ -368,8 +391,12 @@ Number num_binary(const char *op, Number a, Number b) {
         int c=cmp(an,bn);
         return c>=0 ? normalized(a.sign,sub(an,bn),d) : normalized(b.sign,sub(bn,an),d);
     }
-    if(!strcmp(op,"*")) return normalized(a.sign*b.sign,mul(a.num,b.num),mul(a.den,b.den));
-    if(!strcmp(op,"/")) return normalized(a.sign*b.sign,mul(a.num,b.den),mul(a.den,b.num));
+    if(!strcmp(op,"/")) {
+        if(!b.sign) om_fail("E_ZERO_DIVIDE","0으로 나눌 수 없습니다.");
+        Big t=b.num; b.num=b.den; b.den=t;
+        return multiply_fractions(a,b);
+    }
+    if(!strcmp(op,"*")) return multiply_fractions(a,b);
     if(!strcmp(op,"%")) {
         if(!num_is_integer(a)||!num_is_integer(b)) om_fail("E_TYPE","나머지는 정수끼리 계산합니다.");
         return normalized(a.sign,divmod(a.num,b.num,NULL),small(1));

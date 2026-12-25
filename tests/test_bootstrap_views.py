@@ -88,6 +88,21 @@ class BootstrapViews(unittest.TestCase):
                     self.assertIn(error.encode(), result.stderr)
                     self.assertFalse((out / "omnis.exe").exists())
 
+            # A standalone compiler is approved by its own bytes, never by
+            # an adjacent receipt, the bootstrap list or a supplied list.
+            allow = policy.with_name("approved-compilers.sha256")
+            allow.write_text(value, encoding="ascii")
+            supplied = digest((cache / key).read_bytes())
+            (cache / allow.name).write_text(supplied, encoding="ascii")
+            policy.write_text(supplied, encoding="ascii")
+            out = home / "standalone"
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", script,
+                                     "-FromCompiler", cache / key, "-ZigPath", cache / key, "-Destination", out],
+                                    cwd=home, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"E_BOOTSTRAP_ID", result.stderr)
+            self.assertFalse((out / "start.exe").exists())
+
     def test_source_plan(self):
         files = dict.fromkeys(BASE_FILES | RECEIPTS, "0" * 64)
         files["inputs.obc"] = PLAN_IMAGE

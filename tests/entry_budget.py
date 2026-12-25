@@ -5,6 +5,7 @@ historical debit as well as the current zero debit. Compare every other byte.
 These helpers transform only in-memory test expectations, never a build input.
 """
 from hashlib import sha256
+import json
 import struct
 
 
@@ -14,6 +15,8 @@ def obc_entry(data, debit, target=0):
     # instead of silently guessing which byte to inspect.
     if data[8] in (1, 2, 4):
         offset = 9
+    elif data[8:12] == bytes([19, 7, 2, 2]):  # 회로출력.omni
+        offset = 12
     else:
         assert data[8:11] in (bytes([8, 1, 0]), bytes([7, 2, 2]), bytes([15, 1, 0]))
         offset = 11
@@ -24,6 +27,26 @@ def obc_entry(data, debit, target=0):
 
 def obc_hash(path, debit):
     return sha256(obc_entry(path.read_bytes(), debit)).hexdigest()
+
+
+def rule_stage(tool, name):
+    """Select the generation, never its expected digest, from the receipt."""
+    stage = tool.parent
+    if (stage / "rebuild.json").is_file():
+        stage = stage / "first"
+    receipt = json.loads((stage.parent / "rebuild.json").read_bytes())
+    if receipt["format"] == "omnis-source-build/1":
+        return stage, True
+    assert receipt["format"] == "omnis-trace-build/1"
+    return stage, stage.name == "bridge" or name in receipt["imports"]
+
+
+def rule_hash(path, precharged, debit, original):
+    """Only an exact copy of the pinned rule with its entry cost removed may differ."""
+    data = path.read_bytes()
+    historical = obc_entry(data, debit if precharged else 0, target=debit)
+    assert sha256(historical).hexdigest() == original, path
+    return sha256(data).hexdigest()
 
 
 def board_hash(path, debit):

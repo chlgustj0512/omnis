@@ -1,8 +1,12 @@
 #requires -Version 7.3
-[CmdletBinding()]
-param([string]$Destination,[string]$Prepared,[switch]$RegionFaultTests,
+[CmdletBinding(DefaultParameterSetName='Bootstrap')]
+param([string]$Destination,
+    [Parameter(ParameterSetName='Bootstrap')][string]$Prepared,
+    [Parameter(ParameterSetName='Bootstrap')][switch]$BootstrapRules,
+    [Parameter(ParameterSetName='Compiler',Mandatory)][ValidateNotNullOrEmpty()][string]$FromCompiler,
+    [switch]$RegionFaultTests,
     [string]$ZigPath=(Join-Path $PSScriptRoot '.tools/zig-x86_64-windows-0.17.0/zig.exe'),
-    [switch]$WithSourceTools,[switch]$BootstrapRules)
+    [switch]$WithSourceTools)
 
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -14,35 +18,58 @@ $dest=[IO.Path]::GetFullPath($Destination,$PWD.Path)
 if (Test-Path -LiteralPath $dest) { throw 'E_BUILD_EXISTS 새 출력 폴더를 지정하세요.' }
 $null=New-Item -ItemType Directory -Path $dest
 
-# The bootstrap builds the verified generator and rule images. Its historical
-# diagnostic, side and trace drivers are never evaluated by this build.
-if (!$Prepared) {
-    $Prepared=Join-Path $dest 'base'
-    $null=& (Join-Path $root 'build-pages.ps1') -Destination $Prepared -ZigPath $zig
-}
-$base=(Get-Item -LiteralPath $Prepared).FullName
-$meta=Get-Content -Raw -LiteralPath (Join-Path $base 'rebuild.json') | ConvertFrom-Json -AsHashtable
-if ($meta.format -cne 'omnis-source-build/1' -or $meta.generations -ne 2) { throw 'E_BOOTSTRAP_FORMAT' }
-# Bind paths as well as hashes before executing a cached compiler. The JSON
-# formatting, the local cache path and the COFF timestamp are not identities.
-[string[]]$keys=$meta.verified.Keys
-[Array]::Sort($keys,[StringComparer]::Ordinal)
-$pairs=foreach ($key in $keys) { $key+'='+$meta.verified[$key] }
-$bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
-$bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-# A prepared host also supplies the source reader and OBC contracts.
-# Only manifests with the current instruction dictionary can be reused.
-# A valid old doctor report alone does not establish that compatibility.
-# The approval list belongs to this checkout, never to the supplied cache.
-$policy=Join-Path $source 'assembly/approved-bases.sha256'
-$approvedBases=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($id in [IO.File]::ReadAllLines($policy)) {
-    if ($id -cnotmatch '\A[0-9a-f]{64}\z' -or !$approvedBases.Add($id)) {
-        throw 'E_BOOTSTRAP_POLICY 초기 제작 판본 목록에 잘못된 지문 또는 중복이 있습니다.'
+function Assert-OmnisApproval([string]$List,[string]$Id) {
+    $approved=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $source "assembly/$List"))) {
+        if ($line -cnotmatch '\A[0-9a-f]{64}\z' -or !$approved.Add($line)) {
+            throw 'E_BOOTSTRAP_POLICY 초기 제작 판본 목록에 잘못된 지문 또는 중복이 있습니다.'
+        }
+    }
+    if (!$approved.Contains($Id)) {
+        throw "E_BOOTSTRAP_ID 등록되지 않은 초기 제작 판본입니다. 지문 $Id. 초기 입력을 지정하지 않고 새로 빌드하세요."
     }
 }
-if (!$approvedBases.Contains($bootstrap)) {
-    throw "E_BOOTSTRAP_ID 등록되지 않은 초기 제작 판본입니다. 지문 $bootstrap. 이전 캐시라면 -Prepared 없이 새로 빌드하세요."
+
+$standalone=$PSBoundParameters.ContainsKey('FromCompiler')
+if ($standalone) {
+    # Check before copying. Run the checked bytes in the new folder, without
+    # inheriting any other files or policies from the compiler's directory.
+    $previous=Join-Path $dest 'start.exe'
+    $candidate=[IO.File]::OpenRead((Get-Item -LiteralPath $FromCompiler).FullName)
+    try {
+        $hostId=(Get-FileHash -InputStream $candidate).Hash.ToLowerInvariant()
+        Assert-OmnisApproval 'approved-compilers.sha256' $hostId
+        $candidate.Position=0
+        $copy=[IO.File]::Open($previous,'CreateNew','Write','None')
+        try { $candidate.CopyTo($copy) } finally { $copy.Dispose() }
+    } finally { $candidate.Dispose() }
+} else {
+    # The bootstrap builds the verified generator and rule images. Its historical
+    # diagnostic, side and trace drivers are never evaluated by this build.
+    if (!$Prepared) {
+        $Prepared=Join-Path $dest 'base'
+        $null=& (Join-Path $root 'build-pages.ps1') -Destination $Prepared -ZigPath $zig
+    }
+    $base=(Get-Item -LiteralPath $Prepared).FullName
+    $meta=Get-Content -Raw -LiteralPath (Join-Path $base 'rebuild.json') | ConvertFrom-Json -AsHashtable
+    if ($meta.format -cne 'omnis-source-build/1' -or $meta.generations -ne 2) { throw 'E_BOOTSTRAP_FORMAT' }
+    # Bind paths as well as hashes before executing a cached compiler. The JSON
+    # formatting, the local cache path and the COFF timestamp are not identities.
+    [string[]]$keys=$meta.verified.Keys
+    [Array]::Sort($keys,[StringComparer]::Ordinal)
+    $pairs=foreach ($key in $keys) { $key+'='+$meta.verified[$key] }
+    $bytes=[Text.Encoding]::UTF8.GetBytes(($pairs -join [char]10))
+    $bootstrap=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    Assert-OmnisApproval 'approved-bases.sha256' $bootstrap
+    $hostId=$meta.verified['omnis.exe']
+    foreach ($name in 'first','second') {
+        $work=Join-Path $base $name
+        foreach ($item in $keys) {
+            if ((Get-FileHash -LiteralPath (Join-Path $work $item)).Hash -ne $meta.verified[$item]) {
+                throw "E_INPUT $name $item"
+            }
+        }
+    }
 }
 
 # Explicit import boundary. No -I path into the prepared tree. In particular
@@ -72,33 +99,6 @@ function Write-OmnisRule($Tool,$Stage,$InputPath,$ImageName,$HeaderName,$Symbol,
     return $hash
 }
 
-function New-OmnisSourceRules($Tool,$Stage,$Parts) {
-    # Only run a verified current host. The archived host cannot read separate
-    # units. Never trust a recipe image found beside a prepared compiler.
-    $receipt=& $Tool rebuild (Join-Path $source 'bootstrap') $Parts --sources | ConvertFrom-Json -AsHashtable
-    if ($LASTEXITCODE -or $receipt.format -cne 'omnis-rebuild-sources/1' -or $receipt.passes -ne 2) {
-        throw 'E_SOURCE_RULES'
-    }
-    foreach ($file in 'generator.obc','contracts.obc') {
-        $target=Join-Path $Stage $file
-        [IO.File]::Copy((Join-Path $Parts $file),$target)
-        if ((Get-FileHash -LiteralPath $target).Hash -ne $receipt.files[$file]) { throw "E_RULE_HASH $file" }
-    }
-    $check=Join-Path $Stage 'doctor.obc'
-    $null=& $Tool build --inputs (Join-Path $source 'assembly.omapp') $check
-    if ($LASTEXITCODE) { throw 'E_RULE_BUILD doctor' }
-    $seal=(Get-FileHash -LiteralPath $check).Hash.ToLowerInvariant()
-    if ($seal -cne '08988bb34443cbdf16b0bd3a6931093754eb19a326aff5f65159914b82669201') { throw 'E_COMPONENT_RULE' }
-    $rows=& $Tool run $check 구성목록 | ConvertFrom-Json -NoEnumerate
-    if ($LASTEXITCODE) { throw 'E_COMPONENT_LIST' }
-    Write-OmnisManifestHeader $Stage $rows $seal
-    $manifest=[ordered]@{}
-    foreach ($file in 'assembly.omapp','assembly/현재구성.omni','rom/구성검사.omni') {
-        $manifest[$file]=(Get-FileHash -LiteralPath (Join-Path $source $file)).Hash
-    }
-    [ordered]@{receipt=$receipt;manifest=$manifest}
-}
-
 function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
     & $zig @runnerFlags '-s' @ExtraIncludes @runnerOptions @sources $object -municode -lnormaliz -lbcrypt -o $Output
     if ($LASTEXITCODE) { throw "E_COMPILE $Output" }
@@ -106,50 +106,52 @@ function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
 
 $oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR
+$guard=$null
 try {
+    if ($standalone) {
+        $guard=[IO.File]::OpenRead($previous)
+        if ((Get-FileHash -InputStream $guard).Hash -ne $hostId) { throw 'E_INPUT start.exe' }
+    }
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
     $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
     $runnerFlags=$flags+@('-std=c11')
     $sources=foreach ($file in $units) { Join-Path $source $file }
     $probeSource=Join-Path $source 'assembly/읽기검사.omni'
-    foreach ($name in 'first','second') {
-        $work=Join-Path $base $name
-        foreach ($item in $keys) {
-            if ((Get-FileHash -LiteralPath (Join-Path $work $item)).Hash -ne $meta.verified[$item]) {
-                throw "E_INPUT $name $item"
-            }
-        }
-    }
     . (Join-Path $source 'assembly/compiler-inputs.ps1')
     $stages=@('first','second')
     if (!$BootstrapRules) {
         . (Join-Path $source 'rom/manifest.ps1')
-        $stages=@('bridge')+$stages
+        . (Join-Path $source 'assembly/source-rules.ps1')
+        if (!$standalone) { $stages=@('bridge')+$stages }
     }
-    $rebuilt=@('generator.obc','contracts.obc','doctor.obc','component_ids.h')
     $results=foreach ($name in $stages) {
-        $work=Join-Path $base $(if ($name -eq 'bridge') { 'first' } else { $name })
         $stage=Join-Path $dest $name
         $null=New-Item -ItemType Directory -Path $stage
         $direct=!$BootstrapRules -and $name -ne 'bridge'
-        $imports=@($bootstrapImports | Where-Object { !$direct -or $_ -cnotin $rebuilt })
-        foreach ($item in $imports) {
-            $target=Join-Path $stage $item
-            $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-            [IO.File]::Copy((Join-Path $work $item),$target)
-        }
+        $imports=@()
         if ($direct) {
-            $rules=New-OmnisSourceRules $previous $stage (Join-Path $dest "$name-parts")
+            $tool=$previous
+            $groupsId='ac9c8b46066074c08c07ad3fb2686303f67ee777db91708e66e7045412ae7a55'
+            $scopeId='c771ed874384138257dc24d2193c3e1e3303203a7bf9f34321e4a24ff51b5fd5'
+            $rules=New-OmnisSourceRules $tool $stage (Join-Path $dest "$name-parts")
             if ($name -eq 'first') { $renew=$rules }
             elseif (![StringComparer]::Ordinal.Equals((ConvertTo-Json $renew -Depth 8 -Compress),
                                                       (ConvertTo-Json $rules -Depth 8 -Compress))) {
                 throw 'E_RULE_GENERATION 두 세대의 원문 제작 순서, 입력 또는 결과가 다릅니다.'
             }
+        } else {
+            $work=Join-Path $base $(if ($name -eq 'bridge') { 'first' } else { $name })
+            $imports=$bootstrapImports
+            foreach ($item in $imports) {
+                [IO.File]::Copy((Join-Path $work $item),(Join-Path $stage $item))
+            }
+            $tool=Join-Path $work 'omnis.exe'
+            $groupsId='a3b76693558ceef5e6ca6bed53eb123cd3149face3050e0e80a939ec7fadde36'
+            $scopeId='cf9af99de711907e511c53d21d3c57d33d343c2c8948bfef2c634e1b396763d4'
         }
-        $tool=Join-Path $work 'omnis.exe'
-        $groups=Write-OmnisRule $tool $stage 'stdlib/groups/모으기.omni' '모으기.obc' 'groups_data.h' 'groups' 'a3b76693558ceef5e6ca6bed53eb123cd3149face3050e0e80a939ec7fadde36'
-        $scope=Write-OmnisRule $tool $stage 'values/관찰범위.omni' 'scope.obc' 'scope_rules.h' 'scope' 'cf9af99de711907e511c53d21d3c57d33d343c2c8948bfef2c634e1b396763d4'
+        $groups=Write-OmnisRule $tool $stage 'stdlib/groups/모으기.omni' '모으기.obc' 'groups_data.h' 'groups' $groupsId
+        $scope=Write-OmnisRule $tool $stage 'values/관찰범위.omni' 'scope.obc' 'scope_rules.h' 'scope' $scopeId
         $object=Join-Path $stage 'embedded.o'
         $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1')
         $dataOptions=$flags+@('-std=c23',"--embed-dir=$stage","-I$source","-I$source/bootstrap/portable")
@@ -200,21 +202,21 @@ try {
         format='omnis-trace-build/1'
         compiler=$results
         readCheck=[ordered]@{source=(Get-FileHash -LiteralPath $probeSource).Hash;image=$firstProbe}
-        host=$meta.verified['omnis.exe']
-        bootstrap=$bootstrap
+        host=$hostId
         imports=$imports
         units=$units+@($dataUnit)
         includes=$includes
         groups=$groups
         scope=$scope
     }
-    if (!$BootstrapRules) {
+    if (!$standalone) { $summary.bootstrap=$bootstrap }
+    if (!$BootstrapRules -and !$standalone) {
         if ((ConvertTo-Json $bridgeInputs.current -Compress) -cne (ConvertTo-Json $inputs.current -Compress)) {
             throw 'E_BRIDGE_INPUT'
         }
         $summary.bridge=$bridge
-        $summary.renew=$renew
     }
+    if (!$BootstrapRules) { $summary.renew=$renew }
     foreach ($key in $inputs.Keys) { $summary[$key]=$inputs[$key] }
     # Preserve the published per-component hash names for external audits.
     $components=[ordered]@{
@@ -278,6 +280,7 @@ try {
     [IO.File]::Copy((Join-Path $dest 'second/omnis.exe'),(Join-Path $dest 'omnis.exe'))
     $report
 } finally {
+    if ($guard) { $guard.Dispose() }
     $env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal
     $env:ZIG_LOCAL_CACHE_DIR=$oldLocal
 }

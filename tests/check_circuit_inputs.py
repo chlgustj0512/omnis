@@ -1,21 +1,45 @@
 """Cross-check generated logic and observed values, including the bootstrap host."""
 import argparse
+from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_refactor import ROOT, digest, run
+from entry_budget import rule_hash, rule_stage
 from gate_oracle import gate, table
 from test_circuits import fn
 
 
 DEMO = ROOT / "examples/gates/같은계산.omni"
+# Frozen ROM inputs. build-rom.ps1 seals the entire header, including the
+# digest of the table producer. src/rom/구성검사.omni pins the HDL writer.
+GATE_HEADER = "790d5be19aa81ea852250d057387a87be499d9cb2942fd7fa6ef3d54376d9529"
+GATE_RULES = "6cc5c4a10cd634fab25a6b9a471983b126084c2ee411a5d5161cf1e763e5678f"
+WRITER = "9caf279532e137111ac3c6dabbff336677b284f58fdc839f3eb4ab62687a0ac7"
+
+
+def gate_hash(tool):
+    stage, precharged = rule_stage(tool, "gate_words.h")
+    image = stage / "rules.obc"
+    # Older source builds imported only the sealed header from the ROM stage.
+    rules = GATE_RULES
+    if not precharged or image.exists():
+        rules = rule_hash(image, precharged, 34, GATE_RULES)
+    first, body = (stage / "gate_words.h").read_bytes().split(b"\n", 1)
+    assert first == f'static const char gate_rules_sha[]="{rules}";'.encode()
+    original = f'static const char gate_rules_sha[]="{GATE_RULES}";\n'.encode()
+    assert sha256(original + body).hexdigest() == GATE_HEADER, stage
+    return rules
 
 
 def check(tool, home):
+    stage, precharged = rule_stage(tool, "logic.obc")
+    writer = rule_hash(stage / "logic.obc", precharged, 44, WRITER)
     plan = json.loads(run(tool, "gate-plan"))
     assert plan["format"] == "omnis-gate-plan/1"
+    assert plan["rulesSha256"] == gate_hash(tool)
     counts = table(plan["words"])
     run(tool, "gate-plan", "extra", error="E_ARGUMENT")
     reports = {}
@@ -24,6 +48,7 @@ def check(tool, home):
         report = json.loads(run(tool, "explain-" + kind, *args))
         trace = json.loads(run(tool, "trace-" + kind, *args))
         assert report["rulesSha256"] == plan["rulesSha256"]
+        assert trace["writerSha256"] == writer
         assert report["states"] == (4 if kind == "clock" else 2)
         assert report["live"] == (2 if kind == "clock" else 0)
         refs = {(row["op"], row["action"]): row["first"] for row in report["groups"]}
@@ -33,7 +58,7 @@ def check(tool, home):
         run(tool, "build-" + kind, *args, output)
         assert digest(output) == trace["sha256"] == report["sha256"]
         assert run(tool, "verify-" + kind, *args, output) == "OK"
-        reports[kind] = report, trace
+        reports[kind] = dict(report, rulesSha256=GATE_RULES), dict(trace, writerSha256=WRITER)
 
     wave = home / "inputs.wave"
     events, expected = ["0 0 0 0b0 0b0"], []
@@ -64,7 +89,7 @@ def check(tool, home):
                 actual = run(tool, "sim-circuit", path, "calc", *pins)
                 assert actual == answer, (tool, t, op, a, b, actual, answer)
                 arithmetic += 1
-    return plan, reports, samples, counts, arithmetic
+    return dict(plan, rulesSha256=GATE_RULES), reports, samples, counts, arithmetic
 
 
 if __name__ == "__main__":

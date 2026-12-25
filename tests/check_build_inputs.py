@@ -250,13 +250,32 @@ def check_bootstrap(meta, inputs):
 
 
 def check_source_rules(dest, meta, inputs, src):
-    bridge = meta["bridge"]
-    assert set(bridge["imports"]) == BOOTSTRAP_FILES
-    assert digest(dest / "bridge/omnis.exe") == bridge["compiler"].lower()
-    for file in BOOTSTRAP_FILES:
-        assert digest(dest / "bridge" / file) == inputs[file] == bridge["staged"][file].lower()
+    if "bridge" in meta:
+        bridge = meta["bridge"]
+        assert set(bridge["imports"]) == BOOTSTRAP_FILES
+        assert digest(dest / "bridge/omnis.exe") == bridge["compiler"].lower()
+        for file in BOOTSTRAP_FILES:
+            assert digest(dest / "bridge" / file) == inputs[file] == bridge["staged"][file].lower()
     rules = meta["renew"]
-    assert set(rules["manifest"]) == {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
+    expected = {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
+    if "programs" in rules:
+        programs = rules["programs"]
+        assert programs == {
+            "profile": "bootstrap/lower/실행규격.omni", "spans": "bootstrap/원문구간.omni",
+            "quantities": "tools/수량근거.omni", "contrast": "bootstrap/구별입력.omni",
+            "logic": "bootstrap/wiring/회로출력.omni", "relocation": "주소.omapp",
+            "doctor": "assembly.omapp", "rules": "bootstrap/gates/회로규칙.omni",
+            "fields": "targets/rv64/명령배치.omni", "tables": "기기표.omapp",
+        }
+        expected.update(programs.values())
+        expected.update({"stdlib/groups/모으기.omni", "values/관찰범위.omni", "assembly/기기표.omni"})
+        # Recover the address input order independently from the original board plan.
+        order = json.loads(run(dest / "omnis.exe", "run", src / "targets/current/대상목록.omni", "대상목록"))
+        paths = ["targets/" + p for p in order] + ["states/상태경로.omni", "rom/글자배치.omni"]
+        assert (src / "주소.omapp").read_text(encoding="utf8").splitlines() == (
+            ["omnis-inputs/1"] + ["원문 " + path for path in paths])
+        expected.update(paths)
+    assert set(rules["manifest"]) == expected
     for file, expected in rules["manifest"].items():
         assert digest(src / file) == expected.lower()
     report = rules["receipt"]
@@ -275,6 +294,19 @@ def check_source_rules(dest, meta, inputs, src):
         builtins = json.loads(run(exe, "builtins"))
         for file in ("generator.obc", "contracts.obc"):
             assert builtins[file] == report["files"][file] == digest(dest / name / file)
+        if "programs" in rules:
+            stage = dest / name
+            items = json.loads(run(exe, "doctor", "--json"))["items"]
+            assert {item["file"] for item in items} == IMAGES
+            for item in items:
+                assert item["actualSha256"] == item["expectedSha256"] == digest(stage / item["file"])
+            assert digest(stage / "tables.obc") == rules["tables"]
+            for image, header in (("rules", "gate_words.h"), ("fields", "generated_fields.h"),
+                                  ("relocation", "address_id.h")):
+                identity = digest(stage / (image + ".obc"))
+                assert f'"{identity}"' in (stage / header).read_text(encoding="utf8").splitlines()[0]
+            for file in ("fields.obc", "rules.obc"):
+                assert digest(stage / file) == digest(dest / "first" / file)
     paths = {"lower/첫조립.omni"}.union(*report["order"])
     assert paths == report["inputs"].keys() and len(paths) == report["sources"]
     for path in paths:
@@ -284,12 +316,21 @@ def check_source_rules(dest, meta, inputs, src):
     print(f"원문 제작 · {len(paths)}개 원문과 두 세대의 조립 순서, 내장 생성기·검사기 일치")
 
 
-def check(dest, zig=None, prepared=None):
+def check(dest, zig=None, prepared=None, compiler_input=None):
     meta = read(dest / "rebuild.json")
     base = prepared if prepared else dest / "base"
-    inputs = read(base / "rebuild.json")["verified"]
-    check_bootstrap(meta, inputs)
     src = ROOT / "src"
+    if compiler_input:
+        assert not prepared and not base.exists() and not (dest / "bridge").exists()
+        assert "bridge" not in meta and "bootstrap" not in meta and "programs" in meta["renew"]
+        approved = (src / "assembly/approved-compilers.sha256").read_text(encoding="ascii").splitlines()
+        assert digest(dest / "start.exe") == digest(compiler_input) == meta["host"] in approved
+        inputs = {"omnis.exe": meta["host"]}
+    else:
+        inputs = read(base / "rebuild.json")["verified"]
+        check_bootstrap(meta, inputs)
+        if "renew" in meta:
+            assert "bridge" in meta
     # The paths protected by the old audit remain mandatory, including every
     # source in the public compiler tree. New shared includes need no manual listing.
     compiler = src / "compiler"
@@ -331,7 +372,7 @@ def check(dest, zig=None, prepared=None):
     assert not any(key.startswith("targets/") or key in ("conversion_vm.inc", "state_vm.inc", "rom_vm.inc")
                    for key in imports)
     if "renew" in meta:
-        assert imports == BOOTSTRAP_FILES - SOURCE_RULES
+        assert imports == (set() if "programs" in meta["renew"] else BOOTSTRAP_FILES - SOURCE_RULES)
         check_source_rules(dest, meta, inputs, src)
     else:
         assert imports == BOOTSTRAP_FILES and "bridge" not in meta
@@ -339,6 +380,8 @@ def check(dest, zig=None, prepared=None):
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
                  "embedded.o", "omnis.exe", "read-check.obc"}
+    if "programs" in meta.get("renew", {}):
+        generated.update({"rules.obc", "fields.obc", "tables.obc"})
     probe = meta["readCheck"]
     assert digest(src / "assembly/읽기검사.omni") == probe["source"].lower()
     assert meta["staged"].keys() == BOOTSTRAP_FILES | {"groups_data.h", "scope_rules.h"}
@@ -372,7 +415,9 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("dest", type=Path)
     cli.add_argument("--zig", type=Path)
-    cli.add_argument("--prepared", type=Path, help="bootstrap supplied to build-sources.ps1 -Prepared")
+    start = cli.add_mutually_exclusive_group()
+    start.add_argument("--prepared", type=Path, help="bootstrap supplied to build-sources.ps1 -Prepared")
+    start.add_argument("--from-compiler", type=Path, help="single compiler supplied to -FromCompiler")
     args = cli.parse_args()
     check(args.dest.resolve(strict=True), args.zig.resolve(strict=True) if args.zig else None,
-          args.prepared.resolve(strict=True) if args.prepared else None)
+          args.prepared.resolve(strict=True) if args.prepared else None, args.from_compiler)

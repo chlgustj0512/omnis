@@ -4,7 +4,7 @@
 
 ## 1. 실행기 만들기
 
-PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 실행기를 만드는 데 필요한 도구다. 아래 명령은 프로젝트 루트에서 실행하며 Zig의 실제 위치를 `-ZigPath`로 지정한다. 이미 있는 출력 폴더를 덮어쓰지 않으므로 새 이름을 사용한다.
+PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 각 세대의 C 원문을 기계어로 만드는 데 쓴다. 아래 명령은 프로젝트 루트에서 실행하며 Zig의 실제 위치를 `-ZigPath`로 지정한다. 이미 있는 출력 폴더를 덮어쓰지 않으므로 새 이름을 사용한다.
 
 ```powershell
 .\build-sources.ps1 -ZigPath 'C:\zig\zig.exe' -Destination .\build\first -WithSourceTools
@@ -46,17 +46,26 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 **기존 제작 폴더를 재사용할 때**　수 표기 연산을 지원하지 않는 초기 제작본은 `-Prepared`로 넘기면 `E_BOOTSTRAP_ID`로 거절된다. 위 명령처럼 새 폴더에 `-Prepared` 없이 만든다. 두 세대 모두 [한 바이트 읽기](src/assembly/읽기검사.omni)를 컴파일해 실행한다. 이전 두 입력 읽기를 쓰는 사용자 프로그램은 그대로 둘 수 있다.
 
-기본 빌드의 `rebuild.json`에 [컴파일러 입력과 사용처](docs/implementation/PORTABLE-POSITION.md#10-3-4-42-1)를 기록한다. `current`는 최종 컴파일에 필요한 프로젝트 원문, `staged`는 초기 제작본에서 받은 파일과 이번에 생성한 헤더, `dependencies`는 각 컴파일 단위가 사용한 경로다. 두 세대의 목록과 지문이 다르면 최종 실행기를 내지 않는다.
+기본 빌드의 `rebuild.json`에 [컴파일러 입력과 사용처](docs/implementation/PORTABLE-POSITION.md#10-3-4-42-1)를 기록한다. `current`는 최종 컴파일에 필요한 프로젝트 원문, `staged`는 각 단계에서 준비한 내장 부품과 헤더, `dependencies`는 각 컴파일 단위가 사용한 경로다. 두 세대의 목록과 지문이 다르면 최종 실행기를 내지 않는다.
 
 [제작 절차](build-sources.ps1)는 실행기를 두 세대 만들고 결과를 대조한다. 두 예제의 기대 결과는 순서대로 `5`와 `참`이다. 이 경로에 빌드한 다음에는 프로젝트 루트의 `첫걸음.cmd`를 열면 열 예제를 연속 실행할 수 있다. 예전 `build\omnis.exe`만 있는 폴더에서는 기존 일곱 예제를 실행한다. 편집 도구의 Python 코드는 실행기를 조립하는 데 쓰이지 않는다.
 
-기본 빌드는 초기 입력 13개로 현행 원문을 읽을 임시 실행기(`bridge`)를 만든다. 이 실행기와 그 다음 세대가 각각 `rebuild src/bootstrap 새폴더 --sources`로 [조립 계획](src/bootstrap/lower/원문조립.omni)에 따라 생성기와 검사기를 만든다. 두 부품의 [승인 지문](src/assembly/현재구성.omni)을 확인한 뒤 구성 검사와 내장 목록까지 다시 만들므로 최종 두 세대에 직접 복사하는 입력은 각각 9개다. `rebuild.json`의 `bridge`와 `renew`에는 임시 실행기의 출처와 원문 순서·지문이 남는다.
+기본 빌드는 초기 입력 13개로 현행 원문을 읽을 임시 실행기(`bridge`)를 만든다. 이 실행기와 그 다음 세대가 각각 [조립 계획](src/bootstrap/lower/원문조립.omni)과 [부품별 원문](src/assembly/source-rules.ps1)으로 모든 내장 부품을 다시 만든다. 두 세대 모두 초기 폴더에서 직접 복사하는 파일은 없다. `rebuild.json`에서 임시 단계의 입력은 `bridge.imports`, 최종 단계의 입력은 `imports`와 `renew`로 구분한다.
+
+**이미 만든 컴파일러 한 개로 이어 만들기**　[승인 목록](src/assembly/approved-compilers.sha256)에 있는 실행 파일을 지정하면 초기 제작기와 임시 단계를 건너뛴다. 현재 원문과 제작 스크립트, PowerShell과 Zig는 필요하다. 첫 명령으로 제작하고, 두 번째 명령은 Python으로 입력과 출처까지 확인할 때만 실행한다.
+
+```powershell
+.\build-sources.ps1 -FromCompiler .\build\first\omnis.exe -Destination .\build\next -ZigPath 'C:\zig\zig.exe'
+python -B -X utf8 tests/check_build_inputs.py build/next --from-compiler build/first/omnis.exe --zig 'C:\zig\zig.exe'
+```
+
+이 경로의 `host`는 시작 실행 파일의 지문이며 `bootstrap`과 `bridge`는 없다. `-Prepared`나 `-BootstrapRules`와 함께 쓸 수 없다. `E_BOOTSTRAP_ID`가 나오면 시작 파일을 지정하지 말고 기본 빌드로 다시 만든다.
 
 기존 부품으로 제작하려면 새 출력 경로에 `build-sources.ps1 -BootstrapRules`를 쓴다. 부품 원문을 시험할 때는 `omnis rebuild src/bootstrap 새폴더 --sources` 후 `omnis build 원본 새파일 --using 새폴더`로 사본을 사용한다. `--sources`를 생략하면 합친 원문을 포함한 기존 조립 형식을 유지한다.
 
 [컴파일러 내부 명령표](docs/implementation/INSTRUCTION-TABLE.md)는 씨앗과 최종판에서 공유한다. 검사기가 반환한 명령의 이름이나 기록 항목이 다르면 해당 명령을 사용하지 않은 프로그램도 `E_INSTRUCTION`으로 빌드를 거절한다. 먼저 안내된 명령표와 [옴니스 기록 순서](src/bootstrap/lower/명령배치.omni)를 대조한다. 기존 저장 번호 0~45를 유지하고 46번에 `text.replace`를 추가했다. 새 명령을 사용한 실행 파일에는 이 명령을 지원하는 실행기가 필요하다.
 
-현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. [목록과 기기 명령 생성](docs/implementation/DIRECT-INPUTS.md)에 이어 [검색·검산과 내부 생성기](docs/implementation/PORTABLE-INPUTS.md), [주소 계산](docs/implementation/ADDRESS-INPUTS.md), [보드 결과와 글자](docs/implementation/BOARD-INPUTS.md), [낱말과 패키지 가져오기](docs/implementation/LINK-INPUTS.md), [회로와 연결](docs/implementation/CIRCUIT-INPUTS.md)도 원문을 직접 사용한다. [초기 RISC-V 변환](docs/implementation/RV-INPUTS.md)과 파일 출력도 원문을 직접 쓴다. [씨앗과 목록](docs/implementation/SEED-INPUTS.md)까지 원문에서 직접 읽는다. 다섯 제작 명령은 [원문 선택 절차](src/assembly/inputs.ps1)를 공유한다. 그중 pages·dense·rom 세 명령은 [내장 구성 검사](src/rom/manifest.ps1)도 공유한다. 초기 제작 폴더의 각 세대에 있는 `host-plan.json`은 선택한 원문을 기록한다. [줄 이동 검사](docs/implementation/SEED-INPUTS-CHECK.json)는 선택한 8개 입력의 줄 위치를 바꿔 컴파일러에 전달되는 내용을 대조한다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. 같은 폴더의 `compiler-inputs.json`은 각 프로젝트 입력의 내용 지문과 사용처를 담는다. 초기 제작본, 현재 원문과 새로 조립한 파일을 구분하고 내장한 실행용 자료까지 대조한다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
+현재 실행기의 [명령 진입점](src/compiler/compiler.c), [공통 문법 처리](src/compiler/gates_front.inc), [실행](src/compiler/core_execute.inc), [기기 변환](src/compiler/rv64.inc)은 직접 관리하는 소스다. 기본 빌드의 임시 단계에는 [초기 제작기](build-pages.ps1)의 두 세대에서 검증된 입력만 넘겨받는다. [목록과 기기 명령 생성](docs/implementation/DIRECT-INPUTS.md)에 이어 [검색·검산과 내부 생성기](docs/implementation/PORTABLE-INPUTS.md), [주소 계산](docs/implementation/ADDRESS-INPUTS.md), [보드 결과와 글자](docs/implementation/BOARD-INPUTS.md), [낱말과 패키지 가져오기](docs/implementation/LINK-INPUTS.md), [회로와 연결](docs/implementation/CIRCUIT-INPUTS.md)도 원문을 직접 사용한다. [초기 RISC-V 변환](docs/implementation/RV-INPUTS.md)과 파일 출력도 원문을 직접 쓴다. [씨앗과 목록](docs/implementation/SEED-INPUTS.md)까지 원문에서 직접 읽는다. 다섯 제작 명령은 [원문 선택 절차](src/assembly/inputs.ps1)를 공유한다. 그중 pages·dense·rom 세 명령은 [내장 구성 검사](src/rom/manifest.ps1)도 공유한다. 초기 제작 폴더의 각 세대에 있는 `host-plan.json`은 선택한 원문을 기록한다. [줄 이동 검사](docs/implementation/SEED-INPUTS-CHECK.json)는 선택한 8개 입력의 줄 위치를 바꿔 컴파일러에 전달되는 내용을 대조한다. 어떤 파일을 넘겨받았는지는 출력 폴더의 `rebuild.json`에서 확인한다. 1-1의 검사까지 실행하면 `compiler-includes.json`에서 컴파일러가 각 파일 안에서 불러온 원문을 순서와 깊이에 따라 확인할 수 있다. 같은 폴더의 `compiler-inputs.json`은 각 프로젝트 입력의 내용 지문과 사용처를 담는다. 초기 제작본, 현재 원문과 새로 조립한 파일을 구분하고 내장한 실행용 자료까지 대조한다. [제작 단계와 과거 캐시 호환 검사](docs/implementation/FOUNDATION-CHECK.md)
 
 [문장 수 한도를 분리한 판본](docs/implementation/DOCUMENT-SCALE.md)과 [함수 보관을 분리한 판본](docs/implementation/FUNCTION-SCALE.md)에서 원문과 실행 정보를 검사하는 규칙이 달라졌다. 함수 수가 4,096개를 넘는 실행 파일에는 새 실행기가 필요하다. [입력 9~16개의 기기 전달](docs/implementation/CALL-INPUTS.md)에 쓰는 주소 계산 규칙도 바뀌었다. [비교와 실패 전파의 자료형 추론](docs/implementation/PEER-TYPES.md)부터 이전 검사 규칙이 들어 있는 초기 제작본을 다시 쓸 수 없다. [자료형의 출처 표시](docs/implementation/TYPE-ORIGINS.md) 때는 전달 입력과 생성 규칙이 같아 두 제작본을 허용했다. [지역 이름과 실행 공간](docs/implementation/LOCAL-SCALE.md)을 분리하면서 검사 규칙이 바뀌어 [승인 목록](src/assembly/approved-bases.sha256)을 갱신했다. 한 함수의 지역 선언 표가 256칸을 넘는 실행 파일에는 새 실행기가 필요하다. [미처리 결과를 선언별로 추적하는 판본](docs/implementation/RESULT-OWNERS.md)은 전달 입력과 생성 규칙이 일치해 직전판의 초기 제작본도 허용한다. 초기 제작의 두 세대에서 각 파일의 지문을 재검사한다. 예전 제작본을 `-Prepared`로 넘겨 `E_BOOTSTRAP_ID`가 뜨면, 위 예제처럼 새 폴더에 `-Prepared` 없이 만든다. 기존 옴니스 소스와 패키지의 고정 ID를 바꿀 필요는 없다.
 

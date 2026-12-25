@@ -6,8 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_list_access import SOURCE
-from entry_budget import obc_hash
+from entry_budget import obc_hash, rule_hash, rule_stage
 from check_refactor import ROOT, digest, run
+
+# Historical selector pinned by src/rom/구성검사.omni.
+SELECTOR = "d0462dbb187b49681dc91bd820b3fdde9f0d7a9a3f4b767885ca443c208b4a85"
 
 # Same-length outputs differ only in the last cell of the last input.
 # Include the switch to narrow integer storage and a subsequent page boundary.
@@ -69,13 +72,14 @@ def spans(tool, home):
     assert digest(source) == before
 
 
-def compare(tool, image, names, cases, values, chosen, unresolved, debit):
+def compare(tool, image, names, cases, values, chosen, unresolved, debit, selector):
     args = ["--expect", digest(image)]
     fn = [s for name in names for s in ("--fn", name)]
     rows = [s for value in cases for s in ("--case", "--arg", value)]
     doc = json.loads(run(tool, "contrast", image, *args, *fn, *rows))
     assert doc["selected"] == chosen and doc["unresolved"] == unresolved
     assert doc["entries"] == names and doc["imageSha256"] == digest(image)
+    assert doc["selectorSha256"] == selector
     calls = [s for value in cases for name in names for s in ("--case", name, "--arg", value)]
     batch = json.loads(run(tool, "run-many", image, *args, *calls))["results"]
     assert len(batch) == len(cases)*len(names)
@@ -89,12 +93,14 @@ def compare(tool, image, names, cases, values, chosen, unresolved, debit):
             assert result["value"] == cell["value"] == want
             assert result["state"] == key and cell["class"] == expected.index(want)+1
             assert seen.setdefault(key, want) == want and reverse.setdefault(want, key) == key
-    # The CLI digest was verified against the original bytes above.
-    return {**doc, "imageSha256": obc_hash(image, debit)}
+    # Both reported digests were checked against their own generation above.
+    return {**doc, "imageSha256": obc_hash(image, debit), "selectorSha256": SELECTOR}
 
 
 def exercise(tool, home, bootstrap):
     spans(tool, home)
+    stage, precharged = rule_stage(tool, "contrast.obc")
+    selector = rule_hash(stage / "contrast.obc", precharged, 18, SELECTOR)
     debit = 3 if bootstrap else 0
     source = home/"끝값.omni"
     source.write_bytes(LISTS.encode())
@@ -104,13 +110,13 @@ def exercise(tool, home, bootstrap):
     for n in SIZES:
         a = list(range(n+1))
         lists.append([str(a), str(a), str(a if n != 2048 else a[:-1]+[4294967297])])
-    result = compare(tool, img, ["같은값", "덧붙임", "마지막"], SIZES, lists, [9], [[1, 2]], debit)
+    result = compare(tool, img, ["같은값", "덧붙임", "마지막"], SIZES, lists, [9], [[1, 2]], debit, selector)
     states = home/"상태.obc"
     run(tool, "build", ROOT/"src/tools/상태구별.omni", states)
     names = ["확인표::"+name for name in ("비어있음", "대기", "연결오류", "영점")]
     empty = "성공(확인(없음))"
     values = [[empty]*4, [empty, '성공(미확인("대기"))', '실패("연결")', "성공(확인(있음(0)))"]]
-    status = compare(tool, states, names, ["참", "거짓"], values, [2], [], debit)
+    status = compare(tool, states, names, ["참", "거짓"], values, [2], [], debit, selector)
     return result, status
 
 

@@ -81,7 +81,8 @@ int wmain(int argc,wchar_t **argv) {
     if(argc>=2 && !wcscmp(argv[1],L"read-source")) return read_source_command(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"value-linked")) return om_linked_value(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"entry-contract")) return om_entry_contract(argc,argv);
-    if(argc>=4 && !wcscmp(argv[1],L"review-readers") && (argc>4||!wcsncmp(argv[3],L"--",2)))
+    if(argc>=3 && !wcscmp(argv[1],L"review-readers") &&
+       (!wcscmp(argv[2],L"--inputs")||argc>4||(argc==4&&!wcsncmp(argv[3],L"--",2))))
         return app_reader_review(argc,argv);
     if(argc>=3 && !wcscmp(argv[2],L"--inputs") &&
        (!wcscmp(argv[1],L"run")||!wcscmp(argv[1],L"trace-tasks"))) {

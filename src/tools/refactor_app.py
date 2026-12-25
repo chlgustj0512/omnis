@@ -54,14 +54,18 @@ class SourceEdit(Edit):
         require(kind, "E_TYPE 새 함수에서 사용할 자료형을 확인하지 못했습니다.")
         return kind
 
-    def render(self, raw, site, rows, records):
+    def render(self, raw, site, rows, records, *, inherited_module=None):
         entry = rows[site]
         uid, args = self.nodes[site]["attributes"]["value"][1:]
         helper = self.nodes[uid]
         attrs = helper["attributes"]
         name = quote(attrs["name"])
         module = ""
-        if self.module:
+        # A list-imposed module already applies to every declaration in
+        # this file. Keep it in the semantic edit but never spell it twice.
+        if inherited_module:
+            invariant(inherited_module == self.module and attrs["visibility"] == "package")
+        elif self.module:
             module = f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
         values = {ref[1]: key for key, ref in args}
         require(len(values) == len(args), "E_CAPTURE 새 함수의 입력을 구별하지 못했습니다.")
@@ -340,6 +344,8 @@ class Application:
         self.name = name
         self.files = files
         self.labels = [Path(file).name for file in files]
+        self.paths = dict(zip(self.labels, files, strict=True))
+        self.modules = previous.modules if previous else {}
         self.info = {}
         self.view = previous.view if previous else None
         self.key = previous.key if previous else None
@@ -350,15 +356,26 @@ class Application:
     def lock(self, project):
         return project.lock if self.name == project.app else project.consumers[self.name][0]
 
-    def inspect(self, project, directory, args):
-        listed = getattr(project, "input_list", None)
-        if listed:
-            invariant(directory == project.base and project.a.action == "explore")
-            inputs = ["--inputs", directory/listed]
-        else:
-            for file in self.files[1:]:
-                args.extend(["--source", directory / file])
-            inputs = [directory / self.files[0], *args]
+    def command_inputs(self, project, directory, args):
+        """One source selection for inspection, compilation and reader review."""
+        if project.input_list:
+            invariant(not args)
+            return ["--inputs", directory/project.input_list], []
+        options = list(args)
+        for file in self.files[1:]:
+            options.extend(["--source", directory/file])
+        return [directory/self.files[0]], options
+
+    @staticmethod
+    def source_digest(project, directory, file):
+        # Compare the compiler's view to the captured input, not to a
+        # second read of the same temporary file the compiler inspected.
+        raw = ((directory/file).read_bytes() if directory == project.after and file in project.generated
+               else project.snapshots[file])
+        return sha256(raw.removeprefix(b"\xef\xbb\xbf")).hexdigest()
+
+    def inspect(self, project, directory, inputs):
+        listed = project.input_list
         if directory == project.base:
             self.pending_sites = "signature" in (project.a.action, *(step[0] for step in project.a.then))
         elif project.a.action == "signature":
@@ -371,11 +388,17 @@ class Application:
         require(view["format"] == "omnis-app-view/1" and report["buildable"] and
                 [r["file"] for r in report["sources"]] == self.labels,
                 "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
-        key = report.get("inputKey") if listed and len(self.files) == 1 and not project.lock else report["inputKey"]
+        standalone = listed and len(self.files) == 1 and not project.lock
+        key = report.get("inputKey")
+        require(key is None if standalone else isinstance(key, str) and key,
+                "E_STALE 편집할 앱의 제작 입력 키를 확인할 수 없습니다.")
         if listed:
+            modules = {r["file"]: r["module"] for r in report["sources"] if "module" in r}
+            if directory == project.after:
+                require(modules == self.modules, "E_SCOPE 입력 목록의 모듈 소속이 바뀌었습니다.")
+            self.modules = modules
             for file, row in zip(self.files, report["sources"], strict=True):
-                raw = (directory/file).read_bytes().removeprefix(b"\xef\xbb\xbf")
-                require(sha256(raw).hexdigest() == row["sourceTextSha256"],
+                require(self.source_digest(project, directory, file) == row["sourceTextSha256"],
                         f"E_STALE 입력 목록에서 확인한 원문이 달라졌습니다. {file}")
         if project.scope:
             lock = self.lock(project)
@@ -406,8 +429,11 @@ class Application:
         return report["sha256"]
 
     def build(self, project, directory, image, args):
-        expected = self.inspect(project, directory, args)
-        project.run("build", directory/self.files[0], image, *args, "--expect-inputs", self.key)
+        source, options = self.command_inputs(project, directory, args)
+        expected = self.inspect(project, directory, [*source, *options])
+        if self.key:
+            options.extend(["--expect-inputs", self.key])
+        project.run("build", *source, image, *options)
         require(sha256(image.read_bytes()).hexdigest() == expected,
                 "E_STALE 편집을 위해 검사한 실행 파일과 제작 결과가 달라졌습니다.")
 
@@ -420,11 +446,18 @@ class Application:
                     if row[2] == "function" and row[3] == entry), None)
         require(pos, "E_READER 작업 시작 함수를 앱 원문에서 확인하지 못했습니다.")
         file, path = pos
-        args = ["--app-file", file, "--expect-inputs", key, *project.library_args(directory, self.lock(project))]
-        for source in self.files[1:]:
-            args.extend(["--source", directory/source])
-        data = project.run("review-readers", directory/self.files[0], path, *args)
-        require(data["format"] == "omnis-app-readers/1" and data["inputKey"] == key and
+        args = project.library_args(directory, self.lock(project))
+        source, options = self.command_inputs(project, directory, args)
+        if key:
+            options.extend(["--expect-inputs", key])
+        data = project.run("review-readers", *source, path, "--app-file", file, *options)
+        if not key:
+            # A standalone, unlocked file has only a source digest.
+            invariant(project.input_list and len(self.files) == 1 and not project.lock)
+            digest = self.source_digest(project, directory, self.files[0])
+            require(data["sources"] == [dict(file=file, sourceTextSha256=digest)],
+                    "E_READER 작업 실행과 읽기표 검사의 원문이 다릅니다.")
+        require(data["format"] == "omnis-app-readers/1" and data.get("inputKey") == key and
                 origins.reader_site(data["selected"]) == entry,
                 "E_READER 작업 실행과 읽기표 검사의 판본 또는 시작 함수가 다릅니다.")
         return origins, data
@@ -477,6 +510,7 @@ class Application:
         a = project.a
         alias = self.package_alias(project)
         if alias:
+            require(not project.input_list, "E_SCOPE 입력 목록에서는 앱 원문만 분리할 수 있습니다. 연결 패키지와 잠금은 유지합니다.")
             link = project.imports[alias]
             file = project.libs[identity(link)]
             self.info = project.edit_function()
@@ -489,7 +523,7 @@ class Application:
         fn = self.edit_target(a, rows, doc)
         require(not a.item.startswith("$") or a.item not in rows,
                 "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
-        edit = SourceEdit(doc, fn, rows, self.files)
+        edit = SourceEdit(doc, fn, rows, self.labels)
         uid = fn["id"]
         if self.view["effects"][uid]:
             project.task_checks = TaskChecks(project, uid)
@@ -498,19 +532,23 @@ class Application:
         site = info["site"]
         row = rows[site]
         invariant(row["file"] == edit.file)
-        raw = (project.base / edit.file).read_bytes()
-        edited, call, addition = edit.render(raw, site, rows, self.view["records"])
+        file = self.paths[edit.file]
+        raw = project.snapshots[file]
+        edited, call, addition = edit.render(raw, site, rows, self.view["records"],
+                                             inherited_module=self.modules.get(edit.file))
         self.expected = index(doc)
         self.helper = self.expected[site]["attributes"]["value"][1]
         self.added = edit.new
         self.info = info
         info.update(appFile=edit.file, line=row["line"], path=row["path"], addedIds=int(edit.pinned)*len(edit.new),
                     preservedIds=sum(not k.startswith("$") for k in rows), helperPath=edit.number)
-        (project.after / edit.file).write_bytes(edited)
-        project.generated[edit.file] = sha256(edited).hexdigest()
-        project.saved.add(edit.file)
+        if project.input_list:
+            info["sourcePath"] = file
+        (project.after / file).write_bytes(edited)
+        project.generated[file] = sha256(edited).hexdigest()
+        project.saved.add(file)
         if a.show:
-            project.views[edit.file] = dict(removed=[], source=call.decode() + "\n\n" + addition.decode())
+            project.views[file] = dict(removed=[], source=call.decode() + "\n\n" + addition.decode())
         return info
 
     def verify(self, checked):

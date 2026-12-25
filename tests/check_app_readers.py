@@ -170,6 +170,28 @@ def expired_scope(suite):
     print("구역 만료 · 다른 원문의 발급과 사용 위치, 닫힌 표와 옛표의 실제 읽기 대조")
 
 
+def listed_scope(suite):
+    # Extract a calculation used on the expired-reader path, once in the
+    # entry source and once in a module assigned by the app input list.
+    text = (ROOT/"examples/files/구역만료.omni").read_text(encoding="utf8")
+    helper = "3 함수 설명\n3-1 입력 사유 종류:글자\n3-2 출력 글자\n3-3 반환 사유\n"
+    home, exe = suite.home, suite.exe
+    run(exe, "review-readers", "--inputs", error="E_ARGUMENT")
+    save(home/"문구.omni", helper)
+    for module in ("", "표시::"):
+        call = module + "설명"
+        entry = text.replace("실패(파일.오류코드(오류값))", f"실패({call}(사유:파일.오류코드(오류값)))")
+        save(home/"동작.omni", entry if module else entry + "\n" + helper)
+        listed = save(home/"만료.omapp", "omnis-inputs/1\nsource 동작.omni\n" +
+                      ("module 표시 문구.omni\n" if module else ""))
+        _, report = suite.edit("목록 모듈" if module else "목록 단독", listed, "extract", call, "@return", "알림",
+                               "--task-case", "주함수", "file:자료", "--task-file", "자료", DATA)
+        check, = report["change"]["readerChecks"]
+        assert check["entry"] == "주함수" and check["findings"] == 1
+        assert [r["value"] for r in report["results"]] == ['실패("expired")'] * 2
+    print("입력 목록 읽기표 · 단독 원문과 목록 모듈에서 함수 분리 후 구역 만료 위치와 실패 보존")
+
+
 def choices(suite):
     home, exe = suite.home, suite.exe
     first, second, last = [home/(key+".omni") for key in ("계산", "시작", "도움")]
@@ -612,6 +634,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-app-reader-") as tmp:
         suite = Suite(Path(tmp), args.exe.absolute())
         expired_scope(suite)
+        listed_scope(suite)
         choices(suite)
         pinned(suite)
         cleanup_evidence(suite)

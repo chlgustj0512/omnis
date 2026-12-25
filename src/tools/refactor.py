@@ -42,7 +42,7 @@ def is_input_list(path):
 def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
-    p.add_argument("source", type=Path, help="단독 원문·패키지, 연결 앱 또는 조회할 .omapp 입력 목록")
+    p.add_argument("source", type=Path, help="단독 원문·패키지, 연결 앱 또는 .omapp 입력 목록")
     p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move", "share"])
     p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
@@ -140,8 +140,8 @@ def cli():
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
     listed = is_input_list(a.source)
     if listed:
-        if a.action != "explore":
-            p.error("E_SCOPE 앱 입력 목록은 explore 조회에만 사용합니다.")
+        if a.action not in ("explore", "extract") or any(step[0] != "extract" for step in a.then):
+            p.error("E_SCOPE 앱 입력 목록은 explore와 앱 원문의 extract만 지원합니다.")
         if a.extra_sources or a.lock or a.library or a.workspace:
             p.error("E_SCOPE 입력 목록에 --source, --lock, --library, --workspace를 함께 쓸 수 없습니다.")
     if a.app_file is not None and not listed:
@@ -419,7 +419,7 @@ class Project:
         if getattr(a, "require_virt", False):
             require(set(self.tasks) == {self.app, *self.case_locks},
                     "E_CASE --require-virt는 각 앱의 시작 함수를 --task-case, --app-task-case로 지정해야 합니다.")
-        self.checked = {self.keys[p]: digest(b) for p, b in self.snapshots.items()}
+        self.checked = {key: digest(b) for key, b in self.snapshots.items()}
         # A lookup can be followed by adding consumers of any source count.
         # Use the same tool set for both fingerprints, including app checks.
         tools = (self.exe, Path(__file__), Path(__file__).with_name("refactor_ops.py"),
@@ -472,7 +472,7 @@ class Project:
     def listed_inputs(self, a, handles):
         """Resolve the original list once. Recheck a private copy through
         --inputs so the compiler owns paths, module scope and import order."""
-        require(a.action == "explore" and handles is not None, "E_SCOPE 입력 목록은 조회 전용입니다.")
+        require(a.action in ("explore", "extract") and handles is not None, "E_SCOPE 앱 입력 목록의 작업을 확인하세요.")
         self.input_root = Workspace(a.source.parent, self.work)
         self.input_handles = handles
         self.input_list = self.snapshot(a.source)
@@ -659,7 +659,7 @@ class Project:
         file.parent.mkdir(parents=True, exist_ok=True)
         (self.after/key).parent.mkdir(parents=True, exist_ok=True)
         data = raw if raw is not None else self.read_input(path)
-        self.snapshots[path] = data
+        self.snapshots[key] = data
         self.keys[path] = key
         file.write_bytes(data)
         return key
@@ -699,8 +699,11 @@ class Project:
                 error = f'{issue.get("code", "")} {issue.get("message", "")}'
                 if issue.get("file"):
                     file = issue["file"]
-                    if self.input_list and Path(file).is_relative_to(self.base):
-                        file = Path(file).relative_to(self.base).as_posix()
+                    if self.input_list:
+                        for folder in (self.base, self.after):
+                            if Path(file).is_relative_to(folder):
+                                file = Path(file).relative_to(folder).as_posix()
+                                break
                     error += f' {file}:{issue.get("line", "")} [{issue.get("path", "")}]'
             if "E_BATCH_EFFECT" in error:
                 raise Refusal("E_EFFECT 파일·동시 작업이 포함된 프로그램은 일괄 비교할 수 없습니다.")
@@ -717,7 +720,8 @@ class Project:
 
     def library_args(self, directory, lock):
         args = []
-        if lock:
+        # --inputs already contains the exact lock and package selection.
+        if lock and not self.input_list:
             args += ["--lock", directory/lock]
             for package in self.libraries(directory, lock):
                 args += ["--library", package]
@@ -1124,8 +1128,7 @@ class Project:
         # Only changes to a locked package require a new lock. Source-only
         # edits of an app preserve the original lock bytes.
         refresh = self.lock and (not self.linked_app or not self.saved.isdisjoint(self.libs.values()))
-        for path, data in self.snapshots.items():
-            key = self.keys[path]
+        for key, data in self.snapshots.items():
             if key not in self.saved and (not refresh or key not in self.locks) and key not in self.copies:
                 (self.after/key).write_bytes(data)
         for mirror, key in self.copies.items():
@@ -1184,7 +1187,7 @@ class Project:
     def freshness(self):
         if self.inventory_bytes is not None:
             require(self.inventory() == self.inventory_bytes, "E_STALE 조사한 잠금 파일 또는 패키지가 바뀌었습니다.")
-        require(all(p.read_bytes() == b for p, b in self.snapshots.items()) and
+        require(all(p.read_bytes() == self.snapshots[key] for p, key in self.keys.items()) and
                 all(digest(p.read_bytes()) == h for p, h in self.tools.items()),
                 "E_STALE 검사 도중 원본이나 도구가 달라졌습니다.")
 
@@ -1380,8 +1383,9 @@ def report_step(report):
                   f'{info["beforeRevision"][:12]} → {info["afterRevision"][:12]} · 앱 원문 유지')
         if "appFile" in info:
             moved = info["movedValue"]["after"]
-            print(f'옮긴 식  {info["appFile"]}:{info["line"]} [{info["path"]}] → '
-                  f'{moved["file"]}:{moved["line"]} [{moved["path"]}]')
+            path = info.get("sourcePath", info["appFile"])
+            print(f'옮긴 식  {path}:{info["line"]} [{info["path"]}] → '
+                  f'{path}:{moved["line"]} [{moved["path"]}]')
     else:
         if report["operation"] == "signature":
             print(f'{info["function"]}({", ".join(info["inputs"])}) → {info["helper"]}({", ".join(info["order"])})')
@@ -1451,7 +1455,14 @@ def prepare(original):
             if project.scope:
                 nxt.workspace = project.after
             nxt.library = [project.after/n for n in (*project.versions, *project.copies)]
-        project = Project(nxt, work, project)
+        if project.input_list:
+            # Snapshot the preceding private list, never flatten its modules
+            # into --source. verify() compares every byte with the last step.
+            nxt.source = project.after/project.input_list
+            with ExitStack() as handles:
+                project = Project(nxt, work, project, handles=handles)
+        else:
+            project = Project(nxt, work, project)
         require(project.tools == original.tools,
                 f"E_STALE {i}단계 전에 편집 도구나 실행기가 바뀌었습니다. 처음부터 다시 검토하세요.")
         steps.append(project.verify(steps[-1]))

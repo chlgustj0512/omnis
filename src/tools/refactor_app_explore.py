@@ -25,8 +25,8 @@ def source_text(project, rows, scope):
     """
     file = rows[scope[0]["id"]]["file"]
     app = project.linked_app
-    path = app.files[app.labels.index(file)]
-    lines = (project.base/path).read_bytes().decode("utf-8-sig").split("\n")
+    path = app.paths[file]
+    lines = project.snapshots[path].decode("utf-8-sig").split("\n")
     starts = sorted(r["line"]-1 for r in rows.values() if r["file"] == file)
     ends = dict(zip(starts, [*starts[1:], len(lines)], strict=True))
     invariant(len(ends) == len(starts) and 0 <= starts[0] <= starts[-1] < len(lines))
@@ -216,7 +216,9 @@ def detail(project, rows, doc, nodes, external):
 def explore_app(project):
     app, a = project.linked_app, project.a
     listed = project.input_list
-    app.inspect(project, project.base, [] if listed else project.library_args(project.base, project.lock))
+    args = project.library_args(project.base, project.lock)
+    source, options = app.command_inputs(project, project.base, args)
+    app.inspect(project, project.base, [*source, *options])
     rows, doc = app.document()
     if app.package_alias(project):
         data = package_detail(project, rows, doc, index(doc))
@@ -224,11 +226,10 @@ def explore_app(project):
         lookup = detail if a.target else listing
         data = lookup(project, rows, doc, index(doc), library_names(project))
     if listed:
-        paths = dict(zip(app.labels, app.files, strict=True))
         # Keep the short file selector accepted by --app-file. The relative
         # path tells a reader where to open it, without leaking a temp root.
         for row in [*data.get("functions", [data]), *data.get("incoming", []), *data.get("choices", [])]:
-            row["sourcePath"] = paths.get(row["file"], row["file"])
+            row["sourcePath"] = app.paths.get(row["file"], row["file"])
         if app.key:
             data["inputKey"] = app.key
     project.freshness()
@@ -258,7 +259,7 @@ def explore_app(project):
     for call in data.get("incoming", []):
         print(f'  호출자  {call["caller"]}  {call.get("sourcePath", call["file"])}:{call["line"]} [{call["position"]}] · {call["calls"]}회')
     if "choices" in data:
-        print("식 분리 후보 · 입력 목록은 조회만 지원합니다." if listed else
+        print("식 분리 후보 · 입력 목록의 연결 패키지는 조회만 지원합니다." if listed and app.package_alias(project) else
               "식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
         for choice in data["choices"]:
             print(f'  [{choice["position"]}] {choice["selector"]} · 입력 {", ".join(choice["captured"]) or "없음"}')

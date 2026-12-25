@@ -8,10 +8,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from unicodedata import normalize
 
+from check_fold_refactor import reject
 from check_linked_sources import LOCKS, READER, TOOLS, link, sources
 from check_refactor import CLI, Refusal, Suite, digest, group, refactor, run
 from check_linked_units import main
 from check_upgrade_contracts import CURRENT, lock, package
+from check_workspace import tree
 from test_channels import fn
 from source_fixture import fixed_id, pin
 
@@ -47,6 +49,28 @@ def input_lists(suite):
     package = query(app, "집계::요약", *args, "--callers")
     assert package["file"] == "src/stdlib/aggregate/집계.ons" and package["id"]
     assert {r["caller"] for r in package["incoming"]} == {"주문읽기", "집계::summarize"}
+    pick = query(app, "고객합산", "--choices", *args)
+    choice, = pick["choices"]
+    assert choice["sourcePath"] == "examples/data/고객표.omni" and choice["selector"] == "총액"
+    first = "내역(고객:9,합계:있음(125),결제모름수:1,주문수:2,결제수:1,금액수:1)"
+    refund = "내역(고객:9,합계:있음(-17),결제모름수:0,주문수:1,결제수:1,금액수:1)"
+    cases = ["--case", "고객합산", first, refund, "--case", "고객합산", first, refund.replace("고객:9", "고객:8")]
+    request = [app, "extract", "고객합산", choice["selector"], "합산액", "--seen", pick["seen"], *cases]
+    trial = json.loads(run(*suite.tool, *request))
+    dest = suite.home/"고객 사본"
+    result = json.loads(run(*suite.tool, *request, "--out", dest, "--expect", trial["basis"]))
+    assert result["changed"] == [choice["sourcePath"]] and tree(dest) == result["after"] == trial["after"]
+    assert all(digest(app.parent/file) == h for file, h in result["before"].items())
+    assert [r["value"] for r in result["results"]] == [
+        "성공(내역(고객: 9, 합계: 있음(108), 결제모름수: 1, 주문수: 3, 결제수: 2, 금액수: 2))",
+        '실패("E_CUSTOMER_MISMATCH")']
+    keys = result["change"]["inputKeys"]
+    assert keys["before"] == hit["inputKey"] != keys["after"]
+    helper = query(dest/app.name, "합산액", "--callers")
+    assert helper["inputKey"] == keys["after"] and helper["sourcePath"] == choice["sourcePath"]
+    assert [r["caller"] for r in helper["incoming"]] == ["고객합산"]
+    suite.edit("새 사본에 이전 조회", dest/app.name, *request[1:], error="E_STALE")
+    suite.edit("연결 패키지 금지", app, "extract", "집계::요약", "@return", "계산", *args, error="E_SCOPE")
     assert digest(app) == before
 
     home = suite.home / "입력 목록"
@@ -57,12 +81,36 @@ def input_lists(suite):
     listed.write_bytes("omnis-inputs/1\nsource 처음.OMNI\n".encode())
     single = query(listed, "main")
     assert "inputKey" not in single and single["file"] == first.name
+    single_copy, _ = suite.edit("한 파일", listed, "extract", "main", "@return", "part",
+                                "--seen", single["seen"], "--case", "main")
+    assert run(suite.exe, "run", "--inputs", single_copy/listed.name, "main") == "7"
+    # Reading the same damaged temporary source twice would agree on 8.
+    class WrongBase(refactor.Project):
+        def build(self, directory, image, app, lock):
+            if directory == self.base:
+                path = directory/app
+                path.write_bytes(path.read_bytes().replace(b"return 7", b"return 8"))
+            super().build(directory, image, app, lock)
+
+    reject(suite, WrongBase, [listed, "extract", "main", "@return", "part",
+                              "--seen", single["seen"], "--case", "main"], "E_STALE", first.name)
     listed.write_bytes(listed.read_bytes() + "module A 값.omni\n".encode())
     old = query(listed, "A::main")
     listed.write_bytes(listed.read_bytes().replace(b"module A", b"module B"))
     run(*suite.tool, listed, "explore", "B::main", "--seen", old["seen"], error="E_STALE")
     run(*suite.tool, listed, "explore", "--source", first, error="E_SCOPE")
-    run(*suite.tool, listed, "extract", "main", "@return", "part", error="E_SCOPE")
+    edit = [listed, "extract", "B::main", "@return", "part"]
+    suite.edit("모듈 변경", *edit, "--seen", old["seen"], error="E_STALE")
+    suite.edit("범위 밖 단계", *edit, "--then", "inline", "B::main", "part", error="E_SCOPE")
+    suite.edit("동명 입구 거절", *edit, "--case", "main", "--then", "extract", "main", "@return", "part",
+               error="E_AMBIGUOUS")
+    first.write_bytes(first.read_bytes().replace(b"function main", b"function entry"))
+    copied, report = suite.edit("연속 분리", *edit, "--case", "entry", "--then", "extract", "entry", "@return", "part")
+    assert report["steps"][0]["changed"] == [part.name] and report["steps"][1]["changed"] == [first.name]
+    assert (copied/listed.name).read_bytes() == listed.read_bytes()
+    assert run(suite.exe, "run", "--inputs", copied/listed.name, "B::part") == "3"
+    assert run(suite.exe, "run", "--inputs", copied/listed.name, "part") == "7"
+    print("입력 목록 분리 · 합계와 고객 불일치, 호출 위치, 잠금 보존, 단일·연속 편집과 오래된 조회 거절")
     part.write_bytes(part.read_bytes().replace(b"return 3", b"return missing()"))
     failed = subprocess.run([*suite.tool, listed, "explore"], capture_output=True, timeout=30)
     assert failed.returncode and not failed.stdout

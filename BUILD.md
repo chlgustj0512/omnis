@@ -79,7 +79,26 @@ if ($LASTEXITCODE -or !$found.seen) { throw '조회 실패' }
 .\refactor.ps1 선별고객.omapp explore 검색::모두맞음 --callers --seen $found.seen --exe $exe
 ```
 
-`.omapp`은 조회 전용이다. `sourcePath`는 목록 폴더 기준 경로다. 같은 이름을 구별할 때는 `--app-file 결제요약.omni`처럼 파일 이름만 쓴다. `--seen`은 목록·원문·연결한 패키지와 잠금·도구를 다시 확인한다. 전체 조회에서 한 파일로 좁힐 수 있으며 역방향은 거절한다. 제작 시 `--expect-inputs`에는 `inputKey`가 제공될 때 그 키를 쓴다.
+`.omapp`은 `explore`와 앱 원문의 `extract`를 지원한다. `sourcePath`는 목록 폴더 기준 경로다. 같은 이름을 구별할 때는 `--app-file 결제요약.omni`처럼 파일 이름만 쓴다. `--seen`은 목록·원문·연결한 패키지와 잠금·도구를 다시 확인한다. 전체 조회에서 한 파일로 좁힐 수 있으며 역방향은 거절한다. 제작 시 `--expect-inputs`에는 `inputKey`가 제공될 때 그 키를 쓴다.
+
+다음은 같은 목록에서 총액 계산을 분리하는 예다. 미리보기에서 `examples/data/고객표.omni` 한 파일, 108원과 고객 불일치 실패를 확인한 뒤 마지막 줄로 새 폴더에 저장한다. 이미 있는 폴더는 거절한다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$pick = .\refactor.ps1 선별고객.omapp explore 고객합산 --choices --exe $exe --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$pick.seen) { throw '조회 실패' }
+$a = '내역(고객:9,합계:있음(125),결제모름수:1,주문수:2,결제수:1,금액수:1)'
+$b = '내역(고객:9,합계:있음(-17),결제모름수:0,주문수:1,결제수:1,금액수:1)'
+$editArgs = @('선별고객.omapp','extract','고객합산','총액','합산액','--seen',$pick.seen,'--exe',$exe,
+              '--case','고객합산',$a,$b,'--case','고객합산',$a,$b.Replace('고객:9','고객:8'))
+$trial = .\refactor.ps1 @editArgs --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$trial.basis) { throw '미리보기 실패' }
+$trial.changed
+$trial.results.value
+.\refactor.ps1 @editArgs --expect $trial.basis --out .\build\고객분리
+```
+
+목록 파일과 그 안에 명시한 제작 입력만 상대 경로를 유지해 복사한다. 원본과 연결 패키지·잠금은 그대로 둔다. `--then extract …`로 이어서 분리할 수 있다. `--seen`은 조회한 판본, `--expect`는 미리 본 변경 요청과 실행 예시까지 확인한다. 파일을 읽는 작업 예시는 `--task-file`로 따로 허용해야 하며 `review-readers --inputs 목록.omapp`도 같은 모듈 소속으로 검사한다.
 
 [여러 원문을 유지한 앱 내부 함수 분리](docs/implementation/APP-EXTRACT.md)는 `refactor.ps1 첫원문 extract 함수 반환 새함수` 뒤에 제작과 같은 순서로 `--source`를 반복한다. `--app-file`로 한 파일만 선택할 수 있다. `check-target … --json --edit-view`는 파일별 참조와 자료형을 보여 준다.
 

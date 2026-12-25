@@ -721,6 +721,21 @@ def ordered_table(exe, home):
     report = "고객,합계,결제모름수,주문수,결제수,금액수\r\n1,,1,1,0,0\r\n2,0,0,1,1,1\r\n3,5,0,3,2,2\r\n"
     check(exe, customer, dest, home/"정리집계.csv", report.encode(), ["--csv", "고객시작", "고객처리", "고객완료"],
           limit="64KiB", summary=(5, "3"))
+    # Rotate a wide table. Reversal alone cannot distinguish a permutation from its inverse.
+    columns = [f"c{i}" for i in range(512)]
+    values = [f"{i:04d}" for i in range(len(columns))]
+    source.write_bytes(("\t".join(columns) + "\n" + "\t".join(values) + "\n").encode())
+    target = home / "wide.csv"
+    indexed = ["--tsv", "색인정리시작", "행정리", "정리완료"]
+    result = io.StringIO(newline="")
+    order = columns[1:] + columns[:1]
+    csv.writer(result, quoting=csv.QUOTE_ALL).writerows((order, values[1:] + values[:1]))
+    check(exe, image, source, target, result.getvalue().encode(), indexed,
+          ["--arg", json.dumps(order)], limit="1MiB", summary=(1, "1"))
+    for invalid in ("", "unknown", columns[0]):
+        bad = columns[:-1] + [invalid]
+        run(exe, "plan-stream", image, *indexed, "--read-file", source, "--out", home/"bad-order.csv",
+            "--arg", json.dumps(bad), error="E_SCHEMA")
     print("열 정리 · 탭 입력을 지정한 순서로 저장해 기존 고객표에서 대기·0원·승인·취소 구분")
 
 

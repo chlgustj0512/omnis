@@ -1,6 +1,7 @@
-"""Exercise Omnis JSON with session data, build receipts and exported tables."""
+"""Exercise Omnis JSON with session data, build receipts and table round trips."""
 import argparse
 import csv
+import io
 import json
 from pathlib import Path
 import shutil
@@ -151,9 +152,21 @@ def lists(exe, home):
     assert not dest.exists()
 
 
-def export(exe, home, reader):
+def import_table(exe, image, source, mode, rows, *, limit=None):
+    from check_stream_bytes import check as publish
+    expected = io.StringIO(newline="")
+    delimiter, suffix = ("\t", ".tsv") if mode.startswith("탭") else (",", ".csv")
+    csv.writer(expected, delimiter=delimiter, quoting=csv.QUOTE_ALL).writerows(rows)
+    entries = [mode, "표가져오기", "표가져오기완료"]
+    publish(exe, image, source, source.with_suffix(suffix), expected.getvalue().encode(),
+            entries, limit=limit, summary=len(rows) - 1)
+
+
+def tables(exe, home, reader):
     image = home / "export.obc"
+    importer = home / "import.obc"
     run(exe, "build", "--inputs", ROOT / "표내보내기.omapp", image)
+    run(exe, "build", "--inputs", ROOT / "표가져오기.omapp", importer)
 
     # Feed the reader's value into the independent writer. Numbers must keep their spelling.
     for text in ('{"":[true,false,null,"null",{},[]],"수":-12345678901234567890.00010E+003}',
@@ -208,6 +221,8 @@ def export(exe, home, reader):
         expected = [list(zip(rows[0], row, strict=True)) for row in rows[1:]]
         assert json.loads(dest.read_bytes(), object_pairs_hook=list) == expected
         assert digest(source) == before and digest(dest) == review["plan"]["outputSha256"]
+        if len(rows) > 1:
+            import_table(exe, importer, dest, "탭시작" if sep == "--tsv" else "쉼표시작", rows)
 
     source.write_bytes(b"a\n1\n")
     existing = home / "existing.json"
@@ -226,6 +241,60 @@ def export(exe, home, reader):
         run(exe, "plan-stream", *job(dest), error=error)
         assert not dest.exists() and source.read_bytes() == raw
 
+    # Preserve number spellings and types, binding later keys by name, not position.
+    data = home / "values.json"
+    data.write_bytes(('[{"열":"null","x":null,"amount":-12345678901234567890.00010E+003,"nested":[true,{"a":false}]},'
+                      '{"x":"null","amount":-0,"nested":{"nested":[{},[]]},"열":null}]').encode())
+    rows = [["열", "x", "amount", "nested"],
+            ['"null"', 'null', '-12345678901234567890.00010E+003', '[true,{"a":false}]'],
+            ['null', '"null"', '-0', '{"nested":[{},[]]}']]
+    for mode in ("쉼표자료시작", "탭자료시작"):
+        import_table(exe, importer, data, mode, rows)
+
+    # The retained state may include the unfinished record, never the whole array.
+    # Later rows can span chunks and switch back and forth between column orders.
+    many = home / "players.json"
+    rows = [["이름", "점수"]] + [["한🎧" + str(i), str(-i)] for i in range(1024)]
+    records = [dict(zip(rows[0], values)) for values in rows[1:]]
+    records[1::2] = [dict(reversed(list(row.items()))) for row in records[1::2]]
+    many.write_bytes(json.dumps(records, separators=(",", ":")).encode())
+    import_table(exe, importer, many, "쉼표시작", rows, limit="1MiB")
+
+    # Every cell is distinct. Repeated linear lookups used to exhaust the step budget.
+    columns = [f"c{i}" for i in range(1024)]
+    first, second = list(range(1024)), list(range(-1, -1025, -1))
+    records = [dict(zip(columns, first)), dict(zip(columns[::-1], second[::-1]))]
+    wide = home / "reverse.json"
+    wide.write_text(json.dumps(records), encoding="utf8")
+    import_table(exe, importer, wide, "쉼표자료시작", [columns, first, second])
+
+    args = [importer, "쉼표시작", "표가져오기", "표가져오기완료", "--read-file", data]
+    for raw, error in (
+        (b" {}", "E_JSON_ARRAY@1"), (b"[]", "E_SCHEMA"), (b"[{}]", "E_SCHEMA@1"),
+        (b'[{"":""}]', "E_SCHEMA@1"), (b'[{"x":""},{"x":"","y":""}]', "E_SCHEMA@10"),
+        (b"[[]]", "E_JSON_OBJECT@1"), (b'[{"x":""},{"y":""}]', "E_SCHEMA@10"),
+        ('[{"열":null}]'.encode(), "E_CELL_TYPE@8"),
+    ):
+        data.write_bytes(raw)
+        review = reply(exe, "plan-stream", *args, "--review-stream")
+        assert review["status"] == "err" and "ticket" not in review
+        assert review["plan"]["summary"] == error, review
+
+    # Damage a later chunk after approval. No partial output may escape staging.
+    good = b"[" + '{"a":"한"},'.encode() * 80 + b'{"a":""}]'
+    data.write_bytes(good)
+    ticket = reply(exe, "plan-stream", *args)["ticket"]
+    out = home / "partial.csv"
+    for raw, error in ((good[:-1], f"E_JSON_END@{len(good)-1}"),
+                       (good[:-2] + br',"\u0061":""}]', f"E_JSON_DUPLICATE@{len(good)-1}")):
+        data.write_bytes(raw)
+        before = set(home.iterdir())
+        review = reply(exe, "plan-stream", *args, "--review-stream")
+        assert review["status"] == "err" and review["plan"]["summary"] == error, review
+        assert review["plan"]["outputBytes"] > 0 and "ticket" not in review
+        run(exe, "save-stream", *args, "--out", out, "--expect", ticket, error=error)
+        assert not out.exists() and set(home.iterdir()) == before and data.read_bytes() == raw
+
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
@@ -234,5 +303,5 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         reader = session(compiler, Path(directory))
         lists(compiler, Path(directory))
-        export(compiler, Path(directory), reader)
-    print("JSON · 세션 설정, 제작 기록 복원, 자료 왕복과 CSV·TSV 내보내기")
+        tables(compiler, Path(directory), reader)
+    print("JSON · 세션 설정, 제작 기록 복원, 자료와 CSV·TSV 왕복")

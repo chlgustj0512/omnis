@@ -354,6 +354,17 @@ static int stream_result(DriverKind mode,int entry,Expr **literals,int *slots,Ty
     return stream_reply(mode,plan,ticket);
 }
 
+/* Only application results reach this point. An early error describes
+   the consumed input and accepted output prefixes, never a save ticket. */
+static int stream_review_reply(Buffer plan,const char *phase,int failed) {
+    if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","원본 닫기 실패.");
+    printf("{\"format\":\"omnis-stream-review/1\",\"phase\":\"%s\",\"status\":\"%s\",\"plan\":%s",
+           phase,failed?"err":"ok",plan.data);
+    if(fold_usage.enabled) fold_usage_emit(equal(phase,"finish"));
+    if(puts("}")==EOF||fflush(stdout)||ferror(stdout)) om_fail("E_IO","처리 결과를 출력할 수 없습니다.");
+    return 0;
+}
+
 #ifdef OMNIS_ROW_REVIEW
 /* Start and step carry state. Finish can carry a summary instead. Consume
    the output while the callback result is live, before collecting it. */
@@ -373,68 +384,101 @@ static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,
     RowInput in={.file=file_grants[0],.size=source->length,.limit=ROW_MAX_BYTES,
                  .separator=separator,.input_hash=source->hash};
     Type list=functions[entries[0]].inputs[0]->declared;
-    wchar_t *full=stream_destination(path);
-    const char *name=utf8(full);
-    const char *location=revision_hash(name,strlen(name));
+    int review=!path;
     DWORD size=0;
     FILE_RENAME_INFO *dest=NULL;
-    if(mode==STREAM_SAVE) dest=stream_stage(full,&size);
-    if(mode==STREAM_VERIFY) stream_open_copy(1,full);
+    char target[96]="";
+    if(!review) {
+        wchar_t *full=stream_destination(path);
+        const char *name=utf8(full);
+        snprintf(target,sizeof(target),"\"outputPathSha256\":\"%s\",",revision_hash(name,strlen(name)));
+        if(mode==STREAM_SAVE) dest=stream_stage(full,&size);
+        if(mode==STREAM_VERIFY) stream_open_copy(1,full);
+    }
     Value args[MAX_PARAMS]={0};
     prepare_entry(entries[0],1,args,literals);
     GcRoot keep,field;
     gc_push(&keep,args,MAX_PARAMS);
     gc_push(&field,&in.field,1);
     uint64_t written=0;
+    const char *phase;
+    Value result;
     for(;;) {
         stream_cancel();
         int data=in.rows!=0;
+        fold_observe(FOLD_BEGIN,data?in.rows-1:0);
         if(data) gc_safe();
-        if(!row_next(&in,args+data,list)) break;
-        Value result=row_call(&in,entries[data],args,slots);
-        if(result.tag==V_ERR)
+        if(!row_next(&in,args+data,list)) {
+            if(!in.rows) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
+            phase="finish";
+            fold_entry_room(entries[2],0);
+            result=fold_call(entries[2],args);
+            if(result.tag==V_ERR&&!review) om_fail("E_STREAM_RESULT","표 처리 완료. %s",unwrap(result).text);
+            break;
+        }
+        phase=data?"step":"start";
+        result=row_call(&in,entries[data],args,slots);
+        if(result.tag==V_ERR&&!review)
             om_fail("E_STREAM_RESULT","표의 %llu번째 기록. %s",(unsigned long long)in.rows,unwrap(result).text);
-        core_require(result.tag==V_OK);
-        /* A copy mismatch belongs to this record, not to the last
-           expression of the successful callback. */
-        row_location(in.rows);
-        Value state=stream_row_pair(mode,unwrap(result),output,&written);
-        memset(args,0,sizeof(args));
-        args[0]=state;
+        if(result.tag==V_OK) {
+            /* Attribute a copy mismatch to this record. */
+            row_location(in.rows);
+            Value state=stream_row_pair(mode,unwrap(result),output,&written);
+            memset(args,0,sizeof(args));
+            args[0]=state;
+        }
+        fold_observe(data?FOLD_STEP:FOLD_START,in.rows-1);
+        if(result.tag!=V_OK) break;
     }
-    if(!in.rows) om_fail("E_ROWS_HEADER","표의 첫 줄이 필요합니다.");
-    fold_entry_room(entries[2],0);
-    Value result=fold_call(entries[2],args);
-    if(result.tag==V_ERR) om_fail("E_STREAM_RESULT","표 처리 완료. %s",unwrap(result).text);
-    core_require(result.tag==V_OK);
+    core_require(result.tag==V_ERR||result.tag==V_OK);
+    int failed=result.tag==V_ERR;
     Value summary=unwrap(result);
-    if(summary.type!=TY_TEXT) {
+    if(!failed&&summary.type!=TY_TEXT) {
         tool_document_location("<표 마감>");
         stream_cancel();
         summary=stream_row_pair(mode,summary,output,&written);
-        core_require(summary.type==TY_TEXT);
     }
-    tool_document_location("<표 저장>");
+    core_require(summary.type==TY_TEXT);
+    if(equal(phase,"finish")) fold_observe(FOLD_FINISH,in.rows-1);
+    /* A callback error still points at the actual return site. Decode,
+       resource and I/O faults continue to abort without a review. */
+    if(!failed) tool_document_location("<표 저장>");
     gc_pop(&field);
     gc_pop(&keep);
     fold_collect_result(summary);
     stream_cancel();
-    if(in.consumed!=in.size||stream_length(in.file)!=in.size)
+    if((!failed&&in.consumed!=in.size)||stream_length(in.file)!=in.size)
         om_fail("E_STREAM_INPUT","표의 크기가 바뀌었거나 모두 읽지 못했습니다.");
     if(mode==STREAM_VERIFY&&stream_length(stream_io.copy)!=written)
         om_fail("E_STREAM_MISMATCH","사본 길이가 일치하지 않습니다.");
     char before[65],after[65],header[768];
+    /* Include only the consumed part of the final read, even on failure. */
+    row_add(in.input_hash,in.bytes,in.next);
     stream_digest(source->hash,before);
     stream_digest(stream_io.output,after);
-    int n=snprintf(header,sizeof(header),"{\"format\":\"omnis-rows/1\",\"imageSha256\":\"%s\","
+    int n=snprintf(header,sizeof(header),"{\"format\":\"%s\",\"imageSha256\":\"%s\","
             "\"callSha256\":\"%s\",\"separator\":\"%s\",\"sourcePathSha256\":\"%s\",\"inputSha256\":\"%s\","
-            "\"outputPathSha256\":\"%s\",\"outputSha256\":\"%s\",\"inputBytes\":%llu,\"outputBytes\":%llu,"
-            "\"rows\":%llu,\"columns\":%u,\"summary\":",image,config,separator==','?"csv":"tsv",
-            source->location,before,location,after,(unsigned long long)in.size,(unsigned long long)written,
-            (unsigned long long)(in.rows-1),in.width);
+            "%s\"outputSha256\":\"%s\",\"inputBytes\":%llu,\"outputBytes\":%llu,"
+            "\"rows\":%llu,\"columns\":%u,\"summary\":",review?"omnis-rows-review/1":"omnis-rows/1",
+            image,config,separator==','?"csv":"tsv",source->location,before,target,after,
+            (unsigned long long)in.consumed,(unsigned long long)written,(unsigned long long)(in.rows-1),in.width);
     core_require(n>0&&(size_t)n<sizeof(header));
     Buffer plan={0};
-    append(&plan,header); json_string(&plan,summary.text); append(&plan,"}");
+    append(&plan,header); json_string(&plan,summary.text);
+    if(failed) {
+        append(&plan,",\"failure\":{\"file\":"); json_string(&plan,obc_basename(source_name));
+        append(&plan,",\"path\":"); json_string(&plan,current_path);
+        if(located_id&&located_file==source_name&&located_path==current_path) {
+            append(&plan,",\"id\":"); json_string(&plan,located_id);
+        }
+        snprintf(header,sizeof(header),",\"line\":%d",current_line); append(&plan,header);
+        if(!equal(phase,"finish")) {
+            snprintf(header,sizeof(header),",\"record\":%llu",(unsigned long long)in.rows); append(&plan,header);
+        }
+        append(&plan,"}");
+    }
+    append(&plan,"}");
+    if(review) return stream_review_reply(plan,phase,failed);
     char *ticket=stream_confirm(plan,expected);
     if(mode==STREAM_SAVE) stream_publish(dest,size,written,after);
     return stream_reply(mode,plan,ticket);
@@ -457,9 +501,9 @@ static int stream_command(int argc,wchar_t **argv) {
             om_fail("E_ARGUMENT","원본마다 파일 이름을 지정하세요 (최대 %d개).",STREAM_INPUTS);
         sources++; tail+=2;
     }
-    int target=direct||separator||mode!=STREAM_PLAN;
+    int review=mode==STREAM_PLAN&&!direct&&argc>tail&&!wcscmp(argv[tail],L"--review-stream");
+    int target=direct||(separator&&!review)||mode!=STREAM_PLAN;
     int first=tail+(target?2:0)+(mode==STREAM_PLAN?0:2);
-    int review=!target&&argc>first&&!wcscmp(argv[first],L"--review-stream");
     if(review) {
         ++first;
         if(argc>first&&!wcscmp(argv[first],L"--usage")) { ++first; fold_measure(); }
@@ -513,7 +557,7 @@ static int stream_command(int argc,wchar_t **argv) {
     const wchar_t *expected=mode==STREAM_PLAN?NULL:argv[tail+3];
     if(direct) return stream_result(mode,entries[0],literals,slots,output,image,config,argv[tail+1],expected);
 #ifdef OMNIS_ROW_REVIEW
-    if(separator) return stream_table(mode,entries,literals,slots,output,image,config,separator,argv[tail+1],expected);
+    if(separator) return stream_table(mode,entries,literals,slots,output,image,config,separator,review?NULL:argv[tail+1],expected);
 #endif
     Function *step=&functions[entries[1]];
     DWORD dest_size=0;
@@ -579,16 +623,7 @@ report:
     /* Serializing the application's summary can still exhaust its budget.
        Keep the return site until that value has been fully recorded. */
     tool_document_location("<파일 저장>");
-    /* Only application results reach this point. An early error describes
-       the consumed input and accepted output prefixes, never a save ticket. */
-    if(review) {
-        if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","원본 닫기 실패.");
-        printf("{\"format\":\"omnis-stream-review/1\",\"phase\":\"%s\",\"status\":\"%s\",\"plan\":%s",
-               phase,result.tag==V_ERR?"err":"ok",plan.data);
-        if(fold_usage.enabled) fold_usage_emit(equal(phase,"finish"));
-        if(puts("}")==EOF||fflush(stdout)||ferror(stdout)) om_fail("E_IO","처리 결과를 출력할 수 없습니다.");
-        return 0;
-    }
+    if(review) return stream_review_reply(plan,phase,result.tag==V_ERR);
     char *ticket=stream_confirm(plan,expected);
     if(mode==STREAM_SAVE) stream_publish(dest,dest_size,written,after);
     return stream_reply(mode,plan,ticket);

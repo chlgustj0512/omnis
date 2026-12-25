@@ -7,7 +7,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from check_fold_refactor import reject
-from check_refactor import SHOP, Suite, digest, named, read, refactor, run
+from check_refactor import ROOT, SHOP, Suite, digest, named, read, refactor, run
 from check_source_keys import snapshot
 from check_stream_bytes import APPS, ENTRIES, LIB, LOCK, SWAP, built, program, swap
 
@@ -149,6 +149,52 @@ def heights(suite):
     print("여러 원문 패키지 분리 · 지형 호출에서 선언까지 조회, 고정 ID와 두 원문 유지, 출력·변환 실패·마무리 실패 대조")
 
 
+def table_stream(suite):
+    # The table transformation emits a header first and customer groups only
+    # at finish. A bad amount must keep the former and never emit the latter.
+    app = ROOT/"선별고객.omapp"
+    table, bad = suite.home/"승인.csv", suite.home/"오타.tsv"
+    text = "고객,결제,금액\r\n9,승인,125\r\n3,승인,\r\n9,대기,\r\n9,승인,-17\r\n"
+    table.write_bytes(text.encode())
+    prefix = ("\ufeff" + text.replace(",", "\t") + '9\t"대기"\t"\r\n"\r\n'*320 + "9\t승인\t오타\r\n").encode()
+    bad.write_bytes(prefix + b'"\xff')  # An unread, malformed tail in the final buffer.
+    assert len(prefix) > 4096
+    before = {p: digest(p) for p in (app, table, bad)}
+    paid = '[검색::일치(열:"결제",내용:"승인")]'
+    case = ["--table-stream-case", "선별시작", "선별처리", "선별완료"]
+    edit = [app, "extract", "고객합산", "총액", "합산액"]
+    args = [*edit, *case, "csv", table, paid, *case, "csv", table, "[]",
+            *case, "tsv", bad, paid, "--run-memory", "64KiB", "--usage"]
+    original = set(suite.home.iterdir())
+    preview = json.loads(run(*suite.tool, *args))
+    assert set(suite.home.iterdir()) == original
+    header = "고객,합계,결제모름수,주문수,결제수,금액수\r\n".encode()
+    expected = header + b"3,,0,1,1,0\r\n9,108,0,2,2,2\r\n"
+    rows = preview["results"]
+    assert [r.get("runLimitBytes") for r in rows] == [None, 65536]*3
+    for i in (0, 1):
+        done = output(rows[i], "finish", "ok", expected)
+        assert done["separator"] == "csv" and done["summary"] == "2" and done["rows"] == 4
+        empty = output(rows[2+i], "start", "err", b"")
+        assert empty["summary"] == "E_QUERY_EMPTY" and empty["failure"]["record"] == 1
+        partial = output(rows[4+i], "step", "err", header)
+        assert partial["separator"] == "tsv" and partial["summary"] == "E_NUM_SYNTAX"
+        assert partial["failure"] == dict(file="선별고객.omni", line=25, path="504-5", record=326)
+        assert partial["inputBytes"] == len(prefix) and partial["inputSha256"] == sha256(prefix).hexdigest()
+        assert rows[4+i]["inputSha256"] == before[bad]
+    approved = ["--expect", preview["basis"]]
+    bad.write_bytes(prefix + b'"\xfe')
+    suite.edit("표 뒤쪽 변경", *args, *approved, error="E_STALE")
+    bad.write_bytes(prefix + b'"\xff')
+    suite.edit("표 구분자 변경", *edit, *case, "tsv", *args[len(edit)+len(case)+1:], *approved, error="E_STALE")
+    dest = suite.home/"선별 사본"
+    saved = json.loads(run(*suite.tool, *args, *approved, "--out", dest))
+    assert saved["results"] == rows and saved["changed"] == ["examples/data/고객표.omni"]
+    assert set(suite.home.iterdir()) == original | {dest} and not list(dest.rglob("*.csv"))
+    assert all(digest(path) == h for path, h in before.items())
+    print("표 변환 분리 · CSV 합계와 빈 조건, TSV 중간 실패 위치·미리 읽은 뒷부분·출력 지문, 64 KiB와 원본 보존")
+
+
 def consumer(suite):
     work, other = suite.home/"연결", "변환.omni"
     shutil.copytree(SHOP, work)
@@ -170,4 +216,5 @@ if __name__ == "__main__":
         audio(suite)
         heights(suite)
         consumer(suite)
+        table_stream(suite)
         print("변환 구조 편집 · 소리·지형·연결 앱 출력 대조, 세 단계 실패 보존, 같은 길이·요약의 다른 바이트 거절")

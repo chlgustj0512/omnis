@@ -72,7 +72,7 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis plan-stream|save-stream|verify-stream 프로그램.obc 시작 변환 완료 --read-file 원본 [--read-file 원본 ...] [--out 새파일 --expect 확인표] [--arg 값 ...]\n"
              "omnis plan-stream|save-stream|verify-stream 프로그램.obc --result 함수 --out 새파일 [--expect 확인표] [--arg 값 ...]\n"
              "  일반 조각은 같은 길이, 선택 조각은 1번부터 원본을 지정해 읽습니다.\n"
-             "  plan-stream 전용: 원본 뒤에 --review-stream [--usage]로 편집 비교 (확인표 없음)\n"
+             "  plan-stream의 조각·표 변환은 --read-file 원본 뒤에 --review-stream [--usage]로 편집 비교 (출력 파일·확인표 없음)\n"
              "  조각 처리의 plan-stream에서는 --read-file 대신 --read-exact 실제경로로 열린 파일의 위치 대조");
         puts(OM_BLOCK_USAGE);
     }

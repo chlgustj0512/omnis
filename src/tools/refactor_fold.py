@@ -110,6 +110,7 @@ class Table(NamedTuple):
 
 class Stream(NamedTuple):
     values: tuple[str, ...]
+    separator: str | None = None
 
     def request_hash(self, entries):
         request = "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in [*entries, *self.values])
@@ -124,11 +125,14 @@ def specifications(args):
         yield None, *spec, None
     for spec in args.app_fold_case:
         yield *spec, None
-    for parts in [*((None, *spec) for spec in args.rows_case), *args.app_rows_case]:
-        require(6 <= len(parts) <= 21 and parts[4] in ("csv", "tsv"),
-                "E_CASE 표 예시에 시작 누적 완료 csv|tsv 파일과 필요한 시작 인자(최대 15개)를 지정하세요.")
-        app, start, step, finish, mode, filename, *values = parts
-        yield app, start, step, finish, filename, Table(mode, args.row_bytes or 1048576, tuple(values))
+    for transform, local, others in ((False, args.rows_case, args.app_rows_case),
+                                      (True, args.table_stream_case, args.app_table_stream_case)):
+        for parts in [*((None, *spec) for spec in local), *others]:
+            require(6 <= len(parts) <= 21 and parts[4] in ("csv", "tsv"),
+                    "E_CASE 표 예시에 시작 처리 완료 csv|tsv 파일과 필요한 시작 인자(최대 15개)를 지정하세요.")
+            app, start, step, finish, mode, filename, *values = parts
+            spec = Stream(tuple(values), mode) if transform else Table(mode, args.row_bytes or 1048576, tuple(values))
+            yield app, start, step, finish, filename, spec
     for parts in [*((None, *spec) for spec in args.stream_case), *args.app_stream_case]:
         require(5 <= len(parts) <= 21,
                 "E_CASE 변환 예시에 시작 변환 완료 파일과 필요한 시작 인자(최대 16개)를 지정하세요.")
@@ -229,6 +233,25 @@ def fingerprint(s):
     return isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
 
 
+def check_row_stream(plan, phase, status, pin, separator):
+    rows, columns, used = plan["rows"], plan["columns"], plan["inputBytes"]
+    require(plan["separator"] == separator and all(type(n) is int for n in (rows, columns, used))
+            and 1 <= columns <= 4096 and 0 <= rows < used <= pin.size
+            and ((phase == "finish" and used == pin.size)
+                 or (status == "err" and ((phase == "start" and not rows and not plan["outputBytes"])
+                                           or (phase == "step" and rows > 0))))
+            and plan["inputSha256"] == pin.prefix(used)
+            and plan["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest(),
+            "E_FOLD_RESULT 표 변환 단계·구분자·입력 범위가 다릅니다.")
+    if status == "err":
+        site = plan["failure"]
+        require(isinstance(site, dict) and all(isinstance(site.get(k), str) and site[k] for k in ("file", "path"))
+                and type(site.get("line")) is int and site["line"] >= 1
+                and ("record" not in site if phase == "finish"
+                     else type(site.get("record")) is int and site["record"] == rows + 1),
+                "E_FOLD_RESULT 표 변환 실패 위치를 확인할 수 없습니다.")
+
+
 def check_stream(data, selected, spec, entries, image_hash):
     phase, status, plan = data.get("phase"), data.get("status"), data.get("plan")
     single = len(selected) == 1
@@ -236,30 +259,44 @@ def check_stream(data, selected, spec, entries, image_hash):
     source_keys = {"inputBytes", "inputSha256", "sourcePathSha256"}
     if selective:
         source_keys.add("chunks")
-    keys = {"format", "imageSha256", "callSha256", "outputSha256", "outputBytes", "chunks", "summary"}
+    keys = {"format", "imageSha256", "callSha256", "outputSha256", "outputBytes", "summary"}
+    expected = "omnis-stream/3" if selective else "omnis-stream/1" if single else "omnis-stream/2"
+    if spec.separator:
+        expected = "omnis-rows-review/1"
+        keys.update(("separator", "rows", "columns"))
+        if status == "err":
+            keys.add("failure")
+    else:
+        keys.add("chunks")
     require(set(data) == {"format", "phase", "status", "plan"} and data["format"] == "omnis-stream-review/1"
             and status in ("ok", "err") and isinstance(plan, dict)
             and set(plan) == (keys | (source_keys if single else {"inputs"}))
-            and (selective or plan["format"] == ("omnis-stream/1" if single else "omnis-stream/2"))
-            and isinstance(plan["summary"], str),
+            and plan["format"] == expected and isinstance(plan["summary"], str),
             "E_FOLD_RESULT 변환 결과의 형식이 다르거나 확인표가 포함됐습니다.")
+    output = plan["outputBytes"]
+    require(type(output) is int and 0 <= output < 1 << 63 and fingerprint(plan["outputSha256"])
+            and (output or plan["outputSha256"] == sha256(b"").hexdigest()),
+            "E_FOLD_RESULT 변환 출력 길이·지문이 맞지 않습니다.")
+    require(plan["imageSha256"] == image_hash and plan["callSha256"] == spec.request_hash(entries),
+            "E_FOLD_RESULT 변환 프로그램·호출 조건이 다릅니다.")
+    # Each run has to match its pinned image. Only the image itself may differ across edits.
+    del plan["imageSha256"]
+    if spec.separator:
+        require(single, "E_FOLD_RESULT 표 변환에는 입력 하나가 필요합니다.")
+        return check_row_stream(plan, phase, status, selected[0], spec.separator)
     inputs = [plan] if single else plan["inputs"]
     require(isinstance(inputs, list) and len(inputs) == len(selected)
             and all(isinstance(row, dict) and (single or set(row) == source_keys) for row in inputs),
             "E_FOLD_RESULT 입력 파일별 증거가 맞지 않습니다.")
-    output, count = plan["outputBytes"], plan["chunks"]
+    count = plan["chunks"]
     # Empty streams still issue one last chunk. A rejected chunk contributes no output.
     capacities = [max(1, (p.size + 511) // 512) for p in selected]
     total = sum(capacities) if selective else capacities[0]
-    require(all(type(n) is int and n >= 0 for n in (output, count))
+    require(type(count) is int and count >= 0
             and ((phase == "finish" and count == total)
                  or (phase == "start" and status == "err" and count == output == 0)
-                 or (phase == "step" and status == "err" and 1 <= count <= total and (count > 1 or not output)))
-            and output < 1 << 63 and fingerprint(plan["outputSha256"])
-            and (output or plan["outputSha256"] == sha256(b"").hexdigest()),
-            "E_FOLD_RESULT 변환 단계와 조각 수 또는 출력 길이·지문이 맞지 않습니다.")
-    require(plan["imageSha256"] == image_hash and plan["callSha256"] == spec.request_hash(entries),
-            "E_FOLD_RESULT 변환 프로그램·호출 조건이 다릅니다.")
+                 or (phase == "step" and status == "err" and 1 <= count <= total and (count > 1 or not output))),
+            "E_FOLD_RESULT 변환 단계와 조각 수가 맞지 않습니다.")
     counts = [row["chunks"] for row in inputs] if selective else [count]*len(inputs)
     require(all(type(n) is int and 0 <= n <= cap for n, cap in zip(counts, capacities))
             and (not selective or (sum(counts) == count and (not count or counts[0]))),
@@ -270,8 +307,6 @@ def check_stream(data, selected, spec, entries, image_hash):
                 and row["inputSha256"] == pin.prefix(used)
                 and row["sourcePathSha256"] == sha256(str(pin.path).encode()).hexdigest(),
                 "E_FOLD_RESULT 변환 입력의 순서·내용·길이가 다릅니다.")
-    # Each side must match its own locked build. A valid edit may change the build.
-    del plan["imageSha256"]
 
 
 def check_table(data, size, table, entries):
@@ -358,7 +393,8 @@ def check_coverage(cases, files, run_limit):
         require(isinstance(result, dict), message)
         if isinstance(spec, Stream):
             plan = result.get("plan")
-            require(isinstance(plan, dict) and plan.get("callSha256") == spec.request_hash(entries), message)
+            require(isinstance(plan, dict) and plan.get("callSha256") == spec.request_hash(entries)
+                    and plan.get("separator") == spec.separator, message)
             sources = plan.get("inputs", [plan])
             require(isinstance(sources, list) and len(sources) == len(pins) and
                     all(isinstance(r, dict) and r.get("sourcePathSha256") == sha256(str(p.path).encode()).hexdigest()
@@ -379,7 +415,8 @@ def execute(run, image, cases, measure, *, unbox=False, run_limit=None):
             pin = selected[0]
             transform = isinstance(spec, Stream)
             driver = "plan-stream" if transform else "fold-rows" if spec else "fold-file"
-            command = [driver, image, *entries]
+            mode = ["--" + spec.separator] if transform and spec.separator else []
+            command = [driver, image, *mode, *entries]
             for source in selected:
                 command.extend(("--read-file", source.path))
             if transform:

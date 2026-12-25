@@ -77,14 +77,14 @@ static int row_byte(RowInput *in) {
         uint64_t left=in->size-in->fetched;
         if(!left) return -1;
         DWORD want=left<sizeof(in->bytes)?(DWORD)left:(DWORD)sizeof(in->bytes);
+#ifdef OMNIS_ROW_REVIEW
+        /* Commit fully consumed buffers before overwriting them. The
+           stream driver finishes the last buffer at its logical cursor. */
+        if(in->input_hash&&in->used) row_add(in->input_hash,in->bytes,in->used);
+#endif
         if(!ReadFile(in->file,in->bytes,want,&in->used,NULL))
             om_fail("E_FILE_READ","표를 읽지 못했습니다 (Win32 %lu).",GetLastError());
         if(!in->used||in->used>want) om_fail("E_FILE_READ","예상한 파일 크기보다 일찍 끝났습니다.");
-#ifdef OMNIS_ROW_REVIEW
-        /* Bind the physical input, including BOM, escapes and line endings.
-           A receipt is issued only after every buffered byte was consumed. */
-        if(in->input_hash) row_add(in->input_hash,in->bytes,in->used);
-#endif
         in->fetched+=in->used;
         ++in->reads;
         in->next=0;

@@ -480,6 +480,12 @@ def table_output(exe, home):
         driver(exe, image, "save-stream", final, *args)
         check(exe, image, table, home/f"end{count}.bin", b"\xff\x00"+b"\x80"*count+b"\x00\xfe",
               final, args, limit="64KiB", summary=(count, "1\n2" if count else "12"))
+        inputs = [image, *final, "--read-file", table]
+        review = json.loads(run(exe, "plan-stream", *inputs, "--review-stream", "--usage", *args))
+        assert "ticket" not in review and "outputPathSha256" not in review["plan"]
+        assert review["phase"] == "finish" and review["status"] == "ok"
+        assert review["plan"]["outputSha256"] == digest(home/f"end{count}.bin")
+        assert review["plan"]["inputSha256"] == digest(table) and review["usage"]["finishTicks"] >= 0
     out = home/"refused.bin"
     for fn in ("badSummary", "badOutput"):
         bad = [*entries[:3], fn]
@@ -489,6 +495,14 @@ def table_output(exe, home):
     before = set(home.iterdir())
     run(exe, "save-stream", image, *entries[:3], "broken", "--read-file", table, "--out", out,
         "--expect", "0"*64, *args, error="E_STREAM_RESULT: 표 처리 완료. E_FINAL")
+    failed = json.loads(run(exe, "plan-stream", image, *entries[:3], "broken", "--read-file", table,
+                            "--review-stream", *args))
+    assert failed["phase"] == "finish" and failed["status"] == "err" and failed["plan"]["summary"] == "E_FINAL"
+    assert failed["plan"]["failure"] == dict(file=src.name, path="7-3", line=28)
+    for action in ("save-stream", "verify-stream"):
+        run(exe, action, *inputs, "--review-stream", *args, error="E_ARGUMENT")
+    table.write_bytes(b'1\t2\n"unfinished')
+    run(exe, "plan-stream", *inputs, "--review-stream", *args, error="E_ROWS_QUOTE")
     assert set(home.iterdir()) == before
 
 

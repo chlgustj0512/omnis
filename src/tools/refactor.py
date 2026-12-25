@@ -82,11 +82,15 @@ def cli():
                    help="시작 누적 완료 csv|tsv 입력파일 [시작인자 ...]. 표마다 반복")
     p.add_argument("--app-rows-case", action="append", nargs="+", default=[], metavar="앱과표예시",
                    help="추가 앱의 상대 경로와 표 예시. 파일은 명령 실행 폴더 기준")
-    p.add_argument("--row-bytes", type=int, help="모든 표 예시에 적용할 한 행의 바이트 한도 (1~1048576)")
+    p.add_argument("--row-bytes", type=int, help="--rows-case와 --app-rows-case에 적용할 한 행의 바이트 한도 (1~1048576)")
     p.add_argument("--stream-case", action="append", nargs="+", default=[], metavar="변환예시",
                    help="시작 변환 완료 입력파일 [시작인자 ...]. 사본 없이 출력과 실패를 비교합니다.")
     p.add_argument("--app-stream-case", action="append", nargs="+", default=[], metavar="앱과변환예시",
                    help="추가 앱의 상대 경로와 변환 예시. 파일은 명령 실행 폴더 기준")
+    p.add_argument("--table-stream-case", action="append", nargs="+", default=[], metavar="표변환예시",
+                   help="시작 변환 완료 csv|tsv 입력파일 [시작인자 ...]. 결과 파일을 쓰지 않고 출력과 실패 위치를 비교합니다.")
+    p.add_argument("--app-table-stream-case", action="append", nargs="+", default=[], metavar="앱과표변환예시",
+                   help="추가 앱의 상대 경로와 표 변환 예시. 입력 파일은 명령 실행 폴더 기준")
     p.add_argument("--multi-stream-case", action="append", nargs="+", default=[], metavar="다중변환예시",
                    help="시작 변환 완료 원본수 파일1 파일2 ... [시작인자 ...]. 원본 길이는 같아야 합니다.")
     p.add_argument("--app-multi-stream-case", action="append", nargs="+", default=[], metavar="앱과다중변환예시",
@@ -218,8 +222,8 @@ def cli():
         p.error("--pair에는 --workspace가 필요합니다.")
     if (a.keep_app or a.list_apps) and (not a.workspace or a.action in ("guide", "assist", "explore")):
         p.error("E_KEEP --keep-app과 --list-apps는 --workspace로 구조 변경을 지정할 때 사용합니다.")
-    streams = a.stream_case or a.multi_stream_case
-    app_streams = a.app_stream_case or a.app_multi_stream_case
+    streams = a.stream_case or a.multi_stream_case or a.table_stream_case
+    app_streams = a.app_stream_case or a.app_multi_stream_case or a.app_table_stream_case
     files = a.fold_case or a.rows_case or streams
     app_files = a.app_fold_case or a.app_rows_case or app_streams
     if a.list_apps and (a.out or a.expect or a.show or a.usage or a.cases or a.app_case or files or app_files
@@ -258,7 +262,7 @@ def cli():
         if files and a.cases:
             p.error("E_CASE 같은 앱에는 --case와 파일 예시를 함께 지정할 수 없습니다.")
         if app_files and not (a.workspace or a.siblings):
-            p.error("--app-fold-case, --app-rows-case, --app-stream-case, --app-multi-stream-case에는 --workspace 또는 --siblings가 필요합니다.")
+            p.error("--app-fold-case, --app-rows-case, --app-stream-case, --app-multi-stream-case, --app-table-stream-case에는 --workspace 또는 --siblings가 필요합니다.")
     if a.app_case and not (a.workspace or a.siblings):
         p.error("--app-case에는 --workspace 또는 --siblings가 필요합니다.")
     if (a.siblings or a.workspace) and not a.lock:
@@ -809,8 +813,10 @@ class Project:
             files, stats = self.checked_file_runs(image, app, measure)
             if original:
                 raw, _ = self.checked_file_runs(original, app, False)
-                require(not refactor_fold.difference(raw, files),
-                        "E_FOLD_RESULT 고정 ID를 부여하기 전후의 파일 실행 결과가 다릅니다.")
+                field = refactor_fold.difference(raw, files)
+                require(not field, "E_FOLD_RESULT 고정 ID를 부여하기 전후의 파일 실행 결과가 다릅니다." +
+                        (" 표 변환 실패 위치가 바뀌었습니다. 원문 분리에는 .omapp 목록을 사용하세요."
+                         if field and ".plan.failure" in field else ""))
 
         require(usage["imageSha256"] == stats["imageSha256"] and usage["imageBytes"] == stats["imageBytes"],
                 "E_STALE 작업과 파일 예시에서 검사한 실행 파일이 다릅니다.")
@@ -1241,6 +1247,14 @@ def compare_cases(project, app, before, after):
                               f'{label} 차이를 확인했습니다 ({field}).{detail}')
         elif "callbacks" in old:
             field = refactor_fold.difference(old, new)
+            if field and field.startswith("result.plan.failure"):
+                site = old["result"]["plan"]["failure"]
+                moved = new["result"]["plan"]["failure"]
+                hint = (" 원문 분리에는 .omapp 목록을 사용하세요."
+                        if app.endswith(".omni") and app not in project.linked_apps else "")
+                raise Refusal(f'E_BEHAVIOR {app}의 {i}번째 표 변환 실패 위치가 달라졌습니다 ({field}). '
+                              f'{site["file"]}:{site["line"]} [{site["path"]}] → '
+                              f'{moved["file"]}:{moved["line"]} [{moved["path"]}].{hint}')
             if field and field.startswith("result.review."):
                 label = {"cellUses": "칸 사용 횟수", "cellUsesSha256": "칸 위치나 사용 방식·순서",
                          "statesSha256": "행마다 넘긴 상태나 처리 위치"}.get(field.split(".")[-1], "검사 조건")
@@ -1561,6 +1575,13 @@ def display_report(report):
                                               zip(plan["inputs"], case["inputs"], strict=True), 1))
                     else:
                         read = f'{plan["inputBytes"]}/{case["inputBytes"]}바이트 읽음'
+                    if "separator" in plan:
+                        read += f' · {plan["separator"].upper()} {plan["columns"]}열 · 자료 {plan["rows"]}행'
+                        if "failure" in plan:
+                            site = plan["failure"]
+                            if "record" in site:
+                                read += f' · {site["record"]}번째 기록'
+                            read += f' · {site["file"]}:{site["line"]} [{site["path"]}]'
                     print(f'{app} 변환 예시 {i}{limit}  ·  {phase}에서 {status} 일치  ·  '
                           f'{read}  ·  출력 {plan["outputBytes"]}바이트 지문 일치 (변환 파일 미저장)')
                 elif "review" in record:

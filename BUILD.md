@@ -530,6 +530,28 @@ Import-Csv -LiteralPath $out
 
 **금액을 십진수로 보고 싶을 때**　세 함수를 `분수견적시작`, `십진견적처리`, `십진견적완료`로 지정한다. 위 두 상품의 금액은 `1`과 `2.25`, 합계는 `3.25`로 표시한다. 계산에 쓴 단가 `0.750`은 원래대로 저장한다. 이전 확인표를 다시 대조할 때는 원래 앱 실행 파일과 함수를 쓴다.
 
+**열 순서가 다른 견적**　위의 제작 명령에서 [열견적표.omapp](열견적표.omapp)을 쓰고 새 실행 파일과 출력 경로를 정한다. 세 함수는 `열견적시작`, `열견적처리`, `열견적완료`다. 십진 표시에는 첫 함수만 `십진열견적시작`으로 바꾼다. 분수 견적과 같은 단가를 받는다. `단가,상품,메모,수량`에 `1.25,장갑,,03`을 주면 원래 순서와 글자를 보존하고 끝에 `15/4` 또는 `3.75`를 붙인다. 열 순서나 정수 단가를 엄격하게 제한할 때는 기존 견적표를 쓴다.
+
+**다른 표의 순서 바꾸기**　[열정리.omapp](열정리.omapp)은 모든 칸을 글자로 보존해 새 CSV에 쓴다. 예를 들어 위에서 정한 `$exe`, `$dir`로 탭 입력을 [고객표](고객표.omapp) 순서에 맞춘다. 쉼표 입력은 `--csv`를 쓴다. 미리 보기의 `summary`는 머리글을 뺀 행 수다.
+
+```powershell
+$sorter = Join-Path $dir '열정리.obc'
+& $exe build --inputs 열정리.omapp $sorter
+if ($LASTEXITCODE) { throw '제작 실패' }
+$table = Join-Path $dir '고객.tsv'
+@("금액`t고객`t결제", "`t1`t대기", "0`t2`t승인") | Set-Content -LiteralPath $table -Encoding utf8NoBOM
+$job = @($sorter, '--tsv', '정리시작', '행정리', '정리완료', '--read-file', $table, '--out', (Join-Path $dir '정리.csv'))
+$order = @('--arg', '["고객","결제","금액"]')
+$review = & $exe plan-stream @job @order | ConvertFrom-Json
+if ($LASTEXITCODE -or $review.plan.summary -ne '2') { throw '행 수 확인 실패' }
+& $exe save-stream @job --expect $review.ticket @order
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @job --expect $review.ticket @order
+if ($LASTEXITCODE) { throw '대조 실패' }
+```
+
+순서를 바꾸면 새 출력 경로와 확인표를 쓴다. 두 앱 모두 열 이름을 공백까지 그대로 비교하고 빈 이름, 중복, 누락, 추가 열을 거절한다. 다른 앱에서는 [열배치](src/stdlib/groups/열배치.omni)와 [모으기](src/stdlib/groups/모으기.omni)를 함께 넣고 `모으기::열배치`가 돌려준 순서를 같은 표의 각 행에 `모으기::열맞추기`로 적용한다.
+
 일반 실행기에서 `글자.정확소수(13/10)` 또는 `text.exact_decimal(13/10)`은 글자 `1.3`을 돌려준다. 정수는 정수 그대로, 끝나지 않는 소수는 `1/3`처럼 약분한 분수로 쓴다. 소수점 아래 4,095자리나 앞의 0을 포함한 전체 숫자 4,096자리를 넘겨도 분수로 둔다. 반올림하지 않는다. 계산·메모리 한도는 그대로 적용된다. `글자.수에서`의 기존 표기와 패키지 저장 규칙은 같다. 새 연산을 쓴 앱에는 새 실행기가 필요하다.
 
 다른 앱에서는 [표쓰기](src/stdlib/rows/표쓰기.omni)를 원문에 추가한다. `표쓰기::쉼표행`(`csv_row`)과 `표쓰기::탭행`(`tsv_row`)은 `목록<글자>`를 받아 `결과<글자,글자>`를 돌려준다. 모든 칸을 따옴표로 감싸고 내부 따옴표를 두 번 쓰며 줄 끝에 CRLF를 붙인다. `[""]`는 비어 있는 한 칸이고 `[]`는 열이 없어 `E_ROWS_COLUMNS`로 실패한다. 고정된 양식에 외부 글자 한 칸만 넣을 때는 `표쓰기::인용칸`(`quoted_field`)에 글자를 건넨다. 같은 따옴표 규칙을 적용해 `결과<글자,글자>`로 돌려주며 구분자와 줄 끝은 붙이지 않는다. 큰 표는 한 행씩 처리한다. 한 행의 계산 한도를 넘으면 `E_RESOURCE`로 중단한다.

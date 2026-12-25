@@ -3,6 +3,7 @@ import argparse
 import csv
 from fractions import Fraction
 from hashlib import sha256
+from itertools import permutations
 import io
 import json
 import os
@@ -627,6 +628,86 @@ def quote_report(exe, home):
     assert json.loads(run(*pick, 0))["root"]["payload"]["value"] == "E_RECORD_NUMBER"
     assert source.read_bytes() == too_large
     print("분수 견적 · 소수·분수·지수와 원래 칸 보존, 4,096건 합계, 잘못된 단가와 다른 확인표 거절")
+    return image
+
+
+def named_quote(exe, home, fixed_image):
+    image, source = home/"열견적표.obc", home/"열주문.csv"
+    run(exe, "build", "--inputs", ROOT/"열견적표.omapp", image)
+    # A repeated requested column cannot conceal a missing one.
+    assert run(exe, "run", image, "모으기::열배치", "--arg", '["B","A"]',
+               "--arg", '["A","A"]') == '실패("E_SCHEMA")'
+    run(exe, "run", image, "모으기::열맞추기", "--arg", '["B","A"]', "--arg", "[2,1]", error="E_TYPE")
+    # A caller can also construct the public record directly. Never lose a column silently.
+    assert run(exe, "run", image, "모으기::열맞추기", "--arg", '["B","A"]',
+               "--arg", "모으기::열순서(위치들:[1,1],목적지들:[1,2])") == '실패("E_COLUMN")'
+    header = ["상품", "수량", "단가", "메모"]
+    rows = [['장갑, "소"', "03", "1.25", "첫 줄\r\n둘째\t줄"], ["나사", "2", "1/3", ""],
+            ["추가", "1", "1/3", ""]]
+    steps = ["열견적처리", "열견적완료"]
+    # Compute from the original fields. Permute only the physical input
+    # and expected output, without using a lookup from the app.
+    for i, order in enumerate(permutations(range(4))):
+        decimal = i % 2
+        tab = (i // 2) % 2
+        table = [[row[k] for k in order] for row in [header, *rows]]
+        raw, expected = io.StringIO(newline=""), io.StringIO(newline="")
+        csv.writer(raw, delimiter="\t" if tab else ",").writerows(table)
+        source.write_bytes(raw.getvalue().removesuffix("\r\n").encode())
+        amounts = ["금액", "3.75" if decimal else "15/4", "2/3", "1/3"]
+        csv.writer(expected, quoting=csv.QUOTE_ALL).writerows(r+[a] for r, a in zip(table, amounts))
+        entries = ["--tsv" if tab else "--csv", "십진열견적시작" if decimal else "열견적시작", *steps]
+        check(exe, image, source, home/f"열{i}.csv", expected.getvalue().encode(), entries,
+              limit="64KiB", summary=(3, "4.75" if decimal else "19/4"))
+
+    out = home/"거절.csv"
+    fields = "단가,메모,수량,상품\r\n"
+    first = '1,"두\r\n줄",3,장갑\r\n'
+    source.write_bytes((fields+first).encode())
+    tail = ["--read-file", source, "--out", out]
+    args = [image, "--csv", "열견적시작", *steps, *tail]
+    ticket = json.loads(run(exe, "plan-stream", *args))["ticket"]
+    before = set(home.iterdir())
+    run(exe, "plan-stream", fixed_image, "--csv", "분수견적시작", "분수견적처리", "분수견적완료",
+        *tail, error="E_SCHEMA")
+    # A different start function cannot reuse the ticket even for integer amounts.
+    run(exe, "save-stream", image, "--csv", "십진열견적시작", *steps, *tail, "--expect", ticket,
+        error="E_STREAM_STALE")
+    assert source.read_bytes() == (fields+first).encode() and set(home.iterdir()) == before
+    for bad, error in [("단가,수량,상품", "E_SCHEMA"), ("단가,메모,수량,수량", "E_SCHEMA"),
+                       ("단가,메무,수량,상품", "E_SCHEMA"),
+                       ("단가,,수량,상품", "E_SCHEMA"), ("단가,메모,수량,상품,금액", "E_SCHEMA"),
+                       (fields+first+"1/0,,3,신발", "표의 3번째 기록. E_ZERO_DIVIDE · 단가"),
+                       (fields+first+"1,,0,신발", "표의 3번째 기록. E_QUANTITY"),
+                       (fields+first+"1,,3,", "표의 3번째 기록. E_ITEM"),
+                       (fields+first+"1,,3", "E_ROWS_WIDTH")]:
+        source.write_bytes(bad.encode())
+        run(exe, "save-stream", *args, "--expect", ticket, error=error)
+        assert source.read_bytes() == bad.encode() and set(home.iterdir()) == before
+    print("열 견적 · 네 열의 24가지 순서, 원래 칸과 합계 보존, 열·값 오류와 다른 확인표 거절")
+
+
+def ordered_table(exe, home):
+    image, customer = home/"열정리.obc", home/"기존고객.obc"
+    run(exe, "build", "--inputs", ROOT/"열정리.omapp", image)
+    run(exe, "build", "--inputs", ROOT/"고객표.omapp", customer)
+    source, dest = home/"다른순서.tsv", home/"정리.csv"
+    original = "금액\t고객\t결제\r\n\t1\t대기\r\n0\t2\t승인\r\n13\t3\t승인\r\n9\t3\t취소\r\n-8\t3\t승인\r\n"
+    source.write_bytes(original.encode())
+    entries = ["--tsv", "정리시작", "행정리", "정리완료"]
+    order = ["--arg", '["고객","결제","금액"]']
+    request = [image, *entries, "--read-file", source, "--out", dest]
+    ticket = json.loads(run(exe, "plan-stream", *request, *order))["ticket"]
+    run(exe, "save-stream", *request, "--expect", ticket, "--arg", '["결제","고객","금액"]',
+        error="E_STREAM_STALE")
+    assert not dest.exists() and source.read_bytes() == original.encode()
+    expected = ('"고객","결제","금액"\r\n"1","대기",""\r\n"2","승인","0"\r\n'
+                '"3","승인","13"\r\n"3","취소","9"\r\n"3","승인","-8"\r\n')
+    check(exe, image, source, dest, expected.encode(), entries, order, limit="64KiB", summary=(5, "5"))
+    report = "고객,합계,결제모름수,주문수,결제수,금액수\r\n1,,1,1,0,0\r\n2,0,0,1,1,1\r\n3,5,0,3,2,2\r\n"
+    check(exe, customer, dest, home/"정리집계.csv", report.encode(), ["--csv", "고객시작", "고객처리", "고객완료"],
+          limit="64KiB", summary=(5, "3"))
+    print("열 정리 · 탭 입력을 지정한 순서로 저장해 기존 고객표에서 대기·0원·승인·취소 구분")
 
 
 def computed_output(exe, home):
@@ -778,7 +859,9 @@ def main():
         heightmaps(exe, home)
         table_output(exe, home)
         quoted_rows(exe, home)
-        quote_report(exe, home)
+        fixed_image = quote_report(exe, home)
+        named_quote(exe, home, fixed_image)
+        ordered_table(exe, home)
         with TemporaryDirectory(dir=home) as outputs:
             computed_output(exe, Path(outputs))
         if args.previous:

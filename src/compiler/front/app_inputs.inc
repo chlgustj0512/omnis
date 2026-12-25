@@ -45,6 +45,8 @@ static int app_snapshot_option(const wchar_t *option,const wchar_t *value,int ca
 
 static void clear_review_inputs(void) {
     app_sources=NULL;
+    app_modules=app_module_names=NULL;
+    app_module_count=0;
     app_source_count=multiple_app_files=0;
 }
 
@@ -58,6 +60,24 @@ static int app_document(int index) {
     return lo;
 }
 
+/* Called after parsing the source fields and before binding any uses.
+   Don't let a listed file join a hand-written module and gain access
+   to its internals. Imported aliases are checked by attach_import. */
+static void bind_app_module(Node *n) {
+    if(!app_modules||!multiple_app_files||n->unit) return;
+    int i=app_document(n->document_index);
+    require_plan(n->filename==app_sources[i].path);
+    const char *module=source_module(i);
+    if(n->module) {
+        if(module) om_fail("E_INPUT_MODULE","이미 모듈이 지정된 원문은 원문(source)으로 연결하세요.");
+        if(bsearch(&n->module,app_module_names,app_module_count,sizeof(*app_module_names),compare_app_modules))
+            om_fail("E_INPUT_MODULE","원문 모듈과 입력 목록의 모듈 이름이 겹칩니다: %s",n->module);
+    } else if(module) {
+        n->module=module;
+        n->visibility=S_PACKAGE;
+    }
+}
+
 static int app_document_count(void) { return app_source_count?app_source_count:1; }
 
 static const char *app_label(int document) {
@@ -69,9 +89,10 @@ static void check_source_labels(void) {
         om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
 }
 
-static void append_app_file(Buffer *files,const char *label,const char *hash) {
+static void append_app_file(Buffer *files,const char *label,const char *hash,const char *module) {
     append(files,files->length?",{\"file\":" : "{\"file\":"); json_string(files,label);
-    optional_property(files,"sourceTextSha256",hash); append(files,"}");
+    optional_property(files,"sourceTextSha256",hash);
+    optional_property(files,"module",module); append(files,"}");
 }
 
 /* The label is part of observable diagnostics. Frame its UTF-8 bytes
@@ -86,7 +107,7 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
     }
     app_sources[0]=(AppSource){path,obc_basename(path),source,0};
     Buffer manifest={0};
-    if(hash) append(&manifest,"omnis-app-sources/1\n");
+    if(hash) append(&manifest,app_modules?"omnis-app-sources/2\n":"omnis-app-sources/1\n");
     for(int i=0;i<app_source_count;i++) {
         AppSource *file=app_sources+i;
         if(i) {
@@ -98,8 +119,14 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
         const char *digest=revision_hash(file->text,strlen(file->text));
         char size[32]; snprintf(size,sizeof(size),"%zu:",strlen(file->label));
         append(&manifest,size); append(&manifest,file->label);
+        if(app_modules) {
+            const char *module=source_module(i);
+            snprintf(size,sizeof(size),"%zu:",module?strlen(module):(size_t)0);
+            append(&manifest,size);
+            if(module) append(&manifest,module);
+        }
         append(&manifest,digest); append(&manifest,"\n");
-        if(files) append_app_file(files,file->label,digest);
+        if(files) append_app_file(files,file->label,digest,source_module(i));
     }
     check_source_labels();
     if(hash) *hash=revision_hash(manifest.data,manifest.length);
@@ -128,7 +155,7 @@ static char *read_build_inputs(const char *path,ExpectedInputs expected,const ch
     if(expected.source&&!equal(expected.source,hash)) {
         if(app_source_count) {
             tool_document_location("<앱 원문 묶음>");
-            om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 원문 이름과 순서, 내용을 확인하세요.");
+            om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 원문 이름, 순서, 모듈과 내용을 확인하세요.");
         }
         om_fail("E_INPUT_SOURCE","검토한 앱과 원문이 다릅니다. 변경한 원문을 다시 검토하세요.");
     }
@@ -136,7 +163,7 @@ static char *read_build_inputs(const char *path,ExpectedInputs expected,const ch
         /* A single linked file still uses the original source + lock key.
            Its display name is not part of the reviewed input. */
         report->key=input_key(hash,lock_hash,!!app_source_count);
-        if(report->list_files&&!app_source_count) append_app_file(&report->files,obc_basename(path),hash);
+        if(report->list_files&&!app_source_count) append_app_file(&report->files,obc_basename(path),hash,NULL);
         report->lock_hash=lock_hash;
     }
     return source;

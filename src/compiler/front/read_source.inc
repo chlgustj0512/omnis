@@ -97,7 +97,8 @@ static int source_paths(const char *path) {
         CloseHandle(h);
         if(!actual) om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
         append(&out,i?",{\"path\":" : "{\"path\":"); json_string(&out,name);
-        append(&out,",\"resolved\":"); json_string(&out,utf8(actual)); append(&out,"}");
+        append(&out,",\"resolved\":"); json_string(&out,utf8(actual));
+        optional_property(&out,"module",source_module(i)); append(&out,"}");
     }
     check_source_labels();
     append(&out,"]}");

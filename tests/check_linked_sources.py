@@ -319,6 +319,55 @@ def locations(exe, work):
         run(exe, "run", invalid, "시작", "--arg", 2, error="E_OBC")
 
 
+def module_sources(exe, home):
+    work = home / "모듈"
+    work.mkdir()
+    main, part, use = (work / name for name in ("앱.omni", "값.omni", "더하기.omni"))
+    main.write_bytes("1 함수 주함수\n1-1 출력 정수\n1-2 반환 값()+계산::합()\n2 함수 값\n2-1 출력 정수\n2-2 반환 80\n".encode())
+    part.write_bytes("1 함수 주함수\n1-1 출력 정수\n1-2 반환 값()\n2 함수 값\n2-1 출력 정수\n2-2 반환 3\n".encode())
+    use.write_bytes(("1 함수 합\n1-1 출력 정수\n1-2 반환 주함수()+값()\n"
+                     "2 함수 나눔\n2-1 입력 수 종류:정수\n2-2 출력 분수\n2-3 반환 1/수\n").encode())
+    manifest, image = work / "입력.omapp", work / "앱.obc"
+    listed = ["--inputs", manifest]
+    body = "omnis-inputs/1\n원문 앱.omni\n모듈 계산 값.omni\nmodule 계산 더하기.omni\n"
+    manifest.write_bytes(body.encode())
+    preview = json.loads(run(exe, "check-target", *listed, "--json"))
+    # Independent byte framing including the empty module of the primary file.
+    frame = b"omnis-app-sources/2\n"
+    for path, name in [(main, ""), (part, "계산"), (use, "계산")]:
+        for s in (path.name.encode(), name.encode()):
+            frame += str(len(s)).encode() + b":" + s
+        frame += sha256(path.read_bytes()).hexdigest().encode() + b"\n"
+    assert preview["inputKey"] == "v2." + sha256(frame).hexdigest() + ".none"
+    assert [p.get("module") for p in preview["sources"]] == [None, "계산", "계산"]
+    guard = ["--expect-inputs", preview["inputKey"]]
+    run(exe, "build", *listed, image, *guard)
+    assert run(exe, "go", *listed, *guard) == run(exe, "run", image) == "86"
+    assert run(exe, "run", image, "계산::주함수") == "3"
+    for app in (listed, [image]):
+        run(exe, "run", *app, "계산::나눔", "--arg", 0, error="더하기.omni:7 [2-3] E_ZERO_DIVIDE")
+    manifest.write_bytes(body.replace(" 계산 ", " 새이름 ").encode())
+    run(exe, "run", *listed, *guard, error="E_INPUT_SOURCE")
+    plain = body.replace("모듈 계산 ", "원문 ").replace("module 계산 ", "source ")
+    manifest.write_bytes(plain.encode())
+    run(exe, "run", *listed, error="E_NAME")
+    raw = use.read_bytes()
+    # The ordinary handwritten package scope is the reference implementation.
+    for path in (part, use):
+        lines = path.read_bytes().decode().splitlines(keepends=True)
+        path.write_bytes("".join(s.rstrip("\n")+" 모듈:계산 범위:패키지\n" if " 함수 " in s else s
+                                 for s in lines).encode())
+    reference = work / "명시.obc"
+    run(exe, "build", *listed, reference)
+    assert image.read_bytes() == reference.read_bytes()
+    manifest.write_bytes(body.encode())
+    run(exe, "run", *listed, error="E_INPUT_MODULE")
+    use.write_bytes(raw)
+    manifest.write_bytes(body.replace("모듈 계산 값", "원문 값").encode())
+    run(exe, "run", *listed, error="E_INPUT_MODULE")
+    print("원문 모듈 · 두 진입점과 내부 호출, 판본과 오류 위치, 명시한 모듈과 실행 파일 일치")
+
+
 def compare_runs(exe, work, previous):
     import csv
     from check_edit_costs import observations, REPORT
@@ -381,6 +430,7 @@ if __name__ == "__main__":
         home = Path(temp)
         runner = args.exe.resolve(strict=True)
         locations(runner, home)
+        module_sources(runner, home)
         applications(runner, home)
         print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")
         print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")

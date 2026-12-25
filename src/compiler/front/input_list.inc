@@ -4,6 +4,19 @@ static const char *renew_absolute(const wchar_t *path);
 static const wchar_t *renew_final(HANDLE h);
 static const wchar_t *input_folder;
 
+/* A module entry gives otherwise unscoped declarations an app-local
+   namespace. Keep it off the source and off every legacy source key. */
+static const char **app_modules,**app_module_names;
+static int app_module_count;
+
+static int compare_app_modules(const void *a,const void *b) {
+    return strcmp(*(const char *const *)a,*(const char *const *)b);
+}
+
+static const char *source_module(int i) {
+    return app_modules?app_modules[i]:NULL;
+}
+
 static const wchar_t *app_member_location(HANDLE h,const wchar_t *root) {
     if(h!=INVALID_HANDLE_VALUE&&GetFileType(h)==FILE_TYPE_DISK) {
         const wchar_t *actual=renew_final(h);
@@ -84,18 +97,35 @@ static void read_input_list(const char **path,const char **lock_path,int *count,
                 const char *file=input_member(folder,name,".omni");
                 if(!first) first=file;
                 else add_app_source(file,capacity);
+            } else if(equal(line,"모듈")||equal(line,"module")) {
+                if(!first) om_fail("E_INPUT_LIST","앱의 첫 원문을 지정한 뒤 모듈을 추가하세요.");
+                char *file=strpbrk(name," \t");
+                if(!file) om_fail("E_INPUT_LIST","모듈 이름 뒤에 원문 파일 경로가 필요합니다.");
+                *file++=0;
+                file+=strspn(file," \t");
+                Parser p=lex(name,number,0);
+                if(p.n!=1||p.t[0].kind!=T_NAME)
+                    om_fail("E_INPUT_MODULE","모듈에는 한 단어 이름을 사용하세요.");
+                if(!app_modules) {
+                    app_modules=om_alloc((size_t)capacity*sizeof(*app_modules));
+                    app_module_names=om_alloc((size_t)capacity*sizeof(*app_module_names));
+                }
+                add_app_source(input_member(folder,file,".omni"),capacity);
+                app_modules[app_source_count-1]=p.t[0].s;
+                app_module_names[app_module_count++]=p.t[0].s;
             } else if(equal(line,"잠금")||equal(line,"lock")) {
                 if(*lock_path) om_fail("E_INPUT_LIST","잠금 파일을 한 번만 지정하세요.");
                 *lock_path=input_member(folder,name,".lock");
             } else if(equal(line,"패키지")||equal(line,"library")) {
                 if(*count>=capacity) om_fail("E_RESOURCE","패키지 수가 한도를 넘었습니다.");
                 (*libs)[(*count)++]=(char *)input_member(folder,name,".ons");
-            } else om_fail("E_INPUT_LIST","원문(source), 잠금(lock), 패키지(library)만 지정할 수 있습니다.");
+            } else om_fail("E_INPUT_LIST","원문(source), 모듈(module), 잠금(lock), 패키지(library)만 지정할 수 있습니다.");
         }
         line=next;
     }
     if(!first) om_fail("E_INPUT_LIST","입력 목록에 원문이 필요합니다.");
     if(!!*count!=!!*lock_path) om_fail("E_INPUT_LIST","잠금과 패키지를 함께 지정하세요.");
+    if(app_module_count) qsort(app_module_names,app_module_count,sizeof(*app_module_names),compare_app_modules);
     *path=first;
     tool_document_location(first);
 }

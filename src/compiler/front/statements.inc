@@ -281,6 +281,9 @@ static void parse_fields(Node *n) {
         om_fail("E_FIELD_PROFILE","문장 속성의 이름 또는 범위가 원문과 일치하지 않습니다.");
     if(p.inline_types) require_type_plan(annotations.used==scan->annotation_count);
     if(n->scan) apply_declared_name(n);
+#ifdef OMNIS_APP_INPUTS
+    if(!n->parent) bind_app_module(n);
+#endif
 #ifdef OM_REUSE_LIBRARY
     if(collecting_units) {
         if(current_line!=n->line && steps!=before) unit_replayable=0;

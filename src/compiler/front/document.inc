@@ -6,6 +6,7 @@ static void print_core_string(const char *value);
 #define OMNIS_APP_INPUTS 1
 static void parse_additional_sources(char *source,const char *path);
 static int app_document(int index);
+static void bind_app_module(Node *n);
 static const char *app_label(int document);
 static int app_document_count(void);
 static void clear_review_inputs(void);

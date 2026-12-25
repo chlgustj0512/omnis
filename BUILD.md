@@ -137,6 +137,33 @@ $trial.results.value
 .\build\first\omnis.exe check-target .\examples\numbers\일곱조각.omni --rv64 --exact-opt --json
 ```
 
+**JSON 파일로 세션 설정 읽기**　[세션 예제](examples/data/세션.json)의 이름과 인원, 제한 시간을 옴니스에서 읽는다. 프로젝트 루트에서 아래 명령을 실행한다. 출력할 파일 이름은 새 이름이어야 한다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+& $exe build --inputs 세션설정.omapp build/first/세션.obc
+& $exe fold-file build/first/세션.obc JSON::준비 JSON::조각읽기 세션완료 --read-file examples/data/세션.json --require-ok
+```
+
+[세션 설정](examples/data/세션설정.omni)은 이름이 빈 문자열이면 거절하고 인원은 정수 표기 1~1024만 받는다. 예제의 시간제한은 600초다. 키를 빼면 300초, `null`이면 제한 해제, 정수 1~86400이면 지정한 초를 쓴다. 그 밖의 키는 무시한다.
+
+[JSON 읽기](src/stdlib/json/읽기.omni)는 글자를 한 번에 읽는 `JSON::읽기`와 바이트를 나누어 읽는 `준비 → 이어읽기 → 완료`에서 같은 규칙을 쓴다. 파일 권한이 필요 없는 일괄 실행에서는 [입력 목록](세션설정.omapp)에서 `src/stdlib/json/파일.omni`를 뺀다. 파일로 읽을 때는 위 명령의 `세션완료`를 `JSON::완료`로 바꾸면 전체 자료가 나온다. [찾기](src/stdlib/json/자료.omni)는 객체 키, `항목`은 1부터 시작하는 배열 순번을 받는다. 키가 없으면 `성공(없음)`, 값이 `null`이면 형태가 `"null"`인 자료를 돌려준다. 잘못된 자료형과 입력 오류는 `실패`로 구분한다.
+
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)의 숫자를 계산하기 전에 원래 표기로 보관한다. 복호화 후 중복된 키, 짝이 맞지 않는 유니코드 표기, 옴니스 글자에 담지 못하는 `\u0000`은 거절한다. 문제 위치는 0부터 센 UTF-8 바이트다. 손상된 UTF-8은 해당 값의 시작을, 끝나지 않은 문자열은 파일 끝을 가리킨다. 파일을 나누어 읽어도 결과와 완성 중인 값은 메모리에 남는다.
+
+**제작 기록에서 편집용 입력 목록 복원**　[조립목록](src/조립목록.omapp)은 기본 제작 기록의 원문 순서를 읽어 `.omapp`을 만든다. 원문 내용은 같은 판본의 저장소에서 가져온다. 아래는 새 사본에서 생성기를 재제작하는 예다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+& $exe build --inputs src/조립목록.omapp build/first/목록.obc
+$copy = New-Item -ItemType Directory -Path (Join-Path 'build/first' ([guid]::NewGuid().ToString('N')))
+Copy-Item -LiteralPath src/bootstrap -Destination $copy.FullName -Recurse
+& $exe fold-files build/first/목록.obc JSON::준비 기록읽기 생성기입력 --read-file build/first/rebuild.json --write-text "$copy/bootstrap/생성기.omapp"
+& $exe build --inputs "$copy/bootstrap/생성기.omapp" "$copy/generator.obc"
+```
+
+`검사기입력`을 지정하면 검사기의 원문 순서를 얻는다. 이 도구가 만드는 목록은 편집용이며 초기 제작본의 승인이나 파일 지문 대조를 대신하지 않는다.
+
 ### 1-1. 빌드부터 기본 검사와 파일 정산까지
 
 로컬에서는 한 번에 하나씩 검사한다. [공개 자동 검사](.github/workflows/windows.yml)는 `-AppWorkers 2`로 [앱 검사](tests/check_apps.py)를 두 개씩, 이후 `-ReaderWorkers 2`로 [읽기표 선택 검사](tests/check_reader_choices.py)를 두 건씩 실행한다. 두 구간은 겹치지 않는다. 메모리 여유가 부족하면 해당 옵션을 생략한다. [측정한 시간과 메모리](docs/implementation/LANGUAGE-FOUNDATION.md#10-3-4-4--다음-개발-순서)를 참고한다.

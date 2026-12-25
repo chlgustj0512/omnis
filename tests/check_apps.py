@@ -10,7 +10,7 @@ from time import perf_counter
 # Keep the display order of build-check.ps1. Only checks that write to
 # private temporary directories and read the same runner belong here.
 CHECKS = ("app_refactor", "app_consumers", "app_explore", "app_inputs", "app_tasks",
-          "app_readers", "stream_bytes", "wav_channels", "integer_output", "aligned_streams")
+          "app_readers", "json", "stream_bytes", "wav_channels", "integer_output", "aligned_streams")
 
 
 def check(name, exe):

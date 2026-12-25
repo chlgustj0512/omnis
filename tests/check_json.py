@@ -1,5 +1,6 @@
-"""Exercise Omnis JSON from a game setup and the actual compiler build receipt."""
+"""Exercise Omnis JSON with session data, build receipts and exported tables."""
 import argparse
+import csv
 import json
 from pathlib import Path
 import shutil
@@ -100,6 +101,7 @@ def session(exe, home):
     raw = json.dumps({"이름": "하나", "인원": 125, "사용자": players}, ensure_ascii=False).encode()
     full = read(raw, "세션완료", options=("--run-memory", "16MiB"))
     assert read(raw, "세션선별완료", selected=True, options=("--run-memory", "8MiB")) == full
+    return image
 
 
 def lists(exe, home):
@@ -149,11 +151,88 @@ def lists(exe, home):
     assert not dest.exists()
 
 
+def export(exe, home, reader):
+    image = home / "export.obc"
+    run(exe, "build", "--inputs", ROOT / "표내보내기.omapp", image)
+
+    # Feed the reader's value into the independent writer. Numbers must keep their spelling.
+    for text in ('{"":[true,false,null,"null",{},[]],"수":-12345678901234567890.00010E+003}',
+                 r'{"a\"b":"\\","안":[{"x":"\n"}],"마지막":-0}', '[[1],[],[2,3]]', 'null'):
+        parsed = run(exe, "run", reader, "JSON::읽기", "--arg", json.dumps(text, ensure_ascii=False))
+        assert parsed.startswith("성공(")
+        written = run(exe, "run", image, "JSON::쓰기", "--arg", parsed[3:-1])
+        assert written.startswith("성공(") and json.loads(written[3:-1]) == text, written[:300]
+
+    # Construct values that cannot come from a successful read.
+    scalar = 'JSON::자료(형태:"null",내용:"",이름들:[],자식들:[],위치:9)'
+    for kind, content, keys, children, error, pos in (
+        ("number", "1,2", [], [], "NUMBER", 8), ("number", "1e+", [], [], "NUMBER", 10),
+        ("boolean", "True", [], [], "SHAPE", 7), ("null", "null", [], [], "SHAPE", 7),
+        ("array", "", ["x"], [scalar], "SHAPE", 7), ("string", "", [], [scalar], "SHAPE", 7),
+        ("object", "", ["x"], [], "SHAPE", 7), ("other", "", [], [], "SHAPE", 7),
+        ("object", "", ["a", "a"], [scalar, scalar], "DUPLICATE", 7),
+    ):
+        node = (f'JSON::자료(형태:"{kind}",내용:"{content}",이름들:{json.dumps(keys)},'
+                f'자식들:[{",".join(children)}],위치:7)')
+        assert run(exe, "run", image, "JSON::쓰기", "--arg", node) == (
+            f'실패(JSON::문제(이유: "E_JSON_{error}", 위치: {pos}))')
+
+    source = home / "input.csv"
+
+    def job(dest, separator="--csv"):
+        return [image, separator, "내보내기시작", "행내보내기", "내보내기완료",
+                "--read-file", source, "--out", dest]
+
+    controls = "".join(map(chr, range(1, 32)))
+    for name, rows, sep in (
+        ("empty", [["값"]], "--csv"),
+        ("quoted", [['열"1', '열\\2', '열\n3'], ["0012", "null", ""],
+                    [controls, '한🎧"\\\r\n', 'x' * 65535 + '\t']], "--tsv"),
+        ("wide", [[f"c{n}" for n in range(1024)], ["001"] * 1024], "--csv"),
+        ("orders", None, "--csv"),
+    ):
+        if rows is None:
+            shutil.copyfile(ROOT / "src/tools/주문금액.csv", source)
+            with source.open(encoding="utf8", newline="") as f:
+                rows = list(csv.reader(f))
+        else:
+            with source.open("w", encoding="utf8", newline="") as f:
+                csv.writer(f, delimiter="\t" if sep == "--tsv" else ",").writerows(rows)
+        dest = home / (name + ".json")
+        args = job(dest, sep)
+        before = digest(source)
+        review = reply(exe, "plan-stream", *args)
+        assert review["plan"]["summary"] == str(len(rows) - 1) and not dest.exists()
+        for action in ("save-stream", "verify-stream"):
+            assert reply(exe, action, *args, "--expect", review["ticket"])["plan"] == review["plan"]
+        expected = [list(zip(rows[0], row, strict=True)) for row in rows[1:]]
+        assert json.loads(dest.read_bytes(), object_pairs_hook=list) == expected
+        assert digest(source) == before and digest(dest) == review["plan"]["outputSha256"]
+
+    source.write_bytes(b"a\n1\n")
+    existing = home / "existing.json"
+    ticket = reply(exe, "plan-stream", *job(existing))["ticket"]
+    existing.write_bytes(b"original")
+    run(exe, "save-stream", *job(existing), "--expect", ticket, error="E_STREAM_EXISTS")
+    assert existing.read_bytes() == b"original"
+    dest = home / "refused.json"
+    ticket = reply(exe, "plan-stream", *job(dest))["ticket"]
+    source.write_bytes(b"a\n2\n")
+    run(exe, "save-stream", *job(dest), "--expect", ticket, error="E_STREAM_STALE")
+    assert not dest.exists()
+    for raw, error in ((b"a,a\n1,2\n", "E_SCHEMA"), (b"a,\n1,2\n", "E_SCHEMA"),
+                       (b"a,b\n1,2\n3\n", "E_ROWS_WIDTH")):
+        source.write_bytes(raw)
+        run(exe, "plan-stream", *job(dest), error=error)
+        assert not dest.exists() and source.read_bytes() == raw
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--exe", required=True, type=Path)
     compiler = cli.parse_args().exe.resolve(strict=True)
     with TemporaryDirectory() as directory:
-        session(compiler, Path(directory))
+        reader = session(compiler, Path(directory))
         lists(compiler, Path(directory))
-    print("JSON · 세션 설정, 누락과 null, 조각 경계, 제작 기록에서 생성기·검사기 입력 복원")
+        export(compiler, Path(directory), reader)
+    print("JSON · 세션 설정, 제작 기록 복원, 자료 왕복과 CSV·TSV 내보내기")

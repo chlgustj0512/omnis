@@ -153,6 +153,30 @@ $exe = '.\build\first\omnis.exe'
 
 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)의 숫자를 계산하기 전에 원래 표기로 보관한다. 복호화 후 중복된 키, 짝이 맞지 않는 유니코드 표기, 옴니스 글자에 담지 못하는 `\u0000`은 거절한다. 문제 위치는 0부터 센 UTF-8 바이트다. 손상된 UTF-8은 해당 값의 시작을, 끝나지 않은 문자열은 파일 끝을 가리킨다. 선별해도 제외한 부분까지 검사한다. 파일을 나누어 읽을 때 결과와 만들고 있는 값 하나, 열려 있는 객체마다 중복 확인용 키는 메모리에 남는다.
 
+**표를 JSON 파일로 내보내기**　[표내보내기](표내보내기.omapp)는 첫 줄의 열 이름을 키로 쓰고 한 행씩 처리한다. [주문 예제](src/tools/주문금액.csv)의 `001`, `1/3`, `0.20`을 글자 그대로 보관한다. 빈칸은 `""`, null이라고 적은 칸은 `"null"`이다. 머리글만 있으면 빈 배열 `[]`을 쓴다. 빈 열 이름이나 이름 중복, 열 수가 다른 행은 거절한다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$dir = (New-Item -ItemType Directory -Path (Join-Path 'build' ([guid]::NewGuid().ToString('N')))).FullName
+$app = Join-Path $dir '표내보내기.obc'
+& $exe build --inputs 표내보내기.omapp $app
+if ($LASTEXITCODE) { throw '제작 실패' }
+$dest = Join-Path $dir '주문.json'
+$job = @($app, '--csv', '내보내기시작', '행내보내기', '내보내기완료',
+         '--read-file', 'src/tools/주문금액.csv', '--out', $dest)
+$review = & $exe plan-stream @job | ConvertFrom-Json
+if ($LASTEXITCODE -or $review.plan.summary -ne '6') { throw '주문 6건 확인 실패' }
+& $exe save-stream @job --expect $review.ticket
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @job --expect $review.ticket
+if ($LASTEXITCODE) { throw '대조 실패' }
+Get-Content -LiteralPath $dest -Raw -Encoding utf8
+```
+
+다른 입력을 쓰려면 경로와 예상 행 수를 함께 바꾼다. 탭으로 구분한 파일은 `--tsv`를 쓴다. 미리 본 뒤 입력이 바뀌거나 출력 파일이 이미 있으면 저장을 중단한다.
+
+[JSON 쓰기](src/stdlib/json/쓰기.omni)의 `JSON::쓰기(자료값)`는 `JSON::자료`를 받아 `결과<글자,JSON::문제>`를 돌려준다. 키 순서와 숫자의 원래 표기는 유지하며 공백과 문자열 이스케이프 표기는 달라질 수 있다. 직접 만든 자료도 키 중복, 잘못된 숫자와 자료 형태를 확인한다. 선별해서 읽은 자료를 쓰면 선택한 부분만 남는다. `JSON::인용(원문)`은 양끝 따옴표를 포함한 문자열을 만든다. 표처럼 같은 키를 반복하면 `JSON::객체키표기(이름들)`로 따옴표와 콜론을 붙인 키 목록을 한 번 만들어 쓸 수 있다. 전체 자료 쓰기는 결과를 메모리에 모으고 표 변환은 한 행씩 내보낸다.
+
 **제작 기록에서 편집용 입력 목록 복원**　[조립목록](src/조립목록.omapp)은 기본 제작 기록의 원문 순서를 읽어 `.omapp`을 만든다. 원문 내용은 같은 판본의 저장소에서 가져온다. 아래는 새 사본에서 생성기를 재제작하는 예다.
 
 ```powershell

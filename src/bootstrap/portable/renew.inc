@@ -14,6 +14,13 @@ static RenewStage renew_first,renew_again;
 typedef struct { const char *name,*path; HANDLE file; const wchar_t *actual; } RenewSource;
 static RenewSource renew_sources[3*MAX_FILE_GRANTS+1];
 static int renew_count,renew_pass;
+#ifdef OMNIS_SOURCE_COMPILER
+static int renew_direct;
+#define RENEW_USAGE "omnis rebuild 원본폴더 새폴더 [--sources] [--using 이전폴더]"
+#else
+#define renew_direct 0
+#define RENEW_USAGE "omnis rebuild 원본폴더 새폴더 [--using 이전폴더]"
+#endif
 static const char *renew_root,*renew_exe;
 static const wchar_t *renew_root_final;
 static HANDLE renew_home;
@@ -59,6 +66,7 @@ static void renew_create(RenewStage *s,const char *dir) {
     if(!CreateDirectoryW(s->folder,NULL)) om_fail("E_IO","새 조립 폴더를 만들 수 없습니다.");
     s->owned=1;
     for(int i=0;i<RENEW_IMAGES;i++) {
+        if(renew_direct && (i&1)) continue; /* No concatenated text in source mode. */
         s->file[i]=renew_join(dir,renew_names[i]);
         s->created[i]=wide(s->file[i]);
     }
@@ -150,6 +158,7 @@ static void renew_build(const char *from,const char *source,const char *dest) {
 }
 static const char *renew_list[3];
 static int renew_sizes[3];
+static const char *renew_compiler;
 static void renew_fold(int step,const char *image,const char *dest) {
     static const char *const plans[]={"첫","생성기","검사기"};
     const char *prefix=plans[step],*fold=step?"조립":"첫";
@@ -175,6 +184,22 @@ static void renew_fold(int step,const char *image,const char *dest) {
         if(*cur++!=',') om_fail("E_REBUILD_PLAN","목록의 구분자를 확인하세요.");
     }
     renew_sizes[step]=count;
+    if(renew_direct) {
+        /* Use the very same ordered, held paths as fold-files. The current
+           compiler reads each source as a separate unit, without renumbering. */
+        const char *build[2*MAX_FILE_GRANTS+5]={"build",args[6],dest};
+        int n=3;
+        for(int i=1;i<count;i++) {
+            build[n++]="--source";
+            build[n++]=args[6+2*i];
+        }
+        if(renew_compiler) {
+            build[n++]="--generator";build[n++]=renew_join(renew_compiler,"generator.obc");
+            build[n++]="--checker";build[n++]=renew_join(renew_compiler,"contracts.obc");
+        }
+        (void)renew_invoke(n,build);
+        return;
+    }
     args[5+2*count]="--write-text";args[6+2*count]=dest;
     const char *report=renew_invoke(7+2*count,args);
     size_t size;
@@ -186,8 +211,13 @@ static void renew_fold(int step,const char *image,const char *dest) {
 }
 static void renew_generate(RenewStage *stage,const char *from) {
     ++renew_pass;
+    if(renew_direct) renew_compiler=from;
     renew_build(from,renew_source("lower/첫조립.omni"),stage->file[0]);
     for(int i=0;i<3;i++) {
+        if(renew_direct) {
+            renew_fold(i,stage->file[i?2:0],stage->file[i*2+2]);
+            continue;
+        }
         const char *source=stage->file[i*2+1];
         renew_fold(i,stage->file[i?2:0],source);
         renew_build(from,source,stage->file[i*2+2]);
@@ -212,16 +242,34 @@ static int renew(const wchar_t *root,const wchar_t *target,const char *from) {
     renew_create(&renew_again,join_text(destination,".omnis-",fresh_uuid()));
     renew_generate(&renew_again,renew_first.dir);
     Buffer report={0}; char header[240];
-    snprintf(header,sizeof(header),"{\"format\":\"omnis-rebuild/1\",\"passes\":2,\"sources\":%d,"
-             "\"plans\":[%d,%d,%d],\"files\":{",renew_count,renew_sizes[0],renew_sizes[1],renew_sizes[2]);
+    snprintf(header,sizeof(header),renew_direct?
+             "{\"format\":\"omnis-rebuild-sources/1\",\"passes\":2,\"sources\":%d,\"plans\":[%d,%d,%d],\"files\":{":
+             "{\"format\":\"omnis-rebuild/1\",\"passes\":2,\"sources\":%d,\"plans\":[%d,%d,%d],\"files\":{",
+             renew_count,renew_sizes[0],renew_sizes[1],renew_sizes[2]);
     append(&report,header);
     for(int i=0;i<RENEW_IMAGES;i++) {
+        if(renew_direct && (i&1)) continue;
         size_t a,b;
         const char *x=read_file_bytes(renew_first.file[i],ONS_LIMIT,&a);
         const char *y=read_file_bytes(renew_again.file[i],ONS_LIMIT,&b);
         if(a!=b || memcmp(x,y,a)) om_fail("E_REBUILD_MISMATCH","두 차례의 출력이 다릅니다. %s",renew_names[i]);
         if(i) append(&report,",");
         json_string(&report,renew_names[i]);append(&report,":");json_string(&report,revision_hash(x,a));
+    }
+    if(renew_direct) {
+        append(&report,"},\"order\":[");
+        for(int i=0;i<3;i++) {
+            if(i) append(&report,",");
+            append(&report,renew_list[i]);
+        }
+        append(&report,"],\"inputs\":{");
+        for(int i=0;i<renew_count;i++) {
+            size_t size;
+            const char *data=read_file_bytes(renew_sources[i].path,ONS_LIMIT,&size);
+            if(i) append(&report,",");
+            json_string(&report,renew_sources[i].name);append(&report,":");
+            json_string(&report,revision_hash(data,size));
+        }
     }
     append(&report,"}}");
     if(!renew_remove(&renew_again)) om_fail("E_REBUILD_CLEANUP","대조 폴더를 정리하지 못했습니다.");
@@ -334,7 +382,7 @@ int wmain(int argc,wchar_t **argv) {
     }
     if(argc<2||(argc==2&&!wcscmp(argv[1],L"--help"))) {
         puts("omnis go 원본 [함수] [--lock 잠금 --library 패키지] [--arg 값 | --read-file 파일 ...]\n"
-             "omnis lock 새잠금파일 패키지 모듈 별명 [패키지 모듈 별명 ...]\nomnis builtins\nomnis profile 실행용파일.obc [--why | --types | --functions]\nomnis rebuild 원본폴더 새폴더 [--using 이전폴더]\n"
+             "omnis lock 새잠금파일 패키지 모듈 별명 [패키지 모듈 별명 ...]\nomnis builtins\nomnis profile 실행용파일.obc [--why | --types | --functions]\n" RENEW_USAGE "\n"
              "omnis layout 원본 [--lock 잠금 --library 패키지] [--summary | --why 함수ID | --callers 함수ID | --operands 함수ID | --index 함수ID | --signatures 함수ID | --find 함수ID 지문 결과번호 입력목록 값 | --find-many 함수ID 지문 개수 (결과번호 입력목록 값)...]\n"
              "omnis preview-item 원본.ons 판본 문장UUID 이전정수 새정수 [--at 순번]\n"
              "omnis replace-item 원본.ons 판본 새파일.ons 문장UUID 이전정수 새정수 [--at 순번] [--expect 검토한새판본]\n"
@@ -346,8 +394,17 @@ int wmain(int argc,wchar_t **argv) {
              "omnis build 원본 새파일 [--using 재조립폴더]");
     }
     if(argc>=2&&!wcscmp(argv[1],L"rebuild")) {
+#ifdef OMNIS_SOURCE_COMPILER
+        if(argc>4 && !wcscmp(argv[4],L"--sources")) {
+            renew_direct=1;
+            if(argc!=5 && (argc!=7||wcscmp(argv[5],L"--using")||!*argv[6]))
+                om_fail("E_ARGUMENT",RENEW_USAGE);
+            atexit(cleanup);
+            return renew(argv[2],argv[3],argc==7?renew_absolute(argv[6]):NULL);
+        }
+#endif
         if(argc!=4 && (argc!=6||wcscmp(argv[4],L"--using")||!*argv[5]))
-            om_fail("E_ARGUMENT","omnis rebuild 원본폴더 새폴더 [--using 이전폴더]");
+            om_fail("E_ARGUMENT",RENEW_USAGE);
         atexit(cleanup);
         return renew(argv[2],argv[3],argc==6?renew_absolute(argv[5]):NULL);
     }

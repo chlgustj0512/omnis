@@ -8,7 +8,13 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
-from check_refactor import ROOT, digest, read
+from check_refactor import ROOT, digest, read, run
+
+
+IMAGES = {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
+                                    "spans", "contrast", "logic", "relocation", "doctor")}
+BOOTSTRAP_FILES = IMAGES | {"address_id.h", "component_ids.h", "gate_words.h", "generated_fields.h"}
+SOURCE_RULES = {"generator.obc", "contracts.obc", "doctor.obc", "component_ids.h"}
 
 
 # These generator inputs once arrived as line-edited copies from the
@@ -81,7 +87,7 @@ def inventory(stage, meta, trees, inputs):
     for unit, rows in trees.items():
         expected = {unit} | {path for _, path in rows}
         if unit == "assembly/data.c":
-            expected.update(key for key in imports if key.endswith(".obc"))
+            expected.update("stage:" + file for file in IMAGES)
         assert inputs[unit] == expected, (unit, sorted(inputs[unit] ^ expected))
         for key in sorted(expected):
             if key not in entries:
@@ -243,6 +249,41 @@ def check_bootstrap(meta, inputs):
     assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
 
 
+def check_source_rules(dest, meta, inputs, src):
+    bridge = meta["bridge"]
+    assert set(bridge["imports"]) == BOOTSTRAP_FILES
+    assert digest(dest / "bridge/omnis.exe") == bridge["compiler"].lower()
+    for file in BOOTSTRAP_FILES:
+        assert digest(dest / "bridge" / file) == inputs[file] == bridge["staged"][file].lower()
+    rules = meta["renew"]
+    assert set(rules["manifest"]) == {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
+    for file, expected in rules["manifest"].items():
+        assert digest(src / file) == expected.lower()
+    report = rules["receipt"]
+    assert report["format"] == "omnis-rebuild-sources/1" and report["passes"] == 2
+    assert set(report["files"]) == {"첫조립.obc", "조립.obc", "generator.obc", "contracts.obc"}
+    # Read the actual plans back, including the overlapping inputs of the two compilers.
+    for name in ("first", "second"):
+        exe = dest / name / "omnis.exe"
+        parts = dest / (name + "-parts")
+        assert {p.name for p in parts.iterdir()} == report["files"].keys()
+        for file, expected in report["files"].items():
+            assert digest(parts / file) == expected
+        order = [json.loads(run(exe, "run", parts / image, fn)) for image, fn in (
+            ("첫조립.obc", "첫목록"), ("조립.obc", "생성기목록"), ("조립.obc", "검사기목록"))]
+        assert order == report["order"] and list(map(len, order)) == report["plans"]
+        builtins = json.loads(run(exe, "builtins"))
+        for file in ("generator.obc", "contracts.obc"):
+            assert builtins[file] == report["files"][file] == digest(dest / name / file)
+    paths = {"lower/첫조립.omni"}.union(*report["order"])
+    assert paths == report["inputs"].keys() and len(paths) == report["sources"]
+    for path in paths:
+        source = (src / "bootstrap" / path).resolve(strict=True)
+        assert source.relative_to(src / "bootstrap").as_posix() == path
+        assert digest(source) == report["inputs"][path]
+    print(f"원문 제작 · {len(paths)}개 원문과 두 세대의 조립 순서, 내장 생성기·검사기 일치")
+
+
 def check(dest, zig=None, prepared=None):
     meta = read(dest / "rebuild.json")
     base = prepared if prepared else dest / "base"
@@ -289,22 +330,23 @@ def check(dest, zig=None, prepared=None):
                                      "spans.inc", "wiring_generator.c", "word_vm.inc"})
     assert not any(key.startswith("targets/") or key in ("conversion_vm.inc", "state_vm.inc", "rom_vm.inc")
                    for key in imports)
-    images = {key for key in imports if key.endswith(".obc")}
-    assert images == {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
-                                                 "spans", "contrast", "logic", "relocation", "doctor")}
-    assert imports == images | {"address_id.h", "component_ids.h", "gate_words.h", "generated_fields.h"}
+    if "renew" in meta:
+        assert imports == BOOTSTRAP_FILES - SOURCE_RULES
+        check_source_rules(dest, meta, inputs, src)
+    else:
+        assert imports == BOOTSTRAP_FILES and "bridge" not in meta
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
     generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
                  "embedded.o", "omnis.exe", "read-check.obc"}
     probe = meta["readCheck"]
     assert digest(src / "assembly/읽기검사.omni") == probe["source"].lower()
-    assert meta["staged"].keys() == imports | {"groups_data.h", "scope_rules.h"}
+    assert meta["staged"].keys() == BOOTSTRAP_FILES | {"groups_data.h", "scope_rules.h"}
     maps = []
     for name in ("first", "second"):
         stage = dest / name
         staged = {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
-        assert staged == imports | generated, (name, staged ^ (imports | generated))
+        assert staged == BOOTSTRAP_FILES | generated, (name, staged ^ (BOOTSTRAP_FILES | generated))
         assert digest(stage / "read-check.obc") == probe["image"].lower()
         for key, value in meta["staged"].items():
             assert digest(stage / key) == value.lower(), (name, key)

@@ -35,10 +35,14 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
+def is_input_list(path):
+    return path.suffix.lower() == ".omapp"
+
+
 def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
-    p.add_argument("source", type=Path, help="단독 원문·패키지 또는 연결 앱")
+    p.add_argument("source", type=Path, help="단독 원문·패키지, 연결 앱 또는 조회할 .omapp 입력 목록")
     p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move", "share"])
     p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
@@ -134,13 +138,19 @@ def cli():
         if (a.action != "extract" or any(step[0] != "extract" for step in a.then)
                 or a.app_file or a.require_virt):
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
-    if a.app_file is not None:
+    listed = is_input_list(a.source)
+    if listed:
+        if a.action != "explore":
+            p.error("E_SCOPE 앱 입력 목록은 explore 조회에만 사용합니다.")
+        if a.extra_sources or a.lock or a.library or a.workspace:
+            p.error("E_SCOPE 입력 목록에 --source, --lock, --library, --workspace를 함께 쓸 수 없습니다.")
+    if a.app_file is not None and not listed:
         if not a.extra_sources and (not a.lock or a.workspace):
             p.error("E_SCOPE 단일 원문의 --app-file은 --lock으로 연결한 한 앱에 사용합니다.")
         if a.app_file not in [f.name for f in [a.source, *a.extra_sources]]:
             p.error("E_SCOPE --app-file은 지정한 원문 중 한 파일 이름이어야 합니다.")
-    if a.extra_sources or a.app_file:
-        if any(f.suffix != ".omni" for f in [a.source, *a.extra_sources]):
+    if listed or a.extra_sources or a.app_file:
+        if not listed and any(f.suffix != ".omni" for f in [a.source, *a.extra_sources]):
             p.error("--source와 --app-file은 앱 원문(.omni)에 사용합니다.")
         problem = refactor_app.view_option_error(a)
         if problem:
@@ -164,7 +174,7 @@ def cli():
             a.bundle_as = normalize("NFC", a.bundle_as)
         if a.move_to:
             a.move_to = normalize("NFC", a.move_to)
-    listing = (a.extra_sources or a.app_file) and a.action == "explore" and not a.target
+    listing = (listed or a.extra_sources or a.app_file) and a.action == "explore" and not a.target
     if a.page is not None and (not (a.action == "guide" or listing) or a.page < 1):
         p.error("--page는 guide 또는 앱 원문의 explore 목록에서 1 이상의 정수로 지정하세요.")
     if a.pick is not None and a.action != "guide":
@@ -311,7 +321,7 @@ def cli():
 
 
 class Project:
-    def __init__(self, a, work, prior=None):
+    def __init__(self, a, work, prior=None, *, handles=None):
         self.a = a
         self.initial_step = prior is None
         self.exe = a.exe.absolute()
@@ -346,20 +356,24 @@ class Project:
         self.task_images = {self.base: prior.task_images[prior.after] if prior else {}, self.after: {}}
         self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
+        self.input_list = self.input_root = None
+        if is_input_list(a.source):
+            self.a = a = self.listed_inputs(a, handles)
         self.declarations = {}  # original source rows, scoped to this immutable input snapshot
-        require(a.source.suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
+        suffix = a.source.suffix.lower() if self.input_list else a.source.suffix
+        require(suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
         self.sources = [self.app, *(self.snapshot(path) for path in getattr(a, "extra_sources", []))]
         self.groups = self.scope.source_groups(getattr(a, "app_sources", [])) if self.scope else {}
         self.linked_apps = {}
         targets = ()
         if a.lock:
-            require(a.source.suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
+            require(suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
             self.imports = self.locks[self.lock] = parse_links(self.lock, (self.base/self.lock).read_bytes())
         # Every step must use the same checked view, even if a package
         # extraction comes before the first change in the application.
-        use_view = len(self.sources) > 1
+        use_view = bool(self.input_list) or len(self.sources) > 1
         if prior:
             use_view = prior.linked_app is not None
         elif self.lock and not use_view:
@@ -427,6 +441,8 @@ class Project:
         if self.groups:
             bindings = [bindings, self.groups]  # File digests alone do not encode per-app order.
         observed = {file: self.checked[file] for file in self.sources}
+        if self.input_list:
+            observed[self.input_list] = self.checked[self.input_list]
         if self.lock:
             observed[self.lock] = self.checked[self.lock]
             for link in self.imports.values():
@@ -452,6 +468,37 @@ class Project:
                                     getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None),
                                     getattr(a, "task_key", None), getattr(a, "run_memory", None)]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
+
+    def listed_inputs(self, a, handles):
+        """Resolve the original list once. Recheck a private copy through
+        --inputs so the compiler owns paths, module scope and import order."""
+        require(a.action == "explore" and handles is not None, "E_SCOPE 입력 목록은 조회 전용입니다.")
+        self.input_root = Workspace(a.source.parent, self.work)
+        self.input_handles = handles
+        self.input_list = self.snapshot(a.source)
+        listing = json.loads(self.run("read-source", "--inputs", absolute(a.source), "--dependencies"))
+        require(listing["format"] == "omnis-source-paths/1" and listing["sources"],
+                "E_SCOPE 입력 목록에서 원문을 확인할 수 없습니다.")
+        args = copy(a)
+        args.source, *args.extra_sources = [Path(item["path"]) for item in listing["sources"]]
+        args.lock = Path(listing["lock"]["path"]) if listing["lock"] else None
+        args.library = [Path(item["path"]) for item in listing["libraries"]]
+        require(bool(args.lock) == bool(args.library), "E_SCOPE 잠금과 패키지 목록이 일치하지 않습니다.")
+        if args.app_file is not None:
+            require(args.app_file in [args.source.name, *(p.name for p in args.extra_sources)],
+                    "E_SCOPE 입력 목록에 있는 원문 파일 이름을 지정하세요.")
+        return args
+
+    def read_input(self, path):
+        if not self.input_root:
+            return path.read_bytes()
+        path = absolute(path)
+        self.input_root.key(path)
+        stream = self.input_handles.enter_context(refactor_fold.read_only(path))
+        limit = (8 if path.suffix.lower() == ".ons" else 1) * 1024**2
+        data = stream.read(limit+1)
+        require(len(data) <= limit, f"E_RESOURCE 입력 파일이 너무 큽니다. {path.name}")
+        return data
 
     def inventory(self):
         if self.scope:
@@ -534,8 +581,9 @@ class Project:
                 self.scope.key(path)
             elif not self.a.library and (not path.is_file() or path.is_symlink() or path.stat().st_size > 8*1024**2):
                 continue
-            require(path.suffix == ".ons", "E_LIBRARY 연결 패키지는 .ons 파일이어야 합니다.")
-            raw = path.read_bytes()
+            suffix = path.suffix.lower() if self.input_list else path.suffix
+            require(suffix == ".ons", "E_LIBRARY 연결 패키지는 .ons 파일이어야 합니다.")
+            raw = self.read_input(path)
             try:
                 pair = identity(json.loads(raw))
                 if not self.a.library and pair not in wanted:
@@ -604,12 +652,13 @@ class Project:
 
     def snapshot(self, path, raw=None):
         path = absolute(path)
-        key = self.scope.key(path) if self.scope else path.name
+        root = self.scope or self.input_root
+        key = root.key(path) if root else path.name
         file = self.base/key
         require(path not in self.keys and not file.exists(), f"E_PATH 같은 파일을 두 번 사용할 수 없습니다. {key}")
         file.parent.mkdir(parents=True, exist_ok=True)
         (self.after/key).parent.mkdir(parents=True, exist_ok=True)
-        data = raw if raw is not None else path.read_bytes()
+        data = raw if raw is not None else self.read_input(path)
         self.snapshots[path] = data
         self.keys[path] = key
         file.write_bytes(data)
@@ -649,7 +698,10 @@ class Project:
                 issue = json.loads(proc.stdout).get("error", {})
                 error = f'{issue.get("code", "")} {issue.get("message", "")}'
                 if issue.get("file"):
-                    error += f' {issue["file"]}:{issue.get("line", "")} [{issue.get("path", "")}]'
+                    file = issue["file"]
+                    if self.input_list and Path(file).is_relative_to(self.base):
+                        file = Path(file).relative_to(self.base).as_posix()
+                    error += f' {file}:{issue.get("line", "")} [{issue.get("path", "")}]'
             if "E_BATCH_EFFECT" in error:
                 raise Refusal("E_EFFECT 파일·동시 작업이 포함된 프로그램은 일괄 비교할 수 없습니다.")
             raise Refusal(f"E_CHECK {args[0]} 검사 중단\n{error}")
@@ -1531,10 +1583,10 @@ def main(a):
     with ExitStack() as stack:
         refactor_fold.pin_cases(a, stack)
         refactor_task_files.pin(a, stack)
-        return dispatch(a)
+        return dispatch(a, stack)
 
 
-def dispatch(a):
+def dispatch(a, stack):
     if a.action == "guide":
         from refactor_guide import guide
         return guide(a, Project, prepare, publish, display_report)
@@ -1544,7 +1596,10 @@ def dispatch(a):
     if a.out:
         require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
     with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
-        original = Project(a, Path(tmp))
+        if is_input_list(a.source):
+            original = Project(a, Path(tmp), handles=stack)
+        else:
+            original = Project(a, Path(tmp))
         if getattr(a, "list_apps", False):
             original.freshness()
             bindings = app_bindings(original, original.base)

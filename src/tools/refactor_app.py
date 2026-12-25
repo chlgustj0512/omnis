@@ -351,22 +351,32 @@ class Application:
         return project.lock if self.name == project.app else project.consumers[self.name][0]
 
     def inspect(self, project, directory, args):
-        source = directory / self.files[0]
-        for file in self.files[1:]:
-            args.extend(["--source", directory / file])
+        listed = getattr(project, "input_list", None)
+        if listed:
+            invariant(directory == project.base and project.a.action == "explore")
+            inputs = ["--inputs", directory/listed]
+        else:
+            for file in self.files[1:]:
+                args.extend(["--source", directory / file])
+            inputs = [directory / self.files[0], *args]
         if directory == project.base:
             self.pending_sites = "signature" in (project.a.action, *(step[0] for step in project.a.then))
         elif project.a.action == "signature":
             # Only one signature step is allowed. Keep sites across earlier
             # intermediate copies, then stop collecting them.
             self.pending_sites = False
-        report = json.loads(project.run("check-target", source, *args, "--json", "--edit-view",
+        report = json.loads(project.run("check-target", *inputs, "--json", "--edit-view",
                                         *(["--input-sites"] if self.pending_sites else [])))
         view = report["editView"]
         require(view["format"] == "omnis-app-view/1" and report["buildable"] and
                 [r["file"] for r in report["sources"]] == self.labels,
                 "E_SCOPE 편집을 위해 확인한 앱의 원문 목록이 달라졌습니다.")
-        key = report["inputKey"]
+        key = report.get("inputKey") if listed and len(self.files) == 1 and not project.lock else report["inputKey"]
+        if listed:
+            for file, row in zip(self.files, report["sources"], strict=True):
+                raw = (directory/file).read_bytes().removeprefix(b"\xef\xbb\xbf")
+                require(sha256(raw).hexdigest() == row["sourceTextSha256"],
+                        f"E_STALE 입력 목록에서 확인한 원문이 달라졌습니다. {file}")
         if project.scope:
             lock = self.lock(project)
             expected = project.checked[lock]

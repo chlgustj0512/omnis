@@ -1,6 +1,6 @@
 /* A lexical view of unfinished source. Use the embedded Omnis readers,
    never the type checker, package loader or an entry in the user's file. */
-#define OM_READ_SOURCE_USAGE "omnis read-source 원문 번호 [번호 ...] [--tokens | --declaration] [--expect-sha256 파일지문]\nomnis read-source --inputs 입력목록"
+#define OM_READ_SOURCE_USAGE "omnis read-source 원문 번호 [번호 ...] [--tokens | --declaration] [--expect-sha256 파일지문]\nomnis read-source --inputs 입력목록 [--dependencies]"
 typedef struct ReadSelection {
     const char *path;
     OmSourceRow *row;
@@ -78,9 +78,21 @@ static int read_selection(Buffer *out,ReadSelection *item,const char *text,enum 
     return 0;
 }
 
-/* A source search can include unfinished documents. Resolve the same names
-   as a build without parsing the documents or opening packages or locks. */
-static int source_paths(const char *path) {
+/* Resolve only named members. A normal source search must still work
+   before the lock or libraries exist. Never grant data-file access. */
+static void input_path_json(Buffer *out,const char *name,const char *module,const char *kind) {
+    tool_document_location(name);
+    HANDLE h=CreateFileW(wide(name),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    if(h==INVALID_HANDLE_VALUE) om_fail("E_IO","%s 파일을 열 수 없습니다.",kind);
+    const wchar_t *actual=app_member_location(h,input_folder);
+    CloseHandle(h);
+    if(!actual) om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
+    append(out,"{\"path\":"); json_string(out,name);
+    append(out,",\"resolved\":"); json_string(out,utf8(actual));
+    optional_property(out,"module",module); append(out,"}");
+}
+
+static int source_paths(const char *path,int dependencies) {
     const char *lock=NULL;
     char **libs=NULL;
     int count=0;
@@ -90,18 +102,22 @@ static int source_paths(const char *path) {
     for(int i=0;i<app_document_count();++i) {
         const char *name=i?app_sources[i].path:path;
         if(app_source_count) app_sources[i].label=obc_basename(name);
-        tool_document_location(name);
-        HANDLE h=CreateFileW(wide(name),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
-        if(h==INVALID_HANDLE_VALUE) om_fail("E_IO","원문 파일을 열 수 없습니다.");
-        const wchar_t *actual=app_member_location(h,input_folder);
-        CloseHandle(h);
-        if(!actual) om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
-        append(&out,i?",{\"path\":" : "{\"path\":"); json_string(&out,name);
-        append(&out,",\"resolved\":"); json_string(&out,utf8(actual));
-        optional_property(&out,"module",source_module(i)); append(&out,"}");
+        if(i) append(&out,",");
+        input_path_json(&out,name,source_module(i),"원문");
     }
     check_source_labels();
-    append(&out,"]}");
+    append(&out,"]");
+    if(dependencies) {
+        append(&out,",\"lock\":");
+        if(lock) input_path_json(&out,lock,NULL,"잠금"); else append(&out,"null");
+        append(&out,",\"libraries\":[");
+        for(int i=0;i<count;++i) {
+            if(i) append(&out,",");
+            input_path_json(&out,libs[i],NULL,"패키지");
+        }
+        append(&out,"]");
+    }
+    append(&out,"}");
     if(puts(out.data)==EOF||fflush(stdout)) om_fail("E_IO","앱 원문 목록을 출력하지 못했습니다.");
     return 0;
 }
@@ -110,8 +126,9 @@ static int read_source_command(int argc,wchar_t **argv) {
     atexit(cleanup);
     SetConsoleOutputCP(CP_UTF8);
     if(take_input_list(&argc,argv)) {
-        if(argc!=3) om_fail("E_ARGUMENT",OM_READ_SOURCE_USAGE);
-        return source_paths(utf8(argv[2]));
+        int dependencies=argc==4&&!wcscmp(argv[3],L"--dependencies");
+        if(argc!=3&&!dependencies) om_fail("E_ARGUMENT",OM_READ_SOURCE_USAGE);
+        return source_paths(utf8(argv[2]),dependencies);
     }
     if(argc<4) om_fail("E_ARGUMENT",OM_READ_SOURCE_USAGE);
     const char *file=utf8(argv[2]),*expected=NULL;

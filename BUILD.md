@@ -70,6 +70,17 @@ PowerShell 7.3 이상과 Zig 0.17.0을 사용한다. Zig는 옴니스의 초기 
 
 함수 위치를 모르면 [여러 원문에서 계산 찾기](docs/implementation/APP-EXPLORE.md)의 `refactor.ps1 첫원문 explore --request '찾을 내용'` 뒤에 제작할 때의 `--source`와 잠금·패키지를 준다. 후보를 선택한 뒤 `--seen`으로 조회 판본을 확인할 수 있다.
 
+제작에 쓴 [선별고객.omapp](선별고객.omapp)이 있으면 원문과 패키지를 다시 나열할 필요가 없다. 다음은 프로그램을 실행하지 않고 `검색::모두맞음`을 부르는 네 곳을 찾는다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$found = .\refactor.ps1 선별고객.omapp explore --request '검색::모두맞음을 부르는 곳' --exe $exe --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$found.seen) { throw '조회 실패' }
+.\refactor.ps1 선별고객.omapp explore 검색::모두맞음 --callers --seen $found.seen --exe $exe
+```
+
+`.omapp`은 조회 전용이다. `sourcePath`는 목록 폴더 기준 경로다. 같은 이름을 구별할 때는 `--app-file 결제요약.omni`처럼 파일 이름만 쓴다. `--seen`은 목록·원문·연결한 패키지와 잠금·도구를 다시 확인한다. 전체 조회에서 한 파일로 좁힐 수 있으며 역방향은 거절한다. 제작 시 `--expect-inputs`에는 `inputKey`가 제공될 때 그 키를 쓴다.
+
 [여러 원문을 유지한 앱 내부 함수 분리](docs/implementation/APP-EXTRACT.md)는 `refactor.ps1 첫원문 extract 함수 반환 새함수` 뒤에 제작과 같은 순서로 `--source`를 반복한다. `--app-file`로 한 파일만 선택할 수 있다. `check-target … --json --edit-view`는 파일별 참조와 자료형을 보여 준다.
 
 [여러 파일에서 함수 입력 변경](docs/implementation/APP-INPUTS.md)은 같은 `--source` 목록으로 내부 함수의 `reorder`와 외부 입구를 유지하는 `signature`를 지원한다. `entry-contract`에서 시작 입력을 확인하고 `check-target … --json --edit-view --input-sites`로 앱의 호출·입력 위치를 볼 수 있다.

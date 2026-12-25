@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from unicodedata import normalize
@@ -21,6 +22,52 @@ def lookup(suite, first, *args):
     assert report["operation"] == "explore" and report["executed"] is False
     assert report["compilerCalls"] == 1 and len(report["seen"]) == 64
     return report
+
+
+def input_lists(suite):
+    app = TOOLS.parents[1]/"선별고객.omapp"
+    def query(path, *args):
+        result = json.loads(run(*suite.tool, path, "explore", *args))
+        assert result["executed"] is False and result["operation"] == "explore"
+        return result
+
+    before = digest(app)
+    preview = json.loads(run(suite.exe, "check-target", "--inputs", app, "--json"))
+    hit = query(app, "--request", "검색::모두맞음을 부르는 곳")
+    assert hit["inputKey"] == preview["inputKey"] and hit["compilerCalls"] == 2
+    assert {"선별처리", "검색::모두맞음"} <= {r["target"] for r in hit["functions"]}
+    args = ["--seen", hit["seen"]]
+    target = query(app, "검색::모두맞음", *args, "--app-file", "조건찾기.omni", "--callers")
+    assert target["sourcePath"] == "src/tools/조건찾기.omni" and target["source"].startswith("6 함수 모두맞음")
+    assert {(r["caller"], r["file"], r["position"]) for r in target["incoming"]} == {
+        ("검색::주함수", "조건찾기.omni", "7-13-5-2"), ("검색::검색누적", "표누적.omni", "11-9-2"),
+        ("검색::집계누적", "표누적.omni", "15-4"), ("선별처리", "선별고객.omni", "504-4")}
+    run(*suite.tool, app, "explore", "주함수", error="E_AMBIGUOUS")
+    run(*suite.tool, app, "explore", "선별처리", "--seen", target["seen"], error="E_STALE")
+    package = query(app, "집계::요약", *args, "--callers")
+    assert package["file"] == "src/stdlib/aggregate/집계.ons" and package["id"]
+    assert {r["caller"] for r in package["incoming"]} == {"주문읽기", "집계::summarize"}
+    assert digest(app) == before
+
+    home = suite.home / "입력 목록"
+    home.mkdir()
+    listed, first, part = home/"앱.OMAPP", home/"처음.OMNI", home/"값.omni"
+    first.write_bytes(b"1 function main\n1-1 output integer\n1-2 return 7\n")
+    part.write_bytes(b"1 function main\n1-1 output integer\n1-2 return 3\n")
+    listed.write_bytes("omnis-inputs/1\nsource 처음.OMNI\n".encode())
+    single = query(listed, "main")
+    assert "inputKey" not in single and single["file"] == first.name
+    listed.write_bytes(listed.read_bytes() + "module A 값.omni\n".encode())
+    old = query(listed, "A::main")
+    listed.write_bytes(listed.read_bytes().replace(b"module A", b"module B"))
+    run(*suite.tool, listed, "explore", "B::main", "--seen", old["seen"], error="E_STALE")
+    run(*suite.tool, listed, "explore", "--source", first, error="E_SCOPE")
+    run(*suite.tool, listed, "extract", "main", "@return", "part", error="E_SCOPE")
+    part.write_bytes(part.read_bytes().replace(b"return 3", b"return missing()"))
+    failed = subprocess.run([*suite.tool, listed, "explore"], capture_output=True, timeout=30)
+    assert failed.returncode and not failed.stdout
+    assert failed.stderr.decode().strip().endswith("값.omni:3 [1-2]") and b"om-refactor-" not in failed.stderr
+    print("입력 목록 조회 · 원문 모듈과 패키지, 파일 경계와 판본 변경, 단일 원문과 실제 호출자 확인")
 
 
 def real_apps(suite):
@@ -231,6 +278,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-app-query-") as tmp:
         suite = Suite(Path(tmp), cli.exe.absolute())
         real_apps(suite)
+        input_lists(suite)
         links(suite)
         adversarial(suite)
         freshness(suite)

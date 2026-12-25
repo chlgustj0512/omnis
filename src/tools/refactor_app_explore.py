@@ -215,13 +215,22 @@ def detail(project, rows, doc, nodes, external):
 
 def explore_app(project):
     app, a = project.linked_app, project.a
-    app.inspect(project, project.base, project.library_args(project.base, project.lock))
+    listed = project.input_list
+    app.inspect(project, project.base, [] if listed else project.library_args(project.base, project.lock))
     rows, doc = app.document()
     if app.package_alias(project):
         data = package_detail(project, rows, doc, index(doc))
     else:
         lookup = detail if a.target else listing
         data = lookup(project, rows, doc, index(doc), library_names(project))
+    if listed:
+        paths = dict(zip(app.labels, app.files, strict=True))
+        # Keep the short file selector accepted by --app-file. The relative
+        # path tells a reader where to open it, without leaking a temp root.
+        for row in [*data.get("functions", [data]), *data.get("incoming", []), *data.get("choices", [])]:
+            row["sourcePath"] = paths.get(row["file"], row["file"])
+        if app.key:
+            data["inputKey"] = app.key
     project.freshness()
     if a.json:
         report = dict(operation="explore", seen=project.seen, compilerCalls=project.commands,
@@ -232,7 +241,7 @@ def explore_app(project):
                  readField="칸 읽기", writeField="칸 채우기")
     for row in data.get("functions", [data]):
         params = ", ".join(f"{name} {kind}" for name, kind in row["inputTypes"].items())
-        print(f'{row["target"]}({params}) → {row["output"]}  ·  {row["file"]}:{row["line"]} [{row["position"]}]')
+        print(f'{row["target"]}({params}) → {row["output"]}  ·  {row.get("sourcePath", row["file"])}:{row["line"]} [{row["position"]}]')
         if row["calls"]:
             print("  직접 호출  " + ", ".join(row["calls"]))
         for match in row.get("matches", []):
@@ -247,13 +256,16 @@ def explore_app(project):
         for effect in data["effects"]:
             print(f'  외부 작용  {effect["operation"]} · {effect["context"]}')
     for call in data.get("incoming", []):
-        print(f'  호출자  {call["caller"]}  {call["file"]}:{call["line"]} [{call["position"]}] · {call["calls"]}회')
+        print(f'  호출자  {call["caller"]}  {call.get("sourcePath", call["file"])}:{call["line"]} [{call["position"]}] · {call["calls"]}회')
     if "choices" in data:
-        print("식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
+        print("식 분리 후보 · 입력 목록은 조회만 지원합니다." if listed else
+              "식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
         for choice in data["choices"]:
             print(f'  [{choice["position"]}] {choice["selector"]} · 입력 {", ".join(choice["captured"]) or "없음"}')
         for code, count in data["omitted"].items():
             print(f"  제외  {code} {count}건")
         if data["truncated"]:
             print("처음 40개 식만 분석했습니다.")
+    if listed and app.key:
+        print("제작 입력 키  " + app.key)
     print("조회 지문  " + project.seen)

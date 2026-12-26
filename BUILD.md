@@ -92,7 +92,7 @@ if ($LASTEXITCODE -or !$found.seen) { throw '조회 실패' }
 .\refactor.ps1 선별고객.omapp explore 검색::모두맞음 --callers --seen $found.seen --exe $exe
 ```
 
-`.omapp`은 `explore`와 앱 원문의 `extract`를 지원한다. `sourcePath`는 목록 폴더 기준 경로다. 같은 이름을 구별할 때는 `--app-file 결제요약.omni`처럼 파일 이름만 쓴다. `--seen`은 목록·원문·연결한 패키지와 잠금·도구를 다시 확인한다. 전체 조회에서 한 파일로 좁힐 수 있으며 역방향은 거절한다. 제작 시 `--expect-inputs`에는 `inputKey`가 제공될 때 그 키를 쓴다.
+`.omapp`은 `explore`와 앱 원문의 `extract`, `reorder`, `signature`를 지원한다. `sourcePath`는 목록 폴더 기준 경로다. 같은 이름을 구별할 때는 `--app-file 결제요약.omni`처럼 파일 이름만 쓴다. `--seen`은 목록·원문·연결한 패키지와 잠금·도구를 다시 확인한다. 전체 조회에서 한 파일로 좁힐 수 있으며 역방향은 거절한다. 제작 시 `--expect-inputs`에는 `inputKey`가 제공될 때 그 키를 쓴다.
 
 다음은 같은 목록에서 총액 계산을 분리하는 예다. 미리보기에서 `examples/data/고객표.omni` 한 파일, 108원과 고객 불일치 실패를 확인한 뒤 마지막 줄로 새 폴더에 저장한다. 이미 있는 폴더는 거절한다.
 
@@ -115,7 +115,7 @@ $trial.results.value
 
 [여러 원문을 유지한 앱 내부 함수 분리](docs/implementation/APP-EXTRACT.md)는 `refactor.ps1 첫원문 extract 함수 반환 새함수` 뒤에 제작과 같은 순서로 `--source`를 반복한다. `--app-file`로 한 파일만 선택할 수 있다. `check-target … --json --edit-view`는 파일별 참조와 자료형을 보여 준다.
 
-[여러 파일에서 함수 입력 변경](docs/implementation/APP-INPUTS.md)은 같은 `--source` 목록으로 내부 함수의 `reorder`와 외부 입구를 유지하는 `signature`를 지원한다. `entry-contract`에서 시작 입력을 확인하고 `check-target … --json --edit-view --input-sites`로 앱의 호출·입력 위치를 볼 수 있다.
+[여러 파일에서 함수 입력 변경](docs/implementation/APP-INPUTS.md)은 `.omapp` 또는 기존 `--source` 목록을 쓴다. `entry-contract --inputs 선별고객.omapp 검색::모두맞음 --json`에서 기존 입력 순서를 보호해야 하는지 확인한다. 보호하는 함수에는 `signature`로 새 함수를 만들어 앱 호출을 옮기고, 보호할 필요가 없으면 `reorder`로 직접 바꿀 수 있다.
 
 [여러 파일의 작업과 읽기 권한](docs/implementation/APP-TASKS.md)은 같은 앱에서 `--task-case`로 작업에 넘기는 입력과 권한을 대조한다. 파일을 읽는 예시는 `--task-file`로 입력을 지정한다.
 

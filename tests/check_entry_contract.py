@@ -8,7 +8,7 @@ from check_fold_refactor import reject
 from check_linked_inputs import package
 from check_refactor import Suite, digest, named, read, refactor, run, sub
 from check_reorder import compare, counters, siblings
-from source_fixture import pin
+from source_fixture import fixed_id, pin
 from test_channels import fn, match
 from test_fold_file import GENERIC, SIMPLE
 
@@ -123,6 +123,47 @@ def supplied(suite):
     suite.edit("fold-case", *order, "--fold-case", *GENERIC, sample, error="E_ENTRY")
 
 
+def listed(suite):
+    exe = suite.exe
+    packed = package(suite, fn(1, "main", [], "integer", ["return 7"]), "first")
+    first = packed.with_suffix(".omni")
+    listing = suite.home/"app.omapp"
+    args = ["--inputs", listing]
+    single = b"omnis-inputs/1\nsource first.omni\n"
+    listing.write_bytes(single)
+    sources = [dict(file=first.name, sourceTextSha256=digest(first))]
+    run(exe, "entry-contract", *args, "--id", "--json", error="E_ARGUMENT")
+    for flag in ("--lock", "--library", "--source", "--expect-inputs"):
+        run(exe, "entry-contract", first, "main", flag, "--json", error="E_ARGUMENT")
+    direct = inspect(exe, first, "main")
+    assert "sources" not in direct and "inputKey" not in direct
+    assert inspect(exe, *args, "main") == dict(direct, sources=sources)
+
+    # The list assigns the module. The first file has a different main.
+    part = suite.home/"part.omni"
+    code = fn(1, "main", [("a", "integer"), ("b", "integer")], "integer", ["return a-b"])
+    part.write_bytes(pin(code, "first", 1, False).encode())
+    listing.write_bytes(single + b"module M part.omni\n")
+    sources.append(dict(file=part.name, module="M", sourceTextSha256=digest(part)))
+    key = json.loads(run(exe, "check-target", *args, "--json"))["inputKey"]
+    uid = fixed_id("first/1/1")
+    row = inspect(exe, *args, "M::main", "--expect-inputs", key)
+    assert row == inspect(exe, *args, "--id", uid)
+    assert row["sources"] == sources and row["inputKey"] == key and row["functionId"] == uid
+    assert (row["module"], row["name"], row["status"]) == ("M", "main", "positional")
+    assert row["protectPosition"] and row["accessAllowed"]
+    assert row["inputs"] == [dict(slot=i, name=name, id=fixed_id(f"first/1/1-{i+1}"),
+                                  type="integer", mode="argument") for i, name in enumerate("ab")]
+    assert run(exe, "run", *args, "M::main", "--arg", 8, "--arg", 2) == "6"
+    for flag, extra in (("--source", part), ("--library", packed), ("--lock", first.with_suffix(".lock"))):
+        run(exe, "entry-contract", *args, "M::main", flag, extra, "--json", error="E_ARGUMENT")
+    listing.write_bytes(single + b"module N part.omni\n")
+    run(exe, "entry-contract", *args, "--id", uid, "--expect-inputs", key, "--json", error="E_INPUT_SOURCE")
+    listing.write_bytes(single)
+    first.write_bytes(packed.read_bytes())
+    run(exe, "entry-contract", *args, "main", "--json", error="E_INPUT_LIST")
+
+
 def nested(suite):
     code = ("1 record Job0\n1-1 field ticket type:task<integer,text>\n"
             + fn(2, "make0", [], "result<integer,text>", ["return ok(99)"])
@@ -211,6 +252,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as folder:
         suite = Suite(Path(folder), parser.parse_args().exe.resolve())
         supplied(suite)
+        listed(suite)
         nested(suite)
         access(suite)
         shapes(suite)

@@ -1,5 +1,5 @@
 /* Inspect a checked document without running the selected function. */
-#define OM_ENTRY_USAGE "omnis entry-contract 파일 (함수 | --id 고정번호) [--source 추가원문 ...] [--lock 잠금 --library 패키지 ...] [--json]"
+#define OM_ENTRY_USAGE "omnis entry-contract 파일 (함수 | --id 고정번호) [--source 추가원문 ...] [--lock 잠금 --library 패키지 ...] [--expect-inputs 키] [--json]\nomnis entry-contract --inputs 목록 (함수 | --id 고정번호) [--expect-inputs 키] [--json]"
 
 /* Solve the finite-data question once per type, including recursive records.
    Fields need all children. A sum needs just one reachable alternative.
@@ -75,7 +75,7 @@ static int entry_by_id(const char *id) {
     if(index<0) om_fail("E_NAME","고정 번호가 일치하는 함수가 없습니다.");
     return index;
 }
-static void entry_report(Function *fn,int packed,int json) {
+static void entry_report(Function *fn,int packed,int json,const AppManifest *app) {
     Node *n=fn->node;
     int access=access_decision(NULL,n);
     EntryShape *shapes=entry_shapes();
@@ -105,6 +105,10 @@ static void entry_report(Function *fn,int packed,int json) {
     char number[64];
     if(json) {
         append(&out,"{\"format\":\"omnis-entry-contract/1\"");
+        if(app) {
+            optional_property(&out,"inputKey",app->key);
+            append(&out,",\"sources\":["); append(&out,app->files.data); append(&out,"]");
+        }
         optional_property(&out,"name",n->name);
         optional_property(&out,"module",n->module);
         optional_property(&out,"alias",n->alias);
@@ -154,24 +158,37 @@ static void entry_report(Function *fn,int packed,int json) {
 static int om_entry_contract(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);
     atexit(cleanup);
+    int listed=take_input_list(&argc,argv);
     if(argc<4) om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
+    ExpectedInputs expected={0};
     const char *path=utf8(argv[2]),*lock=NULL,*name=NULL,*id=NULL;
     int json=0,count=0,packed=0;
     char **libs=om_alloc((size_t)argc*sizeof(*libs));
     for(int i=3;i<argc;++i) {
-        const char *arg=utf8(argv[i]);
-        if(equal(arg,"--json")&&!json) json=1;
-        else if(equal(arg,"--id")&&!name&&!id&&i+1<argc) id=utf8(argv[++i]);
-        else if(equal(arg,"--source")&&i+1<argc) add_app_source(utf8(argv[++i]),argc);
-        else if(equal(arg,"--lock")&&!lock&&i+1<argc) lock=utf8(argv[++i]);
-        else if(equal(arg,"--library")&&i+1<argc) libs[count++]=utf8(argv[++i]);
-        else if(*arg&&strncmp(arg,"--",2)&&!name&&!id) name=arg;
+        const wchar_t *arg=argv[i];
+        if(wcsncmp(arg,L"--",2)) {
+            if(!*arg||name||id) om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
+            name=utf8(arg);
+            continue;
+        }
+        if(!wcscmp(arg,L"--json")&&!json) { json=1; continue; }
+        if(++i>=argc||!*argv[i]||!wcsncmp(argv[i],L"--",2)) om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
+        if(app_snapshot_option(arg,argv[i],argc,&expected)) continue;
+        char *value=utf8(argv[i]);
+        if(!wcscmp(arg,L"--id")&&!name&&!id) id=value;
+        else if(!wcscmp(arg,L"--lock")&&!lock) lock=value;
+        else if(!wcscmp(arg,L"--library")) libs[count++]=value;
         else om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
     }
     if(!name&&!id) om_fail("E_ARGUMENT",OM_ENTRY_USAGE);
+    if(listed) read_input_list(&path,&lock,&count,&libs);
+    check_input_shape(expected,lock);
+    check_input_libraries(expected,lock,count);
     open_standalone_checker(NULL,NULL);
     tool_document_location(path);
-    if(lock||count||app_source_count) (void)standalone_source(path,&packed,lock,count,libs);
+    AppManifest app={.list_files=1};
+    if(listed||lock||app_source_count)
+        (void)build_source(path,&packed,lock,count,libs,expected,listed?&app:NULL);
     else {
         size_t bytes;
         char *data=read_file_bytes(path,ONS_LIMIT,&bytes);
@@ -180,6 +197,6 @@ static int om_entry_contract(int argc,wchar_t **argv) {
     }
     tool_document_location(path);
     int index=id?entry_by_id(id):entry_by_name(name,1);
-    entry_report(functions+index,packed,json);
+    entry_report(functions+index,packed,json,listed?&app:NULL);
     return 0;
 }

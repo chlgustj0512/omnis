@@ -144,8 +144,6 @@ def cli():
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
     listed = is_input_list(a.source)
     if listed:
-        if a.action not in ("explore", "extract") or any(step[0] != "extract" for step in a.then):
-            p.error("E_SCOPE 앱 입력 목록은 explore와 앱 원문의 extract만 지원합니다.")
         if a.extra_sources or a.lock or a.library or a.workspace:
             p.error("E_SCOPE 입력 목록에 --source, --lock, --library, --workspace를 함께 쓸 수 없습니다.")
     if a.app_file is not None and not listed:
@@ -479,7 +477,7 @@ class Project:
     def listed_inputs(self, a, handles):
         """Resolve the original list once. Recheck a private copy through
         --inputs so the compiler owns paths, module scope and import order."""
-        require(a.action in ("explore", "extract") and handles is not None, "E_SCOPE 앱 입력 목록의 작업을 확인하세요.")
+        require(handles is not None and not refactor_app.view_option_error(a), "E_SCOPE 앱 입력 목록의 작업을 확인하세요.")
         self.input_root = Workspace(a.source.parent, self.work)
         self.input_handles = handles
         self.input_list = self.snapshot(a.source)

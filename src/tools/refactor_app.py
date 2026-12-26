@@ -54,19 +54,22 @@ class SourceEdit(Edit):
         require(kind, "E_TYPE 새 함수에서 사용할 자료형을 확인하지 못했습니다.")
         return kind
 
+    def module_annotation(self, attrs, inherited_module):
+        # A list-imposed module already applies to every declaration in
+        # this file. Keep it in the semantic edit but never spell it twice.
+        if inherited_module:
+            invariant(inherited_module == self.module and attrs["visibility"] == "package")
+        elif self.module:
+            return f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
+        return ""
+
     def render(self, raw, site, rows, records, *, inherited_module=None):
         entry = rows[site]
         uid, args = self.nodes[site]["attributes"]["value"][1:]
         helper = self.nodes[uid]
         attrs = helper["attributes"]
         name = quote(attrs["name"])
-        module = ""
-        # A list-imposed module already applies to every declaration in
-        # this file. Keep it in the semantic edit but never spell it twice.
-        if inherited_module:
-            invariant(inherited_module == self.module and attrs["visibility"] == "package")
-        elif self.module:
-            module = f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
+        module = self.module_annotation(attrs, inherited_module)
         values = {ref[1]: key for key, ref in args}
         require(len(values) == len(args), "E_CAPTURE 새 함수의 입력을 구별하지 못했습니다.")
         start, end = entry["valueRange"]
@@ -352,6 +355,7 @@ class Application:
         self.labels = [Path(file).name for file in files]
         self.paths = dict(zip(self.labels, files, strict=True))
         self.modules = previous.modules if previous else {}
+        self.manifest = previous.manifest if previous else None
         self.info = {}
         self.view = previous.view if previous else None
         self.key = previous.key if previous else None
@@ -403,6 +407,7 @@ class Application:
             if directory == project.after:
                 require(modules == self.modules, "E_SCOPE 입력 목록의 모듈 소속이 바뀌었습니다.")
             self.modules = modules
+            self.manifest = (key, report["sources"])
         if listed or standalone:
             for file, row in zip(self.files, report["sources"], strict=True):
                 require(self.source_digest(project, directory, file) == row["sourceTextSha256"],

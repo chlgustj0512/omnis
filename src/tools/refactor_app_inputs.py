@@ -12,11 +12,15 @@ from refactor_share import quote
 
 
 def policy(project, directory, fn, params):
-    args = project.library_args(directory, project.lock)
-    for file in project.sources[1:]:
-        args += ["--source", directory/file]
+    app = project.linked_app
+    source, options = app.command_inputs(project, directory, project.library_args(directory, project.lock))
+    if app.manifest and app.manifest[0]:
+        options.extend(["--expect-inputs", app.manifest[0]])
     key = [label(fn)] if fn["id"].startswith("$") else ["--id", fn["id"]]
-    row = json.loads(project.run("entry-contract", directory/project.app, *key, *args, "--json"))
+    row = json.loads(project.run("entry-contract", *source, *key, *options, "--json"))
+    if app.manifest:
+        require((row.get("inputKey"), row.get("sources")) == app.manifest,
+                "E_STALE 실행 입구와 편집 대상 앱의 원문·모듈 또는 판본이 다릅니다.")
     return checked_entry(row, fn, params)
 
 
@@ -163,8 +167,8 @@ class LinkedInputs:
             protect_entry(self.policy)
         self.file = self.rows[self.uid]["file"]
         self.sources = {}
-        self.by_file = {file: [] for file in self.app.files}
-        self.numbers = {file: i for i, file in enumerate(self.app.files)}
+        self.by_file = {file: [] for file in self.app.labels}
+        self.numbers = {file: i for i, file in enumerate(self.app.labels)}
         for row in self.rows.values():
             self.by_file[row["file"]].append(row)
         self.effects = self.app.view["effects"].copy()
@@ -172,11 +176,11 @@ class LinkedInputs:
     def apply(self, project):
         a = project.a
         doc = deepcopy(self.doc)
-        edit = SourceEdit(doc, index(doc)[self.uid], self.rows, self.app.files)
+        edit = SourceEdit(doc, index(doc)[self.uid], self.rows, self.app.labels)
 
         def source(file):
             if file not in self.sources:
-                self.sources[file] = Source(project.base/file, self.by_file[file])
+                self.sources[file] = Source(project.base/self.app.paths[file], self.by_file[file])
             return self.sources[file]
 
         primary = source(self.file)
@@ -233,11 +237,16 @@ class LinkedInputs:
         sites = info["namedSites"] if self.direct else info["sites"]
         info["locations"] = [dict(file=self.rows[k]["file"], path=self.rows[k]["path"],
                                   line=self.rows[k]["line"]) for k in sites]
-        info["changedSources"] = sorted(key for key, s in self.sources.items() if s.edits)
-        require(not a.app_file or info["changedSources"] == [a.app_file],
+        if project.input_list:
+            info["sourcePath"] = self.app.paths[self.file]
+            for site in info["locations"]:
+                site["sourcePath"] = self.app.paths[site["file"]]
+        changes = {self.app.paths[key]: s for key, s in self.sources.items() if s.edits}
+        info["changedSources"] = sorted(changes)
+        require(not a.app_file or info["changedSources"] == [self.app.paths[a.app_file]],
                 "E_SCOPE 다른 파일의 호출도 바뀝니다. 앱 전체를 조회하고 --app-file 없이 검토하세요.")
-        for file in info["changedSources"]:
-            updated = self.sources[file].render()
+        for file, change in changes.items():
+            updated = change.render()
             (project.after/file).write_bytes(updated)
             project.saved.add(file)
             project.generated[file] = sha256(updated).hexdigest()
@@ -276,9 +285,7 @@ class LinkedInputs:
             name = self.rows[ref[1]]["display"]
             args.append(name + pin(key) + ":" + name + pin(ref[1]))
         emit(wrapper, f"반환 {call}{pin(helper['id'])}(" + ", ".join(args) + ")")
-        attrs = helper["attributes"]
-        if edit.module:
-            call += f' module:{quote(edit.module)} visibility:{attrs["visibility"]}'
+        call += edit.module_annotation(helper["attributes"], self.app.modules.get(self.file))
         emit(helper, "함수 " + call)
         for param in params:
             a = param["attributes"]

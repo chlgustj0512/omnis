@@ -1,5 +1,6 @@
 """Exercise input migration against actual linked apps and independent oracles."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -13,6 +14,7 @@ from check_linked_units import helper, main
 from check_refactor import CLI, Refusal, Suite, digest, refactor, run
 from check_target import inspect
 from check_upgrade_contracts import lock, package
+from check_workspace import tree
 from source_fixture import fixed_id, pin
 from test_channels import fn
 
@@ -93,6 +95,57 @@ def real_apps(suite):
             assert run(exe, "run", after, "이름으로열검사", "--arg", f'"{col}"', "--arg", '["가","나"]') == value
         assert all(digest(p) == d for p, d in initial.items())
         print("입력 변경 ·", app, "기존 명령행 유지, 앱 호출", arity, "곳 이전, 기본·64KiB와 잘못된 열 확인")
+
+
+def listed_apps(suite):
+    root = TOOLS.parents[1]
+    app = root/"선별고객.omapp"
+    name = "검색::모두맞음"
+    review = json.loads(run(*suite.tool, app, "explore", name, "--callers"))
+    query = ['["고객","결제"]', '[["3","승인"],["2","대기"],["1","승인"]]',
+             '[검색::정확히(개수:2,조건들:[검색::일치(열:"결제",내용:"승인")])]']
+    args = ["--order", "검사표", "행", "--seen", review["seen"], "--run-memory", "64KiB",
+            "--case", "검색::주함수", *query]
+    suite.edit("목록 공개 순서", app, "reorder", name, *args, error="E_ENTRY")
+    request = [app, "signature", name, "검사표대조", *args]
+    suite.edit("목록 범위 밖", *request, "--app-file", "조건찾기.omni", error="E_SCOPE")
+    preview = json.loads(run(*suite.tool, *request))
+    dest = suite.home/"검색 사본"
+    saved = json.loads(run(*suite.tool, *request, "--out", dest, "--expect", preview["basis"]))
+    assert tree(dest) == saved["after"] == preview["after"]
+    assert all(digest(root/file) == h for file, h in saved["before"].items())
+    info = saved["change"]
+    assert saved["changed"] == info["changedSources"] == [
+        "examples/data/선별고객.omni", "src/tools/조건찾기.omni", "src/tools/표누적.omni"]
+    assert info["inputKeys"]["before"] == review["inputKey"] != info["inputKeys"]["after"]
+    assert info["retainedEntry"] and info["calls"] == 4
+    assert saved["runMemory"] == "64KiB" and [r["value"] for r in saved["results"]] == ["성공([1, 3])"]
+    for path in (app, dest/app.name):
+        assert run(suite.exe, "run", "--inputs", path, "검색::주함수",
+                   "--arg", query[0], "--arg", query[1], "--arg", query[2]) == "성공([1, 3])"
+    assert info["sourcePath"] == "src/tools/조건찾기.omni"
+    assert {(r["sourcePath"], r["path"]) for r in info["locations"]} == {
+        ("src/tools/조건찾기.omni", "7-13-5-2"), ("src/tools/표누적.omni", "11-9-2"),
+        ("src/tools/표누적.omni", "15-4"), ("examples/data/선별고객.omni", "504-4")}
+    old = ['["3","승인"]', '[검색::검사칸(위치:2,내용:"승인")]']
+    for entry, order in ((name, old), ("검색::검사표대조", old[::-1])):
+        assert run(suite.exe, "run", "--inputs", dest/app.name, entry,
+                   "--arg", order[0], "--arg", order[1]) == "참"
+    suite.edit("목록 예전 판본", dest/app.name, *request[1:], error="E_STALE")
+
+    # Private function, nine named calls across three other sources stay intact.
+    data = suite.home/"자료.json"
+    data.write_bytes(b'[{"b":true,"a":23.50},{"a":null,"b":false}]')
+    csv = b'"b","a"\r\n"true","23.50"\r\n"false","null"\r\n'
+    plan = json.loads(run(*suite.tool, root/"표가져오기.omapp", "reorder", "JSON::바이트",
+                          "--app-file", "자료.omni", "--order", "위치", "원문",
+                          "--stream-case", "쉼표자료시작", "표가져오기", "표가져오기완료", data))
+    assert plan["changed"] == ["src/stdlib/json/자료.omni"]
+    locations = plan["change"]["locations"]
+    assert len(locations) == 9 and {r["sourcePath"] for r in locations} == {
+        "src/stdlib/json/숫자.omni", "src/stdlib/json/읽기.omni", "src/stdlib/json/쓰기.omni"}
+    assert plan["results"][0]["result"]["plan"]["outputSha256"] == sha256(csv).hexdigest()
+    print("목록 입력 변경 · 검색 모듈의 호출 4곳 이전, JSON 내부 함수의 이름 붙인 호출 9곳 보존")
 
 
 def private(suite):
@@ -317,6 +370,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-app-inputs-") as tmp:
         suite = Suite(Path(tmp), args.exe.absolute())
         real_apps(suite)
+        listed_apps(suite)
         private(suite)
         lib = package(suite.exe, suite.home, "record", helper(1))
         links = ["--lock", lock(suite.exe, lib), "--library", lib]

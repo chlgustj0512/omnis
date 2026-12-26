@@ -248,8 +248,63 @@ def tables(exe, home, reader):
     rows = [["열", "x", "amount", "nested"],
             ['"null"', 'null', '-12345678901234567890.00010E+003', '[true,{"a":false}]'],
             ['null', '"null"', '-0', '{"nested":[{},[]]}']]
-    for mode in ("쉼표자료시작", "탭자료시작"):
+    typed = home / "typed.obc"
+    run(exe, "build", "--inputs", ROOT / "자료내보내기.omapp", typed)
+    for mode, sep, extension in (("쉼표자료시작", "--csv", ".csv"), ("탭자료시작", "--tsv", ".tsv")):
         import_table(exe, importer, data, mode, rows)
+        # Header order from the first object, preserving every number token.
+        table = data.with_suffix(extension)
+        dest = home / (mode + ".json")
+        args = [typed, sep, "내보내기시작", "자료행내보내기", "내보내기완료",
+                "--read-file", table, "--out", dest]
+        original = digest(table)
+        plan = reply(exe, "plan-stream", *args)
+        assert plan["plan"]["summary"] == "2" and not dest.exists()
+        for action in ("save-stream", "verify-stream"):
+            assert reply(exe, action, *args, "--expect", plan["ticket"])["plan"] == plan["plan"]
+        assert digest(table) == original
+        assert dest.read_bytes() == (
+            '[{"열":"null","x":null,"amount":-12345678901234567890.00010E+003,"nested":[true,{"a":false}]},'
+            '{"열":null,"x":"null","amount":-0,"nested":{"nested":[{},[]]}}]\n').encode()
+
+    # Each cell starts with a clean reader, even when adjacent objects repeat keys.
+    source = home / "cells.csv"
+    dest = home / "cells.json"
+    args = [typed, "--csv", "내보내기시작", "자료행내보내기", "내보내기완료", "--read-file", source]
+
+    def cells(rows):
+        with source.open("w", encoding="utf8", newline="") as f:
+            csv.writer(f, quoting=csv.QUOTE_ALL).writerows(rows)
+
+    head = ['a"b', '값']
+    good = ['{"x":true}', ' \n{"x":"한\\uAE00"}\t']
+    cells([head, good, ['false', '""']])
+    ticket = reply(exe, "plan-stream", *args, "--out", dest)["ticket"]
+    run(exe, "save-stream", *args, "--out", dest, "--expect", ticket)
+    assert dest.read_bytes() == ('[{"a\\"b":{"x":true},"값": \n{"x":"한\\uAE00"}\t},'
+                                 '{"a\\"b":false,"값":""}]\n').encode()
+    dest = home / "partial.json"
+    ticket = reply(exe, "plan-stream", *args, "--out", dest)["ticket"]
+    for value, error in (("", "E_JSON_EMPTY@2:0"), ("1 2", "E_JSON_ORDER@2:2"),
+                         ('"한글","extra":0', "E_JSON_ORDER@2:8"),
+                         (r'{"한":0,"\ud55c":1}', "E_JSON_DUPLICATE@2:9"),
+                         ("01", "E_JSON_NUMBER@2:1")):
+        cells([head, good, ["null", value]])
+        before, original = set(home.iterdir()), digest(source)
+        review = reply(exe, "plan-stream", *args, "--review-stream")
+        assert review["status"] == "err" and review["phase"] == "step" and "ticket" not in review
+        assert review["plan"]["summary"] == error and review["plan"]["failure"]["record"] == 3, review
+        run(exe, "save-stream", *args, "--out", dest, "--expect", ticket, error=error)
+        assert not dest.exists() and set(home.iterdir()) == before and digest(source) == original
+
+    header = [f"c{i}" for i in range(1024)]
+    values = ["null", '"한글"', "23.50"] * 341 + ["null"]
+    cells([header, values])
+    cli = [exe, "--run-memory", "1MiB"]
+    plan = reply(*cli, "plan-stream", *args, "--out", dest)
+    run(*cli, "save-stream", *args, "--out", dest, "--expect", plan["ticket"])
+    expected = ",".join(f'"{k}":{v}' for k, v in zip(header, values, strict=True))
+    assert dest.read_bytes() == ("[{" + expected + "}]\n").encode()
 
     # The retained state may include the unfinished record, never the whole array.
     # Later rows can span chunks and switch back and forth between column orders.

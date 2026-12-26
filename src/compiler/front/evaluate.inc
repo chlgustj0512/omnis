@@ -208,6 +208,10 @@ static unsigned text_bytes(Value text) {
 #include "seed/text_replace.inc"
 #include "seed/text_find.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
+    /* Source and bytecode verification already separate arithmetic from
+       comparisons. Use that result without repeating parser precedence. */
+    if(kind==EX_BINARY && numeric(type))
+        return (Value){.type=type,.number=num_binary(op,a.number,b.number)};
     if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
     if(kind==EX_TEXT_AT) {
         unsigned size=text_bytes(a),offset;
@@ -245,21 +249,20 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
         }
         return append_list(a,b);
     }
-    int prec=precedence(op);
-    if(prec==10||prec==20) {
-        int decisive=prec==10?LOGIC_TRUE:LOGIC_FALSE;
+    /* Only numbers have an ordering. Equality on other values can be
+       unknown and must keep the recursive comparison and observation hooks. */
+    if(*op=='<'||*op=='>') {
+        int c=num_compare(a.number,b.number);
+        if(*op=='<') result.boolean=op[1]?c<=0:c<0;
+        else result.boolean=op[1]?c>=0:c>0;
+    } else if(equal(op,"=")||equal(op,"!=")) {
+        int same=numeric(a.type)?num_compare(a.number,b.number)==0:target_equality(a,b,0);
+        result.boolean=equal(op,"=")||same==LOGIC_UNKNOWN?same:!same;
+    } else if(equal(op,"and")||equal(op,"or")) {
+        int decisive=equal(op,"or")?LOGIC_TRUE:LOGIC_FALSE;
         if(b.boolean==decisive) result.boolean=decisive;
         else result.boolean=a.boolean==LOGIC_UNKNOWN?LOGIC_UNKNOWN:b.boolean;
-    }
-    else if(prec==30) {
-        if(equal(op,"=")||equal(op,"!=")) {
-            int same=target_equality(a,b,0);
-            result.boolean=equal(op,"=")||same==LOGIC_UNKNOWN?same:!same;
-        } else {
-            int c=compare_values(a,b,0);
-            result.boolean=equal(op,"<")?c<0:equal(op,">")?c>0:equal(op,"<=")?c<=0:c>=0;
-        }
-    } else result.number=num_binary(op,a.number,b.number);
+    } else om_fail("E_INTERNAL","검사되지 않은 이항 연산입니다.");
     return result;
 }
 static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
@@ -270,13 +273,9 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
     if(kind==EX_TEXT_NUMBER) return text_from_number(op,a.number);
     if(kind==EX_TEXT_JOIN) return text_join(a);
     if(kind==EX_TEXT_DECODE) return text_decode(type,a);
-    if(kind==EX_TEXT_LENGTH) {
-        unsigned n=text_bytes(a);
+    if(kind==EX_LENGTH||kind==EX_TEXT_LENGTH) {
+        unsigned n=kind==EX_LENGTH?a.length:text_bytes(a);
         return (Value){.type=type,.number={.word=1,.sign=n!=0,.n=n,.d=1}};
-    }
-    if(kind==EX_LENGTH) {
-        char length[24]; snprintf(length,sizeof(length),"%u",a.length);
-        result.number=num_literal(length); return result;
     }
     if(kind==EX_UNARY) {
         if(equal(op,"not")) result.boolean=a.boolean==LOGIC_UNKNOWN?LOGIC_UNKNOWN:!a.boolean;

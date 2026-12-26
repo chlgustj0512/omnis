@@ -118,6 +118,32 @@ def session(exe, home):
         read(start + bad.encode() + b"}", "세션선별완료", ("E_SESSION_PLAYERS", len(start)), selected=True)
     large = json.dumps({"이름": "A" * 65536, "인원": 1}).encode()
     assert read(large, "세션완료")["이름"]["value"] == "A" * 65536
+    # Decoded spans, physical read boundaries and escape boundaries need
+    # not coincide. Exercise both keeping and dropping the same value.
+    for start in range(509, 513):
+        text = "x" * start + "🎧" + "y" * 507 + "끝🎧"
+        raw = ('"' + text[:-1]).encode() + br'\ud83c\udfa7"'
+        assert read(raw)["내용"]["value"] == text
+    name = "A" * 131072 + '한🎧"\\\b\f\r\n\t\x01' + "B" * 131072
+    for fields, limit in (({"이름": name}, "1MiB"), ({"추가": name, "이름": "봄"}, "128KiB")):
+        raw = json.dumps({**fields, "인원": 1}, ensure_ascii=False).encode()
+        game = read(raw, "세션선별완료", selected=True, options=("--run-memory", limit))
+        assert game["이름"]["value"] == fields["이름"] and game["인원"]["value"] == "1"
+        if "추가" not in fields:
+            assert read(raw, "세션완료", options=("--run-memory", limit)) == game
+
+    # A bad UTF-8 prefix is diagnosed at the opening quote only when it
+    # closes. Earlier syntax errors and unfinished strings take precedence.
+    invalid = b'{"skip":"' + b"\x80" * 520
+    for tail, error in ((b'"}', ("E_UTF8", 8)), (b"\\q", ("E_JSON_ESCAPE", len(invalid)+1)),
+                        (b"\n", ("E_JSON_CONTROL", len(invalid))), (b"", ("E_JSON_STRING", len(invalid)))):
+        read(invalid + tail, error=error)
+        read(invalid + tail, "세션선별완료", error, selected=True)
+    # Even an excluded object's keys must survive until duplicate detection.
+    key = b"x" * 1300
+    prefix = b'{"skip":{"' + key + b'a":1,'
+    raw = prefix + b'"' + key + br'\u0061":2}}'
+    read(raw, "세션선별완료", ("E_JSON_DUPLICATE", len(prefix)), selected=True)
     players = [{"이름": "A", "점수": n} for n in range(4096)]
     raw = json.dumps({"이름": "하나", "인원": 125, "사용자": players}, ensure_ascii=False).encode()
     full = read(raw, "세션완료", options=("--run-memory", "16MiB"))
@@ -157,6 +183,12 @@ def lists(exe, home):
     run(exe, "fold-files", image, "JSON::준비", "기록읽기", "생성기입력", "--read-file", original,
         "--write-text", dest, error="E_IO")
     assert dest.read_bytes() == before
+    extended = home / "extended.json"
+    extended.write_bytes(b'{"extra":"' + b"Z" * 262144 + b'",' + original.read_bytes().lstrip()[1:])
+    target = home / "extended.omapp"
+    reply(exe, "--run-memory", "1MiB", "fold-files", image, "기록준비", "기록선별", "생성기선별",
+          "--read-file", extended, "--write-text", target)
+    assert target.read_bytes() == (home / "생성기입력.omapp").read_bytes()
     bad, dest = home / "bad.json", home / "bad.omapp"
     for path in ("../outside.omni", "a.omni\n원문 injected.omni", "/outside.omni", "a\\b.omni"):
         body = {"format": receipt["format"], "order": [[], [path]]}

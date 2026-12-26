@@ -14,6 +14,7 @@ from check_wav_channels import PCM, extension
 HEIGHT = ["변환준비", "높이변환", "변환완료"]
 GAIN = ["음량준비", "녹음음량", "음량완료"]
 MIX = ["결합준비", "녹음결합", "결합완료"]
+WEIGHTED = ["배율결합준비", *MIX[1:]]
 
 
 def build(exe, home, entries, reader):
@@ -202,12 +203,21 @@ def meter_cases(exe, home):
     print("녹음 측정 · 모노와 스테레오의 빈 자료·무음·최대진폭, 한계배율 사본과 한 단계 초과 거절")
 
 
-def mix_pair(width, channels, valid, frames, left, right):
+def mix_pair(width, channels, valid, frames, left, right, *, gains=None):
     # Sum in signed units before converting to the container representation.
     bits = valid or width*8
     m = 1 << (bits-1)
     values = [(-m, 0), (m-1, 0), (0, 0), (0, -1), (0, m-1), (-m, m-1), (-1, 0), (m-1, -m)]
     pairs = [values[i % len(values)] for i in range(frames*channels)]
+
+    def total(x, y):
+        if gains is None:
+            return x+y
+        # Work in signed units of the *valid* bits before packing. Round
+        # only once, including when the two tracks nearly cancel.
+        numerator = x*gains[0] + y*gains[1]
+        whole, remainder = divmod(abs(numerator), 256)
+        return (-1 if numerator < 0 else 1) * (whole + (remainder >= 128))
 
     def make(n, header, samples, tail):
         lead = chunk(b"JUNK", b"data"+bytes(n-12)) if n else b""
@@ -219,7 +229,7 @@ def mix_pair(width, channels, valid, frames, left, right):
     second = mix_format(width, channels, bits)
     return (make(left, first, (x for x, y in pairs), 9),
             make(right, second, (y for x, y in pairs), 577),
-            make(left, first, (x+y for x, y in pairs), 9))
+            make(left, first, (total(x, y) for x, y in pairs), 9))
 
 
 def mix_cases(exe, home):
@@ -267,6 +277,51 @@ def mix_cases(exe, home):
     print("녹음 결합 · 다른 길이의 머리말과 부가 자료, 분할된 표본, 형식·범위 오류와 원본 보존 확인")
 
 
+def weighted_cases(exe, home):
+    image = home/"tracks.obc"
+    run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
+    a, b = home/"first.wav", home/"second.wav"
+    command = [image, *WEIGHTED, *grants([a, b])]
+    dest = home/"rejected-mix.wav"
+
+    def args(g, h):
+        return ["--arg", g, "--arg", h]
+
+    def mix(label, raw, gains):
+        x, y, expected = raw
+        a.write_bytes(x)
+        b.write_bytes(y)
+        return checked(exe, image, WEIGHTED, [a, b], home/f"tracks{label}.wav", expected,
+                       args(*gains), limit="128KiB", selected=True)
+
+    for i, (case, gains) in enumerate([
+            ((1, 1, None, 513, 0, 2420), (0, 173)), ((1, 2, 1, 537, 0, 442), (128, 128)),
+            ((2, 2, None, 527, 466, 442), (256, 256)), ((3, 1, 20, 553, 440, 0), (128, 128)),
+            ((3, 2, None, 1203, 466, 4850), (31, 225)), ((4, 2, 24, 515, 4550, 442), (179, 0)),
+            ((4, 1, 1, 311, 442, 0), (128, 128)), ((2, 1, None, 0, 0, 4180), (1, 255))]):
+        mix(i, mix_pair(*case, gains=gains), gains)
+
+    def wave(*values):
+        return riff(fmt(), pcm(struct.pack(f"<{len(values)}h", *values)))
+
+    mix("half", (wave(-32768, 1, -1, 32767), wave(32767, 1, 0, 1), wave(-1, 1, -1, 16384)), (128, 128))
+    # Neither intermediate contribution fits in 16 bits. The sum does.
+    mix("cancel", (wave(32767), wave(-32768), wave(-256)), (65536, 65536))
+    ticket = mix("quiet", (wave(0), wave(0), wave(0)), (128, 0))
+    refusal(exe, command, "E_STREAM_STALE", dest, ticket, args(0, 128))
+    for pair in ((-1, 0), (0, -1), (65537, 0), (0, 65537)):
+        refusal(exe, command, "E_GAIN_RANGE", dest, args=args(*pair))
+    a.write_bytes(wave(32767))
+    b.write_bytes(wave(1))
+    refusal(exe, command, "E_BYTE_RANGE", dest, args=args(256, 128))
+    # Muting a track never grants permission to ignore malformed input.
+    form = mix_format(3, 1, 20)
+    a.write_bytes(riff(form, pcm(bytes(3))))
+    b.write_bytes(riff(form, pcm(b"\1\0\0")))
+    refusal(exe, command, "E_PCM_PADDING", dest, args=args(256, 0))
+    print("두 녹음 배율 · 유효 자리에서 한 번 반올림, 상쇄·음소거, 범위 초과와 배율 변경 거절")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
@@ -278,3 +333,4 @@ if __name__ == "__main__":
         gain_cases(runner, Path(tmp))
         meter_cases(runner, Path(tmp))
         mix_cases(runner, Path(tmp))
+        weighted_cases(runner, Path(tmp))

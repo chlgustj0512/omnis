@@ -15,7 +15,7 @@
 | [지형 높이 내보내기](../../examples/media/높이내보내기.omni) | [기존 지형 프로그램](../../examples/media/지형.omni)에서 읽는 P5 그림 한 장 | 한 점당 2바이트씩 낮은 자리부터 저장한다. 8비트의 255는 그대로 255다. 높이값을 0~65,535 범위로 다시 환산하지 않는다. 가로와 세로, 상한 정보는 원본에서 따로 보관한다. |
 | [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 모노·스테레오 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
 | [여러 원본의 표본 합치기](#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기) | 같은 길이의 원시 음향 또는 높이 자료 두 개 | 소리의 합 또는 지형 높이의 변화량을 저장한다. |
-| [두 WAV 녹음 합치기](#10-3-4-64-9--두-wav-녹음-합치기) | 머리말과 전체 크기가 달라도 같은 형식과 프레임 수인 녹음 | 첫 파일의 소리 구간만 두 녹음의 합으로 교체한 사본을 저장한다. |
+| [두 WAV 녹음 합치기](#10-3-4-64-9--두-wav-녹음-합치기) | 머리말과 전체 크기가 달라도 같은 형식과 프레임 수인 녹음 | 각각 배율을 정해 섞고 첫 파일의 소리 구간만 바꿔 저장한다. |
 | [원문 발췌와 교체](#10-3-4-64-10--원문-발췌와-교체) | UTF-8 파일, 첫 글자 번호와 개수 | 선택한 부분만 저장하거나 그 부분을 바꾼 사본을 만든다. |
 
 ### 표를 한 행씩 변환하기
@@ -346,19 +346,21 @@ Windows에서 `samples(3, …)`를 반복해 원본당 48,000표본으로 맞췄
 
 ```powershell
 $image = Join-Path build "mix-$([guid]::NewGuid()).obc"
-& $exe build examples/media/녹음결합.omni $image --source examples/media/녹음.omni `
-    --lock examples/media/정수변환.lock --library src/stdlib/binary/바이트.ons --library src/stdlib/binary/바이트쓰기.ons
+& $exe build --inputs 녹음음량.omapp $image
 if ($LASTEXITCODE) { throw '제작 실패' }
-$call = @($image,'결합준비','녹음결합','결합완료','--read-file',$a,'--read-file',$b)
-$review = & $exe plan-stream @call | ConvertFrom-Json
+$call = @($image,'배율결합준비','녹음결합','결합완료','--read-file',$a,'--read-file',$b)
+$weights = @('--arg','128','--arg','128')
+$review = & $exe plan-stream @call @weights | ConvertFrom-Json
 if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
 $copy = @('--out',$dst,'--expect',$review.ticket)
-& $exe save-stream @call @copy
+& $exe save-stream @call @copy @weights
 if ($LASTEXITCODE) { throw '저장 실패' }
-& $exe verify-stream @call @copy
+& $exe verify-stream @call @copy @weights
 if ($LASTEXITCODE) { throw '사본 불일치' }
 ```
 
+- **배율**　예시는 두 소리의 진폭을 절반씩 섞는다. 각 입력은 0(무음)부터 65536까지의 정수이며 256이 원래 크기다. 범위를 벗어나면 `E_GAIN_RANGE`로 거절한다. 원래 크기끼리 더하려면 예전처럼 `결합준비`를 쓰고 `$weights = @()`로 둔다. 직접 `음원`을 구성하는 코드는 새 `배율` 칸을 채워야 한다.
+- **반올림**　무음을 기준으로 두 값에 각 배율을 곱해 더한 뒤 256으로 나눈 값을 유효 비트에 맞춰 한 번만 반올림한다. 정확히 절반이면 0에서 멀어지는 쪽이다. 예를 들어 −32768과 32767을 절반씩 섞으면 −1이다. 두 파일의 음량을 먼저 따로 바꿔 저장한 뒤 더하면 0이 된다. 중간 사본은 필요 없다. 한쪽이 무음 배율이어도 두 입력 모두 검사한다.
 - **입력과 합산**　8·16·24·32비트 정수 PCM에서 초당 프레임 수, 통로 수, 표본 너비, 유효 비트 수와 프레임 수가 모두 같아야 한다. 확장 형식은 [Microsoft의 배치와 유효 비트 정의](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible) 중 전면 중앙 모노(4)와 좌우 스테레오(3)만 받는다. 두 입력의 비어 있어야 할 하위 비트를 각각 확인한다. 8비트의 무음은 128이다. 합이 범위를 넘으면 `E_BYTE_RANGE`로 중단한다. 자동 음량 조절이나 속도 변환은 없다.
 - **보존 범위**　첫 파일의 소리 바깥은 그대로 복사한다. 둘째 파일의 부가 정보는 옮기지 않는다. 첫 파일에 기록된 음량 통계 등도 다시 계산하지 않는다. 두 파일 모두 끝까지 읽어야 저장할 수 있다. 둘째 파일의 부가 정보만 달라져도 확인표가 달라진다.
 - **원본 선택**　[공통 호출 규칙](../../src/stream/transform_contract.inc)에서 원본 2~14개를 모두 `선택<파일.바이트조각>`으로 받으면 `check-driver`가 `streamOrder`에 `selected`를 표시한다. 1번부터 매번 한 원본만 최대 512바이트를 건네고 다른 칸은 `없음`이다. 끝 표시는 그 원본에만 해당한다. 빈 파일도 마지막 빈 조각 한 번을 받는다. 처리 결과는 다음 상태, 출력, 다음 원본 번호 순서다. 전부 읽은 뒤에는 0을 돌려준다. 조기 종료, 끝난 원본 재요청과 범위 밖 번호는 `E_STREAM_NEXT`로 거절한다.

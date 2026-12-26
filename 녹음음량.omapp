@@ -2,6 +2,7 @@ omnis-inputs/1
 원문 examples/media/녹음측정.omni
 원문 examples/media/녹음.omni
 원문 examples/media/녹음음량.omni
+원문 examples/media/녹음결합.omni
 원문 src/stdlib/numbers/자연수.omni
 잠금 examples/media/정수변환.lock
 패키지 src/stdlib/binary/바이트.ons

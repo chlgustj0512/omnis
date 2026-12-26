@@ -29,6 +29,24 @@ function Get-OmnisComponentInputs($Tool,$Stage,$Program) {
     }
 }
 
+function New-OmnisProgram($Tool,$Stage,$Manifest,$Name,$File) {
+    $path=Join-Path $source $File
+    $Manifest[$File]=(Get-FileHash -LiteralPath $path).Hash
+    $inputs=@($path)
+    if ($File.EndsWith('.omapp')) {
+        $inputs=@('--inputs',$path)
+        $list=& $Tool read-source @inputs | ConvertFrom-Json
+        if ($LASTEXITCODE -or $list.format -cne 'omnis-source-paths/1') { throw "E_RULE_LIST $File" }
+        foreach ($item in $list.sources) {
+            $key=[IO.Path]::GetRelativePath($source,$item.path).Replace('\','/')
+            if ($key.StartsWith('../') -or [IO.Path]::IsPathRooted($key)) { throw "E_RULE_PATH $key" }
+            $Manifest[$key]=(Get-FileHash -LiteralPath $item.path).Hash
+        }
+    }
+    $null=& $Tool build @inputs (Join-Path $Stage "$Name.obc")
+    if ($LASTEXITCODE) { throw "E_RULE_BUILD $File" }
+}
+
 function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     $receipt=& $Tool rebuild (Join-Path $source 'bootstrap') $Parts --sources | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -or $receipt.format -cne 'omnis-rebuild-sources/1' -or $receipt.passes -ne 2) {
@@ -40,40 +58,26 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
         if ((Get-FileHash -LiteralPath $target).Hash -ne $receipt.files[$file]) { throw "E_RULE_HASH $file" }
     }
 
-    $programs=[ordered]@{
-        profile='bootstrap/lower/실행규격.omni'
-        spans='bootstrap/원문구간.omni'
-        quantities='tools/수량근거.omni'
-        contrast='bootstrap/구별입력.omni'
-        logic='bootstrap/wiring/회로출력.omni'
-        relocation='주소.omapp'
-        doctor='assembly.omapp'
-        rules='bootstrap/gates/회로규칙.omni'
-        fields='targets/rv64/명령배치.omni'
-        tables='기기표.omapp'
-    }
+    # Only the plan itself is a fixed entry point. Verify it before asking
+    # for any build inputs, including the two rules used only by the CLI.
     $manifest=[ordered]@{}
-    foreach ($name in $programs.Keys) {
-        $file=$programs[$name]
-        $path=Join-Path $source $file
-        $manifest[$file]=(Get-FileHash -LiteralPath $path).Hash
-        $inputs=@($path)
-        if ($file.EndsWith('.omapp')) {
-            $inputs=@('--inputs',$path)
-            $list=& $Tool read-source @inputs | ConvertFrom-Json
-            if ($LASTEXITCODE -or $list.format -cne 'omnis-source-paths/1') { throw "E_RULE_LIST $file" }
-            foreach ($item in $list.sources) {
-                $key=[IO.Path]::GetRelativePath($source,$item.path).Replace('\','/')
-                if ($key.StartsWith('../') -or [IO.Path]::IsPathRooted($key)) { throw "E_RULE_PATH $key" }
-                $manifest[$key]=(Get-FileHash -LiteralPath $item.path).Hash
-            }
-        }
-        $null=& $Tool build @inputs (Join-Path $Stage "$name.obc")
-        if ($LASTEXITCODE) { throw "E_RULE_BUILD $file" }
-    }
+    $programs=[ordered]@{tables='기기표.omapp'}
+    New-OmnisProgram $Tool $Stage $manifest 'tables' $programs.tables
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne '8f17f2b89d6142cbbc1b556caf58fb6d1fb45fda315c4fb6e6b4b36e7c2e1776') { throw 'E_BOARD_PROGRAM' }
+    if ($tableId -cne 'dafebbefaf146018915626a4ed0236d82aafbcefaff96fc7f74d6010190d0327') { throw 'E_BOARD_PROGRAM' }
+    $plan=& $Tool run $tables 제작목록 | ConvertFrom-Json -NoEnumerate
+    if ($LASTEXITCODE -or !$plan) { throw 'E_RULE_LIST' }
+    foreach ($row in $plan) {
+        if ($row.Count -ne 2 -or $row[0] -cnotmatch '\A[a-z가-힣]+\z' -or
+            $row[1] -cnotmatch '\A(?:[a-z0-9가-힣_-]+/)*[a-z0-9가-힣_-]+\.om(?:ni|app)\z') {
+            throw 'E_RULE_PATH'
+        }
+        $name,$file=$row
+        if (Test-Path -LiteralPath (Join-Path $Stage "$name.obc")) { throw "E_RULE_DUPLICATE $name" }
+        $programs[$name]=$file
+        New-OmnisProgram $Tool $Stage $manifest $name $file
+    }
     $observed=@(Get-OmnisComponentInputs $Tool $Stage $tables)
     Write-OmnisTableHeader $Tool $Stage $tables '구성표' $observed 'component_ids.h' '4b37d63aac4c7c4a9d747b669f7962b78176d601f7b294a17991d0a1d1f5743c'
     foreach ($table in @(
@@ -83,9 +87,6 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     )) {
         $id=(Get-FileHash -LiteralPath (Join-Path $Stage $table[1])).Hash.ToLowerInvariant()
         Write-OmnisTableHeader $Tool $Stage $tables $table[0] $id $table[2] $table[3]
-    }
-    foreach ($file in 'stdlib/groups/모으기.omni','values/관찰범위.omni') {
-        $manifest[$file]=(Get-FileHash -LiteralPath (Join-Path $source $file)).Hash
     }
     [ordered]@{receipt=$receipt;manifest=$manifest;programs=$programs;tables=$tableId}
 }

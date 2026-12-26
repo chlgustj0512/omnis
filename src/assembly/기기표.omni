@@ -158,3 +158,19 @@
 9-3-1-1 반환 "E_TABLE_HASH"
 9-3-2 거짓일때
 9-4 반환 글자.합치기(["#define RV_ADDRESS_ID \"",지문,"\"\n"])
+
+10 함수 제작목록
+10-1 출력 목록<목록<글자>>
+10-2 반환 [
+    ["profile","bootstrap/lower/실행규격.omni"],
+    ["spans","bootstrap/원문구간.omni"],
+    ["quantities","tools/수량근거.omni"],
+    ["contrast","bootstrap/구별입력.omni"],
+    ["logic","bootstrap/wiring/회로출력.omni"],
+    ["relocation","주소.omapp"],
+    ["doctor","assembly.omapp"],
+    ["rules","bootstrap/gates/회로규칙.omni"],
+    ["fields","targets/rv64/명령배치.omni"],
+    ["모으기","stdlib/groups/모으기.omni"],
+    ["scope","values/관찰범위.omni"]
+]

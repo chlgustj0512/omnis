@@ -86,16 +86,9 @@ $includes=@('compiler','trace','stdlib/groups','stream','values','pages','dense'
             'assembly','targets/current','bootstrap/portable','seed','bootstrap/lower','.')
 $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
 
-function Write-OmnisRule($Tool,$Stage,$InputPath,$ImageName,$HeaderName,$Symbol,$Expected) {
-    $image=Join-Path $Stage $ImageName
-    $null=& $Tool build (Join-Path $source $InputPath) $image
-    if ($LASTEXITCODE) { throw "E_RULE_BUILD $Symbol" }
-    $hash=(Get-FileHash -LiteralPath $image).Hash.ToLowerInvariant()
+function Get-OmnisRuleHash($Stage,$ImageName,$Symbol,$Expected) {
+    $hash=(Get-FileHash -LiteralPath (Join-Path $Stage $ImageName)).Hash.ToLowerInvariant()
     if ($hash -cne $Expected) { throw "E_RULE_HASH $Symbol" }
-    $data=[IO.File]::ReadAllBytes($image)
-    $header='#define OM_'+$Symbol.ToUpperInvariant()+'_DIGEST "'+$hash+'"'+[char]10+
-        'static const unsigned char om_'+$Symbol+'_program[] = {'+($data -join ',')+'};'+[char]10
-    [IO.File]::WriteAllText((Join-Path $Stage $HeaderName),$header)
     return $hash
 }
 
@@ -115,7 +108,7 @@ try {
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
     $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
-    $runnerFlags=$flags+@('-std=c11')
+    $runnerFlags=$flags+@('-std=c23')
     $sources=foreach ($file in $units) { Join-Path $source $file }
     $probeSource=Join-Path $source 'assembly/읽기검사.omni'
     . (Join-Path $source 'assembly/compiler-inputs.ps1')
@@ -148,17 +141,23 @@ try {
             $tool=Join-Path $work 'omnis.exe'
             $groupsId='a3b76693558ceef5e6ca6bed53eb123cd3149face3050e0e80a939ec7fadde36'
             $scopeId='cf9af99de711907e511c53d21d3c57d33d343c2c8948bfef2c634e1b396763d4'
+            # The historical bootstrap cannot read the current assembly plan.
+            $null=& $tool build (Join-Path $source 'stdlib/groups/모으기.omni') (Join-Path $stage '모으기.obc')
+            if ($LASTEXITCODE) { throw 'E_RULE_BUILD groups' }
+            $null=& $tool build (Join-Path $source 'values/관찰범위.omni') (Join-Path $stage 'scope.obc')
+            if ($LASTEXITCODE) { throw 'E_RULE_BUILD scope' }
         }
-        $groups=Write-OmnisRule $tool $stage 'stdlib/groups/모으기.omni' '모으기.obc' 'groups_data.h' 'groups' $groupsId
-        $scope=Write-OmnisRule $tool $stage 'values/관찰범위.omni' 'scope.obc' 'scope_rules.h' 'scope' $scopeId
+        $groups=Get-OmnisRuleHash $stage '모으기.obc' 'groups' $groupsId
+        $scope=Get-OmnisRuleHash $stage 'scope.obc' 'scope' $scopeId
         $object=Join-Path $stage 'embedded.o'
-        $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1')
+        $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1',
+            "--embed-dir=$stage",('-DOM_GROUPS_DIGEST="'+$groups+'"'),('-DOM_SCOPE_DIGEST="'+$scope+'"'))
         $dataOptions=$flags+@('-std=c23',"--embed-dir=$stage","-I$source","-I$source/bootstrap/portable")
         $plans=@(
             @{units=$units;options=$runnerFlags+$runnerOptions}
             @{units=@($dataUnit);options=$dataOptions}
         )
-        $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('groups_data.h','scope_rules.h'))
+        $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('모으기.obc','scope.obc'))
         if ($name -eq 'bridge') { $bridgeInputs=$scan }
         elseif ($name -eq 'first') { $inputs=$scan }
         elseif (![StringComparer]::Ordinal.Equals((ConvertTo-Json $scan -Depth 5 -Compress),

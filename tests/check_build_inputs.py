@@ -13,6 +13,7 @@ from check_refactor import ROOT, digest, read, run
 
 IMAGES = {name + ".obc" for name in ("generator", "profile", "contracts", "quantities",
                                     "spans", "contrast", "logic", "relocation", "doctor")}
+CLI_IMAGES = {"모으기.obc", "scope.obc"}
 BOOTSTRAP_FILES = IMAGES | {"address_id.h", "component_ids.h", "gate_words.h", "generated_fields.h"}
 SOURCE_RULES = {"generator.obc", "contracts.obc", "doctor.obc", "component_ids.h"}
 
@@ -88,6 +89,8 @@ def inventory(stage, meta, trees, inputs):
         expected = {unit} | {path for _, path in rows}
         if unit == "assembly/data.c":
             expected.update("stage:" + file for file in IMAGES)
+        if unit == "compiler/compiler.c":
+            expected.update("stage:" + file for file in CLI_IMAGES)
         assert inputs[unit] == expected, (unit, sorted(inputs[unit] ^ expected))
         for key in sorted(expected):
             if key not in entries:
@@ -121,7 +124,9 @@ def include_map(zig, stage, meta):
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
                ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
     command = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-E", "-H"]
-    flags = ["-std=c11", "-DOMNIS_PORTABLE=1", "-DOMNIS_SOURCE_COMPILER=1", f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
+    flags = ["-std=c23", f"--embed-dir={stage}", "-DOMNIS_PORTABLE=1", "-DOMNIS_SOURCE_COMPILER=1",
+             f'-DOM_GROUPS_DIGEST="{meta["groups"]}"', f'-DOM_SCOPE_DIGEST="{meta["scope"]}"',
+             f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
     embedded = ["-std=c23", f"--embed-dir={stage}", "-Isrc", "-Isrc/bootstrap/portable"]
     result, inputs = {}, {}
     for unit in meta["units"]:
@@ -254,21 +259,26 @@ def check_source_rules(dest, meta, inputs, src):
         bridge = meta["bridge"]
         assert set(bridge["imports"]) == BOOTSTRAP_FILES
         assert digest(dest / "bridge/omnis.exe") == bridge["compiler"].lower()
-        for file in BOOTSTRAP_FILES:
-            assert digest(dest / "bridge" / file) == inputs[file] == bridge["staged"][file].lower()
+        assert bridge["staged"].keys() == BOOTSTRAP_FILES | CLI_IMAGES
+        for file, identity in bridge["staged"].items():
+            assert digest(dest / "bridge" / file) == identity.lower()
+            if file in BOOTSTRAP_FILES:
+                assert identity.lower() == inputs[file]
     rules = meta["renew"]
     expected = {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
     if "programs" in rules:
         programs = rules["programs"]
-        assert programs == {
+        expected_plan = {
             "profile": "bootstrap/lower/실행규격.omni", "spans": "bootstrap/원문구간.omni",
             "quantities": "tools/수량근거.omni", "contrast": "bootstrap/구별입력.omni",
             "logic": "bootstrap/wiring/회로출력.omni", "relocation": "주소.omapp",
             "doctor": "assembly.omapp", "rules": "bootstrap/gates/회로규칙.omni",
-            "fields": "targets/rv64/명령배치.omni", "tables": "기기표.omapp",
+            "fields": "targets/rv64/명령배치.omni",
+            "모으기": "stdlib/groups/모으기.omni", "scope": "values/관찰범위.omni",
         }
+        assert list(programs.items()) == [("tables", "기기표.omapp"), *expected_plan.items()]
         expected.update(programs.values())
-        expected.update({"stdlib/groups/모으기.omni", "values/관찰범위.omni", "assembly/기기표.omni"})
+        expected.add("assembly/기기표.omni")
         # Recover the address input order independently from the original board plan.
         order = json.loads(run(dest / "omnis.exe", "run", src / "targets/current/대상목록.omni", "대상목록"))
         paths = ["targets/" + p for p in order] + ["states/상태경로.omni", "rom/글자배치.omni"]
@@ -300,6 +310,7 @@ def check_source_rules(dest, meta, inputs, src):
             assert {item["file"] for item in items} == IMAGES
             tables = stage / "tables.obc"
             assert digest(tables) == rules["tables"]
+            assert json.loads(run(exe, "run", tables, "제작목록")) == [list(row) for row in expected_plan.items()]
             # Check the source table against the running image and actual files,
             # including doctor itself. A duplicate in place of a component must fail.
             observed = [[i["file"], str((stage / i["file"]).stat().st_size), digest(stage / i["file"])]
@@ -395,13 +406,12 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
         assert imports == BOOTSTRAP_FILES and "bridge" not in meta
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
-    generated = {"groups_data.h", "scope_rules.h", "모으기.obc", "scope.obc",
-                 "embedded.o", "omnis.exe", "read-check.obc"}
+    generated = CLI_IMAGES | {"embedded.o", "omnis.exe", "read-check.obc"}
     if "programs" in meta.get("renew", {}):
         generated.update({"rules.obc", "fields.obc", "tables.obc"})
     probe = meta["readCheck"]
     assert digest(src / "assembly/읽기검사.omni") == probe["source"].lower()
-    assert meta["staged"].keys() == BOOTSTRAP_FILES | {"groups_data.h", "scope_rules.h"}
+    assert meta["staged"].keys() == BOOTSTRAP_FILES | CLI_IMAGES
     maps = []
     for name in ("first", "second"):
         stage = dest / name

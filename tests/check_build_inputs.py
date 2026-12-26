@@ -256,6 +256,33 @@ def check_bootstrap(meta, inputs):
     assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
 
 
+def check_header_write(dest, headers):
+    # A bad final header used to leave three files in a failed stage.
+    # Exercise the actual host writer with independently altered results.
+    with TemporaryDirectory(dir=dest) as tmp:
+        home = Path(tmp)
+        script, data, output = home / "write.ps1", home / "headers.json", home / "stage"
+        output.mkdir()
+        data.write_text(json.dumps(headers), encoding="utf8")
+        script.write_text("""param($Rules,$Data,$Stage)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. $Rules
+foreach ($fault in 'content','duplicate','missing') {
+    $rows=Get-Content -LiteralPath $Data -Raw | ConvertFrom-Json -NoEnumerate
+    if ($fault -eq 'content') { $rows[-1][1]+='x' }
+    if ($fault -eq 'duplicate') { $rows[-1]=$rows[0] }
+    if ($fault -eq 'missing') { $rows=$rows[0..2] }
+    try { Write-OmnisHeaders $Stage $rows; throw "accepted $fault" }
+    catch { if (!$_.Exception.Message.StartsWith('E_BOARD_TABLE')) { throw } }
+    if (Get-ChildItem -LiteralPath $Stage -Force) { throw "partial write for $fault" }
+}
+""", encoding="utf8")
+        run("pwsh", "-NoProfile", "-NonInteractive", "-File", script,
+            ROOT / "src/assembly/source-rules.ps1", data, output)
+        assert not list(output.iterdir())
+
+
 def check_source_rules(dest, meta, inputs, src):
     if "bridge" in meta:
         bridge = meta["bridge"]
@@ -322,6 +349,22 @@ def check_source_rules(dest, meta, inputs, src):
                 assert item["actualBytes"] == item["expectedBytes"] == int(size)
             assert json.loads(run(exe, "run", tables, "구성입력")) == [
                 [i["file"], i["label"], str(i["actualBytes"]), i["actualSha256"]] for i in items]
+            materials = ["rules.obc", "fields.obc"]
+            assert json.loads(run(exe, "run", tables, "표재료")) == materials
+            extra = [[f, str((stage / f).stat().st_size), digest(stage / f)] for f in materials]
+            headers = [[f, (stage / f).read_bytes().decode("utf8")] for f in
+                       ("component_ids.h", "address_id.h", "gate_words.h", "generated_fields.h")]
+
+            def bundle(rows):
+                return json.loads(run(exe, "run", tables, "제작표", "--arg", json.dumps(observed),
+                                      "--arg", json.dumps(rows)))
+
+            assert bundle(extra) == headers
+            assert bundle(extra[::-1]) == headers
+            assert bundle([extra[0], extra[0]]) == [["E_COMPONENT_SOURCE fields.obc"]]
+            assert bundle([extra[0], [*extra[1][:2], "invalid"]]) == [["E_TABLE_HASH"]]
+            if name == "second":
+                check_header_write(dest, headers)
             # Windows writes CRLF to the console. Keep the program's final
             # LF and remove only the extra newline printed by the run command.
             header = subprocess.run([exe, "run", tables, "구성표", "--arg", json.dumps(observed)],
@@ -331,6 +374,7 @@ def check_source_rules(dest, meta, inputs, src):
             observed[-1] = observed[0]
             assert run(exe, "run", tables, "구성표", "--arg", json.dumps(observed)) == (
                 "E_COMPONENT_SOURCE " + items[-1]["file"])
+            assert bundle(extra) == [["E_COMPONENT_SOURCE " + items[-1]["file"]]]
             for image, header in (("rules", "gate_words.h"), ("fields", "generated_fields.h"),
                                   ("relocation", "address_id.h")):
                 identity = digest(stage / (image + ".obc"))

@@ -353,6 +353,38 @@ def tables(exe, home, reader):
     wide.write_text(json.dumps(records), encoding="utf8")
     import_table(exe, importer, wide, "쉼표자료시작", [columns, first, second])
 
+    # Match by the original names, including after an unchanged prefix.
+    # Reversal alone cannot detect using a permutation in the wrong direction.
+    columns = [f"소리트랙_{i}" for i in range(2048)]
+    order = columns[:75] + columns[221:] + columns[75:221]
+    first = dict(zip(columns, range(2048), strict=True))
+    second = {key: -1-first[key] for key in order}
+    third = {key: 2*first[key] for key in reversed(columns)}
+    rotated = home / "rotated.json"
+    rotated.write_text(json.dumps([first, second, third], ensure_ascii=False), encoding="utf8")
+    import_table(exe, importer, rotated, "탭자료시작",
+                 [columns, *[[row[k] for k in columns] for row in (first, second, third)]],
+                 limit="8MiB")
+
+    # A key may be complete before its value. Include a nested open object,
+    # and close two rows in the same chunk. Never publish the inner object as a row.
+    prefix = b'[{"first":0,"second":null,"last":true},{"last":'
+    nested = '{"text":"' + '한' * 200 + '","n":[-0.01e3,null]}'
+    split = home / "split.json"
+    split.write_bytes(prefix.rjust(512) + nested.encode() +
+                      b',"first":1.20,"second":"null"},{"second":{},"last":2,"first":[]}]')
+    import_table(exe, importer, split, "쉼표자료시작",
+                 [["first", "second", "last"], ["0", "null", "true"],
+                  ["1.20", '"null"', nested], ["[]", "{}", "2"]])
+
+    # Unchanged column order needs no additional name index.
+    narrow = home / "same.json"
+    records = [{f"k{i}": str(v) for i, v in enumerate(values)}
+               for values in (range(80), range(-1, -81, -1))]
+    narrow.write_text(json.dumps(records, separators=(",", ":")), encoding="utf8")
+    import_table(exe, importer, narrow, "쉼표시작",
+                 [list(records[0]), *[list(row.values()) for row in records]], limit="224KiB")
+
     args = [importer, "쉼표시작", "표가져오기", "표가져오기완료", "--read-file", data]
     for raw, error in (
         (b" {}", "E_JSON_ARRAY@1"), (b"[]", "E_SCHEMA"), (b"[{}]", "E_SCHEMA@1"),
@@ -370,8 +402,15 @@ def tables(exe, home, reader):
     data.write_bytes(good)
     ticket = reply(exe, "plan-stream", *args)["ticket"]
     out = home / "partial.csv"
+    # The header order determines the first bad cell. A late schema or
+    # syntax error still takes precedence over the earlier invalid values.
+    prefix = b'[{"A":"","B":"","C":""},'
+    reordered = prefix + b'{"B":0,"C":true,' + b' ' * 520 + b'"A":null'
     for raw, error in ((good[:-1], f"E_JSON_END@{len(good)-1}"),
-                       (good[:-2] + br',"\u0061":""}]', f"E_JSON_DUPLICATE@{len(good)-1}")):
+                       (good[:-2] + br',"\u0061":""}]', f"E_JSON_DUPLICATE@{len(good)-1}"),
+                       (reordered + b'}]', f"E_CELL_TYPE@{reordered.index(b'null')}"),
+                       (reordered.replace(b'"A":null', b'"D":null') + b'}]', f"E_SCHEMA@{len(prefix)}"),
+                       (reordered + br',"\u0041":0}]', f"E_JSON_DUPLICATE@{len(reordered)+1}")):
         data.write_bytes(raw)
         before = set(home.iterdir())
         review = reply(exe, "plan-stream", *args, "--review-stream")

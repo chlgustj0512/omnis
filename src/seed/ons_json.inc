@@ -5,7 +5,7 @@
    (call, argument list, named argument pair). Leave room for node fields. */
 #define ONS_JSON_DEPTH (3*128+16)
 typedef struct { char *data; size_t length,capacity; } Buffer;
-static void append_bytes(Buffer *b,const char *s,size_t n) {
+static void json_reserve(Buffer *b,size_t n) {
     if(n>ONS_LIMIT-b->length) om_fail("E_RESOURCE","저장 형식의 크기 한도를 넘었습니다.");
     size_t needed=b->length+n+1;
     if(needed>b->capacity) {
@@ -15,12 +15,23 @@ static void append_bytes(Buffer *b,const char *s,size_t n) {
         if(b->length) memcpy(next,b->data,b->length);
         b->data=next; b->capacity=cap;
     }
+}
+static __declspec(noinline) void append_bytes(Buffer *b,const char *s,size_t n) {
+    json_reserve(b,n);
     memcpy(b->data+b->length,s,n); b->length+=n; b->data[b->length]=0;
 }
 static void append(Buffer *b,const char *s) { append_bytes(b,s,strlen(s)); }
 static void json_string(Buffer *b,const char *s) {
+    /* Growth leaves earlier buffers allocated until collection. Reserve
+       the unescaped lower bound up front, even for a string with escapes.
+       Every append still checks the actual encoded length. */
+    json_reserve(b,strlen(s)+2);
     append(b,"\"");
-    for(;*s;++s) {
+    while(*s) {
+        const char *start=s;
+        while((unsigned char)*s>=32 && *s!='"' && *s!='\\') ++s;
+        if(s!=start) append_bytes(b,start,(size_t)(s-start));
+        if(!*s) break;
         switch(*s) {
             case '"': append(b,"\\\""); break;
             case '\\': append(b,"\\\\"); break;
@@ -29,12 +40,12 @@ static void json_string(Buffer *b,const char *s) {
             case '\n': append(b,"\\n"); break;
             case '\r': append(b,"\\r"); break;
             case '\t': append(b,"\\t"); break;
-            default:
-                if((unsigned char)*s<32) {
-                    char escaped[7]; snprintf(escaped,sizeof(escaped),"\\u%04x",(unsigned)(unsigned char)*s);
-                    append(b,escaped);
-                } else append_bytes(b,s,1);
+            default: {
+                char escaped[7]; snprintf(escaped,sizeof(escaped),"\\u%04x",(unsigned)(unsigned char)*s);
+                append(b,escaped);
+            }
         }
+        ++s;
     }
     append(b,"\"");
 }

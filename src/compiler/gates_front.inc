@@ -11,7 +11,7 @@
 #include "front/fold_usage.inc"
 #include "front/evaluate.inc"
 #include "document_edit.inc"
-#include "ons_json.inc"
+#include "../seed/ons_json.inc"
 #include "package.inc"
 #include "structure_tools.inc"
 #include "value_flow.inc"

@@ -1,12 +1,13 @@
 """Independent byte answers for applications using the same two Omnis libraries."""
 import argparse
+from fractions import Fraction
 import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_aligned_streams import checked, grants, refusal
-from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER, chunk, fmt, maps, pcm, riff
-from check_refactor import group, run
+from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER, check_case, chunk, fmt, maps, pcm, riff
+from check_refactor import ROOT, group, run
 from check_stream_bytes import check
 from check_wav_channels import PCM, extension
 
@@ -134,6 +135,73 @@ def mix_format(width, channels, valid=None, mask=None):
     return chunk(b"fmt ", fixed + struct.pack("<HHI", 22, valid, mask) + PCM)
 
 
+def meter_cases(exe, home):
+    image, source = home/"meter.obc", home/"peak.wav"
+    run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
+    for n, size in [(0, 1), (5, 11), (63, 7), (2**63-1, 3), (10**80+107, 10**37-1)]:
+        assert run(exe, "run", image, "자연수::몫", "--arg", n, "--arg", size) == f"성공({n // size})"
+    for n, size in [(1, 0), (1, -1), (-1, 2)]:
+        assert run(exe, "run", image, "자연수::몫", "--arg", n, "--arg", size).startswith('실패("E_COUNT_RANGE ')
+
+    def measure(raw, expected):
+        check_case(exe, image, source, raw, expected, entries=["측정시작", "측정누적", "측정완료"],
+                   integer_options={"한계배율"}, flags=["--run-memory", "128KiB"])
+
+    # Place the first sample at byte 510. Count signed sample units (before
+    # packing), then try gains with the writer's rounding rule independently.
+    cases = [
+        (1, 1, None, []), (1, 1, None, [0]), (1, 1, None, [64]), (1, 1, None, [-64]),
+        (1, 2, 1, [0, -1]), (2, 1, None, [1]), (2, 2, None, [32767, -32768]),
+        (3, 1, None, [-65537, 65536, 0]), (3, 1, 20, [131072, -131072, 1]),
+        (3, 2, 21, [-120, 6143]), (4, 1, 24, [-2**22, 2**22-1, 0]),
+        (4, 2, None, [2**31-1, -2**31]), (4, 2, 32, [0, 2**30]),
+    ]
+    for i, (width, channels, valid, samples) in enumerate(cases):
+        bits = valid or 8*width
+        limit = 1 << (bits-1)
+        form = mix_format(width, channels, valid)
+        lead = chunk(b"JUNK", bytes(510-28-len(form)))
+        tail = chunk(b"LIST", b"INFO"+chunk(b"INAM", b"test\0"))
+
+        def scaled(x, gain):
+            whole, rem = divmod(abs(x)*gain, 256)
+            return (whole + (rem >= 128)) * (-1 if x < 0 else 1)
+
+        def audio(gain):
+            def encode(x):
+                value = scaled(x, gain) << (8*width-bits)
+                if width == 1:
+                    value += 128
+                return value.to_bytes(width, "little", signed=width != 1)
+            return riff(lead, form, pcm(b"".join(encode(x) for x in samples)*173), tail)
+
+        count = len(samples)*173//channels
+        peak = Fraction(max(map(abs, samples)), limit) if samples else None
+        gain = None
+        if peak:
+            lo, hi = 256, 65537
+            while lo+1 < hi:
+                mid = (lo+hi)//2
+                if all(-limit <= scaled(x, mid) < limit for x in samples):
+                    lo = mid
+                else:
+                    hi = mid
+            gain = lo
+        measure(audio(256), dict(통로=channels, 초당=48000, 비트=8*width, 유효비트=bits, 프레임수=count,
+                                 시간초=Fraction(count, 48000), 최대진폭=peak, 한계배율=gain))
+        if gain is not None:
+            ticket = check(exe, image, source, home/f"peak{i}.wav", audio(gain), GAIN, ["--arg", gain],
+                           limit="128KiB")
+            if gain < 65536:
+                reject(exe, image, GAIN, source, ticket, ["--arg", gain+1], "E_BYTE_RANGE")
+
+    split = riff(chunk(b"JUNK", bytes(434)), mix_format(3, 1, 20), pcm(b"\1\0\0"))
+    assert split[510:513] == b"\1\0\0"
+    measure(split, ("E_PCM_PADDING", 510, "step"))
+    measure(split[:510]+bytes(2), ("E_WAV_SHORT", 512, "finish"))
+    print("녹음 측정 · 모노와 스테레오의 빈 자료·무음·최대진폭, 한계배율 사본과 한 단계 초과 거절")
+
+
 def mix_pair(width, channels, valid, frames, left, right):
     # Sum in signed units before converting to the container representation.
     bits = valid or width*8
@@ -208,4 +276,5 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-encode-") as tmp:
         heights(runner, Path(tmp))
         gain_cases(runner, Path(tmp))
+        meter_cases(runner, Path(tmp))
         mix_cases(runner, Path(tmp))

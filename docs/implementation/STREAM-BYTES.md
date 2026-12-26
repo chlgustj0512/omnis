@@ -13,7 +13,7 @@
 | [WAV 녹음 좌우 교환](#10-3-4-64-5--wav-녹음의-좌우-바꾸기) | 스테레오 정수 PCM 녹음 | 소리만 좌우를 바꾸고 앞뒤 구간과 머리말을 보존한다. |
 | [좌우 교환](../../examples/media/좌우교환.omni) | 머리말 없이 왼쪽과 오른쪽 표본이 번갈아 나오는 원시 음향 자료. 한쪽 표본당 1~4바이트를 지정한다. | 표본 안의 바이트 순서를 보존하고 좌우만 교환한다. WAV 파일이나 압축 음원을 그대로 주면 안 된다. |
 | [지형 높이 내보내기](../../examples/media/높이내보내기.omni) | [기존 지형 프로그램](../../examples/media/지형.omni)에서 읽는 P5 그림 한 장 | 한 점당 2바이트씩 낮은 자리부터 저장한다. 8비트의 255는 그대로 255다. 높이값을 0~65,535 범위로 다시 환산하지 않는다. 가로와 세로, 상한 정보는 원본에서 따로 보관한다. |
-| [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 두 통로 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
+| [음량 조절과 높이 변환](#10-3-4-64-7--정수를-다시-쓰는-두-앱) | 모노·스테레오 정수 PCM 녹음 또는 P5 그림 한 장 | 진폭을 조절한 WAV 또는 너비와 바이트 순서를 고른 높이 자료를 저장한다. |
 | [여러 원본의 표본 합치기](#10-3-4-64-8--여러-원본에서-같은-위치의-표본-합치기) | 같은 길이의 원시 음향 또는 높이 자료 두 개 | 소리의 합 또는 지형 높이의 변화량을 저장한다. |
 | [두 WAV 녹음 합치기](#10-3-4-64-9--두-wav-녹음-합치기) | 머리말과 전체 크기가 달라도 같은 형식과 프레임 수인 녹음 | 첫 파일의 소리 구간만 두 녹음의 합으로 교체한 사본을 저장한다. |
 | [원문 발췌와 교체](#10-3-4-64-10--원문-발췌와-교체) | UTF-8 파일, 첫 글자 번호와 개수 | 선택한 부분만 저장하거나 그 부분을 바꾼 사본을 만든다. |
@@ -206,7 +206,7 @@ if ($LASTEXITCODE) { throw '편집 실패' }
 [읽기](../../src/stdlib/binary/바이트.omni)와 [쓰기](../../src/stdlib/binary/바이트쓰기.omni)는 [새 잠금](../../examples/media/정수변환.lock)에서 함께 쓴다. 읽기만 쓰던 앱의 잠금과 두 기존 예제의 입구를 유지한다. `출력::정수쓰기(수치:-129,너비:2,큰쪽먼저:참,부호있음:참)`은 `성공([255, 127])`이다. 1~8바이트, 두 순서, 부호 없음 또는 2의 보수를 지원한다. 너비가 틀리면 `E_BYTE_WIDTH`, 값이 안 들어가면 `E_BYTE_RANGE`를 돌려준다. 조용히 자르거나 반올림하지 않는다.
 
 - [높이변환](../../examples/media/높이변환.omni)은 P5의 높이를 그대로 저장한다. 표본마다 출력할 바이트 수와 큰 자리부터 쓸지를 정한다. 파일의 상한이 65535여도 실제 높이가 모두 255 이하면 한 바이트로 줄일 수 있다. 기존과 같이 머리말 없는 자료가 나온다.
-- [녹음음량](../../examples/media/녹음음량.omni)은 5절의 두 통로 정수 PCM 파일을 받는다. 배율은 0~65536 중 정수로 지정한다. 0은 무음, 128은 진폭 절반, 256은 원음이다. [8비트의 중심은 128](https://learn.microsoft.com/en-us/windows/win32/multimedia/devices-and-data-types)이고 16·24·32비트는 0이다. 진폭에 배율/256을 곱해 유효 자리 단위로 가장 가깝게 반올림한다. 정확히 중간이면 0에서 먼 쪽을 고른다. 넘치면 사본을 만들지 않는다.
+- [녹음음량](../../examples/media/녹음음량.omni)은 9절과 같은 모노·스테레오 8·16·24·32비트 정수 PCM 파일을 받는다. 배율은 0~65536 중 정수로 지정한다. 0은 무음, 128은 진폭 절반, 256은 원음이다. [8비트의 중심은 128](https://learn.microsoft.com/en-us/windows/win32/multimedia/devices-and-data-types)이고 16·24·32비트는 0이다. 진폭에 배율/256을 곱해 유효 자리 단위로 가장 가깝게 반올림한다. 정확히 중간이면 0에서 먼 쪽을 고른다. 넘치면 사본을 만들지 않는다.
 - [확장 형식](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible)에서 실제 소리가 32비트 중 위 24비트라면 아래 8비트는 0으로 유지한다. 빈 자리에 값이 있으면 `E_PCM_PADDING`으로 거절한다. 소리 앞뒤의 바이트는 그대로 둔다. 별도 기록된 최댓값이나 검사값은 다시 계산하지 않는다.
 
 저장소 루트에서 `$exe`와 `$src`를 실행기와 원본 WAV 경로로 둔다. 지형은 `$src`를 P5 경로로 바꾸고 `$audio = $false`로 고른다.
@@ -257,6 +257,44 @@ Windows 실행 한도 1MiB에서 [직전판](https://github.com/chlgustj0512/omn
 | 녹음 24비트 | 12KiB | 1,503,747→1,403,907 | 73,684→73,584 | 45.23→44.17 |
 
 오른쪽 세 열은 **128KiB**에서 사용량을 표시한 미리보기다. 전체 회귀가 끝난 뒤 한 쌍을 예열하고 Windows에서 시작과 출력을 포함해 교대로 20회씩 쟀다. 회귀와 병행한 측정은 시간 변화의 방향이 달랐다. 2바이트 지형의 최고치는 늘었고 16비트 녹음의 회수도 127→129회였다. 모든 한도에서의 개선이나 실시간 성능은 보장하지 않는다.
+
+### 10-3-4-64-7-1 · 넘치지 않는 최대 배율로 사본 만들기
+
+[녹음음량.omapp](../../녹음음량.omapp)은 같은 파일을 [측정](../../examples/media/녹음측정.omni)하고 [조절](../../examples/media/녹음음량.omni)한다. 원본을 읽기 전용으로 열어 둔 채 파일을 나누어 처리한다. 저장소 루트의 PowerShell 7에서 `$exe`와 `$src`에 실행기와 원본 WAV 경로를 지정한다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "음량-$([guid]::NewGuid())")
+$image = Join-Path $work '음량.obc'
+$dst = Join-Path $work '조절.wav'
+& $exe build --inputs 녹음음량.omapp $image
+if ($LASTEXITCODE) { throw '제작 실패' }
+$inputFile = (Get-Item -LiteralPath $src).FullName
+$guard = [IO.File]::OpenRead($inputFile)
+try {
+    $report = & $exe fold-file $image 측정시작 측정누적 측정완료 --read-file $inputFile --require-ok | ConvertFrom-Json
+    if ($LASTEXITCODE -or $report.root.tag -ne 'ok') { throw ($report | ConvertTo-Json -Depth 10) }
+    $fields = $report.root.payload.fields
+    if ($fields.최대진폭.tag -eq 'none') { throw '표본이 없습니다' }
+    if ($fields.한계배율.tag -ne 'some') { throw '무음은 증폭하지 않습니다' }
+    $gain = $fields.한계배율.payload.value
+    $call = @($image,'음량준비','녹음음량','음량완료','--read-file',$inputFile)
+    $options = @('--arg',$gain)
+    $plan = & $exe plan-stream @call @options | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$plan.ticket) { throw '미리보기 실패' }
+    $copy = @('--out',$dst,'--expect',$plan.ticket)
+    & $exe save-stream @call @copy @options
+    if ($LASTEXITCODE) { throw '저장 실패' }
+    & $exe verify-stream @call @copy @options
+    if ($LASTEXITCODE) { throw '사본 불일치' }
+    Write-Output "$gain/256 · $dst"
+} finally {
+    $guard.Dispose()
+}
+```
+
+- `최대진폭`은 모든 통로에서 얻은 표본 절댓값의 최댓값을 전체 범위의 절반으로 나눈 분수다. 표본이 없으면 `없음`, 무음은 `있음(0)`이다. 두 경우 모두 `한계배율`은 `없음`이다. 측정만 할 때는 `fold-file`의 결과까지 읽으면 된다.
+- 한계는 유효 비트 단위로 반올림한 **정수 표본** 기준이다. 가령 8비트에서 중심을 뺀 +64는 배율 509까지, −64는 513까지 들어간다. 양수는 +127, 음수는 −128까지 저장하기 때문이다. 두 통로가 있으면 둘 다 들어가는 한 배율을 적용한다. 사람이 느끼는 소리 크기나 재생 장치의 한계는 측정하지 않는다.
+- [자연수::몫](../../src/stdlib/numbers/자연수.omni)은 전체가 0 이상이고 단위가 양수일 때 온전한 단위 개수를 반환한다. 잘못된 입력은 `E_COUNT_RANGE`로 거절한다. 프레임 수와 배율 한계에 함께 쓴다. 전체 비트 수가 b일 때 2의 (b−1)제곱을 `H`, 유효 비트의 한 칸을 `S`라고 할 때, 양수 크기 `P`에는 `(H×256−S×128−1) ÷ P`, 음수 크기 `N`에는 `(H×256+S×128−1) ÷ N`의 몫을 쓴다. 0인 쪽은 건너뛴다. 마지막 1은 반올림하면 처음으로 넘치는 경계를 제외한다. 두 값과 65536 중 가장 작은 값이 한계다.
 
 ## 10-3-4-64-8 · 여러 원본에서 같은 위치의 표본 합치기
 

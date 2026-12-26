@@ -112,25 +112,28 @@ def check_interface(exe, home, data):
     assert b"fold-file" in call(exe, "fold-file", image, code=2).stdout
 
 
-def unpack_field(obj):
+def unpack_field(obj, option="rational"):
+    if option == "integer":
+        assert obj["type"] == "option<integer>"
     if obj["type"] == "integer":
         return int(obj["value"])
     if obj["type"] == "rational":
         return Fraction(obj["value"])
     if obj["type"] == "text":
         return obj["value"]
-    if obj["type"] == "option<rational>":
+    if obj["type"] == f"option<{option}>":
         if obj["tag"] == "none":
             return None
         assert obj["tag"] == "some"
+        assert obj["payload"]["type"] == option
         return unpack_field(obj["payload"])
     raise AssertionError(obj)
 
 
-def check_case(exe, image, data, raw, expected, *, flags=()):
+def check_case(exe, image, data, raw, expected, *, flags=(), entries=ENTRIES, integer_options=()):
     data.write_bytes(raw)
     problem = isinstance(expected, tuple)
-    args = command(exe, image, ENTRIES, data)
+    args = command(exe, image, entries, data)
     p = call(exe, *flags, *args[1:], "--require-ok", code=int(problem))
     assert raw == data.read_bytes()
     result = json.loads(p.stdout)
@@ -138,7 +141,8 @@ def check_case(exe, image, data, raw, expected, *, flags=()):
     assert result["format"] == "omnis-fold-file/1"
     assert root["tag"] == ("err" if problem else "ok"), (expected, result)
     payload = root["payload"]
-    observed = {name: unpack_field(value) for name, value in payload["fields"].items()}
+    observed = {name: unpack_field(value, "integer" if name in integer_options else "rational")
+                for name, value in payload["fields"].items()}
     if problem:
         assert payload["type"] == "바이트::문제" and observed["사유"]
         assert (observed["코드"], observed["위치"], result["phase"]) == expected, (expected, result)

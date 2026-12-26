@@ -58,6 +58,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | [두 작업이 같은 CPU를 쓸 때](docs/implementation/COOPERATION.md) | 다른 계산에 실행 기회를 양보하거나 우선순위를 낮춰 봅니다. 소리의 기한과 같은 시간에 실제로 끝낸 다른 작업의 양을 함께 봅니다. |
 | [한 프로그램 안의 작업 전환](docs/implementation/TASK-TURNS.md) | 첫 값을 받은 뒤 보내기를 취소해 봅니다. 모두 멈췄다면 어느 작업이 어느 연결이나 작업표를 기다리는지 찾을 수 있습니다. |
 | [녹음과 지형 파일 분석](docs/implementation/BINARY-STREAM.md) | [녹음](examples/media/녹음.omni)의 최대 진폭과 [지형](examples/media/지형.omni)의 평균 높이를 같은 패키지로 구합니다. 잘린 자료와 0을 구별합니다. [가장 오래 걸린 조각과 메모리 회수 시간](docs/implementation/EXECUTION-COST.md)도 확인할 수 있습니다. |
+| [녹음 음량 측정과 사본 만들기](docs/implementation/STREAM-BYTES.md#10-3-4-64-7-1--넘치지-않는-최대-배율로-사본-만들기) | [녹음음량](녹음음량.omapp)으로 모노·스테레오 WAV의 최대 진폭을 구하고, 반올림해도 정수 범위를 넘지 않는 배율로 새 파일을 만듭니다. |
 | [파일에서 필요한 구간만 읽기](docs/implementation/FILE-RANGE.md) | 녹음이나 지형 파일에서 [한 번에 받을 길이](docs/implementation/BOUNDED-READ.md)를 정합니다. 표본을 절반만 읽었으면 그 바이트를 보관해 다음 작업에서 이어 갑니다. |
 | [같은 파일을 두 환경에서 읽기](docs/implementation/VIRT-FILE.md) | [조각 전달](examples/files/조각전달.omni)을 그대로 실행합니다. 입력을 바꿔도 가상 기기용 프로그램을 다시 만들 필요가 없습니다. |
 | [메모리보다 큰 파일 읽기](docs/implementation/VIRT-DISK.md) | 64 MiB 가상 기기에서 [파일 길이](examples/files/파일길이.omni)를 실행해 256 MiB와 마지막 1바이트를 읽었습니다. |

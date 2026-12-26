@@ -6,6 +6,10 @@ omnis-inputs/1
 원문 src/stdlib/rows/표쓰기.omni
 원문 src/stdlib/numbers/수표시.omni
 원문 src/stdlib/groups/글자색인.omni
+원문 src/stdlib/groups/모으기.omni
+원문 src/stdlib/groups/열배치.omni
+원문 src/stdlib/groups/열색인.omni
 원문 examples/data/큰정산표.omni
+원문 examples/data/넓은정산표.omni
 잠금 src/tools/정산.lock
 패키지 src/stdlib/numbers/수읽기.ons

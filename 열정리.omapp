@@ -5,3 +5,5 @@ omnis-inputs/1
 원문 src/stdlib/groups/글자색인.omni
 원문 src/stdlib/groups/열색인.omni
 원문 src/stdlib/rows/표쓰기.omni
+모듈 검색 src/tools/조건찾기.omni
+원문 src/stream/열선택.omni

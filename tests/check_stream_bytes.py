@@ -698,6 +698,33 @@ def named_quote(exe, home, fixed_image):
         source.write_bytes(bad.encode())
         run(exe, "save-stream", *args, "--expect", ticket, error=error)
         assert source.read_bytes() == bad.encode() and set(home.iterdir()) == before
+    # A projection has a full source width, even when it returns just one cell.
+    part = "모으기::열순서(위치들:[2],목적지들:[0,1])"
+    for entry, row, binding, result in [
+        ("열고르기", '["a","b"]', part, '성공(["b"])'),
+        ("열맞추기", '["a","b"]', part, '실패("E_ROWS_WIDTH")'),
+        ("열고르기", '["a"]', part, '실패("E_ROWS_WIDTH")'),
+        ("열고르기", '["a","b"]', part.replace("[0,1]", "[1,0]"), '실패("E_COLUMN")'),
+        ("열고르기", '["a","b"]', part.replace("[2]", "[2,2]"), '실패("E_COLUMN")'),
+    ]:
+        assert run(exe, "run", image, "모으기::" + entry, "--arg", row, "--arg", binding) == result
+
+    # Calculation reads four named cells. Publication retains the entire original row.
+    labels = ["주문ID", "단가", "고객", "메모", "수량", "상품"]
+    sale = ["0001", "1.25", '한, "별"', "줄\n바꿈", "03", "컵"]
+    for i, (start, amount) in enumerate([("확장견적시작", "15/4"), ("십진확장견적시작", "3.75")]):
+        raw, expected = io.StringIO(newline=""), io.StringIO(newline="")
+        csv.writer(raw, delimiter="\t").writerows([labels, sale])
+        csv.writer(expected, quoting=csv.QUOTE_ALL).writerows([labels + ["금액"], sale + [amount]])
+        source.write_bytes(raw.getvalue().encode())
+        run(exe, "plan-stream", image, "--tsv", "열견적시작", *steps, *tail, error="E_SCHEMA")
+        check(exe, image, source, home/f"확장{i}.csv", expected.getvalue().encode(),
+              ["--tsv", start, *steps], limit="1MiB", summary=(1, amount))
+    before = set(home.iterdir())
+    for bad in [labels + ["금액"], labels + [""], labels + ["주문ID"], labels[:-1]]:
+        source.write_bytes(",".join(bad).encode())
+        run(exe, "plan-stream", image, "--csv", "확장견적시작", *steps, *tail, error="E_SCHEMA")
+        assert set(home.iterdir()) == before and source.read_bytes() == ",".join(bad).encode()
     print("열 견적 · 네 열의 24가지 순서, 원래 칸과 합계 보존, 열·값 오류와 다른 확인표 거절")
 
 
@@ -736,7 +763,66 @@ def ordered_table(exe, home):
         bad = columns[:-1] + [invalid]
         run(exe, "plan-stream", image, *indexed, "--read-file", source, "--out", home/"bad-order.csv",
             "--arg", json.dumps(bad), error="E_SCHEMA")
-    print("열 정리 · 탭 입력을 지정한 순서로 저장해 기존 고객표에서 대기·0원·승인·취소 구분")
+
+    # Selection is explicit. Neither full reorder entry may silently discard columns.
+    selected = ["--tsv", "선택시작", "선택처리", "선택완료"]
+    check(exe, image, source, home/"끝과처음.csv", b'"c511","c0"\r\n"0511","0000"\r\n',
+          selected, ["--arg", '["c511","c0"]'], limit="1MiB", summary=(1, "1"))
+    order = ["--arg", '["고객","금액"]']
+    original = ('금액\t메모\t상태\t고객\r\n001.20\t비공개\t승인\t"한, ""별"""\r\n'
+                '\t"숨김\r\n정보"\t취소\t보류\r\n0\t비공개\t승인\t세모')
+    source.write_bytes(original.encode())
+    dest = home/"일부.csv"
+    for full in (entries, indexed):
+        run(exe, "plan-stream", image, *full, "--read-file", source, "--out", dest, *order, error="E_SCHEMA")
+    header = '"고객","금액"\r\n'
+    first = '"한, ""별""","001.20"\r\n'
+    last = '"세모","0"\r\n'
+    check(exe, image, source, dest, (header + first + '"보류",""\r\n' + last).encode(),
+          selected, order, limit="1MiB", summary=(3, "3"))
+
+    # Neither filter column is exported. A second condition must narrow the same rows.
+    source = home/"원본선택.csv"
+    original = ('금액,메모,상태,고객\r\n001.20,내부,승인,"한, ""별"""\r\n'
+                ',내부,취소,보류\r\n0,외부,승인,세모')
+    source.write_bytes(original.encode())
+    filtered = ["--csv", "조건선택시작", *selected[2:]]
+    approved = '검색::일치(열:"상태",내용:"승인")'
+    for i, (conditions, body, count) in enumerate([
+        (approved, first + last, "2"),
+        (approved + ',검색::일치(열:"메모",내용:"내부")', first, "1"),
+        ('검색::일치(열:"상태",내용:"대기")', "", "0"),
+    ]):
+        check(exe, image, source, home/f"선택{i}.csv", (header + body).encode(), filtered,
+              [*order, "--arg", f"[{conditions}]"], limit="1MiB", summary=(3, count))
+
+    # Different predicates yielding identical bytes must still have different tickets.
+    dest = home/"거절선택.csv"
+    request = [image, *filtered, "--read-file", source, "--out", dest]
+    args = [*order, "--arg", f'[{approved},검색::일치(열:"메모",내용:"외부")]']
+    before = set(home.iterdir())
+    equivalent = [*order, "--arg", f'[{approved},검색::일치(열:"고객",내용:"세모")]']
+    preview = json.loads(run(exe, "plan-stream", *request, *args))
+    other = json.loads(run(exe, "plan-stream", *request, *equivalent))
+    ticket = preview["ticket"]
+    expected = sha256((header + last).encode()).hexdigest()
+    assert preview["plan"]["outputSha256"] == other["plan"]["outputSha256"] == expected
+    assert ticket != other["ticket"]
+    for alternative in (["--arg", '["금액","고객"]', *args[2:]], equivalent):
+        run(exe, "save-stream", *request, "--expect", ticket, *alternative, error="E_STREAM_STALE")
+    for bad in ("[]", '[""]', '["고객","고객"]', '["고객","누락"]'):
+        run(exe, "save-stream", *request, "--expect", ticket, "--arg", bad, *args[2:], error="E_SCHEMA")
+    for bad, error in (("[]", "E_QUERY_EMPTY"), (f"[{approved},{approved}]", "E_QUERY_REPEAT"),
+                       ('[검색::일치(열:"누락",내용:"승인")]', "E_QUERY_COLUMN")):
+        run(exe, "save-stream", *request, "--expect", ticket, *order, "--arg", bad, error=error)
+    assert source.read_bytes() == original.encode() and set(home.iterdir()) == before
+    for bad, error in ((original.replace("메모", ""), "E_SCHEMA"),
+                       (original.replace("메모", "상태"), "E_SCHEMA"),
+                       (original + "\r\n9,비공개,취소", "E_ROWS_WIDTH")):
+        source.write_bytes(bad.encode())
+        run(exe, "save-stream", *request, "--expect", ticket, *args, error=error)
+        assert source.read_bytes() == bad.encode() and set(home.iterdir()) == before
+    print("열 정리 · 기존 고객표 연동, 지정 열 선택과 비공개 열 조건, 미선택 값 제외와 확인표 교체 거절")
 
 
 def computed_output(exe, home):

@@ -19,7 +19,7 @@ def settlement_report(exe, work):
 
     image = work/"정산표.obc"
     run(exe,"build","--inputs",ROOT/"정산표.omapp",image,"--recheck-libraries")
-    def report(source, state, count, groups, *, maximum=None, memory=None):
+    def report(source, state, count, groups, *, maximum=None, memory=None, indexed=False):
         total = sum((amount for _,_,amount in groups), Fraction()) if groups else ""
         out = StringIO(newline="")
         table = csv.writer(out,quoting=csv.QUOTE_ALL)
@@ -27,7 +27,7 @@ def settlement_report(exe, work):
         for group in groups:
             table.writerow(["상품",*group])
         table.writerow(["총합","",sum(n for _,n,_ in groups),total])
-        mode = "큰" if maximum is not None else ""
+        mode = "넓은" if indexed else "큰" if maximum is not None else ""
         entries = ["--tsv" if source.suffix==".tsv" else "--csv", *(mode+"정산"+s for s in ("시작","처리","완료"))]
         args = ["--arg", json.dumps(state,ensure_ascii=False)]
         if mode:
@@ -51,11 +51,39 @@ def settlement_report(exe, work):
     report(EXAMPLE,"예약",6,[])
     exact = ('"구분","상품","건수","합계"\r\n"상품","차","3","0.3"\r\n'
              '"상품","우유","1","1"\r\n"상품","물","1","0"\r\n"총합","","5","1.3"\r\n')
-    for prefix, extra in [("", []), ("큰", ["--arg", 3])]:
+    for prefix, extra in [("", []), ("큰", ["--arg", 3]), ("넓은", ["--arg", 3])]:
         publish(exe,image,EXAMPLE,work/f"{prefix}십진.csv",exact.encode(),
                 ["--csv",prefix+"정산시작",prefix+"정산처리",prefix+"십진정산완료"],
                 ["--arg",'"확정"',*extra],limit="1MiB",summary=(6,"1.3"))
     print("십진 표기 · 기본·큰 정산의 환불, 0원과 유한소수, 기존 분수 표기 보존")
+    # Compare the two ways of binding columns, including a table where a forced
+    # header index would exhaust 128 KiB. Only matching rows need numeric parsing.
+    for width in (300, 1024):
+        wide = work / f"넓은{width}.tsv"
+        cols = [f"c{i}" for i in range(width)]
+        values = [""] * width
+        for i, name, field in [(0, "상품", "컵"), (width//2, "상태", "확정"),
+                               (width-2, "단가", "0.03"), (width-1, "수량", "3")]:
+            cols[i], values[i] = name, field
+        skip = values.copy()
+        skip[width//2], skip[-2] = "취소", "1/0"
+        with wide.open("w", encoding="utf8", newline="") as handle:
+            csv.writer(handle, delimiter="\t").writerows([cols, values, skip])
+        groups = [("컵", 1, Fraction(9, 100))]
+        if width == 300:
+            report(wide, "확정", 2, groups, memory="128KiB")
+        report(wide, "확정", 2, groups, maximum=16, memory="1MiB", indexed=True)
+    before = set(work.iterdir())
+    for k, title in [(1, ""), (1, cols[2]), (-2, "누락"), (width//2, "누락")]:
+        bad = cols.copy()
+        bad[k] = title
+        raw = "\t".join(bad).encode()
+        wide.write_bytes(raw)
+        run(exe, "--run-memory", "1MiB", "plan-stream", image, "--tsv",
+            "넓은정산시작", "넓은정산처리", "넓은정산완료", "--read-file", wide,
+            "--out", work/"실패.csv", "--arg", '"확정"', "--arg", 16, error="E_SCHEMA")
+        assert set(work.iterdir()) == before and wide.read_bytes() == raw
+
     source = work/"별도.tsv"
     text = '상태\t수량\t상품\t단가\n확정\t2\t"큰 ""차""\n잔"\t-1/6\n확정\t1\t접시\t1/3\n취소\t1\t컵\t1/0'
     source.write_bytes(text.encode())

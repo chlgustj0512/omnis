@@ -79,11 +79,6 @@ $bootstrapImports=@(
     'generator.obc','profile.obc','contracts.obc','quantities.obc','spans.obc','contrast.obc',
     'logic.obc','relocation.obc','doctor.obc'
 )
-$units=@('compiler/compiler.c','bootstrap/portable/checker.c','bootstrap/portable/checker_number.c',
-         'bootstrap/portable/generator_number.c','targets/current/address_vm.c','seed/number.c')
-$dataUnit='assembly/data.c'
-$includes=@('compiler','trace','stdlib/groups','stream','values','pages','dense','rom','states',
-            'assembly','targets/current','bootstrap/portable','seed','bootstrap/lower','.')
 $flags=@('cc','-target','x86_64-windows-gnu','-mcpu=x86_64','-Wall','-Wextra','-Werror','-pedantic','-O2','-g0')
 
 function Get-OmnisRuleHash($Stage,$ImageName,$Symbol,$Expected) {
@@ -100,6 +95,7 @@ function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
 $oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR
 $guard=$null
+$planGuard=$null
 try {
     if ($standalone) {
         $guard=[IO.File]::OpenRead($previous)
@@ -107,16 +103,16 @@ try {
     }
     $env:ZIG_GLOBAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/global'
     $env:ZIG_LOCAL_CACHE_DIR=Join-Path $root '.tools/zig-cache/local'
-    $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
     $runnerFlags=$flags+@('-std=c23')
-    $sources=foreach ($file in $units) { Join-Path $source $file }
     $probeSource=Join-Path $source 'assembly/읽기검사.omni'
     . (Join-Path $source 'assembly/compiler-inputs.ps1')
+    . (Join-Path $source 'assembly/source-rules.ps1')
+    $planFile='assembly/컴파일입력.omni'
+    $planGuard=[IO.File]::OpenRead((Join-Path $source $planFile))
+    $planRecord=[ordered]@{manifest=[ordered]@{};images=[ordered]@{}}
+    $chosenPlan=$null
     $stages=@('first','second')
-    if (!$BootstrapRules) {
-        . (Join-Path $source 'assembly/source-rules.ps1')
-        if (!$standalone) { $stages=@('bridge')+$stages }
-    }
+    if (!$BootstrapRules -and !$standalone) { $stages=@('bridge')+$stages }
     $results=foreach ($name in $stages) {
         $stage=Join-Path $dest $name
         $null=New-Item -ItemType Directory -Path $stage
@@ -150,14 +146,31 @@ try {
         $groups=Get-OmnisRuleHash $stage '모으기.obc' 'groups' $groupsId
         $scope=Get-OmnisRuleHash $stage 'scope.obc' 'scope' $scopeId
         $object=Join-Path $stage 'embedded.o'
-        $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1',
-            "--embed-dir=$stage",('-DOM_GROUPS_DIGEST="'+$groups+'"'),('-DOM_SCOPE_DIGEST="'+$scope+'"'))
-        $dataOptions=$flags+@('-std=c23',"--embed-dir=$stage","-I$source","-I$source/bootstrap/portable")
-        $plans=@(
-            @{units=$units;options=$runnerFlags+$runnerOptions}
-            @{units=@($dataUnit);options=$dataOptions}
-        )
-        $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('모으기.obc','scope.obc'))
+        New-OmnisProgram $tool $stage $planRecord.manifest 'input-reader' $planFile
+        $reader=Join-Path $stage 'input-reader.obc'
+        $readerGuard=[IO.File]::OpenRead($reader)
+        try {
+            $planRecord.images[$name]=(Get-FileHash -InputStream $readerGuard).Hash
+            $selection=Read-OmnisCompilerPlan $tool $reader
+            $planJson=ConvertTo-Json $selection -Compress
+            if ($null -ne $chosenPlan -and ![StringComparer]::Ordinal.Equals($chosenPlan,$planJson)) {
+                throw 'E_INPUT_PLAN_GENERATION'
+            }
+            $chosenPlan=$planJson
+            $units=$selection.units
+            $dataUnit=$selection.data
+            $includes=$selection.includes
+            $headers=foreach ($part in $includes) { '-I'+(Join-Path $source $part) }
+            $sources=foreach ($file in $units) { Join-Path $source $file }
+            $runnerOptions=@("-I$stage")+@($headers)+@('-DOMNIS_PORTABLE=1','-DOMNIS_SOURCE_COMPILER=1',
+                "--embed-dir=$stage",('-DOM_GROUPS_DIGEST="'+$groups+'"'),('-DOM_SCOPE_DIGEST="'+$scope+'"'))
+            $dataOptions=$flags+@('-std=c23',"--embed-dir=$stage","-I$source","-I$source/bootstrap/portable")
+            $plans=@(
+                @{units=$units;options=$runnerFlags+$runnerOptions}
+                @{units=@($dataUnit);options=$dataOptions}
+            )
+            $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('모으기.obc','scope.obc')) $tool $reader
+        } finally { $readerGuard.Dispose() }
         if ($name -eq 'bridge') { $bridgeInputs=$scan }
         elseif ($name -eq 'first') { $inputs=$scan }
         elseif (![StringComparer]::Ordinal.Equals((ConvertTo-Json $scan -Depth 5 -Compress),
@@ -200,6 +213,7 @@ try {
         format='omnis-trace-build/1'
         compiler=$results
         readCheck=[ordered]@{source=(Get-FileHash -LiteralPath $probeSource).Hash;image=$firstProbe}
+        inputPlan=$planRecord
         host=$hostId
         imports=$imports
         units=$units+@($dataUnit)
@@ -278,6 +292,7 @@ try {
     [IO.File]::Copy((Join-Path $dest 'second/omnis.exe'),(Join-Path $dest 'omnis.exe'))
     $report
 } finally {
+    if ($planGuard) { $planGuard.Dispose() }
     if ($guard) { $guard.Dispose() }
     $env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal
     $env:ZIG_LOCAL_CACHE_DIR=$oldLocal

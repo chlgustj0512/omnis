@@ -73,7 +73,8 @@ def dependencies(path, stage):
     result = set()
     # Clang emits forward slashes for Windows depfiles, backslash escapes
     # spaces and #, and doubles $ for Make. Never persist absolute paths.
-    for word in re.findall(r"(?:\\[ \t#]|[^\s])+", rule):
+    # Only ASCII make separators split paths. Unicode whitespace is literal.
+    for word in re.findall(r"(?:\\[ \t#]|[^ \t\r\n])+", rule):
         name = re.sub(r"\\([ \t#])", r"\1", word).replace("$$", "$")
         key = project_path(name, stage)
         if key:
@@ -139,7 +140,7 @@ def include_map(zig, stage, meta):
             assert scan.returncode == 0, (unit, scan.stderr[-500:])
             inputs[unit] = dependencies(depfile, stage)
         headers = []
-        for line in scan.stderr.decode("utf8").splitlines():
+        for line in scan.stderr.decode("utf8").replace("\r\n", "\n").split("\n"):
             match = re.fullmatch(r"(\.+) (.+)", line)
             if not match:
                 continue
@@ -344,6 +345,61 @@ def check_source_rules(dest, meta, inputs, src):
     print(f"원문 제작 · {len(paths)}개 원문과 두 세대의 조립 순서, 내장 생성기·검사기 일치")
 
 
+def check_input_plan(dest, meta, base, zig):
+    plan = meta["inputPlan"]
+    source = "assembly/컴파일입력.omni"
+    assert plan["manifest"] == {source: digest(ROOT / "src" / source).upper()}
+    stages = (["bridge"] if "bridge" in meta else []) + ["first", "second"]
+    assert list(plan["images"]) == stages
+    expected = [meta["units"][:-1], ["assembly/data.c"], meta["includes"]]
+    assert meta["units"][-1] == "assembly/data.c"
+    # The bridge uses the historical compiler's bytecode dialect. Replay each
+    # plan with its actual producer, including a single approved start image.
+    previous = dest / "start.exe"
+    for stage in stages:
+        if stage == "bridge" or "renew" not in meta:
+            previous = base / ("first" if stage == "bridge" else stage) / "omnis.exe"
+        reader = dest / stage / "input-reader.obc"
+        assert digest(reader) == plan["images"][stage].lower()
+        producer = previous
+        assert json.loads(run(producer, "run", reader, "컴파일목록")) == expected
+        previous = dest / stage / "omnis.exe"
+    if not zig:
+        return
+
+    # Use real header names as the oracle. Neither parser gets to choose how
+    # the compiler escaped them or which Unicode spaces separate filenames.
+    with TemporaryDirectory(dir=dest) as directory:
+        home = Path(directory).resolve()
+        names = ["한 글#$'.h", "a\u00a0b.h", "c\u3000d.h", "e\u2028f.h"]
+        for name in names:
+            (home / name).write_bytes(b"\n")
+        unit = home / "names.c"
+        unit.write_bytes("".join(f'#include "{name}"\n' for name in names).encode())
+        rule, extra, out = home / "unit.d", home / "tail.d", home / "paths"
+        env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
+                   ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
+        subprocess.run([zig, "cc", "-MM", "-MT", "omnis", "-MF", rule, unit],
+                       env=env, check=True, timeout=120)
+        assert dependencies(rule, home) == {"stage:" + p for p in [unit.name, *names]}
+        args = [producer, "fold-files", reader, "의존시작", "의존누적", "의존완료",
+                "--read-file", rule, "--read-file", extra, "--write-text", out]
+        # Split an escape pair between 512-byte reads.
+        prefix = b"omnis: " + b"a"*504
+        extra.write_bytes(prefix + b"\\ b \\\n c$$d\n")
+        receipt = json.loads(run(*args))
+        expected = "".join((home / p).as_posix() + "\n" for p in [unit.name, *names])
+        assert out.read_bytes() == (expected + "\n" + "a"*504 + " b\nc$d\n\n").encode()
+        assert receipt["files"] == 2 and receipt["sha256"] == digest(out)
+        out.unlink()
+        for malformed in (b"", b"other: a\n", b"omnis: a \\\n", b"omnis: a\nomnis: b\n"):
+            extra.write_bytes(malformed)
+            failed = subprocess.run(args, capture_output=True, timeout=30)
+            assert failed.returncode == 1 and not out.exists()
+            error = json.loads(failed.stdout)
+            assert (error["file"], error["error"]) == (2, "E_INPUT_RULE")
+
+
 def check(dest, zig=None, prepared=None, compiler_input=None):
     meta = read(dest / "rebuild.json")
     base = prepared if prepared else dest / "base"
@@ -406,7 +462,7 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
         assert imports == BOOTSTRAP_FILES and "bridge" not in meta
     assert meta["host"] == inputs["omnis.exe"]
     assert meta["includes"][0] == "compiler"
-    generated = CLI_IMAGES | {"embedded.o", "omnis.exe", "read-check.obc"}
+    generated = CLI_IMAGES | {"embedded.o", "omnis.exe", "read-check.obc", "input-reader.obc"}
     if "programs" in meta.get("renew", {}):
         generated.update({"rules.obc", "fields.obc", "tables.obc"})
     probe = meta["readCheck"]
@@ -435,6 +491,7 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
         verify_report(dest / "compiler-inputs.json", files)
         print("두 세대의 프로젝트 헤더 경로 일치 · compiler-includes.json")
         print(f"최종 입력 · {len(files['files'])}개 경로와 내용 지문, 초기 제작 {len(imports)}개 확인 · compiler-inputs.json")
+    check_input_plan(dest, meta, base, zig)
     print("현재 컴파일러 · 두 세대의 조립 입력, 원문 지문, 규칙과 실행 파일 구성 대조")
 
 

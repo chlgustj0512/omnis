@@ -121,7 +121,6 @@ try {
     . (Join-Path $source 'assembly/compiler-inputs.ps1')
     $stages=@('first','second')
     if (!$BootstrapRules) {
-        . (Join-Path $source 'rom/manifest.ps1')
         . (Join-Path $source 'assembly/source-rules.ps1')
         if (!$standalone) { $stages=@('bridge')+$stages }
     }

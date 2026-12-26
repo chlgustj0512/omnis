@@ -1,14 +1,32 @@
 # Build inputs for the current compiler. The earlier compiler only supplies
 # its executable. Nothing in its folder is used as source or as a recipe.
-function Write-OmnisBoardHeader($Tool,$Stage,$Program,$Function,$Image,$Name,$Expected) {
-    $id=(Get-FileHash -LiteralPath (Join-Path $Stage $Image)).Hash.ToLowerInvariant()
-    $lines=& $Tool run $Program $Function --arg ('"'+$id+'"')
+function Write-OmnisTableHeader($Tool,$Stage,$Program,$Function,$Argument,$Name,$Expected) {
+    $value=ConvertTo-Json -InputObject $Argument -Depth 3 -Compress
+    $lines=& $Tool run $Program $Function --arg $value
     if ($LASTEXITCODE) { throw "E_TABLE_RUN $Name" }
-    # run prints a text value followed by a newline. The value itself
-    # ends in LF, so joining the lines preserves its final empty line.
+    # A successful table ends in LF. run adds its own line terminator.
+    if ($lines -is [string] -and $lines.StartsWith('E_')) { throw $lines }
     $path=Join-Path $Stage $Name
-    [IO.File]::WriteAllText($path,($lines -join [char]10))
+    $bytes=[Text.Encoding]::UTF8.GetBytes(($lines -join [char]10))
+    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ne $Expected) {
+        throw "E_BOARD_TABLE $Name"
+    }
+    [IO.File]::WriteAllBytes($path,$bytes)
     if ((Get-FileHash -LiteralPath $path).Hash -ne $Expected) { throw "E_BOARD_TABLE $Name" }
+}
+
+function Get-OmnisComponentInputs($Tool,$Stage,$Program) {
+    # The pinned program owns order, versions and names. Only read local
+    # component files, and never run an observed image to determine its identity.
+    $rows=& $Tool run $Program 구성입력 | ConvertFrom-Json -NoEnumerate
+    if ($LASTEXITCODE) { throw 'E_COMPONENT_LIST' }
+    foreach ($row in $rows) {
+        if ($row.Count -ne 4 -or $row[0] -cnotmatch '\A[a-z]+\.obc\z' -or $row[1] -cnotmatch '\A[가-힣]+\z') {
+            throw 'E_COMPONENT_RULE'
+        }
+        $path=Join-Path $Stage $row[0]
+        ,@($row[0],[string](Get-Item -LiteralPath $path).Length,(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant())
+    }
 }
 
 function New-OmnisSourceRules($Tool,$Stage,$Parts) {
@@ -53,20 +71,19 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
         $null=& $Tool build @inputs (Join-Path $Stage "$name.obc")
         if ($LASTEXITCODE) { throw "E_RULE_BUILD $file" }
     }
-    $check=Join-Path $Stage 'doctor.obc'
-    $seal=(Get-FileHash -LiteralPath $check).Hash.ToLowerInvariant()
-    if ($seal -cne '714c977a5ed8c9fefb1d7703f738eabcfe68f981ec63f2eb7b71e9617cf4003c') { throw 'E_COMPONENT_RULE' }
-    $rows=& $Tool run $check 구성목록 | ConvertFrom-Json -NoEnumerate
-    if ($LASTEXITCODE) { throw 'E_COMPONENT_LIST' }
-    Write-OmnisManifestHeader $Stage $rows $seal
-
-    $address=(Get-FileHash -LiteralPath (Join-Path $Stage 'relocation.obc')).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText((Join-Path $Stage 'address_id.h'),'#define RV_ADDRESS_ID "'+$address+'"'+[char]10)
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne 'e97aba43896866a049ac138bf926d3da67ad1a8134fdfc3e64d48505360bffb6') { throw 'E_BOARD_PROGRAM' }
-    Write-OmnisBoardHeader $Tool $Stage $tables '회로표' 'rules.obc' 'gate_words.h' '1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'
-    Write-OmnisBoardHeader $Tool $Stage $tables '명령표' 'fields.obc' 'generated_fields.h' '09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab'
+    if ($tableId -cne '9d38839aeec44647f6db3907a5d7f65e19eb183fca70354cd9e0d6fc08810f04') { throw 'E_BOARD_PROGRAM' }
+    $observed=@(Get-OmnisComponentInputs $Tool $Stage $tables)
+    Write-OmnisTableHeader $Tool $Stage $tables '구성표' $observed 'component_ids.h' 'fd4ff91b8d3876cb433a433fbfd6ee14d503792bd9820fcc5fca5d13acbac3b6'
+    foreach ($table in @(
+        @('주소표','relocation.obc','address_id.h','7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'),
+        @('회로표','rules.obc','gate_words.h','1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'),
+        @('명령표','fields.obc','generated_fields.h','09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab')
+    )) {
+        $id=(Get-FileHash -LiteralPath (Join-Path $Stage $table[1])).Hash.ToLowerInvariant()
+        Write-OmnisTableHeader $Tool $Stage $tables $table[0] $id $table[2] $table[3]
+    }
     foreach ($file in 'stdlib/groups/모으기.omni','values/관찰범위.omni') {
         $manifest[$file]=(Get-FileHash -LiteralPath (Join-Path $source $file)).Hash
     }

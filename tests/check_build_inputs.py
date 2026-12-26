@@ -298,9 +298,26 @@ def check_source_rules(dest, meta, inputs, src):
             stage = dest / name
             items = json.loads(run(exe, "doctor", "--json"))["items"]
             assert {item["file"] for item in items} == IMAGES
-            for item in items:
-                assert item["actualSha256"] == item["expectedSha256"] == digest(stage / item["file"])
-            assert digest(stage / "tables.obc") == rules["tables"]
+            tables = stage / "tables.obc"
+            assert digest(tables) == rules["tables"]
+            # Check the source table against the running image and actual files,
+            # including doctor itself. A duplicate in place of a component must fail.
+            observed = [[i["file"], str((stage / i["file"]).stat().st_size), digest(stage / i["file"])]
+                        for i in items]
+            for item, (_, size, sha) in zip(items, observed, strict=True):
+                assert item["actualSha256"] == item["expectedSha256"] == sha
+                assert item["actualBytes"] == item["expectedBytes"] == int(size)
+            assert json.loads(run(exe, "run", tables, "구성입력")) == [
+                [i["file"], i["label"], str(i["actualBytes"]), i["actualSha256"]] for i in items]
+            # Windows writes CRLF to the console. Keep the program's final
+            # LF and remove only the extra newline printed by the run command.
+            header = subprocess.run([exe, "run", tables, "구성표", "--arg", json.dumps(observed)],
+                                    check=True, capture_output=True, encoding="utf8")
+            assert not header.stderr and header.stdout.endswith("\n\n")
+            assert header.stdout[:-1].encode() == (stage / "component_ids.h").read_bytes()
+            observed[-1] = observed[0]
+            assert run(exe, "run", tables, "구성표", "--arg", json.dumps(observed)) == (
+                "E_COMPONENT_SOURCE " + items[-1]["file"])
             for image, header in (("rules", "gate_words.h"), ("fields", "generated_fields.h"),
                                   ("relocation", "address_id.h")):
                 identity = digest(stage / (image + ".obc"))

@@ -18,7 +18,7 @@ TWO={5,7,12,14,38,39}
 THREE={6,11,16}
 CALLS={8,22,26,31}
 SYMBOLS="""+ - * / % ^ = != < > <= >= and or not length at append structural_equal of checked wrap saturate widen wrap_add wrap_sub wrap_mul saturate_add saturate_sub saturate_mul bit_and bit_or bit_xor bit_not shift_left shift_right concat slice reinterpret byte_length byte_at join from_utf8""".split()
-CURRENT_SYMBOLS=SYMBOLS+["from_number","exact_decimal"]
+CURRENT_SYMBOLS=SYMBOLS+["from_number","exact_decimal","find_any"]
 
 def decode(data,operands=None,*,body_trace=None,table_trace=None,function_trace=None):
     body=data[:-64]

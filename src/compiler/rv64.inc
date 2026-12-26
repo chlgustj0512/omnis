@@ -207,7 +207,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     /* Bare virt has no board text storage. Local reasons are interned
        symbols, valid for equality and matching, never guest addresses. */
     if(e->boot&&!vc_active(e) && ((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||
-                                 (i->op==IR_BINARY&&i->c==EX_TEXT_AT)))
+                                 (i->op==IR_BINARY&&text_read_binary(i->c))))
         om_fail("E_VIRT_TYPE","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
     if(vc_active(e)) { if(vc_instruction(e,i,h)) return; }
     else if(e->rx&&t) (void)rx_type(t);

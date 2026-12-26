@@ -104,7 +104,7 @@
 600-14-1 참일때
 600-14-1-1 반환 "one"
 600-14-2 거짓일때
-600-15 조건 값:family="text" 그리고 member="byte_at"
+600-15 조건 값:family="text" 그리고 (member="byte_at" 또는 member="find_any")
 600-15-1 참일때
 600-15-1-1 반환 "two"
 600-15-2 거짓일때

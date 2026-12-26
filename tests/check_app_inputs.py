@@ -133,7 +133,7 @@ def listed_apps(suite):
                    "--arg", order[0], "--arg", order[1]) == "참"
     suite.edit("목록 예전 판본", dest/app.name, *request[1:], error="E_STALE")
 
-    # Private function, nine named calls across three other sources stay intact.
+    # Two calls on the same line must both survive the private signature change.
     data = suite.home/"자료.json"
     data.write_bytes(b'[{"b":true,"a":23.50},{"a":null,"b":false}]')
     csv = b'"b","a"\r\n"true","23.50"\r\n"false","null"\r\n'
@@ -142,10 +142,12 @@ def listed_apps(suite):
                           "--stream-case", "쉼표자료시작", "표가져오기", "표가져오기완료", data))
     assert plan["changed"] == ["src/stdlib/json/자료.omni"]
     locations = plan["change"]["locations"]
-    assert len(locations) == 9 and {r["sourcePath"] for r in locations} == {
-        "src/stdlib/json/숫자.omni", "src/stdlib/json/읽기.omni", "src/stdlib/json/쓰기.omni"}
+    expected = {"숫자": ["201-6-1", "202-5", "202-6", "202-7", "202-8", "202-9-1-2"],
+                "문자열": ["107-4", "107-4"], "읽기": ["22-5-2-1", "33-4-1"]}
+    assert sorted((r["sourcePath"], r["path"]) for r in locations) == sorted(
+        (f"src/stdlib/json/{name}.omni", path) for name, paths in expected.items() for path in paths)
     assert plan["results"][0]["result"]["plan"]["outputSha256"] == sha256(csv).hexdigest()
-    print("목록 입력 변경 · 검색 모듈의 호출 4곳 이전, JSON 내부 함수의 이름 붙인 호출 9곳 보존")
+    print("목록 입력 변경 · 검색 모듈의 호출 4곳 이전, JSON 내부 함수의 이름 붙인 호출 10곳 보존")
 
 
 def private(suite):

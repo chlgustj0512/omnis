@@ -206,10 +206,10 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         require_type(list,check_expr_as(e->left,env,depth+1,list));
         return e->type=e->kind==EX_TEXT_JOIN?TY_TEXT:compound_type(F_RESULT,TY_TEXT,TY_TEXT);
     }
-    if(e->kind==EX_TEXT_LENGTH||e->kind==EX_TEXT_AT) {
+    if(e->kind==EX_TEXT_LENGTH||text_read_binary(e->kind)) {
         require_type(TY_TEXT,check_expr_as(e->left,env,depth+1,0));
         if(e->kind==EX_TEXT_LENGTH) return e->type=TY_INTEGER;
-        require_type(TY_INTEGER,check_expr_as(e->right,env,depth+1,0));
+        require_type(text_right_type(e->kind),check_expr_as(e->right,env,depth+1,0));
         return e->type=compound_type(F_OPTION,TY_INTEGER,0);
     }
     if(e->kind==EX_CHUNK_LENGTH||e->kind==EX_CHUNK_AT) {

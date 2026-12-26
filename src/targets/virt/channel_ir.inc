@@ -568,7 +568,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         location(i->source); current_line=i->line;
         if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
-        if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && i->c==EX_TEXT_AT))
+        if((i->op==IR_UNARY && i->b==EX_TEXT_LENGTH) || (i->op==IR_BINARY && text_read_binary(i->c)))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(vf_site(i)) {
             if(!io->files) om_fail("E_VIRT_FILE","파일 입력에는 --file-in 시작함수가 필요합니다.");

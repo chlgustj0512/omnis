@@ -62,7 +62,7 @@ static void write_expression(Buffer *b,Expr *e) {
                 write_expression(b,item);
             }
             append(b,"]"); break;
-        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER: case EX_TEXT_REPLACE:
+        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_FIND: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER: case EX_TEXT_REPLACE:
             append(b,"\"text."); append(b,e->name); append(b,"\"");
             append(b,","); write_expression(b,e->left);
             if(e->right) { append(b,","); write_expression(b,e->right); }

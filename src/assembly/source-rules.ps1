@@ -73,9 +73,9 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     }
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne '9d38839aeec44647f6db3907a5d7f65e19eb183fca70354cd9e0d6fc08810f04') { throw 'E_BOARD_PROGRAM' }
+    if ($tableId -cne '8f17f2b89d6142cbbc1b556caf58fb6d1fb45fda315c4fb6e6b4b36e7c2e1776') { throw 'E_BOARD_PROGRAM' }
     $observed=@(Get-OmnisComponentInputs $Tool $Stage $tables)
-    Write-OmnisTableHeader $Tool $Stage $tables '구성표' $observed 'component_ids.h' 'fd4ff91b8d3876cb433a433fbfd6ee14d503792bd9820fcc5fca5d13acbac3b6'
+    Write-OmnisTableHeader $Tool $Stage $tables '구성표' $observed 'component_ids.h' '4b37d63aac4c7c4a9d747b669f7962b78176d601f7b294a17991d0a1d1f5743c'
     foreach ($table in @(
         @('주소표','relocation.obc','address_id.h','7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'),
         @('회로표','rules.obc','gate_words.h','1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'),

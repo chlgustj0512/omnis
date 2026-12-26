@@ -72,6 +72,26 @@ def session(exe, home):
     many = "[" + ",".join(['{"a":1,"b":"X"}'] * 500) + "]"
     assert run(exe, "run", image, "JSON::읽기", "--arg", json.dumps(many)).count('형태: "object"') == 500
 
+    # This single value exceeds the old byte-by-byte read budget, even without a table.
+    long_text = "한🎧" * 4000
+    quoted = json.dumps('"' + long_text + '"', ensure_ascii=False)
+    expected = f'성공(JSON::자료(형태: "string", 내용: "{long_text}", 이름들: [], 자식들: [], 위치: 0))'
+    for fn, extra in (("JSON::읽기", []), ("JSON::선별읽기", ["--arg", "[]"])):
+        assert run(exe, "run", image, fn, "--arg", quoted, *extra) == expected
+
+    # Finishing a text chunk must respect the previous token and absolute byte position.
+    start = run(exe, "run", image, "JSON::준비")
+    for prefix, tail, expected in (
+        (b" \n", '"x"', '성공(JSON::자료(형태: "string", 내용: "x", 이름들: [], 자식들: [], 위치: 2))'),
+        (b" \n", '"한\t"', '실패(JSON::문제(이유: "E_JSON_CONTROL", 위치: 6))'),
+        (b"1", '"x"', '실패(JSON::문제(이유: "E_JSON_ORDER", 위치: 1))'),
+        (b"null ", '"x"', '실패(JSON::문제(이유: "E_JSON_ORDER", 위치: 5))'),
+        (b'"a\\', '"z"', r'성공(JSON::자료(형태: "string", 내용: "a\"z", 이름들: [], 자식들: [], 위치: 0))'),
+    ):
+        result = run(exe, "run", image, "JSON::이어읽기", "--arg", start, "--arg", json.dumps(list(prefix)))
+        assert result.startswith("성공(")
+        assert run(exe, "run", image, "JSON::글마무리", "--arg", result[3:-1], "--arg", json.dumps(tail)) == expected
+
     # The first unwanted key precedes a 512-byte boundary. Its value must still be validated.
     prefix = b'{"other":'.ljust(510)
     for value, reason, offset in (
@@ -288,6 +308,7 @@ def tables(exe, home, reader):
     for value, error in (("", "E_JSON_EMPTY@2:0"), ("1 2", "E_JSON_ORDER@2:2"),
                          ('"한글","extra":0', "E_JSON_ORDER@2:8"),
                          (r'{"한":0,"\ud55c":1}', "E_JSON_DUPLICATE@2:9"),
+                         ('"' + "한🎧" * 4000 + '\x1f\t"', "E_JSON_CONTROL@2:28001"),
                          ("01", "E_JSON_NUMBER@2:1")):
         cells([head, good, ["null", value]])
         before, original = set(home.iterdir()), digest(source)
@@ -299,12 +320,21 @@ def tables(exe, home, reader):
 
     header = [f"c{i}" for i in range(1024)]
     values = ["null", '"한글"', "23.50"] * 341 + ["null"]
-    cells([header, values])
+    wide = ['"' + "a" * 64 + '"'] * len(header)
+    cells([header, values, wide])
     cli = [exe, "--run-memory", "1MiB"]
     plan = reply(*cli, "plan-stream", *args, "--out", dest)
     run(*cli, "save-stream", *args, "--out", dest, "--expect", plan["ticket"])
     expected = ",".join(f'"{k}":{v}' for k, v in zip(header, values, strict=True))
-    assert dest.read_bytes() == ("[{" + expected + "}]\n").encode()
+    second = ",".join(f'"{k}":{v}' for k, v in zip(header, wide, strict=True))
+    assert dest.read_bytes() == ("[{" + expected + "},{" + second + "}]\n").encode()
+
+    dest = home / "long-cell.json"
+    text = "a" * 65535
+    cells([["v"], ['"' + text + '"']])
+    plan = reply(*cli, "plan-stream", *args, "--out", dest)
+    run(*cli, "save-stream", *args, "--out", dest, "--expect", plan["ticket"])
+    assert dest.read_bytes() == ('[{"v":"' + text + '"}]\n').encode()
 
     # The retained state may include the unfinished record, never the whole array.
     # Later rows can span chunks and switch back and forth between column orders.

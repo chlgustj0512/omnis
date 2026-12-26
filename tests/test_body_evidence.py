@@ -41,7 +41,7 @@ def reference(data):
         seen.add(("inst",op,symbol))
         if op=="list.replace":first.setdefault("listReplace",descriptor)
         if symbol in ("join","from_utf8"):first.setdefault("textBuild",descriptor)
-        if symbol in ("byte_at","byte_length"):first.setdefault("textRead",descriptor)
+        if symbol in ("byte_at","byte_length","find_any"):first.setdefault("textRead",descriptor)
         if op.startswith("file.")or op=="channel":scope(3,descriptor)
         elif op in ("task.cleanup","task.is_cleanup"):scope(2,descriptor)
         elif op in ("task.scope","task.issues","task.reason","task.issue_id","task.child_failed"):scope(1,descriptor)

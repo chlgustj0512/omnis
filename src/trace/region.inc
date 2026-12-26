@@ -46,7 +46,7 @@ static int om_region_operation(const CoreInst *i) {
             switch(i->c) {
                 case EX_FIXED: case EX_TEXT_AT: return RG_OK;
                 case EX_AT: return om_region_element(types[i->a].first);
-                case EX_APPEND: return RG_STORAGE;
+                case EX_APPEND: case EX_TEXT_FIND: return RG_STORAGE;
                 case EX_STRUCTURE_EQUAL: return RG_COMPARE;
                 case EX_BINARY:
                     if(fixed(i->a) || bit_width(i->a) || truth_type(i->a) || i->a==TY_TEXT)

@@ -211,7 +211,7 @@
 954-13-3-2-2-1 참일때
 954-13-3-2-2-1-1 바꾸기 대상:replaceAt 값:index
 954-13-3-2-2-2 거짓일때
-954-13-3-2-3 조건 값:readAt=0 그리고 ((f.name="unary" 그리고 f.detail="byte_length") 또는 (f.name="binary" 그리고 f.detail="byte_at"))
+954-13-3-2-3 조건 값:readAt=0 그리고 ((f.name="unary" 그리고 f.detail="byte_length") 또는 (f.name="binary" 그리고 (f.detail="byte_at" 또는 f.detail="find_any")))
 954-13-3-2-3-1 참일때
 954-13-3-2-3-1-1 바꾸기 대상:readAt 값:index
 954-13-3-2-3-2 거짓일때

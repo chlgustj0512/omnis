@@ -159,7 +159,7 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
             lower_expr(f,n,e->elements);
             core_emit(f,n,line,e->kind==EX_TEXT_REPLACE?IR_TEXT_REPLACE:IR_LIST_REPLACE,e->type,0,0,0);
             break;
-        case EX_BINARY: case EX_TEXT_AT: case EX_STRUCTURE_EQUAL: case EX_AT: case EX_APPEND: {
+        case EX_BINARY: case EX_TEXT_AT: case EX_TEXT_FIND: case EX_STRUCTURE_EQUAL: case EX_AT: case EX_APPEND: {
             lower_expr(f,n,e->left);
             int done=-1;
             if(e->kind==EX_BINARY&&(equal(e->name,"and")||equal(e->name,"or"))) {
@@ -167,7 +167,7 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
             }
             lower_expr(f,n,e->right);
             core_emit(f,n,line,IR_BINARY,e->type,e->left->type,e->right->type,e->kind)->primitive=
-                (e->kind==EX_BINARY||e->kind==EX_TEXT_AT)?e->name:e->kind==EX_AT?"at":e->kind==EX_APPEND?"append":"structural_equal";
+                (e->kind==EX_BINARY||text_read_binary(e->kind))?e->name:e->kind==EX_AT?"at":e->kind==EX_APPEND?"append":"structural_equal";
             if(done>=0) core_mark(f,done);
             break;
         }

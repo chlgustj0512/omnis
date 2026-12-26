@@ -31,7 +31,7 @@ static const char *const obc_primitives[]={
     "of","checked","wrap","saturate","widen","wrap_add","wrap_sub","wrap_mul",
     "saturate_add","saturate_sub","saturate_mul",
     "bit_and","bit_or","bit_xor","bit_not","shift_left","shift_right","concat","slice","reinterpret",
-    "byte_length","byte_at","join","from_utf8","from_number","exact_decimal"
+    "byte_length","byte_at","join","from_utf8","from_number","exact_decimal","find_any"
 };
 #define OBC_COUNT(a) ((int)(sizeof(a)/sizeof((a)[0])))
 enum { OBC_OPCODE=31, OBC_SAME_LOCATION=32, OBC_UNTYPED=64 };
@@ -419,15 +419,15 @@ static void obc_operator(ObcStream *s,CoreInst *i) {
         }
         return;
     }
-    if(equal(op,"byte_length")||equal(op,"byte_at")) {
+    if(text&&(text->kind==EX_TEXT_LENGTH||text_read_binary(text->kind))) {
         obc_expect(s->text_ops&&a==TY_TEXT);
         if(equal(op,"byte_length")) {
             obc_expect(i->op==IR_UNARY&&t==TY_INTEGER);
             i->b=EX_TEXT_LENGTH;
         } else {
             obc_expect(i->op==IR_BINARY&&types[t].family==F_OPTION&&types[t].first==TY_INTEGER);
-            i->b=wire_type(s,i->b); obc_expect(i->b==TY_INTEGER);
-            i->c=EX_TEXT_AT;
+            i->b=wire_type(s,i->b); obc_expect(i->b==text_right_type(text->kind));
+            i->c=text->kind;
         }
         return;
     }
@@ -805,7 +805,7 @@ static int text_profiles(void) {
     for(int j=0;j<function_count;++j)
         for(int pc=0;pc<core_functions[j].count;++pc) {
             CoreInst *i=core_functions[j].code+pc;
-            if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&i->c==EX_TEXT_AT)) mask|=1;
+            if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&text_read_binary(i->c))) mask|=1;
             if(i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b))) mask|=2;
         }
     return mask;

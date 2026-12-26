@@ -174,7 +174,7 @@ static const Alias aliases[]={
    spelled variable, field or free function keeps its original spelling. */
 static const Alias contextual_words[]={
     {"get","고정조회"},{"to_list","목록으로"},{"from_list","목록에서"},
-    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},
+    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},{"find_any","하나찾기"},
     {"channel","연결"},{"send_end","송신끝"},{"receive_end","수신끝"},{"open","열기"},
     {"direct","직접열기"},{"sender","보낼곳"},{"arm","받을준비"},{"send","보내기"},
     {"receive","받기"},{"close","닫기"},{"recover","회수"},
@@ -462,7 +462,7 @@ static Value append_list(Value list,Value element) {
 }
 #endif
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
-               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE,EX_TEXT_NUMBER } ExprKind;
+               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE,EX_TEXT_NUMBER,EX_TEXT_FIND } ExprKind;
 typedef enum { CH_OPEN,CH_DIRECT,CH_SENDER,CH_ARM,CH_SEND,CH_RECEIVE,CH_CLOSE,CH_RECOVER,CH_CODE,CH_COUNT } ChannelOp;
 typedef enum { ARR_GET,ARR_AT,ARR_LENGTH,ARR_FROM,ARR_TO,ARR_COUNT } ArrayOp;
 static const char *const array_words[ARR_COUNT]={"get","at","length","from_list","to_list"};
@@ -1657,7 +1657,9 @@ static unsigned text_bytes(Value text) {
 #include "text_build.inc"
 #undef TEXT_ITEM
 #include "text_replace.inc"
+#include "text_find.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
+    if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
     if(kind==EX_TEXT_AT) {
         unsigned size=text_bytes(a),offset;
         if(!size||!num_bounded_unsigned(b.number,size-1,&offset))

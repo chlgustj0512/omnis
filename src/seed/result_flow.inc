@@ -108,7 +108,7 @@ static int result_scalar_expression(Expr *e,ResultFlow *flow,int consume,const S
             }
             return carries_result(e->type);
         }
-        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER:
+        case EX_TEXT_LENGTH: case EX_TEXT_AT: case EX_TEXT_FIND: case EX_TEXT_JOIN: case EX_TEXT_DECODE: case EX_TEXT_NUMBER:
         case EX_CHUNK_LENGTH: case EX_CHUNK_AT: case EX_FIXED: case EX_UNARY:
             result_expression(e->left,flow,0,staged);
             if(e->right) result_expression(e->right,flow,0,staged);

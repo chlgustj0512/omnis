@@ -206,7 +206,9 @@ static unsigned text_bytes(Value text) {
 #include "seed/text_build.inc"
 #undef TEXT_ITEM
 #include "seed/text_replace.inc"
+#include "seed/text_find.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
+    if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
     if(kind==EX_TEXT_AT) {
         unsigned size=text_bytes(a),offset;
         if(!size||!num_bounded_unsigned(b.number,size-1,&offset))

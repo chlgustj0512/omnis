@@ -55,7 +55,7 @@ static const Alias aliases[]={
    spelled variable, field or free function keeps its original spelling. */
 static const Alias contextual_words[]={
     {"get","고정조회"},{"to_list","목록으로"},{"from_list","목록에서"},
-    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},
+    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},{"find_any","하나찾기"},
     {"channel","연결"},{"send_end","송신끝"},{"receive_end","수신끝"},{"open","열기"},
     {"direct","직접열기"},{"sender","보낼곳"},{"arm","받을준비"},{"send","보내기"},
     {"receive","받기"},{"close","닫기"},{"recover","회수"},

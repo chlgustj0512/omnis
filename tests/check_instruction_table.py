@@ -209,6 +209,62 @@ def exact_text(exe, seed, work):
     print("수 표기 · 정수와 분수의 한영 표기, 약분·재입력과 잘못된 자료형 거절")
 
 
+def find_any(exe, seed, work, previous=None):
+    from hashlib import sha256
+    source, image, package = (work / ("하나찾기." + ext) for ext in ("omni", "obc", "ons"))
+    # A source literal avoids the Windows command line limit for offsets over 16 bits.
+    prefix = "가🙂" * 10000
+    source.write_text(f"""1 함수 찾기
+1-1 입력 원문 종류:글자
+1-2 입력 find_any 종류:글자
+1-3 출력 선택<정수>
+1-4 반환 글자(text).하나찾기(find_any)(원문,find_any)
+2 function main
+2-1 output option<integer>
+2-2 return text.find_any("가🙂끝","끝🙂")
+3 함수 긴글
+3-1 출력 선택<정수>
+3-2 반환 글자.하나찾기("{prefix}끝","각😁끝")
+""", encoding="utf8")
+    run(exe, "pack", package, source)
+    run(exe, "build", package, image)
+    raw = image.read_bytes()
+    operands, table = [], {}
+    decode(raw, operands, table_trace=table)
+    result, = table["rows"]
+    assert (result["type"], result["family"], result["first"]) == (6, "option", 1)
+    assert [o["inputs"] for o in operands if o["data"] == "find_any" and o["type"] == 6] == [[4, 4]] * 3
+    profile = json.loads(run(exe, "profile", image, "--why"))
+    assert profile["textRead"] and not profile["textBuild"]
+    assert profile["reasons"]["textRead"]["operator"] == "find_any"
+    if previous:
+        run(previous, "run", image, error="E_OBC")
+    for runner in (exe, seed):
+        for doc in (source, package, image):
+            assert run(runner, "run", doc) == "있음(3)"
+        assert run(runner, "run", image, "긴글") == f"있음({len(prefix.encode())})"
+    for text, choices in [("", "a"), ("abc", ""), ("각😁", "가🙂"), ("abc", "caa"),
+                          ("가각", "각"), ("🙂😁", "😁"), ("\U0010ffff", "\U0010ffff"), ("é/e\u0301", "\u0301"),
+                          ('한글\n"글"', '"\\\n'), ("ab"*1500 + "끝", "끝")]:
+        pos = next((i for i, char in enumerate(text) if char in choices), None)
+        expected = "없음" if pos is None else f"있음({len(text[:pos].encode())})"
+        args = [part for value in (text, choices) for part in ("--arg", json.dumps(value, ensure_ascii=False))]
+        assert run(exe, "run", image, "찾기", *args) == expected, (text, choices)
+    for args in ['1,""', '"",1', '""', '"","",""']:
+        source.write_text("1 function main\n1-1 output option<integer>\n"
+                          f"1-2 return text.find_any({args})\n", encoding="utf8")
+        run(exe, "run", source, error="[1-2] " + ("E_TYPE" if "1" in args else "E_SYNTAX"))
+    body, marker = raw[:-64], bytes([0x26, 6, 45, 4, 4])
+    assert body.count(marker) == 3
+    for at in (1, 3, 4):  # Wrong result, first or second operand with a valid digest.
+        bad = bytearray(body)
+        bad[body.index(marker) + at] = 1
+        image.write_bytes(bad + sha256(bad).hexdigest().encode())
+        for runner in (exe, seed):
+            run(runner, "run", image, error="E_OBC")
+    print("글자 하나찾기 · 한영 혼용, 첫 글자의 UTF-8 바이트 위치, 긴 글과 잘못된 자료형 거절")
+
+
 def reordered_seed(zig, seed, work):
     """Recompile a private copy after permuting only the internal operation IDs."""
     import os
@@ -252,6 +308,7 @@ def check(exe, base, work, previous=None):
     seed = base / "seed.exe"
     replace_text(exe, seed, work)
     exact_text(exe, seed, work)
+    find_any(exe, seed, work, previous)
     src = base / "first/contracts.omni"
     path = work / "contracts.ons"
     run(seed, "pack", path, src)

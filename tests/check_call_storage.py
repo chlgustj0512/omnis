@@ -50,6 +50,14 @@ def program():
             f"@-2 const y value:wide({fields})\n@-3 const second value:[x,y,total]\n"
             "@-4 set target:total value:total+small(y)+list.length(first)+list.length(second)",
             "return total"]),
+        fn(15, "medium", wide[:5], "integer", ["return a4+1"]),
+        fn(16, "threeSizes", single, "integer", [
+            "var total type:integer value:0",
+            "loop mode:times count:x\n@-1 const first value:[total,x]\n"
+            f"@-2 const y value:wide({fields})\n@-3 const second value:[x,y,total]\n"
+            "@-4 const z value:medium(a4:x,a3:y,a2:0,a1:0,a0:y)\n@-5 const third value:[z,x,total]\n"
+            "@-6 set target:total value:total+small(y)+z+list.length(first)+list.length(second)+list.length(third)",
+            "return total"]),
     ])
 
 
@@ -109,16 +117,19 @@ def main(exe, prior, home):
     a, b = -(2**201+7), 2**272+3
     grown, measurements = calls(exe, image, [["grow", "60", str(a), str(b)]], "4KiB")
     assert grown == [(a*100+b)*6**30] and measurements[0]["collections"] > 0
-    # Two inputs of x to wide, small adds 2, and the lists have 2 and 3 items.
+    # wide returns 2*x, small adds 2, medium returns x+1. Keep lists with
+    # lengths 2, 3 and (in the three-callee case) 3 alive across calls.
     n = 2000
-    data = [["alternatingData", str(n)]]
+    data = [["alternatingData", str(n)], ["threeSizes", str(n)]]
     for limit in ("4KiB", "32KiB"):
-        got, (usage,) = calls(exe, image, data, limit)
-        assert got == [n*(2*n+7)] and usage["collections"] > 0
+        got, usage = calls(exe, image, data, limit)
+        assert got == [n*(2*n+7), n*(3*n+11)] and all(s["collections"] > 0 for s in usage)
         if prior:
-            old_values, (old_usage,) = calls(prior, image, data, limit)
-            assert old_values == got and old_usage["instructions"] == usage["instructions"]
-            print("목록이 있는 교차 호출", limit, "· 회수", old_usage["collections"], "→", usage["collections"])
+            old_values, old_usage = calls(prior, image, data, limit)
+            assert old_values == got
+            for case, was, now in zip(data, old_usage, usage, strict=True):
+                assert was["instructions"] == now["instructions"]
+                print(case[0], limit, "· 회수", was["collections"], "→", now["collections"])
     problems = [(["flip", "64", "1", "2"], "E_RESOURCE", "1-5-2-1"),
                 (["outer", "0"], "E_ZERO_DIVIDE", "8-3")]
     roots = json.loads(saved.read_bytes())["roots"]

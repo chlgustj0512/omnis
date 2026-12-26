@@ -432,24 +432,28 @@ static const char *wait_outcome(const Value *result);
 #ifndef OMNIS_GENERATOR_EXPORT
 static Value om_region_append(Value list,Value item);
 #endif
-/* Alternating sizes otherwise replace the same inactive frame on every
-   call. Keep one displaced buffer for this turn only. It is not a GC root:
-   any collection invalidates it, even during call preparation. */
+/* Different callees at the same depth can displace each other's buffers.
+   Index a few vacant buffers by cell count for this turn. A collision only
+   drops a reuse opportunity. Nothing here is a GC root: after collection
+   no old pointer is inspected, even if its address has been reused. */
+enum { FRAME_SPARES=8 };
 typedef struct { Value *values; int cells; size_t cycle; } FrameSpare;
-static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *spare) {
+static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *spares) {
     core_require(!next->active);
     int needed=core_frame_cells(callee);
     if(next->capacity!=needed) {
         Value *old=next->values;
         int cells=next->capacity;
-        if(spare->cycle==gc_stats.cycles && spare->cells==needed) {
-            next->values=spare->values; next->capacity=needed;
+        FrameSpare *slot=&spares[needed%FRAME_SPARES];
+        if(slot->cycle==gc_stats.cycles && slot->cells==needed) {
+            next->values=slot->values; next->capacity=needed;
+            slot->cells=0;
         } else if(cells>needed) {
             next->values=NULL; next->capacity=0;
         }
-        /* core_enter replaces undersized storage and initializes every
-           live cell. Never read an old value or keep its children alive. */
-        *spare=(FrameSpare){old,cells,gc_stats.cycles};
+        /* Remove the selected buffer before recording its predecessor.
+           core_enter replaces undersized storage and initializes live cells. */
+        if(cells) spares[cells%FRAME_SPARES]=(FrameSpare){old,cells,gc_stats.cycles};
     }
     if(next->loop_capacity>callee->iterators) {
         next->loops=NULL; next->loop_capacity=0;
@@ -459,7 +463,7 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
    their sum detects new allocations without counting collection itself. */
 static size_t core_allocated_bytes(void) { return allocated+gc_stats.reclaimed; }
 static int core_turn(CoreMachine *m,unsigned budget) {
-    FrameSpare spare={0};
+    FrameSpare spares[FRAME_SPARES]={0};
     size_t after_entry=core_allocated_bytes();
     unsigned remaining=budget;
     Value returned;
@@ -689,7 +693,7 @@ resume: ;
                    that only resize frames must not trigger further resizes. */
                 if(next && core_limited_run() && gc_stats.cycles &&
                    core_allocated_bytes()!=after_entry)
-                    fit_inactive_frame(next,callee,&spare);
+                    fit_inactive_frame(next,callee,spares);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;
                 int fits=forward && frame->capacity>=core_frame_cells(callee);

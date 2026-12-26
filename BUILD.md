@@ -113,7 +113,23 @@ $trial.results.value
 .\refactor.ps1 @editArgs --expect $trial.basis --out .\build\고객분리
 ```
 
-목록 파일과 그 안에 명시한 제작 입력만 상대 경로를 유지해 복사한다. 원본과 연결 패키지·잠금은 그대로 둔다. `--then extract …`로 이어서 분리할 수 있다. `--seen`은 조회한 판본, `--expect`는 미리 본 변경 요청과 실행 예시까지 확인한다. 파일을 읽는 작업 예시는 `--task-file`로 따로 허용해야 하며 `review-readers --inputs 목록.omapp`도 같은 모듈 소속으로 검사한다.
+목록 파일과 그 안에 명시한 제작 입력만 상대 경로를 유지해 복사한다. 위와 같이 앱 원문만 편집하면 패키지와 잠금은 그대로 둔다. `--then extract …`로 이어서 분리할 수 있다. `--seen`은 조회한 판본, `--expect`는 미리 본 변경 요청과 실행 예시까지 확인한다. 파일을 읽는 작업 예시는 `--task-file`로 따로 허용해야 하며 `review-readers --inputs 목록.omapp`도 같은 모듈 소속으로 검사한다.
+
+**연결 패키지 안에서 계산 분리**　다음은 주문의 승인과 대기 결과를 유지하며 `집계::요약`의 반환식을 내부 함수로 옮긴다. 사본의 `src/stdlib/aggregate/집계.ons`와 `examples/data/결제.lock` 두 곳만 바뀐다.
+
+```powershell
+$p = .\refactor.ps1 선별고객.omapp explore 집계::요약 --choices --exe $exe --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$p.seen) { throw '조회 실패' }
+$edit = @('선별고객.omapp','extract','집계::요약','@return','주문집계핵심','--edit-library','집계',
+          '--seen',$p.seen,'--exe',$exe,'--case','주문읽기','["9","승인","125"]','--case','주문읽기','["9","대기","125"]')
+$trial = .\refactor.ps1 @edit --json | ConvertFrom-Json
+if ($LASTEXITCODE -or !$trial.basis) { throw '미리보기 실패' }
+$trial.changed
+$trial.results.value
+.\refactor.ps1 @edit --expect $trial.basis --out .\build\집계분리
+```
+
+분리할 패키지 별명마다 `--edit-library 별명`을 지정한다. 같은 패키지의 다른 모듈도 판본을 공유하지만 편집할 별명은 따로 지정한다. `--app-file`과 함께 쓸 수 없다. 검사 범위는 목록의 앱 한 개다. 다른 앱의 잠금과 패키지를 만들 때 쓴 별도 원문은 갱신하지 않는다. 새 함수의 고정 ID는 저장할 때 발급하므로 이후 제작에는 저장된 사본의 `inputKey`를 쓴다.
 
 [여러 원문을 유지한 앱 내부 함수 분리](docs/implementation/APP-EXTRACT.md)는 `refactor.ps1 첫원문 extract 함수 반환 새함수` 뒤에 제작과 같은 순서로 `--source`를 반복한다. `--app-file`로 한 파일만 선택할 수 있다. `check-target … --json --edit-view`는 파일별 참조와 자료형을 보여 준다.
 

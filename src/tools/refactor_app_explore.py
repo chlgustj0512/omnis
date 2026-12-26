@@ -259,8 +259,9 @@ def explore_app(project):
     for call in data.get("incoming", []):
         print(f'  호출자  {call["caller"]}  {call.get("sourcePath", call["file"])}:{call["line"]} [{call["position"]}] · {call["calls"]}회')
     if "choices" in data:
-        print("식 분리 후보 · 입력 목록의 연결 패키지는 조회만 지원합니다." if listed and app.package_alias(project) else
-              "식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
+        print("식 분리 후보 · 실제 이름과 실행 결과는 extract에서 검사합니다.")
+        if listed and (alias := app.package_alias(project)):
+            print(f"  --edit-library {alias} 옵션으로 이 패키지와 잠금의 사본을 함께 갱신합니다.")
         for choice in data["choices"]:
             print(f'  [{choice["position"]}] {choice["selector"]} · 입력 {", ".join(choice["captured"]) or "없음"}')
         for code, count in data["omitted"].items():

@@ -54,6 +54,8 @@ def cli():
     p.add_argument("--source", dest="extra_sources", type=Path, action="append", default=[],
                    help="앱 함수 조회·분리와 입력 변경 시 제작 순서대로 추가 원문을 지정합니다.")
     p.add_argument("--app-file", help="한 원문만 조회·수정합니다. 단독 .omni도 앱 원문으로 편집해 기존 표기를 보존합니다.")
+    p.add_argument("--edit-library", action="append", default=[], metavar="별명",
+                   help=".omapp 사본에서 식을 분리할 패키지의 별명. 패키지별로 지정하면 잠금도 함께 갱신합니다.")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--siblings", action="store_true", help="잠금 폴더에서 같은 판본을 쓰는 다른 앱까지 함께 검증")
     scope.add_argument("--workspace", type=Path, help="하위 폴더까지 바뀔 패키지와 직접 연결된 앱을 검사. 추가 앱 예시에 변경 대상 .ons를 지정하면 그 패키지도 단독 실행")
@@ -143,6 +145,10 @@ def cli():
                 or a.app_file or a.require_virt):
             p.error("E_SCOPE 여러 원문의 --workspace 편집은 패키지의 extract 별명::함수와 Windows 예시에 사용합니다.")
     listed = is_input_list(a.source)
+    if a.edit_library:
+        if not listed or a.app_file is not None or a.action == "explore":
+            p.error("E_SCOPE --edit-library는 .omapp의 패키지 분리에만 사용합니다. --app-file과 함께 쓸 수 없습니다.")
+        a.edit_library = sorted({normalize("NFC", alias) for alias in a.edit_library})
     if listed:
         if a.extra_sources or a.lock or a.library or a.workspace:
             p.error("E_SCOPE 입력 목록에 --source, --lock, --library, --workspace를 함께 쓸 수 없습니다.")
@@ -373,6 +379,15 @@ class Project:
             require(suffix == ".omni", "E_APP 연결 앱은 원문이어야 합니다.")
             self.lock = self.snapshot(a.lock)
             self.imports = self.locks[self.lock] = parse_links(self.lock, (self.base/self.lock).read_bytes())
+        if self.input_list and self.initial_step and a.action != "explore":
+            # Resolve the whole request before running any example. An app
+            # module with a qualified name is not a package permission.
+            steps = [(a.action, a.target), *(step[:2] for step in a.then)]
+            edits = {target.rpartition("::")[0] for op, target in steps if op == "extract"} & self.imports.keys()
+            requested = set(a.edit_library)
+            require(not requested - edits, "E_SCOPE 분리할 연결 패키지의 별명만 --edit-library에 지정하세요.")
+            require(not edits - requested, "E_SCOPE 패키지 사본을 바꾸려면 다음 옵션을 지정하세요. " +
+                    " ".join("--edit-library " + alias for alias in sorted(edits - requested)))
         # Every step must use the same checked view, even if a package
         # extraction comes before the first change in the application.
         use_view = bool(self.input_list) or len(self.sources) > 1
@@ -471,7 +486,8 @@ class Project:
                                     getattr(a, "remove_helper", False), getattr(a, "more", []),
                                     getattr(a, "usage", False), getattr(a, "no_growth", False),
                                     getattr(a, "unbox_inputs", False), getattr(a, "fold_key", None),
-                                    getattr(a, "task_key", None), getattr(a, "run_memory", None)]))
+                                    getattr(a, "task_key", None), getattr(a, "run_memory", None),
+                                    getattr(a, "edit_library", [])]))
         require(a.expect is None or a.expect == self.basis, "E_STALE 원본·요청·도구가 달라졌습니다. 다시 검토하세요.")
 
     def listed_inputs(self, a, handles):
@@ -929,7 +945,7 @@ class Project:
         self.run("pack", again, source)
         require(again.read_bytes() == raw, "E_ROUNDTRIP 새 패키지가 다시 저장할 때 달라집니다.")
         if self.a.show:
-            old_path = self.base/file if file.endswith(".ons") else self.packed_sources[self.base][0]
+            old_path = self.base/file if package == path else self.packed_sources[self.base][0]
             old = json.loads(old_path.read_bytes())
             self.views[file] = self.changed_view(old, doc, package)
         self.generated[file] = digest(path.read_bytes())
@@ -1043,6 +1059,8 @@ class Project:
                     info["intent"] = check(plan, a.target, info["selected"])
             else:
                 info = edit.extract(a.item, a.name, facts)
+                if self.linked_app:
+                    info["functionId"] = fn["id"]
         else:
             if a.action == "reorder":
                 info = edit.reorder(a.order)

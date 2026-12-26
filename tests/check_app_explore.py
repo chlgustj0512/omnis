@@ -10,8 +10,8 @@ from unicodedata import normalize
 
 from check_fold_refactor import reject
 from check_linked_sources import LOCKS, READER, TOOLS, link, sources
-from check_refactor import CLI, Refusal, Suite, digest, group, refactor, run
-from check_linked_units import main
+from check_refactor import CLI, Refusal, Suite, digest, group, named, nodes, read, refactor, run
+from check_linked_units import PUBLIC, main
 from check_upgrade_contracts import CURRENT, lock, package
 from check_workspace import tree
 from test_channels import fn
@@ -46,7 +46,7 @@ def input_lists(suite):
         ("검색::집계누적", "표누적.omni", "15-4"), ("선별처리", "선별고객.omni", "504-4")}
     run(*suite.tool, app, "explore", "주함수", error="E_AMBIGUOUS")
     run(*suite.tool, app, "explore", "선별처리", "--seen", target["seen"], error="E_STALE")
-    package = query(app, "집계::요약", *args, "--callers")
+    package = query(app, "집계::요약", *args, "--callers", "--choices")
     assert package["file"] == "src/stdlib/aggregate/집계.ons" and package["id"]
     assert {r["caller"] for r in package["incoming"]} == {"주문읽기", "집계::summarize"}
     pick = query(app, "고객합산", "--choices", *args)
@@ -71,6 +71,7 @@ def input_lists(suite):
     assert [r["caller"] for r in helper["incoming"]] == ["고객합산"]
     suite.edit("새 사본에 이전 조회", dest/app.name, *request[1:], error="E_STALE")
     suite.edit("연결 패키지 금지", app, "extract", "집계::요약", "@return", "계산", *args, error="E_SCOPE")
+    listed_package(suite, app, package)
     assert digest(app) == before
 
     home = suite.home / "입력 목록"
@@ -116,6 +117,76 @@ def input_lists(suite):
     assert failed.returncode and not failed.stdout
     assert failed.stderr.decode().strip().endswith("값.omni:3 [1-2]") and b"om-refactor-" not in failed.stderr
     print("입력 목록 조회 · 원문 모듈과 패키지, 파일 경계와 판본 변경, 단일 원문과 실제 호출자 확인")
+
+
+def listed_package(suite, app, detail):
+    choice, = detail["choices"]
+    edit = [app, "extract", "집계::요약", choice["selector"], "주문집계핵심", "--seen", detail["seen"],
+            "--edit-library", "집계", "--case", "주문읽기", '["9","승인","125"]',
+            "--case", "주문읽기", '["9","대기","125"]', "--case", "주문읽기", '["9","오류","125"]']
+    preview = json.loads(run(*suite.tool, *edit))
+    dest = suite.home/"패키지 사본"
+    result = json.loads(run(*suite.tool, *edit, "--out", dest, "--expect", preview["basis"]))
+    lib, pin = detail["file"], "examples/data/결제.lock"
+    assert result["changed"] == preview["changed"] == sorted([lib, pin])
+    assert tree(dest) == result["after"] and all(digest(app.parent/f) == h for f, h in result["before"].items())
+    assert [r["value"] for r in result["results"]] == [
+        "성공(내역(고객: 9, 합계: 있음(125), 결제모름수: 0, 주문수: 1, 결제수: 1, 금액수: 1))",
+        "성공(내역(고객: 9, 합계: 없음, 결제모름수: 1, 주문수: 1, 결제수: 0, 금액수: 0))",
+        '실패("E_STATUS")']
+    original, updated = read(app.parent/lib), read(dest/lib)
+    helper = named(updated, "주문집계핵심")
+    assert helper["attributes"]["visibility"] == "package" and nodes(original).keys() < nodes(updated).keys()
+    assert named(updated, "요약")["id"] == result["change"]["functionId"] == detail["id"]
+    assert nodes(updated)[choice["id"]]["attributes"]["value"][:2] == ["call", helper["id"]]
+    expected = read(app.parent/pin)
+    link, = [row for row in expected["imports"] if row["alias"] == "집계"]
+    assert link["packageId"] == updated["packageId"] and link["revision"] != updated["revision"]
+    link["revision"] = updated["revision"]
+    assert read(dest/pin) == expected
+    keys = result["change"]["inputKeys"]
+    saved = dest/app.name
+    assert keys["before"] == detail["inputKey"] != keys["after"]
+    run(suite.exe, "build", "--inputs", saved, suite.home/"완료.obc", "--expect-inputs", keys["after"])
+    run(suite.exe, "build", "--inputs", saved, suite.home/"오래됨.obc", "--expect-inputs", keys["before"],
+        error="E_INPUT_LOCK")
+    run(*suite.tool, saved, *edit[1:], error="E_STALE")
+    (dest/pin).write_bytes((app.parent/pin).read_bytes())
+    run(suite.exe, "build", "--inputs", saved, suite.home/"다른판.obc", error="E_REVISION")
+    print("목록 패키지 분리 · 주문의 승인·대기·잘못된 상태, 기존 ID 보존과 해당 잠금 갱신, 이전 판본 거절")
+
+
+def listed_aliases(suite):
+    # Both aliases refer to the same package. The same name and result in
+    # each module make the file digest and executable examples insufficient.
+    home = suite.home/"동명 모듈"
+    home.mkdir()
+    other = fn(2, "처리" + PUBLIC.replace("module:M", "module:N"), [("수치", "signed<13>")], "integer", ["return 7"])
+    lib = package(suite.exe, home, "공용", CURRENT + other)
+    run(suite.exe, "lock", home/"앱.lock", lib, "M", "A", lib, "N", "B")
+    (home/"앱.omni").write_bytes(main("A::처리(1) + B::처리(1)").encode())
+    app = home/"앱.omapp"
+    app.write_bytes("omnis-inputs/1\n원문 앱.omni\n잠금 앱.lock\n패키지 공용.ONS\n".encode())
+    edit = [app, "extract", "B::처리", "@return", "fee", "--case", "main", "--show"]
+    suite.edit("다른 별명", *edit, "--edit-library", "A", error="E_SCOPE")
+    edit.extend(["--edit-library", "B"])
+    suite.edit("원문으로 한정", *edit, "--app-file", "앱.omni", error="E_SCOPE")
+
+    class WrongModule(refactor.Project):
+        def subject(self, value=False):
+            file, doc, path, _ = super().subject(value)
+            return file, doc, path, refactor.function(doc, "처리", "M")
+
+    reject(suite, WrongModule, edit, "E_SCOPE", "선언")
+    edit.extend(["--then", "extract", "A::처리", "@return", "cost"])
+    suite.edit("누락된 별명", *edit, error="E_SCOPE")
+    copied, report = suite.edit("두 별명", *edit, "--edit-library", "A")
+    first, second = report["steps"]
+    assert first["change"]["inputKeys"]["after"] == second["change"]["inputKeys"]["before"]
+    assert first["results"] == second["results"] and report["results"][0]["value"] == "14"
+    final = read(copied/lib.name)
+    assert named(final, "fee")["attributes"]["module"] == "N"
+    assert named(final, "cost")["attributes"]["module"] == "M"
 
 
 def real_apps(suite):
@@ -327,6 +398,7 @@ if __name__ == "__main__":
         suite = Suite(Path(tmp), cli.exe.absolute())
         real_apps(suite)
         input_lists(suite)
+        listed_aliases(suite)
         links(suite)
         adversarial(suite)
         freshness(suite)

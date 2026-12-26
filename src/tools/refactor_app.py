@@ -412,7 +412,7 @@ class Application:
             for file, row in zip(self.files, report["sources"], strict=True):
                 require(self.source_digest(project, directory, file) == row["sourceTextSha256"],
                         f"E_STALE 편집을 위해 확인한 원문이 달라졌습니다. {file}")
-        if project.scope:
+        if project.scope or (listed and project.lock):
             lock = self.lock(project)
             expected = project.checked[lock]
             if directory == project.after:
@@ -427,7 +427,8 @@ class Application:
             elif "packageFile" in self.info:
                 # A private helper may change the dependency's revision, never
                 # the application's resolved references, types, sites or effects.
-                require(view == self.view, "E_INVERSE 패키지 편집으로 앱의 선언·참조·자료형 또는 효과가 달라졌습니다.")
+                require(key.rpartition(".")[0] == self.key.rpartition(".")[0] and view == self.view,
+                        "E_INVERSE 패키지 편집으로 앱의 원문·선언·참조·자료형 또는 효과가 달라졌습니다.")
                 package, revision = project.versions[self.info["packageFile"]]
                 require(package == self.info["packageId"] and revision != self.info["beforeRevision"]
                         and key != self.key, "E_REVISION 분리한 패키지와 앱의 새 판본을 확인하지 못했습니다.")
@@ -522,11 +523,16 @@ class Application:
         a = project.a
         alias = self.package_alias(project)
         if alias:
-            require(not project.input_list, "E_SCOPE 입력 목록에서는 앱 원문만 분리할 수 있습니다. 연결 패키지와 잠금은 유지합니다.")
+            require(not project.input_list or alias in a.edit_library,
+                    f"E_SCOPE 패키지 사본을 바꾸려면 --edit-library {alias} 옵션을 지정하세요.")
             link = project.imports[alias]
             file = project.libs[identity(link)]
             self.info = project.edit_function()
             invariant(project.saved == {file})
+            # Two aliases can select different modules in the same file.
+            module, _, name = self.info["function"].rpartition("::")
+            require(module == link["module"] and a.target in (alias + "::" + name, alias + "::" + self.info["functionId"]),
+                    "E_SCOPE 요청한 별명·함수와 분리한 패키지의 선언이 다릅니다.")
             self.info.update(packageFile=file, alias=alias, packageId=link["packageId"],
                              beforeRevision=link["revision"])
             return self.info

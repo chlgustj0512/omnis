@@ -15,7 +15,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from check_build_inputs import check_bootstrap
+from check_build_inputs import SHARED_FRONTEND, check_bootstrap
 from bootstrap_host import RV_IMAGES, check_plan, direct_rv, direct_seed, host_outputs, host_view_count
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -182,7 +182,7 @@ def scan_direct(zig, src, stage):
                 assert not path.is_relative_to(ROOT / "src"), path
         assert set(plans).intersection(sources) == required, (unit, required, set(plans).intersection(sources))
         assert all(sources.count(key) == 1 for key in required), unit
-        for shared in ("seed/binding_types.inc", "seed/expression_types.inc", "ir/operations.inc", "ir/lower.inc"):
+        for shared in (*SHARED_FRONTEND, "ir/operations.inc", "ir/lower.inc"):
             assert sources.count(shared) == 1, (unit, shared)
         assert "ir/instructions.inc" in sources, unit
         code = b"\n".join(line for line in run.stdout.splitlines() if line.strip())

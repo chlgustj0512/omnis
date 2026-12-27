@@ -179,7 +179,4 @@ char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); re
 enum { OM_STEP_LIMIT=1000000 };
 void om_tick(void) { if(++steps>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
 static int equal(const char *a,const char *b) { return !strcmp(a,b); }
-static int space(char c) { return c==' '||c=='\t'||c=='\r'||c=='\n'; }
-static int digit(char c) { return c>='0'&&c<='9'; }
-static int name_start(unsigned char c) { return c>=128 || isalpha(c) || c=='_'; }
-static int name_part(unsigned char c) { return name_start(c)||isdigit(c); }
+#include "seed/utf8_windows.inc"

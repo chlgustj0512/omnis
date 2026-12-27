@@ -65,7 +65,7 @@ def render():
 
 
 def render_keywords():
-    seed = (HERE.parents[1] / "seed/main.c").read_text(encoding="utf8")
+    seed = (HERE.parents[1] / "seed/words.inc").read_text(encoding="utf8")
     names = re.search(r'kind_names\[\]=\{([^}]+)\}', seed)[1]
     aliases = seed.split("static const Alias aliases[]={", 1)[1].split("};", 1)[0]
     pairs = dict(re.findall(r'\{"([a-z_]+)","([^"]+)"\}', aliases))

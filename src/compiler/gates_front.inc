@@ -1,9 +1,9 @@
 /* Shared by the command line and its private generator. Only the latter
    defines OMNIS_GENERATOR_EXPORT. Keep their state in separate units. */
 #include "front/host.inc"
-#include "front/words.inc"
+#include "seed/words.inc"
 #include "front/values.inc"
-#include "front/expressions.inc"
+#include "seed/expressions.inc"
 #include "front/statements.inc"
 #include "front/check_expression.inc"
 #include "front/check_body.inc"

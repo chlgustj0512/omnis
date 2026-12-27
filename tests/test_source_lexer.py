@@ -143,7 +143,7 @@ def checked_edits(exe, folder):
 
 
 def language_boundaries(exe,image,folder):
-    seed = (ROOT/"src/seed/main.c").read_text(encoding="utf8")
+    seed = (ROOT/"src/seed/words.inc").read_text(encoding="utf8")
     names = re.findall(r'"(\w+)"',re.search(r'kind_names\[\]=\{([^}]+)\}',seed)[1])
     pairs = dict(re.findall(r'\{"([a-z_]+)","([^"]+)"\}',seed.split("static const Alias aliases[]={")[1].split("};",1)[0]))
     text=[]

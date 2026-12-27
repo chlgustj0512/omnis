@@ -28,6 +28,11 @@ GENERATOR_INPUTS = {
 
 
 ADDRESS_UNIT = "targets/current/address_vm.c"
+# Each bootstrap and current consumer must resolve these sources exactly once.
+SHARED_FRONTEND = (
+    "seed/words.inc", "seed/expression_nodes.inc", "seed/arguments.inc",
+    "seed/expressions.inc", "seed/text_call.inc", "seed/binding_types.inc", "seed/expression_types.inc",
+)
 HOST_LINK_INPUTS = {
     "bootstrap/lower/statement_words.inc", "bootstrap/portable/readback.inc", "bootstrap/portable/go.inc",
     "bootstrap/portable/readback_words.inc", "bootstrap/portable/readback_imports.inc",
@@ -191,8 +196,7 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        for shared in ("seed/binding_types.inc", "seed/expression_types.inc", "seed/ons_json.inc",
-                       "ir/operations.inc", "ir/lower.inc"):
+        for shared in (*SHARED_FRONTEND, "seed/ons_json.inc", "ir/operations.inc", "ir/lower.inc"):
             assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
         assert "ir/instructions.inc" in names, unit
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit
@@ -531,7 +535,7 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
         "seed/tasks.inc", "seed/task_audit.inc", "seed/task_responsibility.inc", "seed/result_at.inc",
         "seed/tree_edit.inc", "trace/emit_visits.inc",
         "trace/visits.inc", "values/compare.inc",
-        "seed/binding_types.inc", "seed/expression_types.inc", "seed/reader_limits.inc",
+        *SHARED_FRONTEND, "seed/reader_limits.inc",
         "seed/fold_file.inc", "seed/fold_files.inc", "seed/fold_rows.inc", "trace/memory_cli.inc", "seed/file_resources.inc", "seed/upgrade_review.inc", "seed/reader_review.inc", "seed/reader_scopes.inc", "seed/reader_overlap.inc", "seed/reader_loops.inc", "trace/memory_budget.inc",
     })
     files.update(CIRCUIT_INPUTS | LINK_INPUTS | BOARD_INPUTS | GENERATOR_INPUTS | PROJECT_READERS | GENERATOR_READERS | {ADDRESS_UNIT})

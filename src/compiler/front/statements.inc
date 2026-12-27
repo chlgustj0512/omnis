@@ -1,4 +1,3 @@
-typedef enum { K_FUNCTION,K_INPUT,K_OUTPUT,K_CONST,K_VAR,K_SET,K_RETURN,K_IF,K_THEN,K_ELSE,K_CALL,K_MATCH,K_CASE,K_UNKNOWN,K_LOOP,K_BREAK,K_CONTINUE,K_RECORD,K_FIELD } Kind;
 typedef enum { LOOP_EACH, LOOP_TIMES, LOOP_WHILE, LOOP_FOREVER } LoopMode;
 static const char *const loop_modes[]={"each","times","while","forever"};
 typedef struct CaseTree CaseTree;
@@ -47,11 +46,6 @@ static int function_count;
 static void location(Node *n) {
     source_name=located_file=n->filename; current_line=n->line; current_path=located_path=n->path_text;
     located_id=n->id;
-}
-static const char *kind_names[]={"function","input","output","const","var","set","return","if","then","else","call","match","case","unknown","loop","break","continue","record","field"};
-static Kind kind_of(const char *s) {
-    for(size_t i=0;i<sizeof(kind_names)/sizeof(*kind_names);++i) if(equal(s,kind_names[i])) return (Kind)i;
-    om_fail("E_UNSUPPORTED","이 문장 종류는 아직 지원하지 않습니다: %s",s);
 }
 static const char *name_field(Parser *p) {
     if(p->pos>=p->n || (peek(p)->kind!=T_NAME && peek(p)->kind!=T_STRING && peek(p)->kind!=T_QUOTED))

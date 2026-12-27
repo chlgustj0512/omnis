@@ -29,7 +29,7 @@ static int starts_constructor(Parser p) {
     }
     return !nesting && take(&p,".");
 }
-#include "seed/text_call.inc"
+#include "text_call.inc"
 static Expr *primary(Parser *p,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식의 중첩 한도를 넘었습니다.");
     Token t=*peek(p); current_line=t.line;

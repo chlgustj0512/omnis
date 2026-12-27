@@ -344,6 +344,24 @@ if ($LASTEXITCODE) { throw '대조 실패' }
 
 [글자색인](src/stdlib/groups/글자색인.omni)은 `시작`으로 만든 색인에 `등록`하면 갱신한 색인과 처음 받은 순번(1부터), 신규 여부를 돌려준다. `조회`는 등록하지 않은 이름에 `없음`을 돌려준다. 같은 칸에 배정돼도 이름 전체를 비교하며 공백·대소문자·한글 자모 표기를 그대로 구별한다. 두 정산 방식 모두 처음 나온 상품 순서를 따르고 서로 다른 이름의 합은 UTF-8로 1MiB까지다. 적은 종류로 반복 주문할 때는 기본 방식을 권한다.
 
+**합계가 큰 상품부터 보기**　[합계순](examples/data/합계순.omni)은 확정 주문을 상품별로 합친 뒤 합계가 큰 순서로 쓴다. 동액이면 선택한 주문에서 상품이 처음 나온 순서다. 금액은 분수 그대로 비교한다. 아래 세 인자는 주문 상태, 상품 종류 수 한도, 정확한 십진 표기 사용 여부다. `true`를 쓰면 예제의 우유·차·물이 각각 1, 0.3, 0으로 나온다.
+
+```powershell
+$ranked = @($program, '--csv', '합계순시작', '합계순처리', '합계순완료',
+            '--read-file', 'src/tools/주문금액.csv', '--out', (Join-Path $dir '합계순.csv'))
+$options = @('--arg', '"확정"', '--arg', '4096', '--arg', 'true')
+$plan = & $exe --run-memory 8MiB plan-stream @ranked @options | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '계획 계산 실패' }
+& $exe --run-memory 8MiB save-stream @ranked --expect $plan.ticket @options
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe --run-memory 8MiB verify-stream @ranked --expect $plan.ticket @options
+if ($LASTEXITCODE) { throw '대조 실패' }
+```
+
+다른 앱도 [수정렬](src/stdlib/groups/수정렬.omni)을 원문으로 추가할 수 있다. `수정렬::정렬위치(키들:[1/3,2/3,2/6],내림:참)`은 `성공([2, 1, 3])`을 반환한다. 영어 함수는 `수정렬::orderByNumber(keys:[1/3,2/3,2/6],descending:true)`다. 자료가 계속 바뀌면 `시작`에서 받은 색인을 `반영`으로 갱신하고 `순서`로 위치를 읽는다. 순번은 1부터 연속해서 추가하며 같은 순번의 값을 바꿀 수 있다. 색인의 내부 칸은 직접 조립하지 않는다.
+
+한 번에 정렬할 때는 호출 한 번의 계산 한도가 적용된다. 파일에서는 주문마다 바뀐 상품의 위치와 출력 줄을 갱신한다. 순번을 최대 16개씩 묶어 이진 탐색으로 대상 묶음을 찾는다. 묶음 분할과 삭제, 재주문의 값과 줄 교체에는 목록 복사 비용이 든다. Windows에서 4,096종의 주문과 역순 환불을 합친 8,192건을 8MiB로 미리 본 중앙값은 기본 등록 순서(`큰정산`) 272ms, 합계순 954ms였다. 같은 실행기로 한 번 예열 후 여섯 번씩 순서를 바꿔 측정했다. 16,384종의 주문과 환불을 합친 32,768건의 합계순 사본은 16MiB에서 중단됐고 32MiB에서 전체 출력을 Python 분수 계산과 대조했다. [자동 검사](tests/check_settlement.py)에서는 4,096종의 동액·순위 변경을 대조한다. 입력에 따라 필요한 공간이 달라진다.
+
 ### 1-3. 빌드와 실행에 쓸 공간을 따로 지정하기
 
 ```powershell

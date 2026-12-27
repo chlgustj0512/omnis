@@ -19,19 +19,24 @@ def settlement_report(exe, work):
 
     image = work/"정산표.obc"
     run(exe,"build","--inputs",ROOT/"정산표.omapp",image,"--recheck-libraries")
-    def report(source, state, count, groups, *, maximum=None, memory=None, indexed=False):
+    def report(source, state, count, groups, *, maximum=None, memory=None, indexed=False, ranked=False):
         total = sum((amount for _,_,amount in groups), Fraction()) if groups else ""
         out = StringIO(newline="")
         table = csv.writer(out,quoting=csv.QUOTE_ALL)
         table.writerow(["구분","상품","건수","합계"])
+        if ranked:
+            groups = sorted(groups, key=lambda g: g[2], reverse=True)
         for group in groups:
             table.writerow(["상품",*group])
         table.writerow(["총합","",sum(n for _,n,_ in groups),total])
-        mode = "넓은" if indexed else "큰" if maximum is not None else ""
-        entries = ["--tsv" if source.suffix==".tsv" else "--csv", *(mode+"정산"+s for s in ("시작","처리","완료"))]
+        mode = "합계순" if ranked else "넓은" if indexed else "큰" if maximum is not None else ""
+        entry = mode if ranked else mode+"정산"
+        entries = ["--tsv" if source.suffix==".tsv" else "--csv", *(entry+s for s in ("시작","처리","완료"))]
         args = ["--arg", json.dumps(state,ensure_ascii=False)]
         if mode:
             args += ["--arg", maximum]
+        if ranked:
+            args += ["--arg", "false"]
         dest = work/f"{source.stem}-{state}{mode}.csv"
         ticket = publish(exe,image,source,dest,out.getvalue().encode(),
                          entries,args,limit=memory or ("8MiB" if mode else "1MiB"),summary=(count,str(total)))
@@ -56,6 +61,23 @@ def settlement_report(exe, work):
                 ["--csv",prefix+"정산시작",prefix+"정산처리",prefix+"십진정산완료"],
                 ["--arg",'"확정"',*extra],limit="1MiB",summary=(6,"1.3"))
     print("십진 표기 · 기본·큰 정산의 환불, 0원과 유한소수, 기존 분수 표기 보존")
+    # Monetary order is exact, even when binary floating point would tie.
+    keys = ["1", "9007199254740993/9007199254740992", "0.5", "1/2", "2/4", "-1/7", "0"]
+    for entry, descending in [("정렬위치", True), ("orderByNumber", False)]:
+        order = sorted(range(1, len(keys)+1), key=lambda i: Fraction(keys[i-1]), reverse=descending)
+        got = run(exe, "run", image, "수정렬::"+entry, "--arg", "["+",".join(keys)+"]",
+                  "--arg", json.dumps(descending))
+        assert got == f"성공({order})"
+    empty = run(exe, "run", image, "수정렬::시작", "--arg", "true")
+    for invalid in (0, 2):
+        assert run(exe, "run", image, "수정렬::반영", "--arg", empty, "--arg", invalid,
+                   "--arg", "1/2") == '실패("E_ORDER_INDEX")'
+    report(EXAMPLE, "예약", 6, [], maximum=8, ranked=True)
+    ranked = ["--csv", "합계순시작", "합계순처리", "합계순완료"]
+    ordered = ('"구분","상품","건수","합계"\r\n"상품","우유","1","1"\r\n'
+               '"상품","차","3","0.3"\r\n"상품","물","1","0"\r\n"총합","","5","1.3"\r\n')
+    publish(exe, image, EXAMPLE, work/"합계순십진.csv", ordered.encode(), ranked,
+            ["--arg", '"확정"', "--arg", 3, "--arg", "true"], limit="1MiB", summary=(6,"1.3"))
     # Compare the two ways of binding columns, including a table where a forced
     # header index would exhaust 128 KiB. Only matching rows need numeric parsing.
     for width in (300, 1024):
@@ -88,6 +110,7 @@ def settlement_report(exe, work):
     text = '상태\t수량\t상품\t단가\n확정\t2\t"큰 ""차""\n잔"\t-1/6\n확정\t1\t접시\t1/3\n취소\t1\t컵\t1/0'
     source.write_bytes(text.encode())
     report(source,"확정",3,[('큰 "차"\n잔',1,Fraction(-1,3)),("접시",1,Fraction(1,3))])
+    report(source,"확정",3,[('큰 "차"\n잔',1,Fraction(-1,3)),("접시",1,Fraction(1,3))],maximum=2,ranked=True)
     before = set(work.iterdir())
     run(exe,"plan-stream",image,"--tsv","정산시작","정산처리","정산완료","--read-file",source,
         "--out",work/"미완성.csv","--arg",'"취소"',error="정산표.omni:36 [35-4-1-1] E_STREAM_RESULT: 표의 4번째 기록. E_ZERO_DIVIDE · 단가")
@@ -123,6 +146,27 @@ def settlement_report(exe, work):
         "--out",work/"미완성.csv","--arg",'"취소"',"--arg",1,error="표의 4번째 기록. E_ZERO_DIVIDE · 단가")
     assert source.read_bytes()==text.encode() and set(work.iterdir())==before
     print("큰정산표 · 상품 4,096종과 역순 환불, 이름 충돌과 순서, 256종 기본 한도와 별도 한도 대조")
+
+    # Move entries across page boundaries. An unchanged total
+    # still increments the count. Equal totals keep first selected order.
+    ranking = work/"순서변경.csv"
+    with ranking.open("w",encoding="utf8",newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["상품","단가","수량","상태"])
+        writer.writerow([names[17],"1/0",1,"보류"])
+        writer.writerows((name,"1/3",i,"확정") for i,name in enumerate(names))
+        writer.writerows((names[i],"1/3",i%19-i,"확정") for i in reversed(range(len(names))))
+    tied = [(name,2,Fraction(i%19,3)) for i,name in enumerate(names)]
+    report(ranking,"확정",8193,tied,maximum=4096,ranked=True)
+    raw = ranking.read_bytes()
+    before = set(work.iterdir())
+    for state, limit, error in [("보류",4096,"표의 2번째 기록. E_ZERO_DIVIDE · 단가"),
+                                ("확정",4095,"표의 4098번째 기록. E_SUM_GROUPS")]:
+        run(exe,"--run-memory","8MiB","plan-stream",image,*ranked,"--read-file",ranking,
+            "--out",work/"미완성.csv","--arg",json.dumps(state,ensure_ascii=False),
+            "--arg",limit,"--arg","false",error=error)
+        assert ranking.read_bytes()==raw and set(work.iterdir())==before
+    print("합계순 · 정확한 분수 비교, 상품 4,096종의 동액·순위 변경, 첫 선택 순서와 원본 보존")
 
     # Include both a partial block and a full last block. Use signed amounts
     # and fields containing quotes and newlines across every block boundary.

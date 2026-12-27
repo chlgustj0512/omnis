@@ -211,7 +211,15 @@ def region_cases(exe, home, image):
 def meter_cases(exe, home):
     image, source = home/"meter.obc", home/"peak.wav"
     run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
-    for n, size in [(0, 1), (5, 11), (63, 7), (2**63-1, 3), (10**80+107, 10**37-1)]:
+    # The two digit boundaries exercise different upper and lower paths.
+    base, top = 1 << 21, (1 << 63)-1
+    divisions = [(0, 1), (5, 11), (63, 7), (top, 3), (10**80+107, 10**37-1),
+                 (top+1, 3), (10**4096-1, 1), (10**4096-1, 10**4095-1)]
+    for size in (2, base-1, base, base+1, base**2-1, base**2, base**2+1):
+        divisions.append((top, size))
+        divisions.extend((size*place+delta, size) for place in (base, base**2)
+                         for delta in (-1, 0, 1) if size*place+delta <= top)
+    for n, size in divisions:
         assert run(exe, "run", image, "자연수::몫", "--arg", n, "--arg", size) == f"성공({n // size})"
     for n, size in [(1, 0), (1, -1), (-1, 2)]:
         assert run(exe, "run", image, "자연수::몫", "--arg", n, "--arg", size).startswith('실패("E_COUNT_RANGE ')

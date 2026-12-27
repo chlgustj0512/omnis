@@ -118,6 +118,25 @@ def execution(exe, qemu, src, name, expected, tag=0, entry="main", flags=(), pad
 
 
 def recording(exe, work, qemu):
+    # Check the real result<integer,text> library in a repeated scalar call.
+    # The two RV targets encode its error string differently.
+    natural = ROOT / "src/stdlib/numbers/자연수.omni"
+    positions = source(work, natural.read_text(encoding="utf8") + """
+2 함수 주함수
+2-1 출력 정수
+2-2 변수 순서 종류:정수 값:0
+2-3 변수 합계 종류:정수 값:0
+2-4 반복 방식:정해진횟수 횟수:4096
+2-4-1 대조 값:자연수::몫(전체:순서*44100,단위:1000)
+2-4-1-1 경우 패턴:실패(문제)
+2-4-1-1-1 반환 -1
+2-4-1-2 경우 패턴:성공(위치)
+2-4-1-2-1 바꾸기 대상:합계 값:합계+위치
+2-4-2 바꾸기 대상:순서 값:순서+1
+2-5 반환 합계
+""")
+    total = sum(ms*44100//1000 for ms in range(4096))
+    execution(exe, qemu, positions, "positions", total, entry="주함수")
     text = EXAMPLE.read_text("utf8")
     src = source(work, text)
     execution(exe, qemu, src, "sample", 1234, entry="주함수")
@@ -246,7 +265,7 @@ def suite(exe, work, qemu, previous):
     recording(exe, work, qemu)
     total = choices(exe, work, qemu)
     denied = limits(exe, work)
-    print(f"상태와 선언 · 선언 위치 8건, 호출 오류 4건, 녹음 6건, 선택 9건, 비교 {total}건, 범위 실패 이유 4건, 기기 거절 {denied}건 · "
+    print(f"상태와 선언 · 선언 위치 8건, 호출 오류 4건, 녹음 6건과 시간 위치 4,096개 합계, 선택 9건, 비교 {total}건, 범위 실패 이유 4건, 기기 거절 {denied}건 · "
           + ("시험 보드와 QEMU 단독·작업 실행 대조" if qemu else "시험 보드 실행, QEMU 미검증"))
 
 

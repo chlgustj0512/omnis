@@ -136,6 +136,78 @@ def mix_format(width, channels, valid=None, mask=None):
     return chunk(b"fmt ", fixed + struct.pack("<HHI", 22, valid, mask) + PCM)
 
 
+def region_cases(exe, home, image):
+    source = home/"region.wav"
+    entries = ["구간준비", "구간음량", "구간완료"]
+
+    def args(*spans):
+        def item(start, stop, gain, final=None):
+            tail = "" if final is None else f",끝배율:있음({final})"
+            return f"음량구간(시작:{start},한계:{stop},배율:{gain}{tail})"
+        return ["--arg", "["+",".join(item(*s) for s in spans)+"]"]
+
+    # Place a sample or the stereo boundary on the next 512-byte block.
+    # Derive each expected frame with exact fractions in valid-bit units.
+    frames = 1031
+    spans = [(0, 4, 127, 129), (5, 8, 0), (8, 266, 0, 256), (299, 337, 128),
+             (338, frames, 256, 0)]
+    factors = [Fraction(1)]*frames
+    for start, stop, gain, *end in spans:
+        for j in range(start, stop):
+            ratio = Fraction(j-start, stop-start-1)
+            factors[j] = (gain*(1-ratio)+(end or [gain])[0]*ratio)/256
+    for i, (width, channels, valid) in enumerate([
+        (1, 1, None), (1, 2, 1), (2, 2, None), (3, 1, 20), (3, 2, None), (4, 2, 24), (4, 1, 32)
+    ]):
+        bits = valid or width*8
+        bound = 1 << (bits-1)
+        form = mix_format(width, channels, valid)
+        lead = chunk(b"JUNK", bytes(510-28-len(form)))
+        tail = chunk(b"LIST", b"INFO"+chunk(b"INAM", b"data!"))
+
+        def audio(scale):
+            data = bytearray()
+            for frame, factor in enumerate(scale):
+                a = 1 if frame < 4 else (frame*17) % bound
+                for x in (min(bound-1, a), -a)[:channels]:
+                    q = x*factor
+                    n = int(abs(q)+Fraction(1, 2))*(-1 if q < 0 else 1)
+                    value = (n << (width*8-bits)) + (128 if width == 1 else 0)
+                    data.extend(value.to_bytes(width, "little", signed=width != 1))
+            body = pcm(data)
+            if len(data)%2:
+                body = body[:-1]+b"\xa5"
+            raw = riff(lead, form, body, tail)
+            assert raw[510:510+len(data)] == data
+            return raw
+
+        source.write_bytes(audio([1]*frames))
+        check(exe, image, source, home/f"region{i}.wav", audio(factors), entries, args(*spans), limit="128KiB")
+
+    empty = riff(chunk(b"JUNK", bytes(1024)), fmt(16), pcm(b""))
+    source.write_bytes(empty)
+    blank = check(exe, image, source, home/"empty-region.wav", empty, entries, args())
+    reject(exe, image, entries, source, blank, args((0, 1, 256)), "E_GAIN_SPAN")
+    raw = riff(fmt(16), pcm(b"\xff\x7f"*2))
+    source.write_bytes(raw)
+    ticket = check(exe, image, source, home/"identity.wav", raw, entries, args((0, 1, 256)))
+    for spans_in, code in [
+        ([(1, 2, 256)], "E_STREAM_STALE"), ([(-1, 1, 0)], "E_GAIN_SPAN"),
+        ([(0, 0, 0)], "E_GAIN_SPAN"), ([(0, 1, 0, 256)], "E_GAIN_SPAN"),
+        ([(0, 2, 128), (1, 2, 256)], "E_GAIN_ORDER"), ([(1, 2, 1), (0, 1, 1)], "E_GAIN_ORDER"),
+        ([(0, 2, 0, 65537)], "E_GAIN_RANGE"), ([(0, 2, 512)], "E_BYTE_RANGE"),
+        ([(0, 10**4096-1, 512, 0)], "E_GAIN_SPAN"),
+    ]:
+        reject(exe, image, entries, source, ticket, args(*spans_in), code)
+    # The muted frame must not hide malformed padding elsewhere or a short tail.
+    bad = riff(mix_format(3, 1, 20), pcm(bytes(3*200)+b"\1\0\0"))
+    source.write_bytes(bad)
+    reject(exe, image, entries, source, ticket, args((0, 1, 0)), "E_PCM_PADDING")
+    source.write_bytes(raw[:-1])
+    reject(exe, image, entries, source, ticket, args((0, 1, 0)), "E_WAV_SHORT")
+    print("녹음 구간 · 프레임별 음소거와 점진 조절, 경계·동시 채널·부가 자료·확인표 대조")
+
+
 def meter_cases(exe, home):
     image, source = home/"meter.obc", home/"peak.wav"
     run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
@@ -201,6 +273,7 @@ def meter_cases(exe, home):
     measure(split, ("E_PCM_PADDING", 510, "step"))
     measure(split[:510]+bytes(2), ("E_WAV_SHORT", 512, "finish"))
     print("녹음 측정 · 모노와 스테레오의 빈 자료·무음·최대진폭, 한계배율 사본과 한 단계 초과 거절")
+    region_cases(exe, home, image)
 
 
 def mix_pair(width, channels, valid, frames, left, right, *, gains=None):

@@ -95,7 +95,9 @@ function Build-OmnisRunner([string]$Output,[string[]]$ExtraIncludes) {
 $oldLocal=$env:ZIG_LOCAL_CACHE_DIR
 $oldGlobal=$env:ZIG_GLOBAL_CACHE_DIR
 $guard=$null
+$probeGuard=$null
 $planGuard=$null
+$compiling=[Collections.Generic.List[IO.FileStream]]::new()
 try {
     if ($standalone) {
         $guard=[IO.File]::OpenRead($previous)
@@ -107,6 +109,8 @@ try {
     $probeSource=Join-Path $source 'assembly/읽기검사.omni'
     . (Join-Path $source 'assembly/compiler-inputs.ps1')
     . (Join-Path $source 'assembly/source-rules.ps1')
+    $probeGuard=[IO.File]::OpenRead($probeSource)
+    $probeId=(Get-FileHash -InputStream $probeGuard).Hash
     $planFile='assembly/컴파일입력.omni'
     $planGuard=[IO.File]::OpenRead((Join-Path $source $planFile))
     $planRecord=[ordered]@{manifest=[ordered]@{};images=[ordered]@{}}
@@ -169,7 +173,7 @@ try {
                 @{units=$units;options=$runnerFlags+$runnerOptions}
                 @{units=@($dataUnit);options=$dataOptions}
             )
-            $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('모으기.obc','scope.obc')) $tool $reader
+            $scan=Get-OmnisCompilerInputs $zig $source $stage $plans ($bootstrapImports+@('모으기.obc','scope.obc')) $tool $reader $compiling
         } finally { $readerGuard.Dispose() }
         if ($name -eq 'bridge') { $bridgeInputs=$scan }
         elseif ($name -eq 'first') { $inputs=$scan }
@@ -184,6 +188,8 @@ try {
         if ($RegionFaultTests -and $name -eq 'second') {
             Build-OmnisRunner (Join-Path $dest 'region-faults.exe') @("-I$root/tests/region-faults",'-DOMNIS_TEST_FILE_READS=1')
         }
+        foreach ($handle in $compiling) { $handle.Dispose() }
+        $compiling.Clear()
         $doctor=& $exe doctor --json | ConvertFrom-Json
         if ($LASTEXITCODE -or !$doctor.ok -or $doctor.engine -cne 'omnis') { throw "E_ENGINE $name" }
         # Exercise the parser, writer, decoder and runtime together. Even two
@@ -212,7 +218,7 @@ try {
     $summary=[ordered]@{
         format='omnis-trace-build/1'
         compiler=$results
-        readCheck=[ordered]@{source=(Get-FileHash -LiteralPath $probeSource).Hash;image=$firstProbe}
+        readCheck=[ordered]@{source=$probeId;image=$firstProbe}
         inputPlan=$planRecord
         host=$hostId
         imports=$imports
@@ -292,6 +298,8 @@ try {
     [IO.File]::Copy((Join-Path $dest 'second/omnis.exe'),(Join-Path $dest 'omnis.exe'))
     $report
 } finally {
+    foreach ($handle in $compiling) { $handle.Dispose() }
+    if ($probeGuard) { $probeGuard.Dispose() }
     if ($planGuard) { $planGuard.Dispose() }
     if ($guard) { $guard.Dispose() }
     $env:ZIG_GLOBAL_CACHE_DIR=$oldGlobal

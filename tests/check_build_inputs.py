@@ -256,6 +256,47 @@ def check_bootstrap(meta, inputs):
     assert len(approved) == len(set(approved)) and meta["bootstrap"] in approved, "unapproved bootstrap"
 
 
+def check_rule_inputs(dest):
+    # Interleave a competing writer at the two actual tool calls, without a timing race.
+    with TemporaryDirectory(dir=dest) as tmp:
+        home = Path(tmp)
+        files = {"app.omapp": "omnis-inputs/1\r\nsource main.omni\r\nmodule Calc sub.omni\r\n",
+                 "main.omni": "1 function main\n1-1 output integer\n1-2 return Calc::answer()\n",
+                 "sub.omni": "2 function answer\n2-1 output integer\n2-2 return 1\n"}
+        for name, text in files.items():
+            (home / name).write_bytes(text.encode("utf-8-sig"))
+        script = home / "build.ps1"
+        script.write_text("""param($Rules,$Compiler)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. $Rules
+$source=$PSScriptRoot
+$record=[ordered]@{}
+function Invoke-CompetingWrite {
+    $names=if ($args[0] -eq 'read-source') { 'app.omapp' } else { 'app.omapp','main.omni','sub.omni' }
+    foreach ($name in $names) {
+        try { [IO.File]::Open((Join-Path $source $name),'Open','Write','ReadWrite').Dispose() }
+        catch [IO.IOException] { if (($_.Exception.HResult -band 65535) -eq 32) { continue }; throw }
+        throw "unprotected $name"
+    }
+    & $Compiler @args
+}
+New-OmnisProgram Invoke-CompetingWrite $source $record first app.omapp
+$record | ConvertTo-Json -Compress
+$part=Join-Path $source 'sub.omni'
+[IO.File]::AppendAllText($part,[char]10)
+try { New-OmnisProgram $Compiler $source $record second sub.omni; throw 'replaced shared input' }
+catch { if ($_.Exception.Message -cne 'E_RULE_INPUT sub.omni') { throw } }
+[IO.File]::Open($part,'Open','ReadWrite','None').Dispose()
+""", encoding="utf8")
+        expected = {name: digest(home / name).upper() for name in files}
+        exe = dest / "omnis.exe"
+        result = run("pwsh", "-NoProfile", "-NonInteractive", "-File", script,
+                     ROOT / "src/assembly/source-rules.ps1", exe)
+        assert json.loads(result) == expected and not (home / "second.obc").exists()
+        assert run(exe, "run", home / "first.obc", "main") == "1"
+
+
 def check_header_write(dest, headers):
     # A bad final header used to leave three files in a failed stage.
     # Exercise the actual host writer with independently altered results.
@@ -365,6 +406,7 @@ def check_source_rules(dest, meta, inputs, src):
             assert bundle([extra[0], [*extra[1][:2], "invalid"]]) == [["E_TABLE_HASH"]]
             if name == "second":
                 check_header_write(dest, headers)
+                check_rule_inputs(dest)
             # Windows writes CRLF to the console. Keep the program's final
             # LF and remove only the extra newline printed by the run command.
             header = subprocess.run([exe, "run", tables, "구성표", "--arg", json.dumps(observed)],

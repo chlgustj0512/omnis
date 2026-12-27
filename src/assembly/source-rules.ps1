@@ -61,22 +61,42 @@ function Write-OmnisHeaders($Stage,$Rows) {
     }
 }
 
+# Hash the open stream and keep its read share until the consumer finishes.
+# Opening the path again after Get-FileHash alone lets an editor replace it.
+function Get-OmnisInputHash($Path,$Handles) {
+    $file=[IO.File]::OpenRead($Path)
+    $Handles.Add($file)
+    (Get-FileHash -InputStream $file).Hash
+}
+
 function New-OmnisProgram($Tool,$Stage,$Manifest,$Name,$File) {
     $path=Join-Path $source $File
-    $Manifest[$File]=(Get-FileHash -LiteralPath $path).Hash
-    $inputs=@($path)
-    if ($File.EndsWith('.omapp')) {
-        $inputs=@('--inputs',$path)
-        $list=& $Tool read-source @inputs | ConvertFrom-Json
-        if ($LASTEXITCODE -or $list.format -cne 'omnis-source-paths/1') { throw "E_RULE_LIST $File" }
-        foreach ($item in $list.sources) {
-            $key=[IO.Path]::GetRelativePath($source,$item.path).Replace('\','/')
-            if ($key.StartsWith('../') -or [IO.Path]::IsPathRooted($key)) { throw "E_RULE_PATH $key" }
-            $Manifest[$key]=(Get-FileHash -LiteralPath $item.path).Hash
+    $handles=[Collections.Generic.List[IO.FileStream]]::new()
+    $pending=[ordered]@{}
+    try {
+        $pending[$File]=Get-OmnisInputHash $path $handles
+        $inputs=@($path)
+        if ($File.EndsWith('.omapp')) {
+            $inputs=@('--inputs',$path)
+            $list=& $Tool read-source @inputs --dependencies | ConvertFrom-Json
+            if ($LASTEXITCODE -or $list.format -cne 'omnis-source-paths/1') { throw "E_RULE_LIST $File" }
+            $members=$list.sources
+            if ($list.lock) { $members+=@($list.lock)+$list.libraries }
+            foreach ($item in $members) {
+                $key=[IO.Path]::GetRelativePath($source,$item.path).Replace('\','/')
+                if ($key.StartsWith('../') -or [IO.Path]::IsPathRooted($key)) { throw "E_RULE_PATH $key" }
+                $pending[$key]=Get-OmnisInputHash $item.path $handles
+            }
         }
+        foreach ($key in $pending.Keys) {
+            if ($Manifest.Contains($key) -and $Manifest[$key] -cne $pending[$key]) { throw "E_RULE_INPUT $key" }
+        }
+        $null=& $Tool build @inputs (Join-Path $Stage "$Name.obc")
+        if ($LASTEXITCODE) { throw "E_RULE_BUILD $File" }
+        foreach ($key in $pending.Keys) { $Manifest[$key]=$pending[$key] }
+    } finally {
+        foreach ($fileHandle in $handles) { $fileHandle.Dispose() }
     }
-    $null=& $Tool build @inputs (Join-Path $Stage "$Name.obc")
-    if ($LASTEXITCODE) { throw "E_RULE_BUILD $File" }
 }
 
 function New-OmnisSourceRules($Tool,$Stage,$Parts) {

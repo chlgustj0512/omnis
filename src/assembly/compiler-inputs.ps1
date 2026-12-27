@@ -66,7 +66,7 @@ function Read-OmnisDependencyGroups($Zig,$Source,$Plans,$Tool,$Reader) {
     }
 }
 
-function Get-OmnisCompilerInputs($Zig,$Source,$Stage,$Plans,$ExpectedStage,$Tool,$Reader) {
+function Get-OmnisCompilerInputs($Zig,$Source,$Stage,$Plans,$ExpectedStage,$Tool,$Reader,$Handles) {
     $paths=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     $dependencies=[ordered]@{}
     $groups=@(Read-OmnisDependencyGroups $Zig $Source $Plans $Tool $Reader)
@@ -98,7 +98,7 @@ function Get-OmnisCompilerInputs($Zig,$Source,$Stage,$Plans,$ExpectedStage,$Tool
     [string[]]$keys=$paths.Keys
     [Array]::Sort($keys,[StringComparer]::Ordinal)
     foreach ($key in $keys) {
-        $hash=(Get-FileHash -LiteralPath $paths[$key]).Hash
+        $hash=Get-OmnisInputHash $paths[$key] $Handles
         if ($key.StartsWith('stage:')) { $staged[$key.Substring(6)]=$hash }
         else { $current[$key]=$hash }
     }

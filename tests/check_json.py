@@ -289,6 +289,52 @@ def selected_columns(exe, home, importer):
         assert review["plan"]["outputBytes"] > 0 and "ticket" not in review
         run(exe, *save, *options(cols, True), error=error)
         assert not out.exists() and set(home.iterdir()) == before and source.read_bytes() == raw
+    return table
+
+
+def mixed_columns(exe, home, typed, orders):
+    from check_stream_bytes import check as publish
+
+    def job(sep):
+        return [sep, "혼합시작", "혼합행", "혼합완료"]
+
+    def select(*names):
+        return ["--arg", json.dumps(names, ensure_ascii=False)]
+
+    # Reuse the actual order projection. Keep IDs as text, including leading zeros.
+    expected = ('[{"주문번호":"0001","상품":"우유","단가":0.125,"수량":3,"상태":"확정"},'
+                '{"주문번호":"0002","상품":"차","단가":2e-2,"수량":4,"상태":"확정"},'
+                '{"주문번호":"0003","상품":"차","단가":9.00,"수량":1,"상태":"취소"}]\n')
+    publish(exe, typed, orders, home / "orders-mixed.json", expected.encode(),
+            job("--csv"), select("수량", "단가"), limit="1MiB", summary=(3, "3"))
+
+    table = home / "mixed.tsv"
+    note = "한" * 10000 + '\t"\\\r\n' + "a" * 32767
+    head = ["id", "data", "text", "value"]
+    good = ["0001", '{"x":[true,null]}', "null", "-0"]
+    rows = [head, good, ["", "null", note, "12345678901234567890.00"]]
+    table.write_bytes(encoded_table(rows, True))
+    expected = ('[{"id":"0001","data":{"x":[true,null]},"text":"null","value":-0},'
+                '{"id":"","data":null,"text":' + json.dumps(note, ensure_ascii=False) +
+                ',"value":12345678901234567890.00}]\n')
+    publish(exe, typed, table, home / "mixed.json", expected.encode(), job("--tsv"),
+            select("value", "data"), limit="1MiB", summary=(2, "2"))
+
+    out = home / "invalid.json"
+    args = [typed, *job("--tsv"), "--read-file", table, "--out", out]
+    for names in ([], ["data", "data"], ["missing"]):
+        run(exe, "plan-stream", *args, *select(*names), error="E_SCHEMA")
+        assert not out.exists()
+    # Report the original second column, even though it is selected last.
+    options = select("value", "data")
+    ticket = reply(exe, "plan-stream", *args, *options)["ticket"]
+    run(exe, "save-stream", *args, "--expect", ticket, *select("value"), error="E_STREAM_STALE")
+    assert not out.exists()
+    for last, error in ((["id", "1 2", "", "1"], "E_JSON_ORDER@2:2"), (good[:-1], "E_ROWS_WIDTH")):
+        data = encoded_table([head, good, last], True)
+        table.write_bytes(data)
+        run(exe, "save-stream", *args, "--expect", ticket, *options, error=error)
+        assert not out.exists() and table.read_bytes() == data
 
 
 def tables(exe, home, reader):
@@ -297,7 +343,7 @@ def tables(exe, home, reader):
     run(exe, "build", "--inputs", ROOT / "표내보내기.omapp", image)
     run(exe, "build", "--inputs", ROOT / "표가져오기.omapp", importer)
 
-    selected_columns(exe, home, importer)
+    orders = selected_columns(exe, home, importer)
 
     # Feed the reader's value into the independent writer. Numbers must keep their spelling.
     for text in ('{"":[true,false,null,"null",{},[]],"수":-12345678901234567890.00010E+003}',
@@ -381,6 +427,7 @@ def tables(exe, home, reader):
             ['null', '"null"', '-0', '{"nested":[{},[]]}']]
     typed = home / "typed.obc"
     run(exe, "build", "--inputs", ROOT / "자료내보내기.omapp", typed)
+    mixed_columns(exe, home, typed, orders)
     for mode, sep, extension in (("쉼표자료시작", "--csv", ".csv"), ("탭자료시작", "--tsv", ".tsv")):
         import_table(exe, importer, data, mode, rows)
         # Header order from the first object, preserving every number token.

@@ -438,9 +438,13 @@ static Value om_region_append(Value list,Value item);
    no old pointer is inspected, even if its address has been reused. */
 enum { FRAME_SPARES=8 };
 typedef struct { Value *values; int cells; size_t cycle; } FrameSpare;
-static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *spares) {
+static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *spares,int data_grew) {
     core_require(!next->active);
     int needed=core_frame_cells(callee);
+    /* A growing call displaces an undersized buffer even when no
+       data was allocated. In that case exchange only an existing
+       buffer: an empty frame can still take over its caller's cells. */
+    if(!data_grew && (!next->values || next->capacity>=needed)) return;
     if(next->capacity!=needed) {
         Value *old=next->values;
         int cells=next->capacity;
@@ -455,7 +459,7 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
            core_enter replaces undersized storage and initializes live cells. */
         if(cells) spares[cells%FRAME_SPARES]=(FrameSpare){old,cells,gc_stats.cycles};
     }
-    if(next->loop_capacity>callee->iterators) {
+    if(data_grew && next->loop_capacity>callee->iterators) {
         next->loops=NULL; next->loop_capacity=0;
     }
 }
@@ -687,13 +691,8 @@ resume: ;
             case IR_CALL: {
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
                 CoreFunction *callee=&core_functions[i->a];
-                /* A cached frame can pin surplus cells for the entire
-                   nested call. Under collection pressure, discard excess
-                   capacity when data allocations compete for space. Calls
-                   that only resize frames must not trigger further resizes. */
-                if(next && core_limited_run() && gc_stats.cycles &&
-                   core_allocated_bytes()!=after_entry)
-                    fit_inactive_frame(next,callee,spares);
+                if(next && core_limited_run() && gc_stats.cycles)
+                    fit_inactive_frame(next,callee,spares,core_allocated_bytes()!=after_entry);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;
                 int fits=forward && frame->capacity>=core_frame_cells(callee);
@@ -741,12 +740,11 @@ resume: ;
                 core_require(v.tag==V_OK); stack[sp-1]=unwrap(v); break;
             }
             case IR_VARIANT: case IR_MAKE_VARIANT: {
-                Value v={.type=t,.tag=(Variant)i->a}; Type payload=payload_type(t,v.tag);
-                if(payload) {
-                    if(core_limited_run()) core_prepare_space(frame,width+sp,sizeof(Allocation)+sizeof(Value));
-                    v.payload=om_alloc(sizeof(Value));
-                    if(i->op==IR_MAKE_VARIANT) { *v.payload=stack[--sp]; v.payload->type=payload; }
-                }
+                Type payload=payload_type(t,(Variant)i->a);
+                if(variant_cell(payload)&&core_limited_run())
+                    core_prepare_space(frame,width+sp,sizeof(Allocation)+sizeof(Value));
+                Value v=begin_variant(t,(Variant)i->a,payload);
+                if(payload&&i->op==IR_MAKE_VARIANT) v=fill_variant(v,payload,stack[--sp]);
                 stack[sp++]=v; break;
             }
             case IR_MAKE_LIST: case IR_MAKE_RECORD: case IR_MAKE_COPY: {
@@ -776,7 +774,8 @@ resume: ;
                 stack[sp++]=v; break;
             }
             case IR_PAYLOAD: {
-                Value item=stack[--sp]; item.type=t; *stack[sp-1].payload=item; break;
+                Value item=stack[--sp];
+                stack[sp-1]=fill_variant(stack[sp-1],t,item); break;
             }
             case IR_LIST: case IR_RECORD: case IR_COPY: {
                 unsigned size=(unsigned)(i->op==IR_LIST?i->a:core_records[t].count);

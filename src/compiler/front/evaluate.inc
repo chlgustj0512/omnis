@@ -171,13 +171,32 @@ static unsigned list_position(Value list,Value index) {
     unsigned position=0;
     return num_bounded_unsigned(index.number,list.length,&position)?position:0;
 }
-static Value some_item(Type option,Value item) {
-    /* Never borrow an interior pointer into storage that can later be freed. */
-    if(!item.tag) {
-        item.inline_type=item.type; item.type=option; item.tag=V_SOME; return item;
+/* A plain value already has room for the enclosing tag. Only a payload
+   with a tag of its own needs a separate cell. Decide before evaluating
+   children so a partially built outer value is safe across collection. */
+static int variant_cell(Type payload) { return payload && matchable(payload); }
+
+static Value begin_variant(Type type,Variant tag,Type payload) {
+    Value v={.type=type,.tag=tag};
+    if(variant_cell(payload)) v.payload=om_alloc(sizeof(Value));
+    return v;
+}
+static Value fill_variant(Value outer,Type payload,Value item) {
+    /* Keep the declared payload type, including integer to rational
+       widening. Copy the value, never an interior pointer to its source. */
+    if(outer.payload) {
+        item.type=payload;
+        *outer.payload=item;
+        return outer;
     }
-    Value result={.type=option,.tag=V_SOME,.payload=om_alloc(sizeof(Value))};
-    *result.payload=item; return result;
+    if(item.tag||item.inline_type)
+        om_fail("E_INTERNAL","갈래에 담을 값의 저장 형식이 올바르지 않습니다.");
+    item.inline_type=payload; item.type=outer.type; item.tag=outer.tag;
+    return item;
+}
+static Value some_item(Type option,Value item) {
+    Type payload=types[option].first;
+    return fill_variant(begin_variant(option,V_SOME,payload),payload,item);
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
@@ -357,17 +376,15 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         return value;
     }
     if(e->kind==EX_VARIANT) {
-        Value value={.type=e->type,.tag=e->tag};
-        if(e->left) {
-            value.payload=om_alloc(sizeof(*value.payload));
-            GcRoot building;
-            gc_push(&building,&value,1);
-            *value.payload=eval(e->left,frame,depth+1);
-            gc_pop(&building);
-            if(frame->propagating) return (Value){0};
-            value.payload->type=payload_type(e->type,e->tag);
-        }
-        return value;
+        Type payload=payload_type(e->type,e->tag);
+        Value value=begin_variant(e->type,e->tag,payload);
+        if(!e->left) return value;
+        GcRoot building;
+        gc_push(&building,&value,1);
+        Value item=eval(e->left,frame,depth+1);
+        gc_pop(&building);
+        if(frame->propagating) return (Value){0};
+        return fill_variant(value,payload,item);
     }
     if(e->kind==EX_REF) { Value r=frame->slots[e->slot]; r.type=e->type; return r; }
     if(e->kind==EX_CALL) {

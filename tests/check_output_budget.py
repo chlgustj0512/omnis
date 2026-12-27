@@ -100,8 +100,17 @@ def returned_list(exe, home):
         'if value:on0\n@-1 then\n@-1-1 return ok(values)\n@-2 else\n@-2-1 return err("정지")'])
     body += fn(2, "main", [("x", "integer"), ("on0", "boolean")], kind, [
         "return ok(propagate(pack0(values:[x*2,x*3,x-1],on0:on0)))"])
+    # Indexing an optional item adds another tag. A missing slot is
+    # different from a present slot whose value is absent.
+    body += fn(3, "hold", [("n", "integer")], "list<option<option<integer>>>", [
+        "var xs type:list<option<integer>> value:[none]",
+        "loop mode:times count:n-1\n@-1 set target:xs value:list.append(xs,some(list.length(xs)+1))",
+        "return [list.at(xs,1),list.at(xs,2),list.at(xs,n),list.at(xs,n+1)]"])
     source.write_bytes(body.encode())
     run(exe, "build", source, image)
+    for verb, path in (("go", source), ("run", image)):
+        answer = budget_run(exe, 128*1024, verb, path, "hold", "--arg", 1024)
+        assert answer == "[있음(없음), 있음(있음(2)), 있음(있음(1024)), 없음]", answer
     cases = [["main", str(X), k] for k in ("true", "false", "true")]
     for limit in ("16KiB", "64KiB"):
         rows = json.loads(run(exe, "--run-memory", limit, "run-many", image, "--usage", *command(cases)))
@@ -159,15 +168,18 @@ def task_cases(exe, home, checker, prior):
             check("wrap", 7, 1024, "실패(시작공간부족)")
             for name in ("wrap", "scoped"):
                 check(name, 7, 1792, f"성공({STOP})")
-                check(name, 7, 1952, f"성공({STOP})")
+                check(name, 7, 1951, f"성공({STOP})")
+                check(name, 7, 1952, f"성공({done})")
                 check(name, 7, 2096, f"성공({done})")
                 check(name, 0, 1792, f"성공({fail})")
             check("stopped", 7, 1728, f"성공({STOP})")
             check("stopped", 7, 32768, f"성공({STOP})")
-            check("twice", 7, 2048, f"성공([{STOP}, {STOP}])")
-            check("twice", 7, 2176, f"성공([{done}, {done}])")
-            check("save0", 7, 2144, f"성공(Saved(answer: {STOP}, label: 2))")
-            check("save0", 7, 2272, f"성공(Saved(answer: {done}, label: 2))")
+            check("twice", 7, 2039, f"성공([{STOP}, {STOP}])")
+            for limit in (2040, 2048, 2176):
+                check("twice", 7, limit, f"성공([{done}, {done}])")
+            check("save0", 7, 2127, f"성공(Saved(answer: {STOP}, label: 2))")
+            for limit in (2128, 2144, 2272):
+                check("save0", 7, limit, f"성공(Saved(answer: {done}, label: 2))")
             check("save0", X, 32768, f"성공(Saved(answer: 성공([{X}, {X+1}, {X+2}]), label: 2))")
             target = blocked if verb == "run" else cancel
             assert budget_run(exe, 1856, verb, target, "main", "--task-quantum", q) == cancelled

@@ -102,18 +102,27 @@ def stereo(exe, home, data):
         result = compare(args, data, raw, RATE)
         assert result["root"]["tag"] == "err"
         assert result["root"]["payload"]["value"] == ("E_PCM_FRAME" if raw else "E_PCM_EMPTY")
-    raw = pcm(125)
-    for growth in (None, EARLY):
-        result = compare(args, data, raw, 100_000_000, growth)
-        check_stereo(result, expected(raw))
-        assert result["usage"]["collections"] > 0
-        assert sum(row["collections"] for row in result["pace"]["samples"]) > 0
-        if growth is None:
-            normal = result["usage"]
-        else:
-            assert result["usage"]["instructions"] == normal["instructions"]
-            assert result["usage"]["gcPeakBytes"] < normal["gcPeakBytes"]
-            assert result["usage"]["collections"] > normal["collections"]
+    # Inline results keep 125 blocks below the default collection threshold.
+    # Exercise both schedules across a real collection on the longer input.
+    def schedules(blocks):
+        raw = pcm(blocks)
+        values = expected(raw)
+        for growth in (None, EARLY):
+            result = compare(args, data, raw, 100_000_000, growth)
+            check_stereo(result, values)
+            collects = blocks == 1000 or growth is not None
+            assert (result["usage"]["collections"] > 0) == collects
+            assert any(row["collections"] for row in result["pace"]["samples"]) == collects
+            if growth is None:
+                normal = result["usage"]
+            else:
+                assert result["usage"]["instructions"] == normal["instructions"]
+                assert result["usage"]["gcPeakBytes"] < normal["gcPeakBytes"]
+                assert result["usage"]["collections"] > normal["collections"]
+        return raw, normal
+
+    schedules(1000)
+    raw, normal = schedules(125)
     p = call(exe, "--memory-stats", "--run-memory", "1MiB", *args[1:],
              "--gc-growth-bytes", str(EARLY), "--usage")
     document = json.loads(p.stdout)

@@ -34,7 +34,8 @@ def observation(suite):
     run(exe, "build", src, image)
     for entry, arg, limit, expected in (
             ("wrap", 7, 1024, "실패(시작공간부족)"),
-            ("wrap", 7, 1952, f"성공({STOP})"),
+            ("wrap", 7, 1951, f"성공({STOP})"),
+            ("wrap", 7, 1952, "성공(성공([7, 8, 9]))"),
             ("wrap", 0, 1792, '성공(실패(실행실패("보류")))'),
             ("save0", X, 5677, f"성공(Saved(answer: 성공([{X}, {X+1}, {X+2}]), label: 2))")):
         tail = [entry, "--arg", arg]

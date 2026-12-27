@@ -58,6 +58,18 @@ def program():
             "@-4 const z value:medium(a4:x,a3:y,a2:0,a1:0,a0:y)\n@-5 const third value:[z,x,total]\n"
             "@-6 set target:total value:total+small(y)+z+list.length(first)+list.length(second)+list.length(third)",
             "return total"]),
+        # A small frame is displaced by relay. Reusing it for the last
+        # call must not prevent relay from lending its own cells instead.
+        fn(17, "size0", single, "integer", [
+            "if value:x=0\n@-1 then\n@-1-1 return 0\n@-2 else\n"
+            "@-2-1 var xs type:list<integer> value:[]\n"
+            "@-2-2 loop mode:times count:512\n@-2-2-1 set target:xs value:list.append(xs,x)\n"
+            "@-2-3 return list.length(xs)"]),
+        fn(18, "relay", wide, "integer", ["return size0(a0)"]),
+        fn(19, "forward", single, "integer", [
+            "var temp type:integer value:0",
+            "loop mode:times count:500\n@-1 set target:temp value:list.length([x,x,x])",
+            "const first value:size0(0)", f"return x+first+relay({fields})"]),
     ])
 
 
@@ -130,6 +142,8 @@ def main(exe, prior, home):
             for case, was, now in zip(data, old_usage, usage, strict=True):
                 assert was["instructions"] == now["instructions"]
                 print(case[0], limit, "· 회수", was["collections"], "→", now["collections"])
+    for limit in (5016, 5048, 5496):
+        assert run(exe, "--run-memory", limit, "run", image, "forward", "--arg", 7) == "519"
     problems = [(["flip", "64", "1", "2"], "E_RESOURCE", "1-5-2-1"),
                 (["outer", "0"], "E_ZERO_DIVIDE", "8-3")]
     roots = json.loads(saved.read_bytes())["roots"]

@@ -415,6 +415,34 @@ if ($LASTEXITCODE) { throw '사본 불일치' }
 
 Windows에서 [mix_pair](../../tests/check_integer_output.py)에 `(3, 2, None, 48000, 466, 442)`를 주고 둘째의 앞 구간만 256KiB 늘려 비교했다. 두 경우 모두 관리 메모리 최고치는 77,384바이트였다. 전체 검사와 함께 `--run-memory 128KiB --memory-stats plan-stream … --review-stream --usage`를 한 번씩 예열하고 세 번씩 측정한 프로세스 경과 시간 중앙값은 각각 1,313ms와 1,225ms였다. 시간 차이를 속도 개선으로 해석하지 않는다. 긴 쪽은 저장·재검증과 독립 계산한 사본 대조도 마쳤다. 메모리 수치는 실행 중 관리 영역에 한하며 실시간 처리를 보장하지 않는다.
 
+### 10-3-4-64-9-1 · 다른 녹음의 일부를 원하는 시간에 놓기
+
+[녹음 배치](../../examples/media/녹음배치.omni)는 첫째 녹음의 길이를 유지한다. 둘째에서 가져올 범위와 첫째에서 겹치기 시작할 위치를 프레임으로 지정한다. 프레임은 같은 시점의 모든 통로를 합친 단위다. 첫 프레임은 0이며 마지막 경계에 해당하는 프레임은 포함하지 않는다.
+
+두 녹음이 초당 48,000프레임이면 아래 명령은 둘째의 0.5초부터 1.5초 직전까지를 첫째의 1초부터 2초 직전까지 겹친다. 그 구간만 두 소리를 절반씩 섞고 앞뒤는 첫째 원음 그대로 둔다. 위와 같이 실행기 `$exe`, 두 입력 `$a`와 `$b`, 새 사본 경로 `$dst`를 지정한다.
+
+```powershell
+$image = Join-Path build "place-$([guid]::NewGuid()).obc"
+& $exe build --inputs 녹음음량.omapp $image
+if ($LASTEXITCODE) { throw '제작 실패' }
+$call = @($image,'구간배치준비','녹음배치','배치완료','--read-file',$a,'--read-file',$b)
+$values = @('--arg','48000','--arg','24000','--arg','72000','--arg','128','--arg','128')
+$review = & $exe plan-stream @call @values | ConvertFrom-Json
+if ($LASTEXITCODE -or !$review.ticket) { throw '미리보기 실패' }
+$copy = @('--out',$dst,'--expect',$review.ticket)
+& $exe save-stream @call @copy @values
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @call @copy @values
+if ($LASTEXITCODE) { throw '사본 불일치' }
+```
+
+| 시작 함수 | 입력 순서 |
+|---|---|
+| `구간배치준비` | 첫째에 놓을 위치, 둘째에서 읽을 시작, 둘째에서 멈출 위치, 첫째 배율, 둘째 배율 |
+| `배치준비` | 첫째에 놓을 위치, 첫째 배율, 둘째 배율. 둘째 전체를 사용한다. |
+
+겹친 곳을 둘째 원음으로 교체하려면 배율을 0과 256으로 준다. 두 파일의 형식 조건과 한 번 반올림하는 규칙은 위 합산과 같다. 빈 구간을 직접 지정하거나 어느 한쪽의 범위를 넘으면 `E_MIX_SPAN`으로 중단한다. 둘째 전체가 0프레임이면 첫째 끝까지의 위치에서 원음 사본을 만든다. 선택 밖의 표본과 두 파일의 끝까지 검사한다. 위치나 원본을 바꾸면 새 확인표가 필요하다.
+
 ## 10-3-4-64-10 · 원문 발췌와 교체
 
 [혼용 예제](../../examples/01-혼용-더하기.omni)의 16번째 글자부터 세 글자를 골라 `더하기`를 저장한다. 첫 글자는 1번이다. [파일 읽기](../../src/stdlib/text16/파일읽기.omni)가 조각에 걸친 UTF-8 부호와 글자 경계를 한 번 판정한다. [편집](../../src/stream/글자편집.omni)은 이 경계로 출력할 원본 바이트만 모은다. 예를 들어 `한`은 자모 세 개를 그대로 담은 한 글자다.

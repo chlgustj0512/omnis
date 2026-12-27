@@ -402,6 +402,112 @@ def weighted_cases(exe, home):
     refusal(exe, command, "E_PCM_PADDING", dest, args=args(256, 0))
     print("두 녹음 배율 · 유효 자리에서 한 번 반올림, 상쇄·음소거, 범위 초과와 배율 변경 거절")
 
+    # Exact-size input that failed after the receiver started returning an
+    # extra live output record. Keep the working budget of the previous app.
+    x, y, expected = mix_pair(3, 1, 20, 553, 440, 0, gains=(128, 128))
+    a.write_bytes(x)
+    b.write_bytes(y)
+    checked(exe, image, WEIGHTED, [a, b], home/"small-mix.wav", expected,
+            args(128, 128), limit="18944", selected=True)
+    placement_cases(exe, home, image)
+
+
+def placement_cases(exe, home, image):
+    whole = ["배치준비", "녹음배치", "배치완료"]
+    selected = ["구간배치준비", *whole[1:]]
+    a, b = home/"base.wav", home/"clip.wav"
+    dest = home/"refused-placement.wav"
+
+    def args(*values):
+        return [part for v in values for part in ("--arg", v)]
+
+    def place(label, x, y, answer, params, entries=whole):
+        a.write_bytes(x)
+        b.write_bytes(y)
+        return checked(exe, image, entries, [a, b], home/f"place-{label}.wav", answer,
+                       args(*params), limit="128KiB", selected=True)
+
+    def wave(*values):
+        return riff(fmt(), pcm(struct.pack(f"<{len(values)}h", *values)))
+
+    fresh = run(exe, "run", image, whole[0], *args(0, 256, 256))
+    assert fresh.startswith("성공(") and fresh.endswith(")")
+    state = fresh.removeprefix("성공(").removesuffix(")")
+    assert run(exe, "run", image, whole[2], "--arg", state).startswith('실패("E_WAV_SHORT ')
+
+    # A short clip fits strictly inside the first chunk. Gains apply only there.
+    base = wave(100, 20, 80, 40, 50)
+    place("inside", base, wave(5, -5), wave(100, 13, 38, 40, 50), (1, 128, 128))
+    place("end", base, wave(900, 5, -5, 900, 900, 900), wave(100, 20, 80, 45, 45),
+          (3, 1, 3, 256, 256), selected)
+    place("cancel", wave(32767), wave(-32768), wave(-256), (0, 65536, 65536))
+    place("empty", base, wave(), base, (5, 0, 0))
+
+    # Frame indices are independent of channel count and physical chunk boundaries.
+    # Use independent signed values, with the first sample split at byte 512.
+    for i, (width, channels, valid, at, start, length) in enumerate([
+            (1, 1, None, 0, 0, 513), (1, 2, 1, 3, 256, 251),
+            (2, 2, None, 128, 3, 380), (3, 1, 20, 170, 171, 511),
+            (3, 2, 24, 427, 85, 257), (4, 2, 17, 137, 1, 717),
+            (4, 1, 1, 259, 257, 1)]):
+        bits = valid or width*8
+        bound = 1 << (bits-1)
+        header = mix_format(width, channels, valid)
+
+        def audio(samples, offset):
+            lead = chunk(b"JUNK", bytes(offset-28-len(header)))
+            raw = b"".join(((x << (width*8-bits)) + (128 if width == 1 else 0))
+                           .to_bytes(width, "little", signed=width > 1) for x in samples)
+            body = pcm(raw)
+            if len(raw) % 2:
+                body = body[:-1]+b"\xa5"
+            data = riff(lead, header, body, chunk(b"LIST", b"data!" + bytes(offset//2)))
+            assert data[offset:offset+len(raw)] == raw
+            return data
+
+        left = [(x*17) % (bound*2) - bound for x in range((at+length+173)*channels)]
+        right = [(x*31+5) % (bound*2) - bound for x in range((start+length+349)*channels)]
+        answer = left.copy()
+        for j in range(length*channels):
+            k = at*channels+j
+            exact = Fraction(left[k]*83+right[start*channels+j]*173, 256)
+            answer[k] = int(abs(exact)+Fraction(1, 2))*(-1 if exact < 0 else 1)
+        place(i, audio(left, 510), audio(right, 4610), audio(answer, 510),
+              (at, start, start+length, 83, 173), selected)
+
+    def fail(entries, code, params, ticket="0"*64):
+        refusal(exe, [image, *entries, *grants([a, b])], code, dest, ticket, args(*params))
+
+    silent = wave(0, 0, 0)
+    ticket = place("silent", silent, wave(0), silent, (1, 256, 256))
+    fail(whole, "E_STREAM_STALE", (2, 256, 256), ticket)
+    for at in (-1, 3, 10**4096-1):
+        fail(whole, "E_MIX_SPAN", (at, 256, 256))
+    for start, end in [(-1, 1), (0, 0), (1, 0), (0, 2), (1, 10**4096-1)]:
+        fail(selected, "E_MIX_SPAN", (0, start, end, 0, 0))
+    fail(whole, "E_GAIN_RANGE", (0, 256, 65537))
+    a.write_bytes(wave(32767))
+    b.write_bytes(wave(1))
+    fail(whole, "E_BYTE_RANGE", (0, 256, 256))
+    b.write_bytes(riff(fmt(rate=44100), pcm(bytes(2))))
+    fail(whole, "E_MIX_RATE", (0, 0, 0))
+
+    # Never skip validation before or after the overlap, even in the discarded input.
+    header = mix_format(3, 1, 20)
+    good = riff(chunk(b"JUNK", bytes(434)), header, pcm(bytes(603)), chunk(b"LIST", b"info"))
+    for source in (a, b):
+        for index in (0, 100, 200):
+            a.write_bytes(good)
+            b.write_bytes(good)
+            bad = bytearray(good)
+            bad[510+3*index] = 1
+            source.write_bytes(bad)
+            fail(selected, "E_PCM_PADDING", (100, 100, 101, 0, 0))
+    a.write_bytes(good)
+    b.write_bytes(good[:-1])
+    fail(selected, "E_WAV_SHORT", (0, 0, 1, 0, 0))
+    print("녹음 배치 · 전체·부분 선택, 겹친 구간 한 번 반올림, 비선택 구간과 양쪽 끝 검증")
+
 
 if __name__ == "__main__":
     if not __debug__:

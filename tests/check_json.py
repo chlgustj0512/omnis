@@ -261,6 +261,15 @@ def selected_columns(exe, home, importer):
     publish(exe, settlement, table, home / "totals.csv", encoded_table(totals),
             ["--csv", "정산시작", "정산처리", "정산완료"], ["--arg", '"확정"'], summary=(3, "91/200"))
 
+    # A key-only caller must not pay for a copy of each path per input chunk.
+    wide = {str(n): n for n in range(68)}
+    source.write_text(json.dumps([dict(wide, skip="X" * 65535)], separators=(",", ":")),
+                      encoding="utf8")
+    wide_spec = [("v" + k, [k], "integer") for k in wide]
+    wide_rows = [[col[0] for col in wide_spec], list(wide.values())]
+    publish(exe, importer, source, home / "wide-keys.csv", encoded_table(wide_rows),
+            entries, options(wide_spec), limit="256KiB", summary=1)
+
     # Flush row one while skipping a field in row two. Resume at the correct
     # parent even when the skipped subtree contains names used by the selection.
     cols = [("표시", ["a.b", ""], "string"), ("수", ["n"], "integer"), ("참여", ["x"], "boolean")]
@@ -307,6 +316,93 @@ def selected_columns(exe, home, importer):
         run(exe, *save, *options(cols, True), error=error)
         assert not out.exists() and set(home.iterdir()) == before and source.read_bytes() == raw
     return table
+
+
+def indexed_columns(exe, home, importer, typed):
+    from check_stream_bytes import check as publish
+
+    def options(spec, tab=False):
+        # Pass the configuration as a single text argument, including its JSON quotes.
+        return ["--arg", json.dumps(spec, ensure_ascii=False), "--arg", json.dumps(tab)]
+
+    entries = ["경로선별시작", "경로선별", "경로선별완료"]
+    source = home / "paths.json"
+    args = [importer, *entries, "--read-file", source]
+    raw = (ROOT / "examples/data/경기.json").read_bytes()
+    source.write_bytes(raw)
+    spec = '{"경기":["string","번호"],"선두":["string","순위",1,"이름"],"기록":["json","순위"]}'
+    rows = [["경기", "선두", "기록"],
+            ["0001", "한강", '[{"이름":"한강","점수":2.50},{"이름":"솔","점수":null}]'],
+            ["0002", "솔", '[{"이름":"솔","점수":9e-2}]']]
+    table = home / "matches.csv"
+    ticket = publish(exe, importer, source, table, encoded_table(rows), entries, options(spec), summary=2)
+    expected = ('[{"경기":"0001","선두":"한강","기록":[{"이름":"한강","점수":2.50},{"이름":"솔","점수":null}]},'
+                '{"경기":"0002","선두":"솔","기록":[{"이름":"솔","점수":9e-2}]}]' + "\n")
+    publish(exe, typed, table, home / "matches.json", expected.encode(),
+            ["--csv", "혼합시작", "혼합행", "혼합완료"], ["--arg", '["기록"]'], summary=(2, "2"))
+
+    # The original key-only interface can carry a whole JSON value too.
+    keys = '[열지정(이름:"기록",경로:["순위"],형태:"json")]'
+    publish(exe, importer, source, home / "details.tsv", encoded_table([[r[-1]] for r in rows], True),
+            ["열선별시작", "열선별", "열선별완료"], ["--arg", keys, "--arg", "true"], summary=2)
+    out = home / "unpublished-paths.csv"
+    save = ["save-stream", *args, "--out", out, "--expect", ticket]
+    run(exe, *save, *options(spec.replace('"번호"', '"번호" ')), error="E_STREAM_STALE")
+    assert source.read_bytes() == raw and not out.exists()
+
+    # Distinguish a JSON null at the end from a missing key or an intermediate null.
+    source.write_bytes(b'[{"x":null},{"x":"null"}]')
+    publish(exe, importer, source, home / "nulls.csv", encoded_table([["x"], ["null"], ['"null"']]),
+            ["열선별시작", "열선별", "열선별완료"],
+            ["--arg", '[열지정(이름:"x",경로:["x"],형태:"json")]', "--arg", "false"], summary=2)
+
+    # Keep "1" as an object key. Only the integer 1 selects the first array element.
+    nested = '{"메모":["json",2,"1",1,""],"값":["json",2,"1",2],"수":["integer",2,"1",3]}'
+    prefix = b'[[{"skip":"' + b"X" * 65524
+    source.write_bytes(prefix + '한🎧"},{"1":[{"":"null"},null,-0]}]]'.encode())
+    result = [["메모", "값", "수"], ['"null"', "null", "-0"]]
+    publish(exe, importer, source, home / "keys.tsv", encoded_table(result, True), entries,
+            options(nested, True), limit="256KiB", summary=1)
+
+    # An index-only path has no object keys to project. Keep the selected
+    # subtree, even if another column asks only for one of its members.
+    source.write_bytes(b'[[{"a":2,"b":null},false],[{"a":5,"b":true},"null"]]')
+    pairs = '{"row":["json",1],"part":["integer",1,"a"],"flag":["json",2]}'
+    rows = [["row", "part", "flag"], ['{"a":2,"b":null}', "2", "false"],
+            ['{"a":5,"b":true}', "5", '"null"']]
+    publish(exe, importer, source, home / "pairs.csv", encoded_table(rows), entries, options(pairs), summary=2)
+    for number, offset in (("+1", 15), ("01", 16)):
+        node = f'JSON::자료(형태:"number",내용:"{number}",이름들:[],자식들:[],위치:15)'
+        error = run(exe, "run", importer, "JSON::경로칸읽기", "--arg", node)
+        assert 'E_JSON_NUMBER' in error and f'위치: {offset}' in error, error
+
+    source.write_bytes(b"[]")
+    for bad, reason in [('[]', 'E_SCHEMA'), ('{}', 'E_SCHEMA'), ('{"n":["json"]}', 'E_COLUMN_PATH'),
+                        ('{"n":["float",1]}', 'E_COLUMN_TYPE'), ('{"n":["json",true]}', 'E_JSON_PATH'),
+                        ('{"n":["json",{"a":1}]}', 'E_JSON_PATH'),
+                        ('{"n":["json",1],"n":["json",2]}', 'E_JSON_DUPLICATE'),
+                        *(('{"n":["json",' + n + ']}', 'E_JSON_INDEX') for n in ("0", "-1", "1.0", "1e0"))]:
+        review = reply(exe, "plan-stream", *args, "--review-stream", *options(bad))
+        assert review["phase"] == "start" and "ticket" not in review
+        assert review["plan"]["summary"].split("@")[0] == reason, review
+
+    # A valid earlier row has already produced bytes. No late failure may publish them.
+    start = raw.rstrip()[:-1] + b"," + b" " * 512
+    for last, marker, reason in [('{"번호":"3","순위":[]}', '[]', 'CELL_MISSING'),
+                                 ('{"번호":"3","순위":{"1":{}}}', '{"1"', 'JSON_ARRAY'),
+                                 ('{"번호":"3","순위":[null]}', 'null', 'CELL_NULL'),
+                                 ('{"번호":"3","순위":[[]]}', '[]', 'JSON_OBJECT'),
+                                 ('{"번호":"3","순위":[{"이름":1}]}', '1', 'CELL_TYPE'),
+                                 ('{"x":{"a":1,"a":2}}', '"a":2', 'JSON_DUPLICATE')]:
+        data = start + last.encode() + b"]"
+        source.write_bytes(data)
+        before = set(home.iterdir())
+        error = f"E_{reason}@{len(start)+last.encode().index(marker.encode())}"
+        review = reply(exe, "plan-stream", *args, "--review-stream", *options(spec))
+        assert review["plan"]["summary"].split(" · ")[0] == error, review
+        assert review["status"] == "err" and "ticket" not in review and review["plan"]["outputBytes"] > 0
+        run(exe, *save, *options(spec), error=error)
+        assert not out.exists() and set(home.iterdir()) == before and source.read_bytes() == data
 
 
 def mixed_columns(exe, home, typed, orders):
@@ -445,6 +541,7 @@ def tables(exe, home, reader):
     typed = home / "typed.obc"
     run(exe, "build", "--inputs", ROOT / "자료내보내기.omapp", typed)
     mixed_columns(exe, home, typed, orders)
+    indexed_columns(exe, home, importer, typed)
     for mode, sep, extension in (("쉼표자료시작", "--csv", ".csv"), ("탭자료시작", "--tsv", ".tsv")):
         import_table(exe, importer, data, mode, rows)
         # Header order from the first object, preserving every number token.
@@ -614,4 +711,4 @@ if __name__ == "__main__":
         reader = session(compiler, Path(directory))
         lists(compiler, Path(directory))
         tables(compiler, Path(directory), reader)
-    print("JSON · 세션 설정, 제작 기록 복원, 중첩 주문 정산, 자료와 CSV·TSV 왕복")
+    print("JSON · 세션 설정, 제작 기록 복원, 중첩 주문 정산, 배열 순번과 객체 키, 자료와 CSV·TSV 왕복")

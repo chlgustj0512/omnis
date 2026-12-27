@@ -248,9 +248,28 @@ if ($LASTEXITCODE) { throw '대조 실패' }
 .\src\tools\정산.ps1 -실행기 $exe -파일 $orders -숫자열 단가 -곱할열 수량 -묶을열 상품 -조건열 상태 -조건값 확정
 ```
 
-확정된 두 건은 `0.125 × 3 + 2e-2 × 4 = 91/200`이다. 마지막 인자 `false`를 `true`로 바꾸면 탭으로 구분한다. 경로는 객체 키를 하나씩 적는다. 점은 키의 일부이며 배열 번호는 지원하지 않는다. `string`은 내용을, `number`와 `boolean`은 원래 표기를 쓴다. `integer`는 소수점과 지수 표시가 없는 숫자만 받는다. 빈 배열은 머리글만 쓴다.
+확정된 두 건은 `0.125 × 3 + 2e-2 × 4 = 91/200`이다. 마지막 인자 `false`를 `true`로 바꾸면 탭으로 구분한다. `열선별시작`의 경로는 모두 객체 키다. 점도 숫자도 키의 일부다. 배열의 순번은 아래 `경로선별시작`에서 지정한다. `string`은 내용을, `number`와 `boolean`은 원래 표기를 쓴다. `integer`는 소수점과 지수 표시가 없는 숫자만 받는다. 빈 배열은 머리글만 쓴다.
 
-모든 지정 열이 필수다. 누락(`E_CELL_MISSING`)은 해당 키를 찾던 객체의 위치를, `null`(`E_CELL_NULL`)과 잘못된 자료형(`E_CELL_TYPE`)은 값의 위치를 열 이름과 함께 돌려준다. 선택하지 않은 키도 중복과 문법을 확인한다. [배열 판독기](src/stdlib/json/배열.omni)의 `선별배열준비`, `선별배열조각`, `선별배열완료`를 다른 앱에서도 사용할 수 있다. 조각마다 완성된 항목을 처리하고 돌려받은 다음 상태 전체를 넘긴다.
+기존 `열지정`에도 `형태:"json"`을 쓸 수 있다. 이때 마지막 값의 `null`은 그대로 보존한다. 모든 지정 열이 필수다. 누락(`E_CELL_MISSING`)은 해당 키를 찾던 객체의 위치를, 허용되지 않은 `null`(`E_CELL_NULL`)과 잘못된 자료형(`E_CELL_TYPE`)은 값의 위치를 열 이름과 함께 돌려준다. 선택하지 않은 키도 중복과 문법을 확인한다. [배열 판독기](src/stdlib/json/배열.omni)의 `선별배열준비`, `선별배열조각`, `선별배열완료`를 다른 앱에서도 사용할 수 있다. 조각마다 완성된 항목을 처리하고 돌려받은 다음 상태 전체를 넘긴다.
+
+**배열 순번으로 선두를 뽑고 순위 전체도 보관하기**　[경기 예제](examples/data/경기.json)에서 첫 경기의 선두는 한강이다. 아래 설정에서 열 이름 다음의 목록은 출력 형태와 그 값을 찾는 [경로](src/stdlib/json/경로.omni)다. `"순위",1,"이름"`은 순위 배열의 첫 번째 참가자 이름을 찾는다. 숫자 `1`은 첫 번째 항목을, 글자 `"1"`은 객체의 키를 뜻한다. 정수 순번은 1부터 시작하며 소수점·지수 표기를 허용하지 않는다.
+
+```powershell
+$spec = '{"경기":["string","번호"],"선두":["string","순위",1,"이름"],"기록":["json","순위"]}'
+$columns = @('--arg', (ConvertTo-Json -InputObject $spec -Compress), '--arg', 'false')
+$matches = @($importer, '경로선별시작', '경로선별', '경로선별완료', '--read-file', 'examples/data/경기.json')
+$results = Join-Path $dir '경기.csv'
+$plan = & $exe plan-stream @matches @columns | ConvertFrom-Json
+if ($LASTEXITCODE -or $plan.plan.summary -ne '2') { throw '경기 2건 확인 실패' }
+& $exe save-stream @matches --out $results --expect $plan.ticket @columns
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @matches --out $results --expect $plan.ticket @columns
+if ($LASTEXITCODE) { throw '대조 실패' }
+```
+
+`ConvertTo-Json`은 설정 전체를 옴니스 글자 인자 하나로 인용한다. 두 번째 인자를 `true`로 바꾸면 TSV가 된다. `json`은 마지막 값의 객체·배열·글자·숫자·판정·`null`을 JSON으로 쓴다. 예를 들어 `2.50`과 `9e-2`의 표기가 유지된다. 공백과 이스케이프 표기는 달라질 수 있다. 아래 `혼합시작`에서 `["기록"]`을 지정하면 순위 배열을 다시 얻는다.
+
+순번을 벗어나면 배열 위치에 `E_CELL_MISSING`, 경로 중간의 `null`에는 `E_CELL_NULL`을 돌려준다. 시작 단계의 위치는 설정 글자, 처리 단계의 위치는 입력 파일에서 0부터 센 UTF-8 바이트다. 읽을 때는 객체 키로 먼저 보관 범위를 줄이고 행이 완성되면 순번을 적용한다. 한 행 안의 다른 배열 원소도 메모리를 쓸 수 있다.
 
 **자료형을 유지해 JSON으로 되돌리기**　[자료내보내기](자료내보내기.omapp)는 머리글 아래의 각 칸에서 JSON 값 하나를 읽는다. 위에서 만든 `$exe`, `$dir`을 사용한다. 예제 결과는 `[{"수":23.50,"상태":null,"이름":"null","항목":[true,false]}]`이다.
 

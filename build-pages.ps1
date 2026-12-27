@@ -39,47 +39,6 @@ function New-OmnisObject([string]$Tool,[string]$File,[string]$Object) {
     $null = Invoke-OmnisStep $Tool @('build',$File,$Object)
     if (!(Test-Path -LiteralPath $Object -PathType Leaf)) { throw "E_OBJECT $Object" }
 }
-function Get-OmnisTable([string]$Tool,[string]$File,[string]$Name) {
-    $raw = Invoke-OmnisStep $Tool @('run',$File,$Name)
-    if ($raw -isnot [string] -or $raw -cnotmatch '^\[\[[-0-9, \[\]]+\]\]$') { throw "E_TABLE $Name" }
-    $rows = ConvertFrom-Json -InputObject $raw -NoEnumerate
-    $lengths = @()
-    $entries = foreach ($row in $rows) {
-        if ($row -isnot [Array] -or !$row.Count -or $row.Count -gt 33) { throw 'E_TABLE_ROW' }
-        foreach ($item in $row) {
-            if ($item -isnot [long] -or $item -gt 4095 -or $item -lt -1048576) { throw 'E_TABLE_VALUE' }
-        }
-        $lengths += $row.Count
-        '{' + ($row -join ',') + '}'
-    }
-    @{sizes=($lengths -join ','); rows=$entries}
-}
-function New-OmnisHeaders([string]$Tool,[string]$Work) {
-    # Freeze the board ABI independently of which executable generated the tables.
-    $gateImage = Join-Path $Work 'rules.obc'
-    $layoutImage = Join-Path $Work 'fields.obc'
-    $g = Get-OmnisTable $Tool $gateImage '주함수'
-    $r = Get-OmnisTable $Tool $layoutImage '주함수'
-    $l = Get-OmnisTable $Tool $layoutImage '한도표'
-    $nl = [string][char]10
-    $gate = 'static const char gate_rules_sha[]="' + (Get-OmnisDigest $gateImage) + '";' + $nl
-    $gate += 'static const unsigned char gate_widths[]={' + $g.sizes + '};' + $nl
-    $gate += 'static const unsigned char gate_words[][28]={' + ($g.rows -join (','+$nl)) + '};' + $nl
-    $layout = 'static const char rv_rules_sha[]="' + (Get-OmnisDigest $layoutImage) + '";' + $nl
-    $layout += 'static const unsigned rv_length[]={' + $r.sizes + '};' + $nl
-    $layout += 'static const unsigned rv_spec[][33]={' + ($r.rows -join ',') + '};' + $nl
-    $layout += 'static const int rv_limits[][6]={' + ($l.rows -join ',') + '};' + $nl
-    $gPath = Join-Path $Work 'gate_words.h'
-    $rPath = Join-Path $Work 'generated_fields.h'
-    [IO.File]::WriteAllText($gPath,$gate,$utf8)
-    [IO.File]::WriteAllText($rPath,$layout,$utf8)
-    if ((Get-OmnisDigest $gPath) -cne '790d5be19aa81ea852250d057387a87be499d9cb2942fd7fa6ef3d54376d9529' -or
-        (Get-OmnisDigest $rPath) -cne 'e198e3e8d0fcb041f32938fc0ef5bb551c0dd88e9398c7b6c19a0069a4168696') {
-        throw 'E_BOARD_TABLE 회로 또는 명령 배치 규약이 바뀌었습니다.'
-    }
-    $id = Get-OmnisDigest (Join-Path $Work 'relocation.obc')
-    [IO.File]::WriteAllText((Join-Path $Work 'address_id.h'),'#define RV_ADDRESS_ID "'+$id+'"'+$nl,$utf8)
-}
 function Join-OmnisTarget([string]$Tool,[string]$Work) {
     $folder = Join-Path $source 'targets'
     $list = Join-Path $Work 'order.obc'
@@ -117,7 +76,6 @@ function New-OmnisGeneration([string]$Tool,[string]$Work,[bool]$First) {
         New-OmnisObject $Tool (Join-Path $source $origin) (Join-Path $Work "$name.obc")
     }
     Join-OmnisTarget $Tool $Work
-    New-OmnisHeaders $Tool $Work
     $hostInputs=New-OmnisInputs $Tool $Work 'pages'
     New-OmnisManifest $Tool $Work
     $object = Join-Path $Work 'embedded.o'

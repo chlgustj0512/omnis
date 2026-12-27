@@ -297,7 +297,12 @@ catch { if ($_.Exception.Message -cne 'E_RULE_INPUT sub.omni') { throw } }
         assert run(exe, "run", home / "first.obc", "main") == "1"
 
 
-def check_header_write(dest, headers):
+def read_headers(stage):
+    return [[f, (stage / f).read_bytes().decode("utf8")] for f in
+            ("component_ids.h", "address_id.h", "gate_words.h", "generated_fields.h")]
+
+
+def check_header_write(dest, headers, *, bootstrap=False):
     # A bad final header used to leave three files in a failed stage.
     # Exercise the actual host writer with independently altered results.
     with TemporaryDirectory(dir=dest) as tmp:
@@ -305,7 +310,9 @@ def check_header_write(dest, headers):
         script, data, output = home / "write.ps1", home / "headers.json", home / "stage"
         output.mkdir()
         data.write_text(json.dumps(headers), encoding="utf8")
-        script.write_text("""param($Rules,$Data,$Stage)
+        control = home / "valid"
+        control.mkdir()
+        script.write_text("""param($Rules,$Data,$Stage,$Control,[switch]$Bootstrap)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . $Rules
@@ -314,14 +321,18 @@ foreach ($fault in 'content','duplicate','missing') {
     if ($fault -eq 'content') { $rows[-1][1]+='x' }
     if ($fault -eq 'duplicate') { $rows[-1]=$rows[0] }
     if ($fault -eq 'missing') { $rows=$rows[0..2] }
-    try { Write-OmnisHeaders $Stage $rows; throw "accepted $fault" }
+    try { Write-OmnisHeaders $Stage $rows -Bootstrap:$Bootstrap; throw "accepted $fault" }
     catch { if (!$_.Exception.Message.StartsWith('E_BOARD_TABLE')) { throw } }
     if (Get-ChildItem -LiteralPath $Stage -Force) { throw "partial write for $fault" }
 }
+$rows=Get-Content -LiteralPath $Data -Raw | ConvertFrom-Json -NoEnumerate
+Write-OmnisHeaders $Control $rows -Bootstrap:$Bootstrap
 """, encoding="utf8")
         run("pwsh", "-NoProfile", "-NonInteractive", "-File", script,
-            ROOT / "src/assembly/source-rules.ps1", data, output)
+            ROOT / "src/assembly/source-rules.ps1", data, output, control, *(["-Bootstrap"] if bootstrap else []))
         assert not list(output.iterdir())
+        assert {p.name: p.read_bytes() for p in control.iterdir()} == {
+            name: text.encode("utf8") for name, text in headers}
 
 
 def check_source_rules(dest, meta, inputs, src):
@@ -348,7 +359,7 @@ def check_source_rules(dest, meta, inputs, src):
         }
         assert list(programs.items()) == [("tables", "기기표.omapp"), *expected_plan.items()]
         expected.update(programs.values())
-        expected.add("assembly/기기표.omni")
+        expected.update({"assembly/기기표.omni", "assembly/제작표.omni"})
         # Recover the address input order independently from the original board plan.
         order = json.loads(run(dest / "omnis.exe", "run", src / "targets/current/대상목록.omni", "대상목록"))
         paths = ["targets/" + p for p in order] + ["states/상태경로.omni", "rom/글자배치.omni"]
@@ -393,8 +404,7 @@ def check_source_rules(dest, meta, inputs, src):
             materials = ["rules.obc", "fields.obc"]
             assert json.loads(run(exe, "run", tables, "표재료")) == materials
             extra = [[f, str((stage / f).stat().st_size), digest(stage / f)] for f in materials]
-            headers = [[f, (stage / f).read_bytes().decode("utf8")] for f in
-                       ("component_ids.h", "address_id.h", "gate_words.h", "generated_fields.h")]
+            headers = read_headers(stage)
 
             def bundle(rows):
                 return json.loads(run(exe, "run", tables, "제작표", "--arg", json.dumps(observed),
@@ -500,6 +510,11 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
     else:
         inputs = read(base / "rebuild.json")["verified"]
         check_bootstrap(meta, inputs)
+        if not prepared:
+            # Only fresh bootstraps have the table builder. It is never imported.
+            stage = base / "first"
+            assert (stage / "headers.obc").read_bytes() == (base / "second/headers.obc").read_bytes()
+            check_header_write(dest, read_headers(stage), bootstrap=True)
         if "renew" in meta:
             assert "bridge" in meta
     # The paths protected by the old audit remain mandatory, including every

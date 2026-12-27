@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'headers.ps1')
+
 # Build inputs for the current compiler. The earlier compiler only supplies
 # its executable. Nothing in its folder is used as source or as a recipe.
 # Each call checks the bytes it actually runs. This plan uses only nested
@@ -5,8 +7,9 @@
 function Invoke-OmnisTables($Tool,$Program,$Id,[string[]]$Entries,[string[]]$Arguments=@()) {
     if ($Arguments.Count -and $Entries.Count -ne 1) { throw 'E_TABLE_RUN' }
     $cases=foreach ($entry in $Entries) { '--case'; $entry }
-    $batch=& $Tool run-many $Program --expect $Id @cases @Arguments | ConvertFrom-Json
-    if ($LASTEXITCODE -or $batch.format -cne 'omnis-batch/1' -or $batch.imageSha256 -cne $Id -or
+    $request=@('run-many',$Program,'--expect',$Id)+$cases+$Arguments
+    $batch=Invoke-OmnisTableData $Tool $request | ConvertFrom-Json
+    if ($batch.format -cne 'omnis-batch/1' -or $batch.imageSha256 -cne $Id -or
         $batch.results.Count -ne $Entries.Count) { throw 'E_TABLE_RUN' }
     $values=@{}
     for ($i=0; $i -lt $Entries.Count; $i++) {
@@ -17,48 +20,6 @@ function Invoke-OmnisTables($Tool,$Program,$Id,[string[]]$Entries,[string[]]$Arg
         $values[$Entries[$i]]=$rows
     }
     $values
-}
-
-function Get-OmnisObservations($Stage,$Names) {
-    foreach ($name in $Names) {
-        if ($name -isnot [string] -or $name -cnotmatch '\A[a-z]+\.obc\z') { throw 'E_COMPONENT_RULE' }
-        $file=[IO.File]::OpenRead((Join-Path $Stage $name))
-        try { ,@($name,[string]$file.Length,(Get-FileHash -InputStream $file).Hash.ToLowerInvariant()) }
-        finally { $file.Dispose() }
-    }
-}
-
-function Write-OmnisHeaders($Stage,$Rows) {
-    # Never let a returned path select a destination. Validate the entire
-    # group before creating any header, including the final LF in each hash.
-    $pins=[ordered]@{
-        'component_ids.h'='ce4ebf3679f812ad0ad3abd8b2ca688e0f4e8d64d5012e647b33eb9459f4cf36'
-        'address_id.h'='7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'
-        'gate_words.h'='1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'
-        'generated_fields.h'='09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab'
-    }
-    if ($Rows -isnot [array]) { throw 'E_BOARD_TABLE' }
-    if ($Rows.Count -eq 1 -and $Rows[0] -is [array] -and $Rows[0].Count -eq 1 -and
-        $Rows[0][0] -is [string] -and $Rows[0][0] -cmatch '\AE_') { throw $Rows[0][0] }
-    if ($Rows.Count -ne $pins.Count) { throw 'E_BOARD_TABLE' }
-    $ready=@{}
-    foreach ($name in $pins.Keys) {
-        $row=$Rows[$ready.Count]
-        if ($row -isnot [array] -or $row.Count -ne 2 -or $row[0] -isnot [string] -or
-            ![StringComparer]::Ordinal.Equals($row[0],$name) -or $row[1] -isnot [string]) { throw "E_BOARD_TABLE $name" }
-        $bytes=[Text.Encoding]::UTF8.GetBytes($row[1])
-        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ne $pins[$name] -or
-            (Test-Path -LiteralPath (Join-Path $Stage $name))) { throw "E_BOARD_TABLE $name" }
-        $ready[$name]=$bytes
-    }
-    foreach ($name in $pins.Keys) {
-        $file=[IO.File]::Open((Join-Path $Stage $name),'CreateNew','ReadWrite','None')
-        try {
-            $file.Write($ready[$name],0,$ready[$name].Length)
-            $file.Position=0
-            if ((Get-FileHash -InputStream $file).Hash -ne $pins[$name]) { throw "E_BOARD_TABLE $name" }
-        } finally { $file.Dispose() }
-    }
 }
 
 # Hash the open stream and keep its read share until the consumer finishes.
@@ -117,7 +78,7 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     New-OmnisProgram $Tool $Stage $manifest 'tables' $programs.tables
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne '4a520ccb24bce8cf0e1ca264b0a17bcd22cbdafdd2acfcc885260ef72911decf') { throw 'E_BOARD_PROGRAM' }
+    if ($tableId -cne 'fb100c2f02351a6605e2c4e5b26e9674be9f6ed0a73bc9975ac26621f345720d') { throw 'E_BOARD_PROGRAM' }
     $plan=Invoke-OmnisTables $Tool $tables $tableId @('제작목록','구성입력','표재료')
     foreach ($row in $plan.제작목록) {
         if ($row.Count -ne 2 -or $row[0] -cnotmatch '\A[a-z가-힣]+\z' -or

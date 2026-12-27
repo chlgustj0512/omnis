@@ -1,28 +1,36 @@
-# Shared by pages, dense and ROM. Verify the pinned rule before executing it.
+. (Join-Path $PSScriptRoot '../assembly/headers.ps1')
+
+# The seed accepts data arguments but cannot load a multi-source .omapp.
+# Supply the same rows the current compiler gets from its linked modules.
 function New-OmnisManifest([string]$Tool,[string]$Work) {
     $check=Join-Path $Work 'doctor.obc'
+    $tables=Join-Path $Work 'headers.obc'
     New-OmnisObject $Tool (Join-Path $PSScriptRoot '구성검사.omni') $check
-    $seal=Get-OmnisDigest $check
-    if ($seal -cne '28e7a9d1ee63bec1e0f639966afca2a6f7e8322d7e2a7627a87c0fa09148a320') { throw 'E_COMPONENT_RULE' }
-    $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate
-    Write-OmnisManifestHeader $Work $rows $seal
-}
-
-function Write-OmnisManifestHeader([string]$Work,$rows,[string]$seal) {
-    $check=Join-Path $Work 'doctor.obc'
-    $names='generator','contracts','profile','spans','quantities','contrast','logic','relocation','doctor'
-    $entries='om_builtin_generator','om_builtin_contracts','om_builtin_profile','om_span_code','om_quantity_code','om_contrast_code','om_logic_code','om_address_data','om_doctor_data'
-    if ($rows.Count -ne 8) { throw 'E_COMPONENT_COUNT' }
-    $rows+=,@('doctor.obc','구성검사',[string](Get-Item -LiteralPath $check).Length,$seal)
-    $lines=for ($i=0; $i -lt $rows.Count; $i++) {
-        $row=$rows[$i]
-        $file=$names[$i]+'.obc'
-        $path=Join-Path $Work $file
-        if ($row.Count -ne 4 -or $row[0] -cne $file -or $row[1] -cnotmatch '^[가-힣]+\z' -or
-            $row[2] -cne [string](Get-Item -LiteralPath $path).Length -or $row[3] -cne (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()) {
-            throw "E_COMPONENT_SOURCE $file"
-        }
-        '{L"'+$file+'","'+$file+'","'+$row[1]+'",'+$row[2]+',"'+$row[3]+'",'+$entries[$i]+'},'
+    New-OmnisObject $Tool (Join-Path $PSScriptRoot '../assembly/제작표.omni') $tables
+    $handles=[Collections.Generic.List[IO.FileStream]]::new()
+    try {
+        $gate=Join-Path $Work 'rules.obc'
+        $layout=Join-Path $Work 'fields.obc'
+        foreach ($path in $check,$tables,$gate,$layout) { $handles.Add([IO.File]::OpenRead($path)) }
+        $seal=Get-OmnisDigest $check
+        if ($seal -cne '28e7a9d1ee63bec1e0f639966afca2a6f7e8322d7e2a7627a87c0fa09148a320') { throw 'E_COMPONENT_RULE' }
+        if ((Get-OmnisDigest $tables) -cne 'f4d6dc308d29a795cd188f5762de680cc3ed9444c9f0bd143e7590aafa9f39dd') { throw 'E_BOARD_PROGRAM' }
+        $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate
+        if ($rows.Count -ne 8) { throw 'E_COMPONENT_COUNT' }
+        $rows+=,@('doctor.obc','구성검사',[string]$handles[0].Length,$seal)
+        $names='generator.obc','contracts.obc','profile.obc','spans.obc','quantities.obc','contrast.obc','logic.obc','relocation.obc','doctor.obc'
+        $observed=@(Get-OmnisObservations $Work $names)
+        $extra=@(Get-OmnisObservations $Work @('rules.obc','fields.obc'))
+        $request=@('run',$tables,'초기제작표',
+            '--arg',(ConvertTo-Json -InputObject $observed -Depth 3 -Compress),
+            '--arg',(ConvertTo-Json -InputObject $extra -Depth 3 -Compress),
+            '--arg',(ConvertTo-Json -InputObject $rows -Depth 3 -Compress),
+            '--arg',(Invoke-OmnisStep $Tool @('run',$gate,'주함수')),
+            '--arg',(Invoke-OmnisStep $Tool @('run',$layout,'주함수')),
+            '--arg',(Invoke-OmnisStep $Tool @('run',$layout,'한도표')))
+        $headers=Invoke-OmnisTableData $Tool $request | ConvertFrom-Json -NoEnumerate
+        Write-OmnisHeaders $Work $headers -Bootstrap
+    } finally {
+        foreach ($handle in $handles) { $handle.Dispose() }
     }
-    [IO.File]::WriteAllText((Join-Path $Work 'component_ids.h'),($lines -join [char]10)+[char]10,[Text.UTF8Encoding]::new($false))
 }

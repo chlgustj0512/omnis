@@ -204,14 +204,91 @@ def lists(exe, home):
     assert not dest.exists()
 
 
+def encoded_table(rows, tab=False):
+    expected = io.StringIO(newline="")
+    csv.writer(expected, delimiter="\t" if tab else ",", quoting=csv.QUOTE_ALL).writerows(rows)
+    return expected.getvalue().encode()
+
+
 def import_table(exe, image, source, mode, rows, *, limit=None):
     from check_stream_bytes import check as publish
-    expected = io.StringIO(newline="")
-    delimiter, suffix = ("\t", ".tsv") if mode.startswith("탭") else (",", ".csv")
-    csv.writer(expected, delimiter=delimiter, quoting=csv.QUOTE_ALL).writerows(rows)
+    tab = mode.startswith("탭")
+    suffix = ".tsv" if tab else ".csv"
     entries = [mode, "표가져오기", "표가져오기완료"]
-    publish(exe, image, source, source.with_suffix(suffix), expected.getvalue().encode(),
+    publish(exe, image, source, source.with_suffix(suffix), encoded_table(rows, tab),
             entries, limit=limit, summary=len(rows) - 1)
+
+
+def selected_columns(exe, home, importer):
+    from check_stream_bytes import check as publish
+
+    source = home / "nested.json"
+    entries = ["열선별시작", "열선별", "열선별완료"]
+
+    def options(columns, tab=False):
+        spec = [f'열지정(이름:{json.dumps(name, ensure_ascii=False)},경로:{json.dumps(keys, ensure_ascii=False)},형태:"{kind}")'
+                for name, keys, kind in columns]
+        return ["--arg", "[" + ",".join(spec) + "]", "--arg", json.dumps(tab)]
+
+    orders = [("주문번호", ["주문"], "string"), ("상품", ["품목", "명칭"], "string"),
+              ("단가", ["품목", "단가"], "number"), ("수량", ["수"], "integer"), ("상태", ["상태"], "string")]
+    table = home / "nested.csv"
+    shutil.copyfile(ROOT / "examples/data/주문.json", source)
+    rows = [["주문번호", "상품", "단가", "수량", "상태"], ["0001", "우유", "0.125", "3", "확정"],
+            ["0002", "차", "2e-2", "4", "확정"], ["0003", "차", "9.00", "1", "취소"]]
+    publish(exe, importer, source, table, encoded_table(rows), entries, options(orders), summary=3)
+    settlement = home / "settle.obc"
+    run(exe, "build", "--inputs", ROOT / "정산표.omapp", settlement, "--recheck-libraries")
+    totals = [["구분", "상품", "건수", "합계"], ["상품", "우유", 1, "3/8"], ["상품", "차", 1, "2/25"],
+              ["총합", "", 2, "91/200"]]
+    publish(exe, settlement, table, home / "totals.csv", encoded_table(totals),
+            ["--csv", "정산시작", "정산처리", "정산완료"], ["--arg", '"확정"'], summary=(3, "91/200"))
+
+    # Flush row one while skipping a field in row two. Resume at the correct
+    # parent even when the skipped subtree contains names used by the selection.
+    cols = [("표시", ["a.b", ""], "string"), ("수", ["n"], "integer"), ("참여", ["x"], "boolean")]
+    head = ["표시", "수", "참여"]
+    source.write_bytes(b"[]")
+    publish(exe, importer, source, home / "head.csv", encoded_table([head]), entries, options(cols), summary=0)
+    prefix = br'[{"a.b":{"":"null"},"n":-0,"x":false},{"skip":{"n":5,"note":"'
+    prefix += b"A" * (65535 - len(prefix)) + '한🎧'.encode() + b'"},'
+    tail = br'"x":true,"a\u002eb":{"":"\t\"ok\n"},"n":9007199254740993}]'
+    source.write_bytes(prefix + tail)
+    rows = [head, ["null", "-0", "false"], ['\t"ok\n', "9007199254740993", "true"]]
+    ticket = publish(exe, importer, source, home / "select.tsv", encoded_table(rows, True),
+                     entries, options(cols, True), limit="256KiB", summary=2)
+    args = [importer, *entries, "--read-file", source]
+    out = home / "unpublished.tsv"
+    save = ["--run-memory", "256KiB", "save-stream", *args, "--out", out, "--expect", ticket]
+    run(exe, *save, *options(cols[::-1], True), error="E_STREAM_STALE")
+    # Changing an ignored value leaves the CSV unchanged but invalidates the input ticket.
+    edited = prefix.replace(b'"n":5', b'"n":6') + tail
+    source.write_bytes(edited)
+    run(exe, *save, *options(cols, True), error="E_STREAM_STALE")
+    assert not out.exists() and source.read_bytes() == edited
+    for invalid, reason in (([], "E_SCHEMA"), (cols * 2, "E_SCHEMA"), ([("x", [], "string")], "E_COLUMN_PATH"),
+                            ([("x", ["a"], "float")], "E_COLUMN_TYPE")):
+        report = reply(exe, "plan-stream", *args, "--review-stream", *options(invalid))
+        assert report["phase"] == "start" and report["status"] == "err" and report["plan"]["summary"] == reason
+
+    # Fail late enough to require discarding already written temporary output.
+    start = b'[{"a.b":{"":"ok"},"n":1,"x":true},' + b" " * 512
+    for last, marker, kind in ((b'null', b'null', "JSON_OBJECT"), (b'{}', b'{', "CELL_MISSING"),
+                               (b'{"a.b":null}', b'null', "CELL_NULL"),
+                               (b'{"a.b":{"":null}}', b'null', "CELL_NULL"),
+                               (b'{"a.b":{"":1}}', b'1', "CELL_TYPE"),
+                               (b'{"a.b":{"":""},"n":1e0}', b'1e0', "CELL_TYPE"),
+                               (b'{"a.b":{"":""},"n":1.0}', b'1.0', "CELL_TYPE"),
+                               (br'{"skip":{"a":1,"\u0061":0}}', br'"\u0061"', "JSON_DUPLICATE")):
+        raw = start + last + b"]"
+        source.write_bytes(raw)
+        before = set(home.iterdir())
+        error = f"E_{kind}@{len(start)+last.index(marker)}"
+        review = reply(exe, "plan-stream", *args, "--review-stream", *options(cols, True))
+        assert review["status"] == "err" and review["plan"]["summary"].split(" · ")[0] == error, review
+        assert review["plan"]["outputBytes"] > 0 and "ticket" not in review
+        run(exe, *save, *options(cols, True), error=error)
+        assert not out.exists() and set(home.iterdir()) == before and source.read_bytes() == raw
 
 
 def tables(exe, home, reader):
@@ -219,6 +296,8 @@ def tables(exe, home, reader):
     importer = home / "import.obc"
     run(exe, "build", "--inputs", ROOT / "표내보내기.omapp", image)
     run(exe, "build", "--inputs", ROOT / "표가져오기.omapp", importer)
+
+    selected_columns(exe, home, importer)
 
     # Feed the reader's value into the independent writer. Numbers must keep their spelling.
     for text in ('{"":[true,false,null,"null",{},[]],"수":-12345678901234567890.00010E+003}',
@@ -460,4 +539,4 @@ if __name__ == "__main__":
         reader = session(compiler, Path(directory))
         lists(compiler, Path(directory))
         tables(compiler, Path(directory), reader)
-    print("JSON · 세션 설정, 제작 기록 복원, 자료와 CSV·TSV 왕복")
+    print("JSON · 세션 설정, 제작 기록 복원, 중첩 주문 정산, 자료와 CSV·TSV 왕복")

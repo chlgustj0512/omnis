@@ -222,6 +222,32 @@ if ($LASTEXITCODE) { throw '대조 실패' }
 
 탭 출력은 `탭시작`으로 바꾼다. `쉼표자료시작`과 `탭자료시작`은 모든 값에 JSON 표기를 쓴다. 칸을 읽으면 문자열 `"null"`과 값 `null`이 구별되고 `1.20`이나 중첩 배열도 보존된다. 위의 `행내보내기`는 모든 칸을 문자열로 읽는다. 자료 모드는 아래의 `자료행내보내기`와 짝을 이룬다. 빈 배열에는 열 정보가 없다. 빈 배열·빈 객체·빈 열 이름·열 누락·열 추가를 거절한다. `@숫자`는 원본에서 0부터 센 바이트 위치다. 출력은 입력을 끝까지 확인한 뒤에만 저장한다.
 
+**중첩된 주문에서 정산할 열 고르기**　[주문 예제](examples/data/주문.json)에서 `품목` 안의 `명칭`을 `상품` 열로 꺼낸다. 키를 쓴 순서가 달라도 열은 지정한 순서로 나온다. 위의 `$exe`, `$dir`, `$importer`를 사용한다.
+
+```powershell
+$columns = @(
+    '열지정(이름:"주문번호",경로:["주문"],형태:"string")'
+    '열지정(이름:"상품",경로:["품목","명칭"],형태:"string")'
+    '열지정(이름:"단가",경로:["품목","단가"],형태:"number")'
+    '열지정(이름:"수량",경로:["수"],형태:"integer")'
+    '열지정(이름:"상태",경로:["상태"],형태:"string")'
+)
+$selection = @('--arg', ('[' + ($columns -join ',') + ']'), '--arg', 'false')
+$rows = @($importer, '열선별시작', '열선별', '열선별완료', '--read-file', 'examples/data/주문.json')
+$orders = Join-Path $dir '정산입력.csv'
+$plan = & $exe plan-stream @rows @selection | ConvertFrom-Json
+if ($LASTEXITCODE -or $plan.plan.summary -ne '3') { throw '주문 3건 확인 실패' }
+& $exe save-stream @rows --out $orders --expect $plan.ticket @selection
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @rows --out $orders --expect $plan.ticket @selection
+if ($LASTEXITCODE) { throw '대조 실패' }
+.\src\tools\정산.ps1 -실행기 $exe -파일 $orders -숫자열 단가 -곱할열 수량 -묶을열 상품 -조건열 상태 -조건값 확정
+```
+
+확정된 두 건은 `0.125 × 3 + 2e-2 × 4 = 91/200`이다. 마지막 인자 `false`를 `true`로 바꾸면 탭으로 구분한다. 경로는 객체 키를 하나씩 적는다. 점은 키의 일부이며 배열 번호는 지원하지 않는다. `string`은 내용을, `number`와 `boolean`은 원래 표기를 쓴다. `integer`는 소수점과 지수 표시가 없는 숫자만 받는다. 빈 배열은 머리글만 쓴다.
+
+모든 지정 열이 필수다. 누락(`E_CELL_MISSING`)은 해당 키를 찾던 객체의 위치를, `null`(`E_CELL_NULL`)과 잘못된 자료형(`E_CELL_TYPE`)은 값의 위치를 열 이름과 함께 돌려준다. 선택하지 않은 키도 중복과 문법을 확인한다. [배열 판독기](src/stdlib/json/배열.omni)의 `선별배열준비`, `선별배열조각`, `선별배열완료`를 다른 앱에서도 사용할 수 있다. 조각마다 완성된 항목을 처리하고 돌려받은 다음 상태 전체를 넘긴다.
+
 **자료형을 유지해 JSON으로 되돌리기**　[자료내보내기](자료내보내기.omapp)는 머리글 아래의 각 칸에서 JSON 값 하나를 읽는다. 위에서 만든 `$exe`, `$dir`을 사용한다. 예제 결과는 `[{"수":23.50,"상태":null,"이름":"null","항목":[true,false]}]`이다.
 
 ```powershell

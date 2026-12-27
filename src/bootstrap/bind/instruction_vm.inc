@@ -8,7 +8,8 @@ static void instruction_expect(int ok) {
 static void prepare_instructions(void) {
     if(legacy_module_missing("명령배치")) return;
     contract_require(om_layout_ready());
-    int a=find_callable("명령배치::기록순서");
+    /* Earlier approved compilers call 기록순서 for the original 47 rows. */
+    int a=find_callable("명령배치::전체기록순서");
     int b=find_callable("명령배치::다음호출");
     Type ops=functions[a].result;
     contract_require(types[ops].family==F_LIST);

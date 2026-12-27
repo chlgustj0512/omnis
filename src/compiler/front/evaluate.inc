@@ -361,7 +361,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         result.type=frame->result_type; frame->failure=result; frame->propagating=1;
         return (Value){0};
     }
-    if(e->kind==EX_REPLACE||e->kind==EX_TEXT_REPLACE) {
+    if(e->kind==EX_REPLACE||text_ternary(e->kind)) {
         Value args[3]={0};
         GcRoot root;
         gc_push(&root,args,3);
@@ -369,8 +369,8 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
         current_line=e->line;
-        Value value=frame->propagating?(Value){0}:e->kind==EX_TEXT_REPLACE?
-            text_replace(e->type,args[0],args[1],args[2]):
+        Value value=frame->propagating?(Value){0}:text_ternary(e->kind)?
+            text_ternary_value(e->kind,e->type,args[0],args[1],args[2]):
             replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
         gc_pop(&root);
         return value;

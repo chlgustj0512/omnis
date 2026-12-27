@@ -65,9 +65,11 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
                 if(i->b==ARR_AT) s=core_pop_type(s,TY_INTEGER);
                 s=core_push_type(&v,core_pop_type(s,i->a),t);
                 break;
-            case IR_TEXT_REPLACE:
-                core_require(types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT);
-                for(int k=0;k<3;++k) s=core_pop_type(s,TY_TEXT);
+            case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
+                core_require(text_instruction_result(i->op,t));
+                s=core_pop_type(s,TY_TEXT);
+                s=core_pop_type(s,i->op==IR_TEXT_TAKE?TY_INTEGER:TY_TEXT);
+                s=core_pop_type(s,TY_TEXT);
                 s=core_push_type(&v,s,t); break;
             case IR_LIST_REPLACE: {
                 Type list=types[t].first;
@@ -528,8 +530,8 @@ resume: ;
                 if(frame->fn==watch_function&&i->a==watch_slot) watch_access(m,i,pc-1,"write");
                 break;
             case IR_DROP: --sp; break;
-            case IR_TEXT_REPLACE:
-                stack[sp-3]=text_replace(t,stack[sp-3],stack[sp-2],stack[sp-1]);
+            case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
+                stack[sp-3]=text_ternary_value(text_instruction(i->op),t,stack[sp-3],stack[sp-2],stack[sp-1]);
                 sp-=2; break;
             case IR_UNARY: stack[sp-1]=unary_value((ExprKind)i->b,i->primitive,t,stack[sp-1]); break;
             case IR_ARRAY_OP: {

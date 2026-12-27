@@ -16,17 +16,17 @@ static unsigned text_next_scalar(const char *s,unsigned n,unsigned *at) {
         om_fail("E_UTF8","잘못된 글자 값입니다.");
     return cp;
 }
-static Value text_find_any(Type type,Value input,Value choices) {
-    unsigned n=text_bytes(input),m=text_bytes(choices);
-    Value none={.type=type,.tag=V_NONE};
-    if(!n||!m) return none;
+/* The byte length is the sentinel. The caller checks the starting boundary. */
+static unsigned text_delimiter(Value input,unsigned n,unsigned start,Value choices) {
+    unsigned m=text_bytes(choices);
+    if(start==n||!m) return n;
     /* One bit per scalar. Allocate only populated 4096-point pages in
        the managed arena. ASCII delimiters need no temporary allocation. */
     unsigned char ascii[128]={0},**pages=NULL;
     for(unsigned pass=0;pass<2;++pass) {
         const char *s=pass?input.text:choices.text;
-        unsigned size=pass?n:m,next=0;
-        for(unsigned at=0;at<size;) {
+        unsigned size=pass?n:m,begin=pass?start:0,next=begin;
+        for(unsigned at=begin;at<size;) {
             unsigned offset=at;
             if(offset>=next) { om_tick(); next+=64; }
             unsigned cp=text_next_scalar(s,size,&at);
@@ -43,8 +43,27 @@ static Value text_find_any(Type type,Value input,Value choices) {
                 }
                 if(!pages||!pages[index]||!(pages[index][byte]&bit)) continue;
             }
-            return some_item(type,(Value){.type=TY_INTEGER,.number={.word=1,.sign=offset!=0,.n=offset,.d=1}});
+            return offset;
         }
     }
-    return none;
+    return n;
+}
+static Value text_find_any(Type type,Value input,Value choices) {
+    unsigned n=text_bytes(input),offset=text_delimiter(input,n,0,choices);
+    if(offset==n) return (Value){.type=type,.tag=V_NONE};
+    return some_item(type,(Value){.type=TY_INTEGER,.number={.word=1,.sign=offset!=0,.n=offset,.d=1}});
+}
+static Value text_ternary_value(ExprKind kind,Type type,Value input,Value middle,Value last) {
+    if(kind==EX_TEXT_REPLACE) return text_replace(type,input,middle,last);
+    unsigned n=text_bytes(input),start;
+    if(!num_bounded_unsigned(middle.number,n,&start)||
+       (start<n&&((unsigned char)input.text[start]&0xc0)==0x80))
+        return (Value){.type=type,.tag=V_NONE};
+    unsigned end=text_delimiter(input,n,start,last);
+    if(!start&&end==n) return some_item(type,input);
+    /* Interior pointers are neither independently owned nor NUL terminated. */
+    unsigned size=end-start;
+    for(unsigned i=0;i<size;i+=64) om_tick();
+    const char *out=size?om_copy(input.text+start,size):"";
+    return some_item(type,(Value){.type=TY_TEXT,.text=out,.length=size});
 }

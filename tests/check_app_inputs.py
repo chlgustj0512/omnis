@@ -143,7 +143,7 @@ def listed_apps(suite):
     assert plan["changed"] == ["src/stdlib/json/자료.omni"]
     locations = plan["change"]["locations"]
     expected = {"숫자": ["201-6-1", "202-5", "202-6", "202-7", "202-8", "202-9-1-2"],
-                "문자열": ["107-4", "107-4"], "읽기": ["22-5-2-1", "33-4-1"]}
+                "문자열": ["107-4", "107-4"], "읽기": ["22-5-2-1", "33-6-1-2-1"]}
     assert sorted((r["sourcePath"], r["path"]) for r in locations) == sorted(
         (f"src/stdlib/json/{name}.omni", path) for name, paths in expected.items() for path in paths)
     assert plan["results"][0]["result"]["plan"]["outputSha256"] == sha256(csv).hexdigest()

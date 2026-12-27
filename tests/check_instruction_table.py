@@ -17,7 +17,7 @@ BOUNDED = ROOT / "src/assembly/읽기검사.omni"
 def instructions(doc):
     nodes = {n["id"]: n for n in doc["nodes"]}
     fn, = (n for n in nodes.values() if n["kind"] == "function"
-           and n["attributes"].get("module") == "명령배치" and n["attributes"]["name"] == "기록순서")
+           and n["attributes"].get("module") == "명령배치" and n["attributes"]["name"] == "전체기록순서")
     result, = (nodes[x["id"]] for x in fn["children"] if nodes[x["id"]]["kind"] == "return")
     form, _, rows = result["attributes"]["value"]
     assert form == "list"
@@ -238,7 +238,13 @@ def find_any(exe, seed, work, previous=None):
     assert profile["textRead"] and not profile["textBuild"]
     assert profile["reasons"]["textRead"]["operator"] == "find_any"
     if previous:
-        run(previous, "run", image, error="E_OBC")
+        # Comparison runners can predate find_any or already implement it.
+        probe = subprocess.run([previous, "run", source], capture_output=True, timeout=60)
+        if probe.returncode:
+            assert probe.returncode == 2 and not probe.stdout and b"E_SYNTAX" in probe.stderr, probe
+            run(previous, "run", image, error="E_OBC")
+        else:
+            assert probe.stdout.decode().strip() == run(previous, "run", image) == "있음(3)"
     for runner in (exe, seed):
         for doc in (source, package, image):
             assert run(runner, "run", doc) == "있음(3)"
@@ -263,6 +269,74 @@ def find_any(exe, seed, work, previous=None):
         for runner in (exe, seed):
             run(runner, "run", image, error="E_OBC")
     print("글자 하나찾기 · 한영 혼용, 첫 글자의 UTF-8 바이트 위치, 긴 글과 잘못된 자료형 거절")
+
+
+def take_until(exe, seed, work, previous=None):
+    from hashlib import sha256
+    source, image, package = (work / ("구간." + ext) for ext in ("omni", "obc", "ons"))
+    source.write_text("""1 함수 구간
+1-1 입력 원문 종류:글자
+1-2 입력 시작 종류:정수
+1-3 입력 구분 종류:글자
+1-4 출력 선택<글자>
+1-5 반환 글자(text).구분전까지(take_until)(원문,시작,구분)
+2 function main
+2-1 output option<text>
+2-2 return text.take_until("한둘🎧셋",3,"🎧")
+3 function local
+3-1 output option<text>
+3-2 return text.take_until("a,b",1,",")
+""", encoding="utf8")
+    run(exe, "pack", package, source)
+    run(exe, "build", package, image)
+    raw = image.read_bytes()
+    assert decode(raw)["counts"]["text.take_until"] == 3
+    why = json.loads(run(exe, "profile", image, "--why"))
+    assert why["textBuild"] and why["reasons"]["textBuild"]["operation"] == "text.take_until"
+    if previous:
+        run(previous, "run", image, error="E_OBC")
+    for runner in (exe, seed):
+        for doc in (source, package, image):
+            assert run(runner, "run", doc) == '있음("둘")'
+            assert run(runner, "run", doc, "local") == '있음("")'
+    # Use code point boundaries from Python, never an OK prefix of an invalid offset.
+    for text, stops in [("", ""), ("가🎧e\u0301!끝", "🎤!"), ("🙂가🙂", "🙂가"),
+                        ("abc", ""), ("a한a", "한"), ("🐈🐈", "🐉"), ("é/e\u0301", "\u0301")]:
+        boundaries = {len(text[:i].encode()): i for i in range(len(text)+1)}
+        for start in [-1, *range(len(text.encode())+2), 10**32]:
+            expected = "없음"
+            if start in boundaries:
+                tail = text[boundaries[start]:]
+                end = next((i for i, c in enumerate(tail) if c in stops), len(tail))
+                expected = f'있음("{tail[:end]}")'
+            args = [part for v in (text, start, stops) for part in ("--arg", json.dumps(v, ensure_ascii=False))]
+            assert run(exe, "run", image, "구간", *args) == expected, (text, start, stops)
+    for operands in ['1,0,""', '"","0",""', '"",0,1', '"",0', '"",0,"",0']:
+        source.write_text("1 function main\n1-1 output option<text>\n"
+                          f"1-2 return text.take_until({operands})\n", encoding="utf8")
+        code = "E_SYNTAX" if operands.count(",") != 2 else "E_TYPE"
+        run(exe, "run", source, error="[1-2] " + code)
+    body = raw[:-64]
+    marker = bytes([0x3f, 47 - 31, 6])
+    assert body.count(marker) == 3
+    for change in (bytes([0x3f, 47 - 31, 4]), bytes([0x3f, 46 - 31, 6])):
+        bad = body.replace(marker, change, 1)
+        image.write_bytes(bad + sha256(bad).hexdigest().encode())
+        for runner in (exe, seed):
+            run(runner, "run", image, error="E_OBC")
+    source.write_text("""1 function main
+1-1 output integer
+1-2 match text.take_until("abc",1,"c")
+1-2-1 case pattern:some(v)
+1-2-1-1 return 1
+1-2-2 case pattern:none
+1-2-2-1 return 0
+""", encoding="utf8")
+    for target in ("--rv64", "--rv64-virt"):
+        out = work / "span.elf"
+        run(exe, "build", source, out, target, "main", error="[1-2] E_RV_OP")
+        assert not out.exists()
+    print("글자 구간 · 한영 혼용, 유니코드 경계, 빈 구간, 저장 자료형과 기기 거절 위치")
 
 
 def reordered_seed(zig, seed, work):
@@ -309,6 +383,7 @@ def check(exe, base, work, previous=None):
     replace_text(exe, seed, work)
     exact_text(exe, seed, work)
     find_any(exe, seed, work, previous)
+    take_until(exe, seed, work, previous)
     src = base / "first/contracts.omni"
     path = work / "contracts.ons"
     run(seed, "pack", path, src)
@@ -366,7 +441,8 @@ def check(exe, base, work, previous=None):
           "같은 형식의 번호 교환과 누락 거절, 정상 검사기와 기본 실행 파일 일치")
     if previous:
         cross_run(exe, previous, work)
-        print(f"이전판 비교 · 거절해야 할 {faults.total()}건 중 빌드 허용 {accepted.total()} → 0, {dict(accepted)}")
+        print(f"이전판 비교 · 구판에 없는 명령을 포함한 현행 명령표 변형 {faults.total()}건 중 "
+              f"빌드 허용 {accepted.total()} → 0, {dict(accepted)}")
 
 
 if __name__ == "__main__":

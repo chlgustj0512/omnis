@@ -40,7 +40,8 @@ def reference(data):
         if symbol:descriptor["operator"]=symbol
         seen.add(("inst",op,symbol))
         if op=="list.replace":first.setdefault("listReplace",descriptor)
-        if symbol in ("join","from_utf8"):first.setdefault("textBuild",descriptor)
+        if op in ("text.replace","text.take_until") or symbol in ("join","from_utf8","from_number","exact_decimal"):
+            first.setdefault("textBuild",descriptor)
         if symbol in ("byte_at","byte_length","find_any"):first.setdefault("textRead",descriptor)
         if op.startswith("file.")or op=="channel":scope(3,descriptor)
         elif op in ("task.cleanup","task.is_cleanup"):scope(2,descriptor)

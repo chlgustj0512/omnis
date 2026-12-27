@@ -32,7 +32,7 @@ function Write-OmnisHeaders($Stage,$Rows) {
     # Never let a returned path select a destination. Validate the entire
     # group before creating any header, including the final LF in each hash.
     $pins=[ordered]@{
-        'component_ids.h'='4b37d63aac4c7c4a9d747b669f7962b78176d601f7b294a17991d0a1d1f5743c'
+        'component_ids.h'='ce4ebf3679f812ad0ad3abd8b2ca688e0f4e8d64d5012e647b33eb9459f4cf36'
         'address_id.h'='7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'
         'gate_words.h'='1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'
         'generated_fields.h'='09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab'
@@ -117,7 +117,7 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     New-OmnisProgram $Tool $Stage $manifest 'tables' $programs.tables
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne '3ace434fc255c7e14c353538e2be59c3986f5d39812dd6dd71c3ac1b9bd76918') { throw 'E_BOARD_PROGRAM' }
+    if ($tableId -cne '4a520ccb24bce8cf0e1ca264b0a17bcd22cbdafdd2acfcc885260ef72911decf') { throw 'E_BOARD_PROGRAM' }
     $plan=Invoke-OmnisTables $Tool $tables $tableId @('제작목록','구성입력','표재료')
     foreach ($row in $plan.제작목록) {
         if ($row.Count -ne 2 -or $row[0] -cnotmatch '\A[a-z가-힣]+\z' -or

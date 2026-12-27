@@ -174,7 +174,7 @@ static const Alias aliases[]={
    spelled variable, field or free function keeps its original spelling. */
 static const Alias contextual_words[]={
     {"get","고정조회"},{"to_list","목록으로"},{"from_list","목록에서"},
-    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},{"find_any","하나찾기"},
+    {"replace","교체"},{"join","합치기"},{"from_utf8","바이트에서"},{"from_number","수에서"},{"exact_decimal","정확소수"},{"find_any","하나찾기"},{"take_until","구분전까지"},
     {"channel","연결"},{"send_end","송신끝"},{"receive_end","수신끝"},{"open","열기"},
     {"direct","직접열기"},{"sender","보낼곳"},{"arm","받을준비"},{"send","보내기"},
     {"receive","받기"},{"close","닫기"},{"recover","회수"},
@@ -462,7 +462,7 @@ static Value append_list(Value list,Value element) {
 }
 #endif
 typedef enum { EX_VALUE,EX_REF,EX_UNARY,EX_BINARY,EX_CALL,EX_VARIANT,EX_PROPAGATE,EX_STRUCTURE_EQUAL,
-               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE,EX_TEXT_NUMBER,EX_TEXT_FIND } ExprKind;
+               EX_LIST,EX_AT,EX_LENGTH,EX_APPEND,EX_RECORD,EX_FIELD,EX_COPY,EX_FIXED,EX_START,EX_WAIT,EX_CANCEL,EX_CANCELLED,EX_SCOPE,EX_ISSUES,EX_REASON,EX_ISSUE_ID,EX_CHILD_FAILED,EX_CLEANUP,EX_IS_CLEANUP,EX_FILE_OPEN,EX_FILE_BYTE,EX_FILE_CODE,EX_FILE_OS_CODE,EX_FILE_RECEIVE,EX_FILE_MOVE,EX_FILE_CHUNK,EX_CHUNK_LENGTH,EX_CHUNK_AT,EX_CHANNEL,EX_REPLACE,EX_ARRAY_OP,EX_TEXT_LENGTH,EX_TEXT_AT,EX_TEXT_JOIN,EX_TEXT_DECODE,EX_TEXT_REPLACE,EX_TEXT_NUMBER,EX_TEXT_FIND,EX_TEXT_TAKE } ExprKind;
 typedef enum { CH_OPEN,CH_DIRECT,CH_SENDER,CH_ARM,CH_SEND,CH_RECEIVE,CH_CLOSE,CH_RECOVER,CH_CODE,CH_COUNT } ChannelOp;
 typedef enum { ARR_GET,ARR_AT,ARR_LENGTH,ARR_FROM,ARR_TO,ARR_COUNT } ArrayOp;
 static const char *const array_words[ARR_COUNT]={"get","at","length","from_list","to_list"};
@@ -1800,7 +1800,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         result.type=frame->result_type; frame->failure=result; frame->propagating=1;
         return (Value){0};
     }
-    if(e->kind==EX_REPLACE||e->kind==EX_TEXT_REPLACE) {
+    if(e->kind==EX_REPLACE||text_ternary(e->kind)) {
         Value args[3]={0};
         GcRoot root;
         gc_push(&root,args,3);
@@ -1808,8 +1808,8 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
         current_line=e->line;
-        Value value=frame->propagating?(Value){0}:e->kind==EX_TEXT_REPLACE?
-            text_replace(e->type,args[0],args[1],args[2]):
+        Value value=frame->propagating?(Value){0}:text_ternary(e->kind)?
+            text_ternary_value(e->kind,e->type,args[0],args[1],args[2]):
             replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
         gc_pop(&root);
         return value;

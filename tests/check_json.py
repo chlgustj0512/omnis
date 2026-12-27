@@ -79,6 +79,23 @@ def session(exe, home):
     for fn, extra in (("JSON::읽기", []), ("JSON::선별읽기", ["--arg", "[]"])):
         assert run(exe, "run", image, fn, "--arg", quoted, *extra) == expected
 
+    # Step into and out of long runs on either side of a multi-byte character.
+    # Compare decoded content, not just the spelling the CSV exporter copies.
+    for pad in (509, 510, 511, 512):
+        body = "a"*pad + "🎧" + "한"*2048
+        raw = '"' + body + r'\uD83C\uDFA7\\\"' + body + '"'
+        decoded = json.dumps(json.loads(raw), ensure_ascii=False)
+        expected = f'성공(JSON::자료(형태: "string", 내용: {decoded}, 이름들: [], 자식들: [], 위치: 0))'
+        assert run(exe, "run", image, "JSON::읽기", "--arg", json.dumps(raw, ensure_ascii=False)) == expected
+
+    # Skipping an unwanted field must still validate the entire string and all keys.
+    prefix = '{"skip":{"a":"' + '한🎧'*1200
+    for suffix, code, offset in [('\t"}', "CONTROL", 0), (r'\q"}', "ESCAPE", 1),
+                                 ('","a":0}}', "DUPLICATE", 2)]:
+        actual = run(exe, "run", image, "JSON::선별읽기",
+                     "--arg", json.dumps(prefix + suffix, ensure_ascii=False), "--arg", "[]")
+        assert actual == f'실패(JSON::문제(이유: "E_JSON_{code}", 위치: {len(prefix.encode()) + offset}))', actual
+
     # Finishing a text chunk must respect the previous token and absolute byte position.
     start = run(exe, "run", image, "JSON::준비")
     for prefix, tail, expected in (
@@ -493,6 +510,17 @@ def tables(exe, home, reader):
     plan = reply(*cli, "plan-stream", *args, "--out", dest)
     run(*cli, "save-stream", *args, "--out", dest, "--expect", plan["ticket"])
     assert dest.read_bytes() == ('[{"v":"' + text + '"}]\n').encode()
+
+    # Equal byte budgets with occasional and dense escapes. Nested values keep
+    # their original escape spellings even though validation decodes the text.
+    for i, value in enumerate(['a'*32767 + '\\' + 'a'*32767, {'x': ('a'*62 + '\\')*1024}, '\\'*6500]):
+        cell = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        cells([["v"], [cell]])
+        out = home / f"escaped-{i}.json"
+        plan = reply(*cli, "plan-stream", *args, "--out", out)
+        for action in ("save-stream", "verify-stream"):
+            run(*cli, action, *args, "--out", out, "--expect", plan["ticket"])
+        assert out.read_bytes() == ('[{"v":' + cell + '}]\n').encode()
 
     # The retained state may include the unfinished record, never the whole array.
     # Later rows can span chunks and switch back and forth between column orders.

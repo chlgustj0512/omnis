@@ -108,7 +108,7 @@
 600-15-1 참일때
 600-15-1-1 반환 "two"
 600-15-2 거짓일때
-600-16 조건 값:family="text" 그리고 member="replace"
+600-16 조건 값:family="text" 그리고 (member="replace" 또는 member="take_until")
 600-16-1 참일때
 600-16-1-1 반환 "three"
 600-16-2 거짓일때

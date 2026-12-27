@@ -530,7 +530,7 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
     }
     i->op=obc_ops[opcode];
     obc_expect(opcode<OBC_OPCODE||s->cleanups||s->list_replace||s->arrays||
-               (s->text_build&&i->op==IR_TEXT_REPLACE));
+               (s->text_build&&(i->op==IR_TEXT_TAKE||i->op==IR_TEXT_REPLACE)));
     switch(core_features[i->op]) {
         case IRF_BASE: break;
         case IRF_TASK: obc_expect(s->tasks); break;
@@ -557,8 +557,8 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             obc_expect(s->arrays); i->a=wire_type(s,i->a); i->b=obc_uint(s,i->b,ARR_COUNT-1);
             if(i->b==ARR_GET) i->c=obc_uint(s,i->c,ARRAY_LIMIT);
             obc_expect(array_instruction_types(i->a,i->b,i->c,t)); break;
-        case IR_TEXT_REPLACE:
-            obc_expect(s->text_build&&types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT);
+        case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
+            obc_expect(s->text_build&&text_instruction_result(i->op,t));
             break;
         case IR_LIST_REPLACE:
             obc_expect(s->list_replace&&types[t].family==F_OPTION&&types[types[t].first].family==F_LIST);
@@ -806,7 +806,7 @@ static int text_profiles(void) {
         for(int pc=0;pc<core_functions[j].count;++pc) {
             CoreInst *i=core_functions[j].code+pc;
             if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&text_read_binary(i->c))) mask|=1;
-            if(i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b))) mask|=2;
+            if(i->op==IR_TEXT_TAKE||i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b))) mask|=2;
         }
     return mask;
 }

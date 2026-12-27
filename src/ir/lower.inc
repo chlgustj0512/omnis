@@ -7,6 +7,15 @@ static int portable_core,loaded_obc,packed_constructors;
 /* Source-only lookup for one diagnostic. PCs never become persistent IDs. */
 static struct { Node *statement; int pc; Expr *read,*call,*launch; } read_location;
 
+/* Both the bootstrap and the current VM check the same stack contract. */
+static ExprKind text_instruction(CoreOp op) {
+    return op==IR_TEXT_TAKE?EX_TEXT_TAKE:EX_TEXT_REPLACE;
+}
+static int text_instruction_result(CoreOp op,Type t) {
+    if(op==IR_TEXT_TAKE) return types[t].family==F_OPTION&&types[t].first==TY_TEXT;
+    return op==IR_TEXT_REPLACE&&types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT;
+}
+
 static void *core_grow(void *old,int count,int *capacity,size_t width) {
     int next=*capacity?*capacity*2:16;
     if((size_t)next>MEMORY_LIMIT/width) om_fail("E_RESOURCE","중간 표현의 메모리 한도를 넘었습니다.");
@@ -153,11 +162,11 @@ static void lower_expr(CoreFunction *f,Node *n,Expr *e) {
             else if(e->slot==ARR_GET) core_emit(f,n,e->right->line,IR_TICK,0,0,0,0);
             core_emit(f,n,line,IR_ARRAY_OP,e->type,e->left->type,e->slot,(int)e->length);
             break;
-        case EX_TEXT_REPLACE: case EX_REPLACE:
+        case EX_TEXT_TAKE: case EX_TEXT_REPLACE: case EX_REPLACE:
             lower_expr(f,n,e->left);
             lower_expr(f,n,e->right);
             lower_expr(f,n,e->elements);
-            core_emit(f,n,line,e->kind==EX_TEXT_REPLACE?IR_TEXT_REPLACE:IR_LIST_REPLACE,e->type,0,0,0);
+            core_emit(f,n,line,e->kind==EX_TEXT_TAKE?IR_TEXT_TAKE:e->kind==EX_TEXT_REPLACE?IR_TEXT_REPLACE:IR_LIST_REPLACE,e->type,0,0,0);
             break;
         case EX_BINARY: case EX_TEXT_AT: case EX_TEXT_FIND: case EX_STRUCTURE_EQUAL: case EX_AT: case EX_APPEND: {
             lower_expr(f,n,e->left);

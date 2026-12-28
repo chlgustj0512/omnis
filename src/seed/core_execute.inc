@@ -97,7 +97,7 @@ static void gc_core_roots(void) {
         for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) gc_machine_roots(pending);
     }
 }
-static unsigned long obc_dispatches,task_scope_dispatches;
+#include "../ir/dispatch.inc"
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
     CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
@@ -142,7 +142,7 @@ static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,i
 static int task_cancel(Value handle);
 static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc);
 static const char *wait_outcome(const Value *result);
-static int core_turn(CoreMachine *m,unsigned budget) {
+static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
     unsigned remaining=budget;
     Value returned;
 resume: ;
@@ -165,21 +165,14 @@ resume: ;
             frame->pc=pc; frame->sp=sp; frame->live=f->slots+sp;
             return 0;
         }
-        if(budget&&++task_scope_dispatches>16000000ul) {
-            task_resource_trap=NULL;
-            om_fail("E_RESOURCE","전체 작업 구역의 명령 예산을 넘었습니다.");
-        }
-        if(m->ticket) {
-            if(!m->fuel) return CORE_LIMIT;
-            --m->fuel;
-        }
+        CoreInst *i=&f->code[pc];
+        if(!core_dispatch(m,i,pc,budget,observed)) return CORE_LIMIT;
         if(gc_due()) { frame->live=f->slots+sp; gc_collect(); }
         int origin_pc=pc,old_sp=sp;
-        CoreInst *i=&f->code[pc++]; Type t=i->type;
+        ++pc; Type t=i->type;
 #ifdef OMNIS_VISIT_HOST
         if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
 #endif
-        location(i->source); current_line=i->line;
         if(loaded_obc && ++obc_dispatches>16000000ul) om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
         switch(i->op) {
             case IR_TICK: om_tick(); break;
@@ -467,7 +460,7 @@ static Value run_core_args(int fn,const Value *args,const int *slots) {
             operand_define(&entry,-1,"boundary",operand_place(&main_machine,-1-slots[p]),operand_place(&main_machine,0),0,"entry.input");
     }
     if(fn==watch_function) watch_enter(&main_machine,functions[fn].node,-1,0,0);
-    if(task_program()) task_schedule(); else (void)core_turn(&main_machine,0);
+    if(task_program()) task_schedule(); else (void)core_turn(&main_machine,0,NULL);
     Value result=main_machine.result;
     core_machines=NULL;
     return result;

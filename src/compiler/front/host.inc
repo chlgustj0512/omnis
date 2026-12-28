@@ -76,10 +76,7 @@ static size_t room_for(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
-static unsigned long steps;
-static const char *source_name="<입력>", *current_path="-";
-static const char *located_id,*located_file,*located_path;
-static int current_line=1;
+#include "seed/execution.inc"
 #ifdef OMNIS_GENERATOR_EXPORT
 /* Additional input location for a synchronous table callback. Zero
    outside it. The ordinary instruction still owns the source and ID. */
@@ -90,7 +87,6 @@ static void release_since(Allocation *base,size_t base_bytes) {
     allocated=base_bytes;
 }
 static void cleanup(void) { release_since(NULL,0); }
-static jmp_buf *task_resource_trap;
 /* Read-only checks may trap a refusal. Only a handler reporting before
    document teardown can borrow a declaration. Allocation and internal
    failures still abort the command. */
@@ -176,7 +172,5 @@ void *om_alloc(size_t bytes) {
     return p+1;
 }
 char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }
-enum { OM_STEP_LIMIT=1000000 };
-void om_tick(void) { if(++steps>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
 static int equal(const char *a,const char *b) { return !strcmp(a,b); }
 #include "seed/utf8_windows.inc"

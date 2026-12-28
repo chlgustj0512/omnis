@@ -56,16 +56,12 @@ static size_t room_for(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
-static unsigned long steps;
-static const char *source_name="<입력>", *current_path="-";
-static const char *located_id,*located_file,*located_path;
-static int current_line=1;
+#include "execution.inc"
 static void release_since(Allocation *base,size_t base_bytes) {
     while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
     allocated=base_bytes;
 }
 static void cleanup(void) { release_since(NULL,0); }
-static jmp_buf *task_resource_trap;
 /* Only an offline, read-only upgrade review installs this handler. Global
    allocation and internal failures abort the command rather than certify a row. */
 typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
@@ -110,7 +106,6 @@ void *om_alloc(size_t bytes) {
     return p+1;
 }
 char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }
-void om_tick(void) { if(++steps>1000000) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다."); }
 static int equal(const char *a,const char *b) { return !strcmp(a,b); }
 #include "utf8_windows.inc"
 #include "words.inc"

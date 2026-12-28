@@ -249,7 +249,7 @@ int wmain(int argc,wchar_t **wargv) {
 #ifdef OMNIS_TASK_REVIEW
     int separate_review=comparing_tasks && core_limited_run();
     ReviewScratch header={0};
-    if(separate_review) header=review_begin();
+    if(separate_review) review_begin(&header);
 #endif
     char audit_hash[65]={0},audit_inputs[65]={0};
     if(task_audit) {
@@ -292,7 +292,7 @@ int wmain(int argc,wchar_t **wargv) {
         if(!task_audit||audit_events) puts("}");
     }
 #ifdef OMNIS_TASK_REVIEW
-    if(separate_review) review_end(header);
+    if(separate_review) review_end(&header);
 #endif
     begin_task_trace();
 #ifdef OMNIS_TASK_REVIEW
@@ -330,7 +330,7 @@ int wmain(int argc,wchar_t **wargv) {
         /* Rendering the program's answer belongs to the run. Escaping that
            answer for the diagnostic JSON is an additional observation. */
         ReviewScratch footer={0};
-        if(separate_review) footer=review_begin();
+        if(separate_review) review_begin(&footer);
 #endif
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) {
@@ -347,7 +347,7 @@ int wmain(int argc,wchar_t **wargv) {
 #endif
         trace_execution_result(out.data,watching);
 #ifdef OMNIS_TASK_REVIEW
-        if(separate_review) review_end(footer);
+        if(separate_review) review_end(&footer);
 #endif
     } else puts(out.data);
     if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);

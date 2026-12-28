@@ -5,7 +5,7 @@
 static unsigned task_quantum=32;
 /* Inspect saved frames before publication. A stall is reported only
    after all retryable reads have been ruled out. */
-static void (*task_observer)(CoreMachine *,int,unsigned long);
+static void (*task_observer)(CoreMachine *,int,unsigned long,const TurnPoint *);
 static void (*task_stall)(void);
 #define TASK_DEFAULT_FUEL 250000u
 static unsigned task_count,task_actor;
@@ -264,19 +264,19 @@ static void task_publish(CoreMachine *m,int status) {
         group->last=link; ++group->count; ++owner->unobserved;
     }
 }
-static int task_turn(CoreMachine *m) {
+static int task_turn(CoreMachine *m,TurnPoint *observed) {
     if(m->file_slot) { file_finish(m); return CORE_DONE; }
     if(m->cancel_requested) return CORE_LIMIT;
     jmp_buf trap; GcRoot *roots=gc_roots;
-    unsigned long root_ticks=steps;
-    steps=m->ticks;
+    /* Keep the saved state unchanged across setjmp. Both the charged
+       counter and any observed instruction live in the caller. */
+    SavedExecution outer=enter_execution(&m->ticks,&trap);
+    int status;
     if(setjmp(trap)) {
-        task_resource_trap=NULL; gc_roots=roots; steps=root_ticks;
-        return CORE_LIMIT;
-    }
-    task_resource_trap=&trap;
-    int status=core_turn(m,task_quantum);
-    m->ticks=steps; steps=root_ticks; task_resource_trap=NULL;
+        gc_roots=roots;
+        status=CORE_LIMIT;
+    } else status=core_turn(m,task_quantum,observed);
+    leave_execution(outer);
     return status;
 }
 static void task_schedule(void) {
@@ -300,9 +300,11 @@ static void task_schedule(void) {
             m->waiting=NULL;
             task_actor=m->serial;
             unsigned long before=task_scope_dispatches;
-            int status=m->closing?m->closing:m->ticket?task_turn(m):core_turn(m,task_quantum);
+            TurnPoint observed={0};
+            int status=m->closing?m->closing:m->ticket?task_turn(m,task_observer?&observed:NULL):
+                       core_turn(m,task_quantum,NULL);
             ++task_stats.turns; progress=1;
-            if(task_observer) task_observer(m,status,task_scope_dispatches-before);
+            if(task_observer) task_observer(m,status,task_scope_dispatches-before,observed.at?&observed:NULL);
             if(status==CORE_WAITING) ++task_stats.waits;
             if(status==CORE_DONE||status==CORE_LIMIT) {
                 channel_finish(m,status==CORE_DONE?(m->result.tag==V_ERR?CH_FAILED:CH_CLOSED):

@@ -120,14 +120,15 @@ static void review_file_data(Value option,int chunk) {
     printf(",\"readSha256\":\"%s\"",revision_hash(data,chunk?option.length:1));
 }
 static void review_payload(Value v,int include_type) {
-    ReviewScratch scratch=review_begin();
+    ReviewScratch scratch;
+    review_begin(&scratch);
     if(include_type) print_core_string(types[v.type].spelling);
     Buffer tree={0},scalar={0},links={0};
     review_links=&links;
     result_tree_node(&tree,&scalar,v,0,0);
     review_links=NULL;
     printf(",\"dataSha256\":\"%s\",\"links\":[%s]",revision_hash(tree.data,tree.length),links.data?links.data:"");
-    review_end(scratch);
+    review_end(&scratch);
 }
 static void review_value(Value v) { review_payload(v,0); }
 static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted) {

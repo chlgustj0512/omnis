@@ -11,7 +11,7 @@ from check_virt_channels import nested_send, ok
 from check_virt_tasks import TRACE, machine, request
 from test_channels import RX, TX, call, check_trace, choose, fn, match, prog, programs
 from test_tasks import WORK
-from source_fixture import pin
+from source_fixture import fixed_id, pin
 from test_channel_records import DECL, OPEN, READY, SAMPLE
 from test_chunk_budget import cancel_parked_reader, retained
 from virt_ticket_cases import channel_wait
@@ -358,7 +358,75 @@ def check_race(exe, home):
     return results
 
 
+def check_turn_ownership(exe, home):
+    # For an empty counted loop: setup + count, n+1 tests, return ok(integer).
+    # The compiler emits 3 dispatches per pass plus 12 for entry/exit.
+    def exercise(name, counts, jobs, intervals):
+        source = "".join(fn(i, f"work{i}", [], "result<integer,text>", [
+            f"loop mode:times count:{n}", f"return ok({11*i})"]) for i, n in enumerate(counts, 1))
+        source += fn(3, "take0", [("h", "task<integer,text>")], "integer", [
+            match("task.wait(h)", ["return -1"], ["return v"])])
+        starts = [f"const h{k} value:propagate(task.start(work{i}(),{fuel}))"
+                  for k, (i, fuel) in enumerate(jobs)]
+        value = "+".join(f"take0(h:h{k})" for k in range(len(jobs)))
+        source += fn(4, "main", [], "result<integer,task.start_error>", starts+[f"return ok({value})"])
+        paths = program(exe, home, name, source)
+        ids = {node["id"] for node in json.loads(paths[1].read_bytes())["nodes"]}
+        for q in intervals:
+            for path in paths:
+                rows = trace(exe, path, "--turns", QUANTUM, str(q))
+                lines = {r["id"]: r["line"] for r in rows if r["event"] == "site"}
+                events = list(by_id(rows, ids))
+                expected = 0
+                for actor, (i, fuel) in enumerate(jobs, 1):
+                    n = counts[i-1]
+                    turns = [e for e in events if e["event"] == "turn" and e["actor"] == actor]
+                    last = turns[-1]
+                    assert last["ticks"] == n+6
+                    # Both cutoffs hit the return expression. A failed dispatch
+                    # is counted, including the one that jumps out of the VM.
+                    over = n+6 > 1000000
+                    assert sum(t["dispatches"] for t in turns) == 3*n+12 - (3 if over else 0)
+                    if over or fuel < 3*n+12:
+                        assert last["state"] == "resource" and last["depth"] == 1
+                        assert last["site"] == fixed_id(f"turns/{name}/0/{i}-3")
+                        assert last["line"] == lines[last["site"]]
+                        expected -= 1
+                    else:
+                        assert last["state"] == "return"
+                        expected += 11*i
+                assert rows[-1]["value"] == f"성공({expected})"
+
+    # Exact allowance, one instruction short, either start order and alone.
+    for a, b in ((24, 68), (23, 69)):
+        pair = [(1, a), (2, b)]
+        for k, jobs in enumerate((pair[:1], pair[1:], pair, pair[::-1])):
+            exercise(f"owner{a}_{k}", (4, 19), jobs, (1, 7, 32))
+    exercise("ticks", (999994, 999995), [(2, 4000000), (1, 4000000)], (800000,))
+
+    # 78 main + 7 * 2000000 + (1999922 - spare) attempted instructions.
+    # mark takes six more. With no space left, blame its first instruction.
+    for spare in (6, 0):
+        starts = [f"const h{k} value:propagate(task.start(burn(),{fuel}))"
+                  for k, fuel in enumerate([1999999]*7 + [1999921-spare])]
+        source = fn(1, "burn", [], "result<integer,text>", ["loop mode:times count:900000", "return ok(0)"])
+        source += fn(2, "mark", [], "result<integer,text>", ["return ok(1)"])
+        source += fn(3, "main", [], "result<integer,task.start_error>", starts + [
+            "const h8 value:propagate(task.start(mark(),100))", "return ok(0)"])
+        src = home / f"scope{spare}.omni"
+        src.write_text(pin(source, "scope", 0, True), encoding="utf8")
+        if spare:
+            end = trace(exe, src, "--turns", QUANTUM, "16000000")[-1]
+            assert end["dispatches"] == 16000000 and end["value"] == "성공(0)"
+        else:
+            run(exe, "run", src, QUANTUM, 16000000, error="[2-2] E_RESOURCE")
+            partial = trace(exe, src, "--turns", QUANTUM, "16000000", error=f"[id={fixed_id('scope/0/2-2')}]")
+            assert sum(t["dispatches"] for t in partial if t["event"] == "turn") == 16000000
+    print("작업 계산 · 단독·교대, 개별 명령과 계산 한도, 전체 명령 경계와 오류 위치 확인")
+
+
 def suite(exe, home, qemu):
+    check_turn_ownership(exe, home)
     for direct in (False, True):
         label = "직접" if direct else "한 칸"
         paths = program(exe, home, "direct" if direct else "buffer", transfer(direct))
@@ -411,10 +479,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--qemu", type=Path)
+    parser.add_argument("--seed", type=Path)
     parser.add_argument("--previous-exe", type=Path, help="also run five older images at 128 intervals")
     args = parser.parse_args()
     with TemporaryDirectory() as directory:
         current = args.exe.resolve(strict=True)
         suite(current, Path(directory), args.qemu.resolve(strict=True) if args.qemu else None)
+        if args.seed:
+            run(args.seed, "result-at", ROOT / "examples/tasks/표전달.omni", "주함수",
+                "--member", "junk", error="[4-4] E_VIEW")
         if args.previous_exe:
             compare_examples(current, args.previous_exe.resolve(strict=True), Path(directory))

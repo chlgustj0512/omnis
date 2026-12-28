@@ -13,7 +13,7 @@ static unsigned parse_task_quantum(const char *p) {
     if(!value) om_fail("E_ARGUMENT","차례당 명령 수는 1~%u 사이의 정수로 지정하세요.",(unsigned)TASK_SCOPE_LIMIT);
     return value;
 }
-static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatches,int stalled) {
+static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatches,int stalled,const TurnPoint *observed) {
     const char *state;
     if(m->closing) state=stalled?"children":"finalize";
     else if(status==CORE_READY) state="yield";
@@ -22,17 +22,23 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
     else if(status==CORE_CHUNK_WAIT) state="chunk";
     else if(status==CORE_DONE) state="return";
     else state=m->cancel_requested?"cancelled":"resource";
-    int pc=-1,site=-1;
+    int pc=-1,site=-1,depth=m->depth;
     if(!m->closing&&(status==CORE_READY||status==CORE_WAITING||
                      status==CORE_CHANNEL_WAIT||status==CORE_CHUNK_WAIT)) {
         CoreFrame *frame=core_frame(m,m->depth);
         pc=frame->pc;
         site=trace_site(&core_functions[frame->fn].code[pc]);
     }
+    if(status==CORE_LIMIT&&observed) {
+        site=trace_site(observed->at);
+        pc=observed->pc; depth=observed->depth;
+    }
     printf("{\"event\":\"%s\",\"actor\":%u,\"state\":\"%s\"",
            stalled?"blocked":"turn",m->serial,state);
     if(!stalled) printf(",\"turn\":%u,\"dispatches\":%lu",task_stats.turns,dispatches);
-    if(pc>=0) printf(",\"site\":%d,\"pc\":%d,\"depth\":%d",site,pc,m->depth);
+    if(!stalled && m->ticket) printf(",\"ticks\":%lu",m->ticks);
+    if(status==CORE_LIMIT&&observed) printf(",\"line\":%d",observed->at->line);
+    if(pc>=0) printf(",\"site\":%d,\"pc\":%d,\"depth\":%d",site,pc,depth);
     if(m->closing&&stalled) {
         int comma=0;
         fputs(",\"children\":[",stdout);
@@ -52,8 +58,8 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
     }
     puts("}");
 }
-static void trace_task_turn(CoreMachine *m,int status,unsigned long dispatches) {
-    trace_turn_position(m,status,dispatches,0);
+static void trace_task_turn(CoreMachine *m,int status,unsigned long dispatches,const TurnPoint *observed) {
+    trace_turn_position(m,status,dispatches,0,observed);
 }
 static void report_task_stall(void) {
     /* Report an actual suspended instruction, never the last instruction
@@ -61,7 +67,7 @@ static void report_task_stall(void) {
     CoreMachine *focus=NULL;
     for(CoreMachine *m=core_machines;m;m=m->next) {
         int wait=m->closing?m->closing:m->waiting?CORE_WAITING:CORE_CHANNEL_WAIT;
-        if(task_trace) trace_turn_position(m,wait,0,1);
+        if(task_trace) trace_turn_position(m,wait,0,1,NULL);
         if(!m->closing&&(!focus||(!focus->channel_wait&&m->channel_wait))) focus=m;
     }
     if(!focus) return;

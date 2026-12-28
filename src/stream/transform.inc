@@ -224,7 +224,7 @@ static int stream_round(Value *args,Function *step,int entry,int sources,int sel
         else {
             StreamSource *s=stream_io.sources+i;
             char *data=om_alloc(n?n:1);
-            stream_read(file_grants[i],data,n);
+            stream_read(host_files.grants[i],data,n);
             stream_feed(s->hash,data,n);
             s->used+=n; ++s->chunks;
             if(selected) { value.tag=V_SOME; value.inline_type=types[t].first; }
@@ -242,7 +242,7 @@ static void stream_open_copy(int sources,const wchar_t *path) {
     if(!GetFileInformationByHandle(stream_io.copy,&b))
         om_fail("E_STREAM_COPY","사본을 확인할 수 없습니다.");
     for(int i=0;i<sources;i++)
-        if(!GetFileInformationByHandle(file_grants[i],&a)||
+        if(!GetFileInformationByHandle(host_files.grants[i],&a)||
            (a.dwVolumeSerialNumber==b.dwVolumeSerialNumber&&a.nFileIndexHigh==b.nFileIndexHigh&&a.nFileIndexLow==b.nFileIndexLow))
             om_fail("E_STREAM_COPY","모든 원본과 구별되는 사본이 필요합니다.");
 }
@@ -381,7 +381,7 @@ static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,
                         const char *image,const char *config,char separator,
                         const wchar_t *path,const wchar_t *expected) {
     StreamSource *source=stream_io.sources;
-    RowInput in={.file=file_grants[0],.size=source->length,.limit=ROW_MAX_BYTES,
+    RowInput in={.file=host_files.grants[0],.size=source->length,.limit=ROW_MAX_BYTES,
                  .separator=separator,.input_hash=source->hash};
     Type list=functions[entries[0]].inputs[0]->declared;
     int review=!path;
@@ -613,7 +613,7 @@ report:
     gc_pop(&keep);
     fold_collect_result(summary);
     stream_cancel();
-    for(int i=0;i<sources;i++) if(stream_length(file_grants[i])!=stream_io.sources[i].length)
+    for(int i=0;i<sources;i++) if(stream_length(host_files.grants[i])!=stream_io.sources[i].length)
         om_fail("E_STREAM_INPUT","원본 %d의 크기가 바뀌었습니다.",i+1);
     if(mode==STREAM_VERIFY&&stream_length(stream_io.copy)!=written)
         om_fail("E_STREAM_MISMATCH","사본 길이가 일치하지 않습니다.");

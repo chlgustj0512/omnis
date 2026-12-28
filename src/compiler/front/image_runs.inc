@@ -1,5 +1,5 @@
-/* One OBC program owns all its actors, channels and heap. There are
-   no file grants. Verify the whole group before the first IR turn. */
+/* One OBC program owns its actors, channels, file authorities and heap.
+   Verify every entry before opening inputs, then grant all before dispatch. */
 #include "run_slots.inc"
 
 typedef struct {
@@ -59,6 +59,8 @@ typedef struct {
     const char *entry;
     int fn,argc;
     Expr *literals[MAX_PARAMS];
+    struct { const wchar_t *path; Value input; } *grants;
+    FileRelease release;
     CoreMachine machine;
     TaskRuntime tasks;
     int scheduled;
@@ -87,6 +89,7 @@ static void release_image_heaps(void) {
     exit_heaps=NULL;
     for(unsigned i=0;i<set->count;++i) {
         ImageRun *r=set->rows[i];
+        if(r->tasks.io.files) file_exit_table(r->tasks.io.files);
         if(r->host) { /* Fatal error in the active heap. */
             release_since(NULL,0);
             allocations=r->host;
@@ -98,18 +101,23 @@ static void release_image_heaps(void) {
 /* OBC feature levels overlap: a channel can raise the level of an image
    which also reads files. Check both the types and every verified opcode.
    New effect classes must opt in before running inside the shared host. */
-static int image_is_local(void) {
+static int image_effects_allowed(int grants) {
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(file_family(types[t].family)||types[t].family==F_FILE_CHUNK) return 0;
+        if(!grants&&(file_family(types[t].family)||types[t].family==F_FILE_CHUNK)) return 0;
     for(int j=0;j<function_count;++j)
         for(int pc=0;pc<core_functions[j].count;++pc)
             switch(core_features[core_functions[j].code[pc].op]) {
                 case IRF_BASE: case IRF_TASK: case IRF_SCOPE: case IRF_CLEANUP: case IRF_CHANNEL: break;
+                case IRF_FILE: case IRF_HANDOFF: case IRF_CHUNK:
+                    if(!grants) return 0;
+                    break;
                 default: return 0;
             }
     return 1;
 }
 static void admit_image(ImageRun *r,const wchar_t **args) {
+    TaskRuntime *outer=task_run;
+    task_run=&r->tasks; /* Channel limits affect verification and frame masks. */
     reset_image_input();
     tool_document_location(r->slot.path);
     size_t bytes;
@@ -117,19 +125,41 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     load_obc(data,bytes);
     tool_document_location(r->slot.path);
     r->slot.digest=revision_hash(data,bytes);
-    if(!image_is_local()) om_fail("E_BATCH_EFFECT","파일 등 외부 자원을 사용하는 실행 파일은 개별 실행하세요.");
+    if(!image_effects_allowed(r->grants!=NULL))
+        om_fail("E_BATCH_EFFECT","파일 관련 기능이 있는 프로그램에는 해당 입력의 --read-file 권한이 필요합니다.");
+    if(r->tasks.io.chunks.enabled&&!r->grants)
+        om_fail("E_ARGUMENT","조각 보관 예산에는 파일 입력이 필요합니다.");
     r->fn=find_callable(r->entry);
     Function *f=&functions[r->fn];
     if(f->params!=r->argc) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
-    for(int i=0;i<r->argc;++i) r->literals[i]=entry_data(utf8(args[i]),f->inputs[i]->declared);
+    for(int i=0;i<r->argc;++i) {
+        Type type=f->inputs[i]->declared;
+        r->literals[i]=entry_argument(type,args[i]?utf8(args[i]):NULL);
+    }
+    prepare_chunk_inputs();
+    if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
     r->program=freeze_program(r->scheduled);
     r->tasks.root=r->tasks.head=&r->machine;
     r->ticks=steps;
     r->location=current_execution();
+    task_run=outer;
     r->machine.frame_limit=task_frame_count(r->fn);
     if(r->machine.frame_limit>1)
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
+}
+
+/* Only the top-level argument position can confer authority. The file
+   table is already registered for cleanup if a later grant fails. */
+static void open_image_inputs(ImageRun *r) {
+    if(!r->grants) return;
+    TaskRuntime *outer=task_run;
+    task_run=&r->tasks;
+    tool_document_location(r->slot.path);
+    Function *f=&r->program.decls[r->fn];
+    for(int i=0;i<r->argc;++i) if(r->grants[i].path)
+        r->grants[i].input=file_grant(f->inputs[i]->declared,i,r->grants[i].path);
+    task_run=outer;
 }
 
 /* No borrowed stack root or error handler survives a yield. A terminal
@@ -146,7 +176,10 @@ static int image_turn(ImageRun *r,unsigned slice) {
     if(!r->instructions) {
         Value args[MAX_PARAMS]={0};
         int slots[MAX_PARAMS];
-        for(int i=0;i<r->argc;++i) slots[i]=i;
+        for(int i=0;i<r->argc;++i) {
+            slots[i]=i;
+            if(!r->literals[i]) args[i]=r->grants[i].input;
+        }
         if(r->argc) evaluate_entry_inputs(r->fn,args,r->literals);
         core_enter(m,r->fn,args,slots);
         if(!r->scheduled) r->storage.after_entry=core_allocated_bytes();
@@ -215,8 +248,19 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     task_run=outer;
     r->instructions=obc_dispatches;
     r->gc=gc_stats;
-    if(done) retire_image(r);
-    else {
+    if(done) {
+        /* A fatal image fault bypasses deferred cleanups. Revoke while
+           the host still owns the table, then retire the interrupted heap. */
+        if(r->tasks.io.files) {
+            FileTable *files=r->tasks.io.files;
+            r->release=file_release_all(files);
+            /* An interrupted program cannot return its earlier task
+               failures. A normal return keeps the language result alone. */
+            if(r->failure.code) r->release.lease=files->first_close_error;
+            r->tasks.io.files=NULL;
+        }
+        retire_image(r);
+    } else {
         r->heap=allocations;
         r->live=allocated-gc_base_bytes;
         r->next=gc_next-gc_base_bytes;
@@ -243,11 +287,20 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
             const TaskStats *s=&r->tasks.stats;
             n=snprintf(prefix,sizeof(prefix),
                 ",\"tasks\":{\"started\":%u,\"peak\":%u,\"turns\":%u,\"waits\":%u,"
-                "\"dispatches\":%lu,\"channelParks\":%u,\"cancelled\":%u,\"limited\":%u}",
+                "\"dispatches\":%lu,\"channelParks\":%u,\"cancelled\":%u,\"limited\":%u",
                 s->started,s->peak,s->turns,s->waits,r->tasks.dispatches,r->tasks.channel_parks,
                 s->cancelled,s->limited);
             if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","작업 정보를 표시하지 못했습니다.");
             append(out,prefix);
+            const ChunkPool *pool=&r->tasks.io.chunks;
+            if(pool->enabled) {
+                n=snprintf(prefix,sizeof(prefix),
+                    ",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
+                    pool->limit,pool->peak,pool->parks,pool->refusals);
+                if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","조각 정보를 표시하지 못했습니다.");
+                append(out,prefix);
+            }
+            append(out,"}");
         }
     } else {
         append(out,",\"status\":\"fault\",\"code\":"); json_string(out,f->code);
@@ -257,8 +310,15 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
         append(out,",\"path\":"); json_string(out,f->path);
         if(f->id) { append(out,",\"id\":"); json_string(out,f->id); }
     }
+    /* Keep the original fault and source site when closing also failed. */
+    if(r->release.lease||r->release.grant) {
+        n=snprintf(prefix,sizeof(prefix),",\"fileCleanup\":{\"leaseError\":%u,\"grantError\":%lu}",
+                   r->release.lease,r->release.grant);
+        if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","파일 종료 오류를 표시하지 못했습니다.");
+        append(out,prefix);
+    }
     append(out,"}");
-    return f->code!=NULL;
+    return f->code!=NULL||r->release.lease||r->release.grant;
 }
 
 static int run_images(int argc,wchar_t **argv) {
@@ -277,10 +337,21 @@ static int run_images(int argc,wchar_t **argv) {
         r->slot.path=utf8(argv[i+1]); r->entry=utf8(argv[i+2]);
         r->limit=OBC_DISPATCH_LIMIT;
         i+=3;
-        const wchar_t *args[MAX_PARAMS];
-        while(i<argc&&!wcscmp(argv[i],L"--arg")) {
-            if(++i==argc||r->argc==MAX_PARAMS) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
-            args[r->argc++]=argv[i++];
+        r->tasks.io.channel_budget=MEMORY_LIMIT;
+        const wchar_t *args[MAX_PARAMS]={0};
+        while(i<argc&&wcscmp(argv[i],L"--image")&&wcscmp(argv[i],L"--limit")) {
+            const wchar_t *key=argv[i++];
+            if(i==argc) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+            const wchar_t *value=argv[i++];
+            if(!wcscmp(key,L"--read-file")||!wcscmp(key,L"--arg")) {
+                if(r->argc==MAX_PARAMS) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+                if(!wcscmp(key,L"--read-file")) {
+                    if(!r->grants) r->grants=om_alloc(MAX_PARAMS*sizeof(*r->grants));
+                    r->grants[r->argc].path=value;
+                } else args[r->argc]=value;
+                ++r->argc;
+            } else if(!task_io_option(&r->tasks.io,utf8(key),utf8(value)))
+                om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
         }
         if(i<argc&&!wcscmp(argv[i],L"--limit")) {
             if(++i==argc) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
@@ -292,6 +363,7 @@ static int run_images(int argc,wchar_t **argv) {
     }
     if(atexit(release_image_heaps)) om_fail("E_RESOURCE","실행 메모리 해제를 준비하지 못했습니다.");
     exit_heaps=set;
+    for(unsigned k=0;k<set->count;++k) open_image_inputs(set->rows[k]);
     tool_document_location("<run-images>");
     VerifiedProgram prepared=current_program();
     SavedExecution outer=current_execution();

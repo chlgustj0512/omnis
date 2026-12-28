@@ -3,6 +3,23 @@
    slot, even if several consumers retain tickets to the same result. */
 #define TASK_SLOTS 64
 static unsigned task_quantum=32;
+static inline int task_io_option(TaskIO *io,const char *key,const char *value) {
+    if((equal(key,"--channel-bytes")&&!io->channel_set)||(equal(key,"--chunk-bytes")&&!io->chunks.enabled)) {
+        int chunks=equal(key,"--chunk-bytes");
+        const char *p=value; size_t bytes=0;
+        if(!*p) om_fail("E_ARGUMENT","메모리 예산을 지정하세요.");
+        for(;*p;++p) {
+            if(!digit(*p)||bytes>(MEMORY_LIMIT-(unsigned)(*p-'0'))/10)
+                om_fail(chunks?"E_CHUNK_BUDGET":"E_CHANNEL_BUDGET","예산은 0~134217728 사이의 바이트 수입니다.");
+            bytes=10*bytes+(unsigned)(*p-'0');
+        }
+        if(chunks) { io->chunks.enabled=1; io->chunks.limit=bytes; }
+        else { io->channel_budget=bytes; io->channel_set=1; }
+        return 1;
+    }
+    return 0;
+}
+
 /* Inspect saved frames before publication. A stall is reported only
    after all retryable reads have been ruled out. */
 static void (*task_observer)(CoreMachine *,int,unsigned long,const TurnPoint *);
@@ -387,7 +404,8 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
     return NULL;
 }
 static void task_schedule(void) {
-    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head};
+    /* The host already granted the entry inputs and selected their budgets. */
+    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head,.io=task_run->io};
     TaskCursor cursor={0};
     (void)task_advance(&cursor,0);
 }

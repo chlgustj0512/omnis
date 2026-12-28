@@ -209,7 +209,7 @@ int wmain(int argc,wchar_t **wargv) {
     }
     if(comparing_tasks&&has_grant!=comparing_files)
         om_fail("E_ARGUMENT","파일 입력이 있는 작업 비교에는 --review-files 또는 --usage-files와 --read-file을 함께 지정하세요.");
-    if(comparing_tasks&&!comparing_files&&chunk_pool.enabled)
+    if(comparing_tasks&&!comparing_files&&task_run->io.chunks.enabled)
         om_fail("E_ARGUMENT","작업 비교의 조각 보관 예산에는 파일 입력이 필요합니다.");
     if(project_result&&!selectors) { usage(); return 2; }
     int is_package=0; tool_document_location(argv[2]);
@@ -231,9 +231,7 @@ int wmain(int argc,wchar_t **wargv) {
     Expr *literals[MAX_PARAMS]={0};
     for(int k=0;k<count;++k) {
         Type type=functions[index].inputs[k]->declared;
-        if(equal(argv[input_args[k]],"--arg")) literals[k]=entry_data(argv[input_args[k]+1],type);
-        else if(entry_form(type)!=ENTRY_GRANT)
-            om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
+        literals[k]=entry_argument(type,equal(argv[input_args[k]],"--arg")?argv[input_args[k]+1]:NULL);
     }
 #ifdef OMNIS_TASK_REVIEW
     if(task_measuring) fold_measure();

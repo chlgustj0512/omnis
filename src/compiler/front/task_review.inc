@@ -206,10 +206,10 @@ static void review_request(const char *entry,char **argv,const int *inputs,int c
     }
     if(grants) putchar(']');
     const char *format=grants?"omnis-task-files/1":"omnis-task-review/2";
-    if(chunk_pool.enabled) {
+    if(task_run->io.chunks.enabled) {
         format="omnis-task-chunks/1";
         printf(",\"chunkLimitBytes\":%zu,\"chunkHeaderBytes\":%zu,\"chunkMaxBytes\":%u",
-               chunk_pool.limit,sizeof(Allocation),(unsigned)FILE_CHUNK_LIMIT);
+               task_run->io.chunks.limit,sizeof(Allocation),(unsigned)FILE_CHUNK_LIMIT);
     }
     printf(",\"review\":\"%s\",\"quantum\":%u,\"requestSha256\":\"%s\"",
            format,task_quantum,revision_hash(request.data,request.length));

@@ -4,9 +4,19 @@ enum { FILE_NO_SCOPE=1, FILE_NO_ROOM, FILE_ACQUIRE_FAILED, FILE_EXPIRED,
        FILE_BAD_OFFSET, FILE_READ_FAILED, FILE_CLOSE_FAILED, FILE_NOT_OWNER, FILE_NO_RECEIVER, FILE_CHUNK_BUDGET, FILE_BAD_LENGTH };
 enum { MAX_FILE_GRANTS=64 };
 _Static_assert(MAX_FILE_GRANTS>=MAX_PARAMS,"file grant capacity");
-static HANDLE file_grants[MAX_FILE_GRANTS];
-static struct { HANDLE handle; unsigned serial; int generation,grant; } file_leases[TASK_SLOTS];
-static int file_generation;
+typedef struct FileTable {
+    HANDLE grants[MAX_FILE_GRANTS];
+    struct { HANDLE handle; unsigned serial; int generation,grant; } leases[TASK_SLOTS];
+    int generation;
+    unsigned first_close_error;
+} FileTable;
+static FileTable host_files;
+static FileTable *file_table(void) {
+    if(task_run==&primary_tasks) return &host_files;
+    /* A program without an explicit grant never borrows host authority. */
+    core_require(task_run->io.files!=NULL);
+    return task_run->io.files;
+}
 
 /* A synchronous read borrows the destination. It must not allocate from
    the VM: an empty or failed read releases the most recent reservation.
@@ -36,38 +46,51 @@ static Value file_error_detail(CoreInst *i,Value error) {
     return (Value){.type=i->type,.tag=V_SOME,.inline_type=TY_INTEGER,
                    .number=(Number){.word=1,.sign=1,.n=error.length,.d=1}};
 }
-static DWORD file_release_grants(void) {
+static DWORD file_drop_grants(FileTable *table) {
     DWORD failure=0;
-    for(int k=0;k<MAX_FILE_GRANTS;++k) if(file_grants[k]) {
-        HANDLE handle=file_grants[k]; file_grants[k]=NULL;
+    for(int k=0;k<MAX_FILE_GRANTS;++k) if(table->grants[k]) {
+        HANDLE handle=table->grants[k]; table->grants[k]=NULL;
         if(!CloseHandle(handle)&&!failure) failure=GetLastError();
     }
     return failure;
 }
-static int file_close_lease(unsigned slot,unsigned *error) {
+static DWORD file_release_grants(void) { return file_drop_grants(&host_files); }
+static int file_close_lease(FileTable *table,unsigned slot,unsigned *error) {
     /* Revoke every alias before calling the host, including at fatal exit.
        On failure quarantine the slot. The numeric handle might have been
        reused, so neither the scheduler nor exit cleanup may retry it. */
-    file_leases[slot].serial=0;
-    if(!file_host_close(file_leases[slot].handle,error)) return 0;
-    file_leases[slot].handle=NULL;
+    table->leases[slot].serial=0;
+    if(!file_host_close(table->leases[slot].handle,error)) {
+        if(!table->first_close_error) table->first_close_error=*error;
+        return 0;
+    }
+    table->leases[slot].handle=NULL;
     return 1;
 }
-static void file_exit_grants(void) {
-    /* A fatal evaluator diagnostic can bypass the cooperative scheduler.
-       Release still-owned native leases before the host grants. A failed
-       close has already been reported and its slot must not be retried. */
-    for(unsigned k=0;k<TASK_SLOTS;++k) if(file_leases[k].serial) {
+typedef struct { unsigned lease; DWORD grant; } FileRelease;
+/* A fault can unwind past the scheduler. Revoke remaining readers before
+   releasing the host grants. No allocation, no retry of a quarantined slot. */
+static FileRelease file_release_all(FileTable *table) {
+    FileRelease result={0};
+    for(unsigned k=0;k<TASK_SLOTS;++k) if(table->leases[k].serial) {
         unsigned error;
-        if(!file_close_lease(k,&error)) fprintf(stderr,"E_FILE_CLOSE (Win32 %u)\n",error);
+        if(!file_close_lease(table,k,&error)&&!result.lease) result.lease=error;
     }
-    DWORD failure=file_release_grants();
-    if(failure) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",failure);
+    result.grant=file_drop_grants(table);
+    return result;
 }
+static void file_exit_table(FileTable *table) {
+    FileRelease errors=file_release_all(table);
+    if(errors.lease) fprintf(stderr,"E_FILE_CLOSE (Win32 %u)\n",errors.lease);
+    if(errors.grant) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",errors.grant);
+}
+static void file_exit_grants(void) { file_exit_table(&host_files); }
 static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
+    FileTable *table=file_table();
+    core_require(index>=0 && index<MAX_FILE_GRANTS && !table->grants[index]);
     HANDLE handle=CreateFileW(path,GENERIC_READ,sharing,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
     if(handle==INVALID_HANDLE_VALUE) om_fail("E_FILE_GRANT","입력 파일을 열 수 없습니다 (Win32 %lu).",GetLastError());
-    file_grants[index]=handle;
+    table->grants[index]=handle;
     BY_HANDLE_FILE_INFORMATION info;
     if(GetFileType(handle)!=FILE_TYPE_DISK||!GetFileInformationByHandle(handle,&info)||
        (info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))
@@ -82,13 +105,15 @@ static Value file_error(Type type,int code,unsigned os_error) {
     return (Value){.type=type,.tag=V_ERR,.inline_type=types[type].second,.boolean=code,.length=os_error};
 }
 static Value file_new_reader(Type type,unsigned slot) {
-    file_leases[slot].generation=++file_generation;
-    return (Value){.type=type,.tag=V_OK,.inline_type=types[type].first,.length=slot+1,.boolean=file_generation};
+    FileTable *table=file_table();
+    table->leases[slot].generation=++table->generation;
+    return (Value){.type=type,.tag=V_OK,.inline_type=types[type].first,.length=slot+1,.boolean=table->generation};
 }
 static int file_live(Value reader) {
+    FileTable *table=file_table();
     core_require(reader.length>0&&reader.length<=TASK_SLOTS);
     unsigned slot=reader.length-1;
-    return file_leases[slot].serial&&file_leases[slot].generation==reader.boolean;
+    return table->leases[slot].serial&&table->leases[slot].generation==reader.boolean;
 }
 static int file_can_handoff(CoreMachine *scope) {
     return scope&&!scope->closing&&!scope->cancel_requested&&!((TaskReceipt *)scope->ticket)->is_cleanup;
@@ -108,7 +133,7 @@ static Value file_move(CoreMachine *actor,Type type,Value reader,Value receiver)
     CoreMachine *to=from->owner;
     while(to&&to->serial!=(unsigned)receiver.boolean) to=to->owner;
     if(!file_can_handoff(to)) return file_error(type,FILE_NO_RECEIVER,0);
-    if(file_generation==INT_MAX) return file_error(type,FILE_NO_ROOM,0);
+    if(file_table()->generation==INT_MAX) return file_error(type,FILE_NO_ROOM,0);
     /* Transfer the already-reserved close and failure link, even at capacity.
        No allocation, host call or scheduling point after changing the old list. */
     CoreMachine *closer=*link;
@@ -119,13 +144,14 @@ static Value file_move(CoreMachine *actor,Type type,Value reader,Value receiver)
     return file_new_reader(type,reader.length-1);
 }
 static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
+    FileTable *table=file_table();
     Type t=i->type;
     CoreMachine *owner=task_owner(actor);
     if(!owner) return file_error(t,FILE_NO_SCOPE,0);
-    core_require(source.boolean>0&&source.boolean<=MAX_PARAMS&&file_grants[source.boolean-1]);
+    core_require(source.boolean>0&&source.boolean<=MAX_PARAMS&&table->grants[source.boolean-1]);
     unsigned slot=0;
-    while(slot<TASK_SLOTS&&file_leases[slot].handle) ++slot;
-    if(slot==TASK_SLOTS||task_run->count==TASK_SLOTS||file_generation==INT_MAX) return file_error(t,FILE_NO_ROOM,0);
+    while(slot<TASK_SLOTS&&table->leases[slot].handle) ++slot;
+    if(slot==TASK_SLOTS||task_run->count==TASK_SLOTS||table->generation==INT_MAX) return file_error(t,FILE_NO_ROOM,0);
 
     /* Everything capable of raising a resource error precedes DuplicateHandle.
        The new handle and its close record become visible in the same VM step. */
@@ -142,13 +168,13 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     core_require(closer->wait_type!=TY_NONE);
     task_resource_trap=outer;
     HANDLE lease;
-    if(!DuplicateHandle(GetCurrentProcess(),file_grants[source.boolean-1],GetCurrentProcess(),&lease,0,FALSE,DUPLICATE_SAME_ACCESS)) {
+    if(!DuplicateHandle(GetCurrentProcess(),table->grants[source.boolean-1],GetCurrentProcess(),&lease,0,FALSE,DUPLICATE_SAME_ACCESS)) {
         DWORD error=GetLastError(); release_since(base,bytes);
         return file_error(t,FILE_ACQUIRE_FAILED,error);
     }
     task_admit(closer);
-    file_leases[slot].handle=lease; file_leases[slot].serial=closer->serial;
-    file_leases[slot].grant=source.boolean;
+    table->leases[slot].handle=lease; table->leases[slot].serial=closer->serial;
+    table->leases[slot].grant=source.boolean;
     task_defer(actor,closer);
     task_event("file-open",actor->serial,closer->serial);
     return file_new_reader(t,slot);
@@ -156,7 +182,7 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
 static void chunk_pressure_event(const char *event,CoreMachine *actor,unsigned ticket,uint64_t offset) {
     if(task_trace)
         printf("{\"event\":\"chunk-%s\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"heldBytes\":%zu,\"limitBytes\":%zu}\n",
-               event,actor->serial,ticket,(unsigned long long)offset,chunk_pool.used,chunk_pool.limit);
+               event,actor->serial,ticket,(unsigned long long)offset,task_run->io.chunks.used,task_run->io.chunks.limit);
 }
 #ifdef OMNIS_TASK_REVIEW
 /* The scheduler does not yield between a read and trace_file_read.
@@ -164,29 +190,30 @@ static void chunk_pressure_event(const char *event,CoreMachine *actor,unsigned t
 static size_t review_chunk_held,review_chunk_reserved;
 #endif
 static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer,unsigned capacity,CoreMachine *actor) {
+    FileTable *table=file_table();
     if(!file_live(reader)) return file_error(t,FILE_EXPIRED,0);
     unsigned slot=reader.length-1;
     uint64_t offset;
     if(!num_nonnegative_i64(index,&offset)) return file_error(t,FILE_BAD_OFFSET,0);
     if(!capacity) return file_error(t,FILE_BAD_LENGTH,0);
-    int managed=actor&&chunk_pool.enabled;
+    int managed=actor&&task_run->io.chunks.enabled;
     int probe=0;
     Allocation *reservation=NULL;
     if(managed) {
         size_t preferred=sizeof(Allocation)+capacity;
-        if(preferred>chunk_pool.limit) preferred=chunk_pool.limit;
-        if(chunk_pool.limit-chunk_pool.used<preferred) collect_chunk_space();
-        size_t free_bytes=chunk_pool.limit-chunk_pool.used;
+        if(preferred>task_run->io.chunks.limit) preferred=task_run->io.chunks.limit;
+        if(task_run->io.chunks.limit-task_run->io.chunks.used<preferred) collect_chunk_space();
+        size_t free_bytes=task_run->io.chunks.limit-task_run->io.chunks.used;
 #ifdef OMNIS_TASK_REVIEW
         if(task_review) {
-            review_chunk_held=chunk_pool.used;
+            review_chunk_held=task_run->io.chunks.used;
             review_chunk_reserved=0;
         }
 #endif
         if(free_bytes<=sizeof(Allocation)) {
-            if(actor->chunk_wait!=CHUNK_RETRY&&chunk_pool.limit>sizeof(Allocation)) {
-                actor->chunk_wait=CHUNK_PARKED; ++chunk_pool.parks;
-                chunk_pressure_event("park",actor,file_leases[slot].serial,offset);
+            if(actor->chunk_wait!=CHUNK_RETRY&&task_run->io.chunks.limit>sizeof(Allocation)) {
+                actor->chunk_wait=CHUNK_PARKED; ++task_run->io.chunks.parks;
+                chunk_pressure_event("park",actor,table->leases[slot].serial,offset);
                 return (Value){0};
             }
             /* One stack byte distinguishes EOF and I/O failure from a real
@@ -196,29 +223,29 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             size_t usable=free_bytes-sizeof(Allocation);
             if(usable<capacity) capacity=(unsigned)usable;
             buffer=om_alloc(capacity);
-            reservation=allocations; chunk_pool.used+=reservation->bytes;
+            reservation=allocations; task_run->io.chunks.used+=reservation->bytes;
 #ifdef OMNIS_TASK_REVIEW
             if(task_review) review_chunk_reserved=reservation->bytes;
 #endif
-            if(chunk_pool.used>chunk_pool.peak) chunk_pool.peak=chunk_pool.used;
+            if(task_run->io.chunks.used>task_run->io.chunks.peak) task_run->io.chunks.peak=task_run->io.chunks.used;
         }
     }
-    FileRead read=file_host_read(file_leases[slot].handle,offset,buffer,capacity);
+    FileRead read=file_host_read(table->leases[slot].handle,offset,buffer,capacity);
     unsigned count=read.count,error=read.error;
     if(reservation&&!count) {
         /* Nothing is allocated between this reservation and the host result. */
-        chunk_pool.used-=reservation->bytes;
+        task_run->io.chunks.used-=reservation->bytes;
         release_since(reservation->next,allocated-reservation->bytes);
     }
     if(probe&&count) {
-        ++chunk_pool.refusals;
-        chunk_pressure_event("refused",actor,file_leases[slot].serial,offset);
+        ++task_run->io.chunks.refusals;
+        chunk_pressure_event("refused",actor,table->leases[slot].serial,offset);
         return file_error(t,FILE_CHUNK_BUDGET,0);
     }
     if(task_trace&&actor) {
         printf("{\"event\":\"file-read-chunk\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"bytes\":%u,\"state\":\"%s\",\"osCode\":%u",
-               task_run->actor,file_leases[slot].serial,(unsigned long long)offset,count,error?"error":count?"data":"end",error);
-        if(managed) printf(",\"reservedBytes\":%zu,\"poolBytes\":%zu",count?sizeof(Allocation)+capacity:0,chunk_pool.used);
+               task_run->actor,table->leases[slot].serial,(unsigned long long)offset,count,error?"error":count?"data":"end",error);
+        if(managed) printf(",\"reservedBytes\":%zu,\"poolBytes\":%zu",count?sizeof(Allocation)+capacity:0,task_run->io.chunks.used);
         puts("}");
     }
     if(error) return file_error(t,FILE_READ_FAILED,error);
@@ -247,12 +274,13 @@ static Value file_read_chunk(Type type,Value reader,Number offset,const Number *
     }
     /* Keep the unpooled 4 KiB scratch buffer off the managed path. */
     unsigned char probe;
-    return chunk_pool.enabled?file_read_at(type,reader,offset,&probe,capacity,actor)
+    return task_run->io.chunks.enabled?file_read_at(type,reader,offset,&probe,capacity,actor)
                              :file_read_unmanaged(type,reader,offset,capacity,actor);
 }
 /* The effect stream interleaves acquisitions, transfers, reads and releases in
    one execution. Generation numbers also identify readers after their expiry. */
 static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int receiver,Value result) {
+    FileTable *table=file_table();
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) review_count();
 #endif
@@ -269,7 +297,7 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
         if(result.length) printf(",\"osCode\":%u",result.length);
     } else {
         fputs(",\"state\":\"ok\"",stdout);
-        if(open||move) printf(",\"nextReader\":%d,\"ticket\":%u",result.boolean,file_leases[result.length-1].serial);
+        if(open||move) printf(",\"nextReader\":%d,\"ticket\":%u",result.boolean,table->leases[result.length-1].serial);
         else printf(",\"to\":%d",result.boolean);
     }
     puts("}"); ++file_cap_events;
@@ -277,6 +305,7 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
 /* An expired reader can share a recycled slot with a different grant. Only
    a live generation identifies a ticket. Positions outside i64 stay absent. */
 static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Number index,const Number *limit,Value result) {
+    FileTable *table=file_table();
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) review_count();
 #endif
@@ -287,7 +316,7 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     if(watch_function>=0||operand_trace) printf(",\"depth\":%d",m->depth);
     if(file_live(reader)) {
         unsigned slot=reader.length-1;
-        printf(",\"grant\":%d,\"ticket\":%u",file_leases[slot].grant,file_leases[slot].serial);
+        printf(",\"grant\":%d,\"ticket\":%u",table->leases[slot].grant,table->leases[slot].serial);
     }
     uint64_t offset;
     if(num_nonnegative_i64(index,&offset)) printf(",\"offset\":%llu",(unsigned long long)offset);
@@ -303,7 +332,7 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     }
     if(file_effect_trace) printf(",\"reader\":%d",reader.boolean);
 #ifdef OMNIS_TASK_REVIEW
-    if(task_review&&chunk_pool.enabled&&chunk) {
+    if(task_review&&task_run->io.chunks.enabled&&chunk) {
         printf(",\"retry\":%s",m->chunk_wait==CHUNK_RETRY?"true":"false");
         /* Invalid positions and expired readers never reach the pool. */
         if(file_live(reader)&&num_nonnegative_i64(index,&offset)&&(!limit||limit->sign>0))
@@ -325,10 +354,11 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     ++file_observations;
 }
 static void file_finish(CoreMachine *m) {
+    FileTable *table=file_table();
     unsigned slot=m->file_slot-1;
-    core_require(slot<TASK_SLOTS&&file_leases[slot].handle&&file_leases[slot].serial==m->serial);
+    core_require(slot<TASK_SLOTS&&table->leases[slot].handle&&table->leases[slot].serial==m->serial);
     unsigned error;
-    if(file_close_lease(slot,&error)) {
+    if(file_close_lease(table,slot,&error)) {
         m->result=(Value){.type=m->wait_type,.tag=V_OK,.inline_type=TY_BOOLEAN,.boolean=1};
         task_event("file-close",m->serial,m->serial);
     } else {
@@ -343,7 +373,7 @@ static void file_finish(CoreMachine *m) {
 #endif
         audit_row();
         printf("\"event\":\"file-close\",\"ticket\":%u,\"owner\":%u,\"grant\":%d,\"reader\":%d",
-               m->serial,m->owner->serial,file_leases[slot].grant,file_leases[slot].generation);
+               m->serial,m->owner->serial,table->leases[slot].grant,table->leases[slot].generation);
         if(m->result.tag==V_ERR) printf(",\"state\":\"error\",\"code\":\"close_failed\",\"osCode\":%u",m->result.length);
         else fputs(",\"state\":\"ok\"",stdout);
         puts("}"); ++file_cap_events;

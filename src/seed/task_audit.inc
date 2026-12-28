@@ -165,7 +165,7 @@ static void audit_counts(void) {
 static void audit_header(Node *fn,const char *hash,const char *revision,const char *inputs,int grants) {
     audit_row();
     printf("\"event\":\"%s\",\"format\":\"omnis-task-audit/%d\",\"artifactSha256\":\"%s\",\"entryUnit\":%d,\"entryPath\":\"%s\",\"channelLimitBytes\":%zu,\"fileGrants\":%s",
-           audit_events?"capture":"result",audit_responsibility?2:1,hash,fn->unit,fn->path_text,channel_budget,grants?"true":"false");
+           audit_events?"capture":"result",audit_responsibility?2:1,hash,fn->unit,fn->path_text,task_run->io.channel_budget,grants?"true":"false");
     if(fn->id) printf(",\"entryId\":\"%s\"",fn->id);
 #if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
     if(multiple_app_files && !fn->unit) {

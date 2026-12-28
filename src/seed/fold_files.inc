@@ -54,7 +54,7 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
             char *data=om_alloc(wanted?wanted:1);
             for(DWORD used=0;used<wanted;) {
                 DWORD got=0;
-                if(!ReadFile(file_grants[index],data+used,wanted-used,&got,NULL)||!got)
+                if(!ReadFile(host_files.grants[index],data+used,wanted-used,&got,NULL)||!got)
                     om_fail("E_FILE_READ","%d번째 파일의 본문이 예상보다 짧거나 읽을 수 없습니다.",index+1);
                 used+=got;
             }

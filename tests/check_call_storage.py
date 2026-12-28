@@ -9,6 +9,8 @@ from check_refactor import ROOT, digest, run
 from check_usage import command
 from source_fixture import fixed_id, pin
 from test_channels import call, cancel_after_direct, choose, fn, match, prog, sender_exit
+from test_file_chunks import checksum
+from test_files import OPEN, RBYTE, entry as file_entry
 
 
 def program():
@@ -93,32 +95,64 @@ def failure(exe, image, roots, args, code, site):
     return error
 
 
+def reader_images(home, files, scheduled):
+    # Reuse the exact same image and local grant/lease numbers with
+    # different bytes. The chunk sender must also retain its own budget.
+    a, b = home / "앞 입력.bin", home / "뒤 입력.bin"
+    a.write_bytes(bytes(range(256))*3)
+    b.write_bytes(bytes(reversed(range(256)))*3)
+    files.update({a: digest(a), b: digest(b)})
+    params = [("at0", "integer"), ("inputFile", "file.source")]
+    offset = fn(1, "body", params, RBYTE, [OPEN, "return file.byte_at(r,at0)"]) + file_entry(args=params)
+    first, second = ("--read-file", a), ("--read-file", b)
+    return [
+        scheduled("첫바이트", "성공(성공(있음(0)))", options=first),
+        scheduled("첫바이트", "성공(성공(있음(255)))", options=second),
+        scheduled("읽기인계", "성공(성공(있음(255)))", options=second),
+        scheduled("옛표검토", '성공(성공("expired"))', options=first),
+        scheduled("두파일표식", "성공(성공([있음(8), 있음(247)]))", options=first+second),
+        scheduled("offset", "성공(성공(있음(77)))", offset, options=("--arg", "77", *first)),
+        scheduled("조각전달", f"성공(성공({checksum(a.read_bytes())}))",
+                  options=(*first, "--channel-bytes", "1048576", "--chunk-bytes", "304")),
+        scheduled("조각전달", f"성공(성공({checksum(b.read_bytes())}))",
+                  options=(*second, "--chunk-bytes", "1024")),
+        scheduled("조각전달", '성공(실패(실행실패("no_space")))', options=(*first, "--channel-bytes", "0")),
+        scheduled("조각전달", '성공(실패(실행실패("chunk_budget")))', options=(*second, "--chunk-bytes", "0"), cancelled=1),
+    ]
+
+
 def scheduled_images(exe, home, files, sources, summaries):
     # Use the ordinary task trace for the inner schedule, never the image
     # scheduler's own turn counts. The expected values come from the programs.
-    def scheduled(name, answer, code=None, *, cancelled=0, limited=0):
+    def scheduled(name, answer, code=None, *, cancelled=0, limited=0, options=()):
         path = home / (name + ".obc")
-        source, entry = ROOT/"examples/tasks"/(name + ".omni"), "주함수"
+        folder = "files" if "--read-file" in options else "tasks"
+        source, entry = ROOT/"examples"/folder/(name + ".omni"), "주함수"
         if code:
             source, entry = path.with_suffix(".omni"), "main"
             source.write_bytes(pin(code, name, 0, True).encode())
             sources[path] = source.name, source.read_text(encoding="utf8").splitlines(), name
-        run(exe, "build", source, path)
-        files[path] = digest(path)
+        if path not in files:
+            run(exe, "build", source, path)
+            files[path] = digest(path)
         error = answer[0] if isinstance(answer, tuple) else None
-        value = run(exe, "run", path, entry, error=error)
-        trace = [json.loads(s) for s in call(exe, "trace-tasks", path, "--turns", entry, error=error).splitlines()]
+        case = (entry, *options)
+        value = run(exe, "run", path, *case, error=error)
+        trace = [json.loads(s) for s in call(exe, "trace-tasks", path, "--turns", *case, error=error).splitlines()]
         attempts = sum(t["dispatches"] for t in trace if t["event"] == "turn")
         if not error:
             result = trace[-1]
             assert result["value"] == value == answer and result["dispatches"] == attempts
+            assert sum(t["event"] == "cancelled" for t in trace) == cancelled
             counts = {k: result[k] for k in ("started", "peak", "turns", "waits", "dispatches")}
-            summaries[path] = dict(counts, channelParks=result.get("channelParks", 0),
-                                   cancelled=cancelled, limited=limited)
+            if "--chunk-bytes" in options:
+                counts.update({k: result[k] for k in ("chunkLimitBytes", "chunkPeakBytes", "chunkParks", "chunkRefusals")})
+            summaries[path, case] = dict(counts, channelParks=result.get("channelParks", 0),
+                                         cancelled=cancelled, limited=limited)
         # Only sender_exit exhausts its fuel. The one refused dispatch
         # consumes no OBC instruction. An exact cap must still allow cleanup.
         count = attempts - limited
-        return path, [entry], None if error else count, count, answer
+        return path, case, None if error else count, count, answer
 
     # Main returns a heap value before its child creates garbage. The value
     # must remain reachable after main has left the scheduler's ready list.
@@ -137,7 +171,7 @@ def scheduled_images(exe, home, files, sources, summaries):
         scheduled("direct", '성공(성공("empty"))', cancel_after_direct(), cancelled=1),
         scheduled("fuel", "성공(성공(실패(peer_limited)))", sender_exit(True), limited=1),
         scheduled("stall", ("E_TASK_CYCLE", "1-4"), prog(["return channel.send(tx,true)"])),
-    ]
+    ], reader_images(home, files, scheduled)
 
 
 def image_turns(exe, home, image, saved):
@@ -158,8 +192,9 @@ def image_turns(exe, home, image, saved):
     def normal(path, args, value):
         row = json.loads(run(exe, "run-many", path, "--usage", *command([args])))
         assert row["results"][0]["value"] == value
-        assert run(exe, "run", path, *command([args])[1:]) == value
-        return path, args, None, row["usage"]["samples"][0]["instructions"], value
+        case = tuple(command([args])[1:])
+        assert run(exe, "run", path, *case) == value
+        return path, case, None, row["usage"]["samples"][0]["instructions"], value
 
     flip = normal(image, ["flip", "63", "17", "29"], "2917")
     items = normal(other, ["flip", "[29,17]"], "성공(있음([29, 17]))")
@@ -169,12 +204,12 @@ def image_turns(exe, home, image, saved):
     exact = image, small[1], count, count, "6"
     short = image, small[1], count-1, count-1, ("E_RESOURCE", "4-3")
     # The remainder fails before the two return instructions.
-    zero = image, ["outer", "0"], None, normal(image, ["outer", "1"], "0")[3]-2, ("E_ZERO_DIVIDE", "8-3")
+    zero = image, ("outer", "--arg", "0"), None, normal(image, ["outer", "1"], "0")[3]-2, ("E_ZERO_DIVIDE", "8-3")
 
     def exercise(jobs, quantum, memory="1MiB"):
         args = ["run-images", "--slice-instructions", str(quantum)]
         for path, case, limit, _, _ in jobs:
-            args.extend(("--image", path, *command([case])[1:]))
+            args.extend(("--image", path, *case))
             if limit is not None:
                 args.extend(("--limit", str(limit)))
         p = subprocess.run([exe, "--memory-stats", "--run-memory", str(memory), *args],
@@ -201,8 +236,8 @@ def image_turns(exe, home, image, saved):
                 assert "tasks" not in row
             else:
                 assert row["status"] == "returned" and row["value"] == answer and "code" not in row
-                if path in summaries:
-                    assert summaries[path].items() <= row["tasks"].items(), row
+                if (path, case) in summaries:
+                    assert summaries[path, case].items() <= row["tasks"].items(), row
                 else:
                     assert "tasks" not in row
         return args, report["images"], stats["runPeakBytes"]
@@ -249,16 +284,27 @@ def image_turns(exe, home, image, saved):
     run(exe, "--run-memory", "8KiB", *args, "--image", other, "flip", "--arg", xs, error="E_RESOURCE")
     run(exe, *args, "--limit", 0, error="E_ARGUMENT")
     run(exe, *args, "--image", image, "small", "--arg", '"bad"', error="E_TYPE")
-    live, tasks = scheduled_images(exe, home, files, sources, summaries)
+    live, tasks, readers = scheduled_images(exe, home, files, sources, summaries)
     for q in (1, 7, 32, 16000000):
         exercise([items, *tasks, small], q)
         exercise([small, *reversed(tasks), items], q)
     _, rows, _ = exercise([live, items], 7, "32KiB")
     assert all(r["collections"] > 1 for r in rows)
     run(exe, "run-many", home/"저녁준비.obc", "--case", "주함수", error="E_BATCH_EFFECT")
-    grant = home / "file.obc"
-    run(exe, "build", ROOT/"examples/files/첫바이트.omni", grant)
+    for q in (1, 31, 16000000):
+        _, rows, _ = exercise([items, *readers, small], q)
+        assert any(r.get("tasks", {}).get("chunkParks") for r in rows)
+        exercise([small, *reversed(readers), items], q)
+    grant, data = home / "첫바이트.obc", home / "앞 입력.bin"
     run(exe, *args, "--image", grant, "주함수", error="E_BATCH_EFFECT")
+    run(exe, "run-many", grant, "--case", "주함수", error="E_BATCH_EFFECT")
+    run(exe, *args, "--image", image, "small", "--read-file", data, error="E_ENTRY")
+    read = [*args, "--image", grant, "주함수", "--read-file", data]
+    run(exe, *read, "--image", grant, "주함수", "--read-file", home/"missing", error="E_FILE_GRANT")
+    # Validate every signature before the first file is opened.
+    run(exe, *args, "--image", grant, "주함수", "--read-file", home/"missing",
+        "--image", image, "small", "--arg", '"bad"', error="E_TYPE")
+    run(exe, *read, "--chunk-bytes", 0, "--chunk-bytes", 1, error="E_ARGUMENT")
     # A channel raises the OBC feature level even when a separate function
     # still takes file authority. Inspect the entire image before any turn.
     mixed = home / "mixed.omni"
@@ -286,6 +332,7 @@ def image_turns(exe, home, image, saved):
     assert all(digest(p) == before for p, before in files.items())
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
     print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")
+    print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")
 
 
 def main(exe, prior, home):

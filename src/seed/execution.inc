@@ -9,13 +9,25 @@ typedef struct {
     unsigned started,denied,finished,failed,cancelled,limited,waits,peak,turns;
 } TaskStats;
 typedef struct {
+    int enabled;
+    size_t limit,used,peak;
+    unsigned parks,refusals;
+} ChunkPool;
+typedef struct {
+    struct FileTable *files;
+    ChunkPool chunks;
+    size_t channel_budget;
+    int channel_set;
+} TaskIO;
+typedef struct {
     struct CoreMachine *head,*root;
     TaskStats stats;
+    TaskIO io;
     unsigned long dispatches;
     unsigned count,actor,channel_serial,channel_parks;
     size_t channel_reserved;
 } TaskRuntime;
-static TaskRuntime primary_tasks,*task_run=&primary_tasks;
+static TaskRuntime primary_tasks={.io.channel_budget=MEMORY_LIMIT},*task_run=&primary_tasks;
 
 static unsigned long steps;
 static unsigned long *active_ticks=&steps;

@@ -1,7 +1,7 @@
 /* Inspect the scheduler without walking a frame after it has returned,
    and without keeping a pointer to any machine across a collection. */
 #define OMNIS_TASK_TURNS 1
-static int trace_turns,quantum_set,channel_budget_set;
+static int trace_turns,quantum_set;
 static unsigned parse_task_quantum(const char *p) {
     unsigned value=0;
     for(;*p;++p) {
@@ -90,20 +90,7 @@ static int task_execution_option(const char *key,const char *value,int allow_qua
         task_quantum=parse_task_quantum(value); quantum_set=1;
         return 1;
     }
-    if((equal(key,"--channel-bytes")&&!channel_budget_set)||(equal(key,"--chunk-bytes")&&!chunk_pool.enabled)) {
-        int chunks=equal(key,"--chunk-bytes");
-        const char *p=value; size_t bytes=0;
-        if(!*p) om_fail("E_ARGUMENT","메모리 예산을 지정하세요.");
-        for(;*p;++p) {
-            if(!digit(*p)||bytes>(MEMORY_LIMIT-(unsigned)(*p-'0'))/10)
-                om_fail(chunks?"E_CHUNK_BUDGET":"E_CHANNEL_BUDGET","예산은 0~134217728 사이의 바이트 수입니다.");
-            bytes=10*bytes+(unsigned)(*p-'0');
-        }
-        if(chunks) { chunk_pool.enabled=1; chunk_pool.limit=bytes; }
-        else { channel_budget=bytes; channel_budget_set=1; }
-        return 1;
-    }
-    return 0;
+    return task_io_option(&task_run->io,key,value);
 }
 static void begin_task_trace(void) {
     task_stall=report_task_stall;
@@ -120,8 +107,8 @@ static void trace_execution_result(const char *value,int watching) {
     if(file_trace||watching||operand_trace) printf(",\"fileObservations\":%u",file_observations);
     if(operand_trace) printf(",\"operandDefinitions\":%u",operand_count);
     if(watching) printf(",\"valueReads\":%u,\"valueWrites\":%u",watch_reads,watch_writes);
-    if(chunk_pool.enabled) printf(",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
-                                 chunk_pool.limit,chunk_pool.peak,chunk_pool.parks,chunk_pool.refusals);
+    if(task_run->io.chunks.enabled) printf(",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
+                                 task_run->io.chunks.limit,task_run->io.chunks.peak,task_run->io.chunks.parks,task_run->io.chunks.refusals);
     fputs(",\"value\":",stdout);
     print_core_string(value); puts("}");
 }

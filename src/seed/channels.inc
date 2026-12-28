@@ -83,7 +83,7 @@ static int channel_ready(CoreMachine *m) {
 static Value channel_refuse(Type type,size_t cost) {
     if(task_trace) {
         printf("{\"event\":\"slot-refused\",\"actor\":%u,\"slotLimitBytes\":%zu,\"accountedSlotBytes\":%zu,",
-               task_run->actor,channel_budget,task_run->channel_reserved);
+               task_run->actor,task_run->io.channel_budget,task_run->channel_reserved);
         if(cost>MEMORY_LIMIT) puts("\"aboveVmLimit\":true}");
         else printf("\"requiredSlotBytes\":%zu}\n",cost);
     }
@@ -92,11 +92,11 @@ static Value channel_refuse(Type type,size_t cost) {
 static Value channel_open(Type type,int direct) {
     Type element=types[types[type].first].first;
     size_t cost=direct?0:channel_slot_bytes(element);
-    if(cost>channel_budget) return channel_refuse(type,cost);
+    if(cost>task_run->io.channel_budget) return channel_refuse(type,cost);
     size_t cell_bytes=sizeof(Allocation)+sizeof(Channel);
-    if(cost>channel_budget-task_run->channel_reserved||cell_bytes>room_for(cell_bytes)) {
+    if(cost>task_run->io.channel_budget-task_run->channel_reserved||cell_bytes>room_for(cell_bytes)) {
         gc_collect();
-        if(cost>channel_budget-task_run->channel_reserved) return channel_refuse(type,cost);
+        if(cost>task_run->io.channel_budget-task_run->channel_reserved) return channel_refuse(type,cost);
     }
     /* The cell holds the descriptor. The sender already owns immutable
        backing storage. Acceptance, reading and recovery only move a root. */

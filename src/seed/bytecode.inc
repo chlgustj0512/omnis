@@ -624,9 +624,19 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
         default: om_fail("E_OBC","저장할 수 없는 명령입니다.");
     }
 }
+/* Both entry paths must publish the same live cells before a parked
+   reader can be retried under a bounded per-program chunk pool. */
+static void prepare_chunk_inputs(void) {
+    if(task_run->io.chunks.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
+        obc_proof_work=0;
+        for(int j=0;j<function_count;++j)
+            if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
+        break;
+    }
+}
 static int channel_needs_liveness(void) {
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(channel_end(types[t].family)&&(channel_budget<MEMORY_LIMIT||!channel_scalar(types[t].first))) return 1;
+        if(channel_end(types[t].family)&&(task_run->io.channel_budget<MEMORY_LIMIT||!channel_scalar(types[t].first))) return 1;
     return 0;
 }
 static void obc_functions(ObcStream *s) {

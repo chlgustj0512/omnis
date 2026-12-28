@@ -1345,12 +1345,7 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
     }
-    if(chunk_pool.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
-        obc_proof_work=0;
-        for(int j=0;j<function_count;++j)
-            if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
-        break;
-    }
+    prepare_chunk_inputs();
     gc_begin();
     if(literals) {
         Frame frame={0};
@@ -1840,7 +1835,7 @@ int wmain(int argc,wchar_t **wargv) {
     if(at<argc && !equal(argv[at],"--arg")&&!equal(argv[at],"--read-file")&&!equal(argv[at],"--channel-bytes")&&!equal(argv[at],"--chunk-bytes")
        &&!(project_result&&equal(argv[at],"--member"))) entry=argv[at++];
     int options_start=at,selectors=0;
-    int input_args[MAX_PARAMS],count=0,budget_set=0,has_grant=0,has_data=0;
+    int input_args[MAX_PARAMS],count=0,has_grant=0,has_data=0;
     while(at<argc) {
         if(at+1==argc) { usage(); return 2; }
         if(equal(argv[at],"--read-file")||equal(argv[at],"--arg")) {
@@ -1849,18 +1844,7 @@ int wmain(int argc,wchar_t **wargv) {
             if(equal(argv[at],"--arg")) has_data=1; else has_grant=1;
         }
         else if(project_result&&equal(argv[at],"--member")) ++selectors;
-        else if((equal(argv[at],"--channel-bytes")&&!budget_set)||(equal(argv[at],"--chunk-bytes")&&!chunk_pool.enabled)) {
-            int chunks=equal(argv[at],"--chunk-bytes");
-            const char *p=argv[at+1]; size_t bytes=0;
-            if(!*p) { usage(); return 2; }
-            for(;*p;++p) {
-                if(!digit(*p)||bytes>(MEMORY_LIMIT-(unsigned)(*p-'0'))/10)
-                    om_fail(chunks?"E_CHUNK_BUDGET":"E_CHANNEL_BUDGET","예산은 0~134217728 사이의 바이트 수입니다.");
-                bytes=10*bytes+(unsigned)(*p-'0');
-            }
-            if(chunks) { chunk_pool.enabled=1; chunk_pool.limit=bytes; }
-            else { channel_budget=bytes; budget_set=1; }
-        } else { usage(); return 2; }
+        else if(!*argv[at+1]||!task_io_option(&task_run->io,argv[at],argv[at+1])) { usage(); return 2; }
         at+=2;
     }
     if(project_result&&!selectors) { usage(); return 2; }
@@ -1959,8 +1943,8 @@ int wmain(int argc,wchar_t **wargv) {
         if(file_trace||watching||operand_trace) printf(",\"fileObservations\":%u",file_observations);
         if(operand_trace) printf(",\"operandDefinitions\":%u",operand_count);
         if(watching) printf(",\"valueReads\":%u,\"valueWrites\":%u",watch_reads,watch_writes);
-        if(chunk_pool.enabled) printf(",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
-                                     chunk_pool.limit,chunk_pool.peak,chunk_pool.parks,chunk_pool.refusals);
+        if(task_run->io.chunks.enabled) printf(",\"chunkLimitBytes\":%zu,\"chunkPeakBytes\":%zu,\"chunkParks\":%u,\"chunkRefusals\":%u",
+                                     task_run->io.chunks.limit,task_run->io.chunks.peak,task_run->io.chunks.parks,task_run->io.chunks.refusals);
         fputs(",\"value\":",stdout);
         print_core_string(out.data); puts("}");
     } else puts(out.data);

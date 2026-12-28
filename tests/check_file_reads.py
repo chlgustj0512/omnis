@@ -3,12 +3,13 @@ import argparse
 from hashlib import sha256
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from check_file_range import chunk_request
-from check_refactor import run
+from check_refactor import ROOT, run
 from check_virt_file import ERROR, some, with_reader
 from test_channels import match
 from test_file_handoff import OPEN, branches, leaf, outer, root
@@ -85,6 +86,34 @@ def check(exe, fault, home):
         rows = run(fault, "trace-tasks", image, "main", "--read-file", raw, "--chunk-bytes", 51)
         chunks = [e for e in map(json.loads, rows.splitlines()) if e["event"] == "file-read-chunk"]
         assert [(e["state"], e["poolBytes"], e["bytes"]) for e in chunks] == [(expected, 0, 0), ("data", 51, 3)]
+    # The first reader opens on dispatch 20. A fault before it opens
+    # leaves the injected close failure for the peer. At 20, only the
+    # interrupted program may consume it. At 32 the lease has already
+    # failed to close, but its task result cannot reach the caller.
+    first = build("first", (ROOT/"examples/files/첫바이트.omni").read_text(encoding="utf8"))
+    job = ["--image", first, "주함수", "--read-file", raw]
+    success = "성공(성공(있음(65)))"
+    stopped = "성공(실패(작업중단(하위작업실패)))"
+    with patch.dict(os.environ, OMNIS_TEST_FAIL_LEASE_CLOSE="1"):
+        for limit in (19, 20, 32, 33):
+            cmd = ["run-images", "--slice-instructions", "1", *job, "--limit", str(limit), *job]
+            for tool in (exe, fault):
+                p = subprocess.run([tool, *cmd], capture_output=True, timeout=30)
+                assert p.returncode == int(limit < 33) and not p.stderr, p
+                left, right = json.loads(p.stdout)["images"]
+                assert left["instructions"] == limit and right["instructions"] == 33
+                assert right["value"] == (stopped if tool == fault and limit == 19 else success)
+                assert "fileCleanup" not in right
+                if tool == fault and limit in (20, 32):
+                    assert left["fileCleanup"] == {"leaseError": 31, "grantError": 0}
+                else:
+                    assert "fileCleanup" not in left
+                if limit < 33:
+                    site = "2-4" if limit == 32 else "1-3"
+                    assert (left["code"], left["file"], left["path"]) == ("E_RESOURCE", "first.omni", site)
+                else:
+                    assert left["value"] == (stopped if tool == fault else success)
+    assert raw.read_bytes() == data
     print("읽기 경계 · 만료·예산·운영체제 실패, 두 파일 끝 경로와 51바이트 회수 후 재사용 확인")
 
 

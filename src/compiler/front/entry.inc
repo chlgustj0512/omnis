@@ -54,6 +54,14 @@ static Expr *entry_data(const char *text,Type expected) {
     reading_owner=prior; type_uses=prior_uses;
     return e;
 }
+/* A null data spelling means an explicit --read-file, never a value
+   supplied by the program. Check the type before opening the host path. */
+static inline Expr *entry_argument(Type type,const char *data) {
+    if(data) return entry_data(data,type);
+    if(entry_form(type)!=ENTRY_GRANT)
+        om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
+    return NULL;
+}
 static void evaluate_entry_inputs(int fn,Value *args,Expr **literals) {
     if(literals) {
         Frame frame={0};
@@ -76,12 +84,7 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
     }
-    if(chunk_pool.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
-        obc_proof_work=0;
-        for(int j=0;j<function_count;++j)
-            if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
-        break;
-    }
+    prepare_chunk_inputs();
     om_memory_begin();
     gc_begin();
     evaluate_entry_inputs(fn,args,literals);

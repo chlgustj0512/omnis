@@ -16,15 +16,9 @@ static GcStats gc_stats;
 #define GC_BUCKETS 8192u
 static Allocation *gc_buckets[GC_BUCKETS];
 enum { GC_RAW=1, GC_VALUE, GC_STORAGE, GC_RECEIPT, GC_ISSUE_LINK, GC_CHANNEL, GC_CHUNK };
-static struct {
-    int enabled;
-    size_t limit,used,peak;
-    unsigned parks,refusals;
-} chunk_pool;
 #ifdef OM_LIST_BUFFERS
 _Static_assert(GC_CHUNK<8,"allocation mark width");
 #endif
-static size_t channel_budget=MEMORY_LIMIT;
 static size_t channel_charge(const void *cell);
 static void gc_core_roots(void);
 static void gc_prune_channels(void);
@@ -63,7 +57,7 @@ static void gc_value(const Value *v) {
             gc_mark(v->number.num.d,GC_RAW,0);
             gc_mark(v->number.den.d,GC_RAW,0);
         }
-    } else if(types[t].family==F_FILE_CHUNK) gc_mark(v->text,chunk_pool.enabled?GC_CHUNK:GC_RAW,0);
+    } else if(types[t].family==F_FILE_CHUNK) gc_mark(v->text,task_run->io.chunks.enabled?GC_CHUNK:GC_RAW,0);
     else if(t==TY_TEXT) gc_mark(v->text,GC_RAW,0);
     else if(t>=FIRST_COMPOUND) {
         Family f=types[t].family;
@@ -85,7 +79,7 @@ static void gc_threshold(void) {
 }
 static void gc_begin(void) {
     gc_base=allocations; gc_base_bytes=allocated;
-    chunk_pool.used=chunk_pool.peak=chunk_pool.parks=chunk_pool.refusals=0;
+    task_run->io.chunks.used=task_run->io.chunks.peak=task_run->io.chunks.parks=task_run->io.chunks.refusals=0;
     memset(&gc_stats,0,sizeof(gc_stats));
     gc_threshold();
 }
@@ -162,12 +156,12 @@ static void gc_collect(void) {
         }
     }
     gc_prune_channels();
-    chunk_pool.used=0;
+    task_run->io.chunks.used=0;
     Allocation **cursor=&allocations;
     while(*cursor!=gc_base) {
         Allocation *a=*cursor;
         if(a->mark) {
-            if(a->mark==GC_CHUNK) chunk_pool.used+=a->bytes;
+            if(a->mark==GC_CHUNK) task_run->io.chunks.used+=a->bytes;
             /* Shared immutable views can expose different prefixes. Only
                the longest reachable one may keep child values alive. */
             if(a->mark==GC_STORAGE) ((ListStorage *)(a+1))->used=a->visible;

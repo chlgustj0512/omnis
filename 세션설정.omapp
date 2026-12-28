@@ -7,4 +7,5 @@ omnis-inputs/1
 원문 src/stdlib/json/읽기.omni
 원문 src/stdlib/json/파일.omni
 원문 src/tools/수읽기.omni
+원문 src/stdlib/json/정수.omni
 원문 examples/data/세션설정.omni

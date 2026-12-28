@@ -1,6 +1,7 @@
 """Independent byte answers for applications using the same two Omnis libraries."""
 import argparse
 from fractions import Fraction
+import json
 import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,9 +18,10 @@ MIX = ["결합준비", "녹음결합", "결합완료"]
 WEIGHTED = ["배율결합준비", *MIX[1:]]
 
 
-def build(exe, home, entries, reader):
+def build(exe, home, entries, *readers):
     image = home/(entries[1]+".obc")
-    cmd = [exe, "build", APPS/(entries[1]+".omni"), image, "--source", APPS/reader,
+    cmd = [exe, "build", APPS/(entries[1]+".omni"), image,
+           *(arg for reader in readers for arg in ("--source", APPS/reader)),
            "--lock", OUTPUT_LOCK, "--library", LIB, "--library"]
     if entries == HEIGHT:
         fresh = home/"new.ons"
@@ -136,6 +138,56 @@ def mix_format(width, channels, valid=None, mask=None):
     return chunk(b"fmt ", fixed + struct.pack("<HHI", 22, valid, mask) + PCM)
 
 
+def plan_cases(exe, home, source, spans, expected):
+    image, plan = home/"planned.obc", home/"edits.json"
+    run(exe, "build", "--inputs", ROOT/"녹음계획.omapp", image)
+    entries = ["계획준비", "계획편집", "계획완료"]
+    paths = [plan, source]
+    command = [image, *entries, *grants(paths)]
+    keys = ("시작", "한계", "배율", "끝배율")
+    objects = [dict(zip(keys, row)) for row in spans]
+    # The second object's first key straddles a UTF-8 block boundary.
+    body = json.dumps(objects, ensure_ascii=False).encode()
+    split = body.index("시작".encode(), body.index(b"}")) + 1
+    data = b" "*(512-split) + body
+    assert data[511:514] == "시".encode()
+    plan.write_bytes(data)
+    ticket = checked(exe, image, entries, paths, home/"planned.wav", expected, selected=True, limit="256KiB")
+    dest = home/"denied.wav"
+    plan.write_bytes(data + b"\n")
+    refusal(exe, command, "E_STREAM_STALE", dest, ticket)
+    plan.write_bytes(data)
+    original = source.read_bytes()
+    # Only the title changes. The same audio samples cannot authorize this input.
+    assert original.count(b"data!") == 1
+    changed = original.replace(b"data!", b"title")
+    source.write_bytes(changed)
+    refusal(exe, command, "E_STREAM_STALE", dest, ticket)
+    source.write_bytes(original[:-1])
+    refusal(exe, command, "E_WAV_SHORT", dest, ticket)
+    source.write_bytes(original)
+    for text, reason in [
+        ("", "E_JSON_EMPTY@0"), ("{}", "E_JSON_ARRAY@0"), ("[1]", "E_JSON_OBJECT@1"),
+        ('[{"시작":0,"시작":1}]', "E_JSON_DUPLICATE@13"),
+        ('[{"시작":0,"한계":2}]', "E_PLAN_GAIN@1"),
+        ('[{"시작":0,"한계":2,"배율":null}]', "E_PLAN_INTEGER@33"),
+        (data[:-1].decode(), "E_JSON_END@"+str(len(data)-1)),
+        (data.decode()+"x", "E_JSON_VALUE@"+str(len(data))),
+        *[(json.dumps([dict(objects[0], **attrs)], ensure_ascii=False), reason)
+          for attrs, reason in [({"배율":"1"}, "E_PLAN_INTEGER"), ({"배율":1.0}, "E_PLAN_INTEGER"),
+                                ({"끝배율":None}, "E_PLAN_INTEGER"), ({"끝배율값":0}, "E_PLAN_KEY"),
+                                ({"시작":-1}, "E_GAIN_SPAN"), ({"한계":1032}, "E_GAIN_SPAN"),
+                                ({"배율":65537}, "E_GAIN_RANGE")]],
+        (json.dumps([objects[0]]*2, ensure_ascii=False), "E_GAIN_ORDER"),
+    ]:
+        plan.write_bytes(text.encode())
+        run(exe, "plan-stream", *command, error=reason)
+        refusal(exe, command, reason, dest, ticket)
+    plan.write_bytes(b"[]")
+    checked(exe, image, entries, paths, home/"unchanged.wav", original, selected=True)
+    print("녹음 계획 · JSON과 WAV 두 원본, 구간별 표본·부가 자료와 저장 거절 대조")
+
+
 def region_cases(exe, home, image):
     source = home/"region.wav"
     entries = ["구간준비", "구간음량", "구간완료"]
@@ -183,6 +235,8 @@ def region_cases(exe, home, image):
 
         source.write_bytes(audio([1]*frames))
         check(exe, image, source, home/f"region{i}.wav", audio(factors), entries, args(*spans), limit="128KiB")
+        if (width, channels, valid) == (3, 2, None):
+            plan_cases(exe, home, source, spans, audio(factors))
 
     empty = riff(chunk(b"JUNK", bytes(1024)), fmt(16), pcm(b""))
     source.write_bytes(empty)
@@ -314,7 +368,7 @@ def mix_pair(width, channels, valid, frames, left, right, *, gains=None):
 
 
 def mix_cases(exe, home):
-    image = build(exe, home, MIX, "녹음.omni")
+    image = build(exe, home, MIX, "녹음.omni", "표본읽기.omni")
     a, b = home/"a.wav", home/"b.wav"
     command = [image, *MIX, *grants([a, b])]
     dest = home/"refused.wav"

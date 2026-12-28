@@ -325,6 +325,30 @@ Write-Output $dst
 - 구간은 시간순으로 나열하며 맞닿아도 된다. 순서가 뒤집히거나 겹치면 `E_GAIN_ORDER`, 빈 구간·녹음 범위 초과·한 프레임에 서로 다른 두 배율은 `E_GAIN_SPAN`이다. 배율은 0~65536이고 표본이 넘치면 값을 잘라내지 않고 실패한다.
 - `[]`은 그대로 복사한다. 편집에서 빠지거나 음소거되는 표본도 검사하며 머리말과 부가 자료를 유지한다. 입력이나 편집 목록을 바꾸면 미리보기부터 다시 실행한다.
 
+#### 10-3-4-64-7-2-1 · JSON 계획으로 녹음 편집
+
+[녹음계획](../../examples/media/녹음계획.omni)은 [위와 같은 세 구간](../../examples/media/음량.json)을 첫 파일에서 읽고 두 번째 파일인 WAV에 적용한다. 편집을 바꿀 때는 JSON만 고치고 미리보기부터 다시 시작한다. 두 파일 모두 읽기 허가가 필요하다. 아래 예는 PowerShell 7에서 `$exe`와 48,000프레임 이상의 정수 WAV 경로 `$src`를 지정한 뒤 실행한다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "계획-$([guid]::NewGuid())")
+$image = Join-Path $work '편집.obc'
+$dst = Join-Path $work '사본.wav'
+& $exe build --inputs 녹음계획.omapp $image
+if ($LASTEXITCODE) { throw '제작 실패' }
+$call = @($image,'계획준비','계획편집','계획완료','--read-file','examples/media/음량.json','--read-file',$src)
+$plan = & $exe plan-stream @call | ConvertFrom-Json
+if ($LASTEXITCODE -or !$plan.ticket) { throw '계획과 원본을 확인하세요' }
+$copy = @('--out',$dst,'--expect',$plan.ticket)
+& $exe save-stream @call @copy
+if ($LASTEXITCODE) { throw '저장 실패' }
+& $exe verify-stream @call @copy
+if ($LASTEXITCODE) { throw '사본 불일치' }
+Write-Output $dst
+```
+
+- 배열 안에 시간순으로 겹치지 않는 구간을 쓴다. 0부터 세며 `시작`은 포함하고 `한계`는 제외한다. `배율` 256은 원음, 128은 절반, 0은 무음이다. `끝배율`만 생략할 수 있다. 모두 정수 표기를 쓰며 중복 키, 모르는 키, 따옴표로 감싼 수, 소수, 지수와 `null`은 거절한다.
+- 계획을 조각으로 읽어 완성한 구간을 모은 뒤 기존 [구간 편집](../../examples/media/구간음량.omni)을 호출한다. 구간 수에 따라 필요한 메모리가 늘어난다. `@숫자`는 JSON의 0부터 센 바이트 위치다. 어느 한 파일의 내용이나 경로가 달라져도 이전 확인표로 저장할 수 없다.
+
 ### 10-3-4-64-7-3 · 시간 위치와 정수 몫
 
 [자연수::몫](../../src/stdlib/numbers/자연수.omni)은 나머지를 버리고 완전한 단위 수를 구한다. 분수를 돌려주는 `/`의 규칙은 유지한다. [녹음 위치 예제](../../tests/check_state_identity.py)는 0~4,095밀리초를 초당 44,100프레임인 녹음의 위치로 바꾼다. [직전판](https://github.com/chlgustj0512/omnis/commit/ddec1c15af08d6d98de1acfead977587e83dd6f1)은 32KiB에서 계산 한도에 도달했다. 같은 한도에서 원문과 바이트코드 모두 관리 메모리 최고 17,472바이트로 끝났다. 위치 합계 369,845,454는 Python의 정수 나눗셈, 시험 보드 실행기, 가상 기기 단독·작업 실행과 일치했다.
@@ -386,6 +410,8 @@ if ($LASTEXITCODE -or ([IO.File]::ReadAllBytes($dst) -join ',') -ne '44,1,212,25
 Windows에서 `samples(3, …)`를 반복해 원본당 48,000표본으로 맞췄다. 실행 한도 1MiB로 282회 처리해 저장하고 다시 읽은 결과가 독립 계산과 일치했다. 전체 검사 중 `--review-stream --usage`를 한 번 예열한 뒤 3회 측정했다. 프로세스 실행 시간 중앙값은 소리 합산 790ms, 지형 차이 803ms였고 관리 메모리 최고치는 564,776바이트와 676,944바이트였다. 실시간 음향 장치 처리와 가상 기기 저장은 검증하지 않았다.
 
 ## 10-3-4-64-9 · 두 WAV 녹음 합치기
+
+두 앱의 원문 목록은 [표본 읽기](../../examples/media/표본읽기.omni)를 함께 사용한다. 원문 파일을 직접 열거해 녹음을 합칠 때는 기존 입력에 `--source examples/media/표본읽기.omni`를 더한다.
 
 [녹음결합](../../examples/media/녹음결합.omni)은 파일의 첫 바이트 대신 첫 소리 표본끼리 맞춘다. 예를 들어 둘째 녹음에 긴 설명이 앞서면 첫째의 소리 조각을 보관하고 둘째에서 소리가 나올 때까지 읽는다. 각 파일의 머리말을 [공통 읽기 함수](../../examples/media/녹음.omni)로 해석한다.
 

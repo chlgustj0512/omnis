@@ -6,4 +6,5 @@ omnis-inputs/1
 원문 stdlib/json/문자열.omni
 원문 stdlib/json/읽기.omni
 원문 stdlib/json/파일.omni
+원문 tools/입력경로.omni
 원문 tools/조립목록.omni

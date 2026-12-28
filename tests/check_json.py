@@ -17,9 +17,43 @@ def reply(exe, *args, failed=False):
     return json.loads(p.stdout)
 
 
-def session(exe, home):
-    image, source = home / "session.obc", home / "session.json"
-    run(exe, "build", "--inputs", ROOT / "세션설정.omapp", image)
+def build_composer(exe, home):
+    image = home / "builder.obc"
+    run(exe, "build", "--inputs", ROOT / "입력조합.omapp", image)
+    return image
+
+
+def composed_app(exe, builder, app, *, reference=None):
+    # Give the generated list a private root. Copy only the inputs of the
+    # published reference, never an unchecked candidate's choice of files.
+    name = Path(app).name
+    work = builder.parent / name
+    work.mkdir()
+    original = ROOT / (name + ".omapp")
+    manifest = work / original.name
+    order = ROOT / "examples" / (app + "순서.json")
+    result = reply(exe, "--build-memory", "1MiB", "fold-files", builder,
+                   "조합준비", "조합읽기", "조합완료", "--read-file", ROOT / "examples/앱입력.json",
+                   "--read-file", order, "--write-text", manifest)
+    assert result["sha256"] == digest(manifest) and manifest.read_bytes() == original.read_bytes()
+    for line in original.read_text(encoding="utf8").splitlines()[1:]:
+        _, path = line.split(" ", 1)
+        source, copy = ROOT / path, work / path
+        assert source.resolve(strict=True).is_relative_to(ROOT) and copy.resolve().is_relative_to(work)
+        copy.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(source, copy)
+    if reference is None:
+        reference = work / "original.obc"
+        run(exe, "build", "--inputs", original, reference)
+    after = work / "composed.obc"
+    run(exe, "build", "--inputs", manifest, after)
+    assert after.read_bytes() == reference.read_bytes()
+    print("입력 조합 ·", name, "배포 목록과 명령 파일 재현")
+    return after
+
+
+def session(exe, home, image):
+    source = home / "session.json"
 
     def read(raw, fn="JSON::완료", error=None, *, selected=False, options=()):
         source.write_bytes(raw)
@@ -168,7 +202,7 @@ def session(exe, home):
     return image
 
 
-def lists(exe, home):
+def lists(exe, home, builder):
     image = home / "lists.obc"
     run(exe, "build", "--inputs", ROOT / "src/조립목록.omapp", image)
 
@@ -203,11 +237,12 @@ def lists(exe, home):
     extended = home / "extended.json"
     extended.write_bytes(b'{"extra":"' + b"Z" * 262144 + b'",' + original.read_bytes().lstrip()[1:])
     target = home / "extended.omapp"
-    reply(exe, "--run-memory", "1MiB", "fold-files", image, "기록준비", "기록선별", "생성기선별",
-          "--read-file", extended, "--write-text", target)
+    reply(exe, "--build-memory", "1MiB", "--run-memory", "1MiB", "fold-files", image,
+          "기록준비", "기록선별", "생성기선별", "--read-file", extended, "--write-text", target)
     assert target.read_bytes() == (home / "생성기입력.omapp").read_bytes()
     bad, dest = home / "bad.json", home / "bad.omapp"
-    for path in ("../outside.omni", "a.omni\n원문 injected.omni", "/outside.omni", "a\\b.omni"):
+    for path in ("../outside.omni", "a.omni\n원문 injected.omni", "/outside.omni", "a\\b.omni",
+                 "a.lock", "b.ons"):
         body = {"format": receipt["format"], "order": [[], [path]]}
         bad.write_text(json.dumps({"renew": {"receipt": body}}), encoding="utf8")
         assert save(bad, "생성기입력", dest, True)["error"].startswith("E_RECORD_PATH@")
@@ -219,6 +254,42 @@ def lists(exe, home):
     result = save(bad, "생성기선별", dest, True, selected=True)
     assert result["error"] == "E_JSON_DUPLICATE@" + str(raw.rindex(br'"\u0061"'))
     assert not dest.exists()
+
+    # Selection order, including paths within a group, determines the flat list.
+    groups, order, output = home/"groups.json", home/"order.json", home/"selected.omapp"
+    groups.write_bytes(('{"common":["lib/도구.omni"],"시작":["main.omni"],'
+                        '"unused":["../밖.omni"],"deps":["표.lock","a.ons","b.ons"]}').encode())
+    order.write_bytes('["시작","common","deps"]'.encode())
+    command = ["fold-files", builder, "조합준비", "조합읽기", "조합완료", "--read-file", groups]
+    both = [*command, "--read-file", order]
+    expected = ("omnis-inputs/1\n원문 main.omni\n원문 lib/도구.omni\n"
+                "잠금 표.lock\n패키지 a.ons\n패키지 b.ons\n").encode()
+    assert reply(exe, *both, "--write-text", output)["sha256"] == digest(output)
+    assert output.read_bytes() == expected
+    run(exe, *both, "--write-text", output, error="E_IO")
+    assert output.read_bytes() == expected
+    for args in (command, [*both, "--read-file", order]):
+        assert reply(exe, *args, "--write-text", dest, failed=True)["error"] == "E_INPUT_COUNT"
+        assert not dest.exists()
+
+    for raw, reason in [(b"", "E_JSON_EMPTY@0"), (b'["deps"]', "E_INPUT_LIST")]:
+        order.write_bytes(raw)
+        assert reply(exe, *both, "--write-text", dest, failed=True)["error"] == reason
+        assert not dest.exists()
+    order.write_bytes('["시작","extra"]'.encode())
+    missing = order.read_bytes().index(b'"extra"')
+    assert reply(exe, *both, "--write-text", dest, failed=True)["error"] == f"E_INPUT_GROUP@{missing}"
+    assert not dest.exists()
+    for files, code in [(["main.omni"], "E_INPUT_DUPLICATE"), (["../밖.omni"], "E_INPUT_PATH"),
+                        (["a.omni\n원문 b.omni"], "E_INPUT_PATH"), (["a.omapp"], "E_INPUT_PATH"),
+                        (["a.lock", "b.lock"], "E_INPUT_LOCK"), (["a.lock"], "E_INPUT_LIST"),
+                        (["a.ons"], "E_INPUT_LIST"), ([None], "E_INPUT_PATH")]:
+        data = json.dumps({"시작": ["main.omni"], "extra": files}, ensure_ascii=False).encode()
+        groups.write_bytes(data)
+        if code != "E_INPUT_LIST":
+            code += "@" + str(data.rindex(json.dumps(files[-1], ensure_ascii=False).encode()))
+        assert reply(exe, *both, "--write-text", dest, failed=True)["error"] == code
+        assert not dest.exists()
 
 
 def encoded_table(rows, tab=False):
@@ -708,7 +779,9 @@ if __name__ == "__main__":
     cli.add_argument("--exe", required=True, type=Path)
     compiler = cli.parse_args().exe.resolve(strict=True)
     with TemporaryDirectory() as directory:
-        reader = session(compiler, Path(directory))
-        lists(compiler, Path(directory))
+        first = build_composer(compiler, Path(directory))
+        builder = composed_app(compiler, first, "입력조합", reference=first)
+        reader = session(compiler, Path(directory), composed_app(compiler, builder, "data/세션설정"))
+        lists(compiler, Path(directory), builder)
         tables(compiler, Path(directory), reader)
     print("JSON · 세션 설정, 제작 기록 복원, 중첩 주문 정산, 배열 순번과 객체 키, 자료와 CSV·TSV 왕복")

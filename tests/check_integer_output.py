@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 
 from check_aligned_streams import checked, grants, refusal
 from check_binary_stream import APPS, LIB, OUTPUT_LOCK, WRITER, check_case, chunk, fmt, maps, pcm, riff
-from check_refactor import ROOT, group, run
+from check_json import build_composer, composed_app
+from check_refactor import group, run
 from check_stream_bytes import check
 from check_wav_channels import PCM, extension
 
@@ -138,9 +139,8 @@ def mix_format(width, channels, valid=None, mask=None):
     return chunk(b"fmt ", fixed + struct.pack("<HHI", 22, valid, mask) + PCM)
 
 
-def plan_cases(exe, home, source, spans, expected):
-    image, plan = home/"planned.obc", home/"edits.json"
-    run(exe, "build", "--inputs", ROOT/"녹음계획.omapp", image)
+def plan_cases(exe, home, image, source, spans, expected):
+    plan = home/"edits.json"
     entries = ["계획준비", "계획편집", "계획완료"]
     paths = [plan, source]
     command = [image, *entries, *grants(paths)]
@@ -188,7 +188,7 @@ def plan_cases(exe, home, source, spans, expected):
     print("녹음 계획 · JSON과 WAV 두 원본, 구간별 표본·부가 자료와 저장 거절 대조")
 
 
-def region_cases(exe, home, image):
+def region_cases(exe, home, image, planned):
     source = home/"region.wav"
     entries = ["구간준비", "구간음량", "구간완료"]
 
@@ -236,7 +236,7 @@ def region_cases(exe, home, image):
         source.write_bytes(audio([1]*frames))
         check(exe, image, source, home/f"region{i}.wav", audio(factors), entries, args(*spans), limit="128KiB")
         if (width, channels, valid) == (3, 2, None):
-            plan_cases(exe, home, source, spans, audio(factors))
+            plan_cases(exe, home, planned, source, spans, audio(factors))
 
     empty = riff(chunk(b"JUNK", bytes(1024)), fmt(16), pcm(b""))
     source.write_bytes(empty)
@@ -262,9 +262,8 @@ def region_cases(exe, home, image):
     print("녹음 구간 · 프레임별 음소거와 점진 조절, 경계·동시 채널·부가 자료·확인표 대조")
 
 
-def meter_cases(exe, home):
-    image, source = home/"meter.obc", home/"peak.wav"
-    run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
+def meter_cases(exe, home, image):
+    source = home/"peak.wav"
     # The two digit boundaries exercise different upper and lower paths.
     base, top = 1 << 21, (1 << 63)-1
     divisions = [(0, 1), (5, 11), (63, 7), (top, 3), (10**80+107, 10**37-1),
@@ -335,7 +334,6 @@ def meter_cases(exe, home):
     measure(split, ("E_PCM_PADDING", 510, "step"))
     measure(split[:510]+bytes(2), ("E_WAV_SHORT", 512, "finish"))
     print("녹음 측정 · 모노와 스테레오의 빈 자료·무음·최대진폭, 한계배율 사본과 한 단계 초과 거절")
-    region_cases(exe, home, image)
 
 
 def mix_pair(width, channels, valid, frames, left, right, *, gains=None):
@@ -412,9 +410,7 @@ def mix_cases(exe, home):
     print("녹음 결합 · 다른 길이의 머리말과 부가 자료, 분할된 표본, 형식·범위 오류와 원본 보존 확인")
 
 
-def weighted_cases(exe, home):
-    image = home/"tracks.obc"
-    run(exe, "build", "--inputs", ROOT/"녹음음량.omapp", image)
+def weighted_cases(exe, home, image):
     a, b = home/"first.wav", home/"second.wav"
     command = [image, *WEIGHTED, *grants([a, b])]
     dest = home/"rejected-mix.wav"
@@ -572,6 +568,10 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="om-encode-") as tmp:
         heights(runner, Path(tmp))
         gain_cases(runner, Path(tmp))
-        meter_cases(runner, Path(tmp))
+        builder = build_composer(runner, Path(tmp))
+        meter = composed_app(runner, builder, "media/녹음음량")
+        planned = composed_app(runner, builder, "media/녹음계획")
+        meter_cases(runner, Path(tmp), meter)
+        region_cases(runner, Path(tmp), meter, planned)
         mix_cases(runner, Path(tmp))
-        weighted_cases(runner, Path(tmp))
+        weighted_cases(runner, Path(tmp), meter)

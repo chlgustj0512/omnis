@@ -313,6 +313,29 @@ if ($LASTEXITCODE) { throw '대조 실패' }
 
 [JSON 쓰기](src/stdlib/json/쓰기.omni)의 `JSON::쓰기(자료값)`는 `JSON::자료`를 받아 `결과<글자,JSON::문제>`를 돌려준다. 키 순서와 숫자의 원래 표기는 유지하며 공백과 문자열 이스케이프 표기는 달라질 수 있다. 직접 만든 자료도 키 중복, 잘못된 숫자와 자료 형태를 확인한다. 선별해서 읽은 자료를 쓰면 선택한 부분만 남는다. `JSON::인용(원문)`은 양끝 따옴표를 포함한 문자열을 만든다. 표처럼 같은 키를 반복하면 `JSON::객체키표기(이름들)`로 따옴표와 콜론을 붙인 키 목록을 한 번 만들어 쓸 수 있다. 전체 자료 쓰기는 결과를 메모리에 모으고 표 변환은 한 행씩 내보낸다.
 
+**공용 파일을 한 번만 적기**　[입력조합](입력조합.omapp)은 [경로 묶음](examples/앱입력.json)과 앱별 순서 두 파일을 읽고 기존 형식의 새 `.omapp`을 쓴다. 예를 들어 [세션 설정](examples/data/세션설정순서.json)과 [녹음 계획](examples/media/녹음계획순서.json)은 `JSON읽기`와 `정수읽기`를 공유한다. 녹음의 경로는 한 번만 적고 [녹음 음량](examples/media/녹음음량순서.json)에서는 결합 단계를 사이에 넣는다. [도구 자체](examples/입력조합순서.json)도 같은 방식으로 다시 만들 수 있다.
+
+경로를 바꿀 때는 묶음에, 앱이 사용할 묶음이나 순서를 바꿀 때는 해당 순서 파일에 반영한다. 저장소 최상위에서 아래처럼 새 이름으로 생성해 차이를 검토한 뒤 영향을 받은 배포 목록도 함께 갱신한다. 기존 사용자는 배포된 `.omapp`을 바로 쓸 수 있다. [앱 검사](tests/check_json.py)는 생성본과 배포본의 바이트 및 각각의 명령 파일을 대조한다.
+
+```powershell
+$exe = '.\build\first\omnis.exe'
+$id = [guid]::NewGuid().ToString('N')
+$builder = "build/first/조합-$id.obc"
+$list = "녹음계획-$id.omapp"
+& $exe build --inputs 입력조합.omapp $builder
+if ($LASTEXITCODE) { throw '조합 도구 제작 실패' }
+& $exe fold-files $builder 조합준비 조합읽기 조합완료 `
+  --read-file examples/앱입력.json --read-file examples/media/녹음계획순서.json `
+  --write-text $list
+if ($LASTEXITCODE) { throw '입력 목록 생성 실패' }
+& $exe build --inputs $list "build/first/녹음계획-$id.obc"
+if ($LASTEXITCODE) { throw '녹음 계획 제작 실패' }
+```
+
+- [조합 도구](src/tools/입력조합.omni)는 두 JSON의 문법과 중복 키를 확인하고 선택한 묶음만 나열한다. 묶음은 비어 있지 않은 경로 배열이다. 묶음 안과 묶음 사이의 순서를 지킨다. 같은 경로 문자열을 두 번 선택하거나, 원문이 없거나, 잠금 하나와 패키지 한 개 이상을 짝지을 수 없으면 쓰지 않는다. 패키지가 없으면 잠금도 생략한다.
+- [경로](src/tools/입력경로.omni)는 `/`로 구분한다. 폴더와 파일 본체에는 영문자·숫자·하이픈·밑줄과 한글 등 비ASCII 문자를 쓴다. 확장자는 `.omni`, `.lock`, `.ons`만 허용한다. 별도 모듈 이름이나 공백이 필요한 경우 기존 목록을 직접 쓴다. `E_INPUT_GROUP@숫자`는 순서 파일, `E_INPUT_PATH@숫자`는 경로 묶음 파일에서 0부터 센 바이트 위치다.
+- 조합할 때는 목록 속 파일을 열지 않는다. 기존 출력은 덮어쓰지 않는다. `build --inputs`가 새 목록이 있는 폴더를 기준으로 파일 접근 범위, 원문 이름 충돌과 잠금을 확인한다.
+
 **제작 기록에서 편집용 입력 목록 복원**　[조립목록](src/조립목록.omapp)은 기본 제작 기록의 원문 순서를 읽어 `.omapp`을 만든다. 원문 내용은 같은 판본의 저장소에서 가져온다. 아래는 새 사본에서 생성기를 재제작하는 예다.
 
 ```powershell

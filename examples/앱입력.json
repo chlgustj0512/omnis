@@ -1,0 +1,34 @@
+{
+  "JSON읽기": [
+    "src/stdlib/groups/글자색인.omni",
+    "src/stdlib/json/자료.omni",
+    "src/stdlib/json/구조.omni",
+    "src/stdlib/json/숫자.omni",
+    "src/stdlib/json/문자열.omni",
+    "src/stdlib/json/읽기.omni",
+    "src/stdlib/json/파일.omni"
+  ],
+  "정수읽기": [
+    "src/tools/수읽기.omni",
+    "src/stdlib/json/정수.omni"
+  ],
+  "JSON배열": ["src/stdlib/json/배열.omni"],
+  "입력조합": ["src/tools/입력경로.omni", "src/tools/입력조합.omni"],
+  "세션": ["examples/data/세션설정.omni"],
+  "측정": ["examples/media/녹음측정.omni"],
+  "녹음읽기": [
+    "examples/media/녹음.omni",
+    "examples/media/녹음음량.omni",
+    "examples/media/표본읽기.omni"
+  ],
+  "결합": ["examples/media/녹음결합.omni"],
+  "구간": ["examples/media/구간음량.omni"],
+  "계획": ["examples/media/녹음계획.omni"],
+  "배치": ["examples/media/녹음배치.omni"],
+  "정수변환": [
+    "src/stdlib/numbers/자연수.omni",
+    "examples/media/정수변환.lock",
+    "src/stdlib/binary/바이트.ons",
+    "src/stdlib/binary/바이트쓰기.ons"
+  ]
+}

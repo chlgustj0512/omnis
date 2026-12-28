@@ -52,6 +52,11 @@ function Read-OmnisExcerpt([IO.FileStream]$File, [long]$StartByte, [long]$EndByt
     return $text -replace $controls, { '\u{0:x4}' -f [int][char]$_.Value }
 }
 
+function Get-OmnisInputLabel($Member) {
+    if ($Member.PSObject.Properties['file']) { return $Member.file }
+    return $Member.path
+}
+
 function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [string]$Needle, $Listed, [switch]$IncludeLine) {
     . (Join-Path $PSScriptRoot 'src/stream/line-program.ps1')
     $held=[Collections.Generic.List[IO.FileStream]]::new()
@@ -77,7 +82,7 @@ function Get-OmnisLines([IO.FileStream[]]$Sources, [int]$First, [int]$Length, [s
             }
             for ($i=0; $i -lt $Sources.Count; $i++) {
                 $sourceFile=$Sources[$i]
-                $name=if ($Listed) { $Listed.sources[$i].path } else { $sourceFile.Name }
+                $name=if ($Listed) { Get-OmnisInputLabel $Listed.sources[$i] } else { $sourceFile.Name }
                 $plan=Get-OmnisLinePlan $tool $sourceFile $entries @('--arg',$literal) "원문 검색 실패 · $name" $access
                 foreach ($hit in $plan.summary.Split("`n",[StringSplitOptions]::RemoveEmptyEntries)) {
                     if (!$IncludeLine) {
@@ -126,7 +131,7 @@ try {
             $result=& $Exe read-source --inputs $manifest.Name
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             $listed=$result | ConvertFrom-Json
-            if ($listed.format -cne 'omnis-source-paths/1' -or !$listed.sources.Count) {
+            if ($listed.format -cnotin @('omnis-source-paths/1','omnis-source-paths/2') -or !$listed.sources.Count) {
                 throw '원문 목록을 확인하지 못했습니다.'
             }
             foreach ($member in $listed.sources) { $files.Add([IO.File]::OpenRead($member.resolved)) }
@@ -183,7 +188,7 @@ try {
         $label=$Matches[1]
         $number=[int]$Matches[2]
         $owners=@(for ($i=0; $i -lt $files.Count; $i++) {
-            $name=if ($listed) { $listed.sources[$i].path } else { $files[$i].Name }
+            $name=if ($listed) { Get-OmnisInputLabel $listed.sources[$i] } else { $files[$i].Name }
             if ($name -ceq $label -or [IO.Path]::GetFileName($name) -ceq $label) { $files[$i] }
         })
         if ($owners.Count -eq 1) {

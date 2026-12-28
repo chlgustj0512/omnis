@@ -368,6 +368,85 @@ def module_sources(exe, home):
     print("원문 모듈 · 두 진입점과 내부 호출, 판본과 오류 위치, 명시한 모듈과 실행 파일 일치")
 
 
+def module_instances(exe, home):
+    from source_fixture import fixed_id, pin
+
+    keys = ["--inputs", ROOT / "키검색.omapp"]
+    assert run(exe, "run", *keys, "글자로::찾기", "--arg", '[글자색인::자리(키:"가",순번:2)]',
+               "--arg", '"가"') == '있음(글자색인::자리(키: "가", 순번: 2))'
+    run(exe, "run", *keys, "글자로::찾기", "--arg", "[정수색인::자리(키:7,순번:2)]",
+        "--arg", '"7"', error="E_TYPE")
+    # A shared body must read exactly the field named by this instance,
+    # including when a different field has the same type and spelling context.
+    work = home / "구체화"
+    work.mkdir()
+    data, source, manifest, image = [work / name for name in ("물품.omni", "찾기.omni", "앱.omapp", "앱.obc")]
+    copyfile(ROOT / "src/stdlib/relations/첫항목.omni", source)
+    schema = ("1 묶음 물품 모듈:상점 범위:공개\n1-1 칸 번호 종류:정수\n"
+              "1-2 칸 값 종류:정수\n1-3 칸 이름 종류:글자\n")
+    data.write_bytes(schema.encode())
+    first = "omnis-inputs/1\n원문 물품.omni\n구체화 번호별 항목=상점::물품,기준=정수,항목.키=번호 찾기.omni\n"
+    spec = first + "instance 값별 항목=상점::물품,기준=integer,항목.키=값 찾기.omni\n"
+    manifest.write_bytes(spec.encode())
+    app = ["--inputs", manifest]
+    preview = json.loads(run(exe, "check-target", *app, "--json", "--edit-view", "--input-sites"))
+    guard = ["--expect-inputs", preview["inputKey"]]
+    sites = [(r["file"], r["node"]["attributes"]["value"][2]) for r in preview["editView"]["statements"]
+             if r["path"] == "1-4-1"]
+    assert sites == [("번호별@찾기.omni", ["field", ["ref", "$1/1-4"], "$0/1-1"]),
+                     ("값별@찾기.omni", ["field", ["ref", "$2/1-4"], "$0/1-2"])]
+    run(exe, "build", *app, image, *guard)
+    rows = '[상점::물품(번호:7,값:9,이름:"?키"),상점::물품(번호:7,값:7,이름:"두번째")]'
+    for name, ans in (("번호별", '있음(상점::물품(번호: 7, `값`: 9, `이름`: "?키"))'),
+                      ("값별", '있음(상점::물품(번호: 7, `값`: 7, `이름`: "두번째"))')):
+        args = [name + "::찾기", "--arg", rows, "--arg", 7]
+        assert run(exe, "run", image, *args) == run(exe, "go", *app, *args, *guard) == ans
+    assert run(exe, "run", image, "번호별::찾기", "--arg", "[]", "--arg", 7) == "없음"
+
+    # Same labels and concrete types. Independent handwritten functions
+    # should give exactly the same verified image, including origins.
+    raw = "omnis-inputs/1\n원문 물품.omni\n"
+    for name, key in (("번호별", "번호"), ("값별", "값")):
+        path = work / (name + "@찾기.omni")
+        raw += f"module {name} {path.name}\n"
+        path.write_bytes(("1 function 찾기\n1-1 input 자료 type:list<상점::물품>\n1-2 input 찾을값 type:integer\n"
+                          "1-3 output option<상점::물품>\n1-4 반복 방식:각각 모음:자료 이름:현재\n"
+                          f"1-4-1 if value:현재.{key}=찾을값\n1-4-1-1 then\n"
+                          "1-4-1-1-1 return some(현재)\n1-4-1-2 else\n1-5 return none\n").encode())
+    manifest.write_bytes(raw.encode())
+    explicit = work / "직접.obc"
+    run(exe, "build", *app, explicit)
+    assert image.read_bytes() == explicit.read_bytes()
+    manifest.write_bytes(spec.replace("키=번호", "키=값").encode())
+    run(exe, "build", *app, explicit, *guard, error="E_INPUT_SOURCE")
+    assert image.read_bytes() == explicit.read_bytes()
+
+    for old, change, error in [
+        ("키=번호", "키=이름", "번호별@찾기.omni:6 [1-4-1] E_TYPE"),
+        ("키=번호", "키=누락", "번호별@찾기.omni:6 [1-4-1] E_FIELD"),
+        ("항목.키=번호", "기준.키=번호", "E_INPUT_BINDING"),
+        ("기준=정수,", "", "E_INPUT_BINDING"),
+        ("기준=정수", "기준=정수,기준=글자", "E_INPUT_BINDING"),
+        ("기준=정수", "기준=정수,추가=글자", "앱.omapp:3 [-] E_INPUT_BINDING"),
+        ("instance 값별 항목=상점::물품,기준=integer,항목.키=값", "module 번호별", "E_INPUT_MODULE"),
+    ]:
+        manifest.write_bytes(spec.replace(old, change).encode())
+        bad = work / "거절.obc"
+        run(exe, "build", *app, bad, error=error)
+        assert not bad.exists()
+    manifest.write_bytes(first.encode())
+    data.write_bytes(schema.replace(" 범위:공개", "").encode())
+    run(exe, "build", *app, bad, error="번호별@찾기.omni:2 [1-1] E_VISIBILITY")
+    data.write_bytes(schema.encode())
+    source.write_bytes(pin(source.read_text(encoding="utf8"), "instance", 0, False).encode())
+    view = json.loads(run(exe, "check-target", *app, "--json", "--edit-view"))["editView"]
+    assert any(r["node"]["id"] == fixed_id("instance/0/1-2") for r in view["statements"])
+    manifest.write_bytes(spec.encode())
+    run(exe, "build", *app, bad, error="E_ID")
+    assert not bad.exists()
+    print("모듈 구체화 · 첫 일치, 칸의 선언, 정규 명령 파일, 판본·고정 ID와 공개 범위")
+
+
 def compare_runs(exe, work, previous):
     import csv
     from check_edit_costs import observations, REPORT
@@ -431,6 +510,7 @@ if __name__ == "__main__":
         runner = args.exe.resolve(strict=True)
         locations(runner, home)
         module_sources(runner, home)
+        module_instances(runner, home)
         applications(runner, home)
         print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")
         print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")

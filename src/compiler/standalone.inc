@@ -216,7 +216,7 @@ static char *load_build_source(const char *path,int *packed,const char *lock_pat
             /* A single unlocked source has no composite review key.
                Report the digest of the exact text parsed above. */
             if(*packed) om_fail("E_INPUT_LIST","원문에는 .omni 원문 파일을 지정하세요.");
-            append_app_file(&report->files,obc_basename(path),revision_hash(source,strlen(source)),NULL);
+            append_app_file(&report->files,obc_basename(path),revision_hash(source,strlen(source)),0);
         }
         return source;
     }

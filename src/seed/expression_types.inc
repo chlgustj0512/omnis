@@ -344,7 +344,12 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     if(e->kind==EX_FIELD) {
         Type subject=check_expr(e->left,env,depth+1);
         if(types[subject].family!=F_RECORD) om_fail("E_TYPE","칸을 읽으려면 묶음 값이 필요합니다.");
+#ifdef OMNIS_APP_INPUTS
+        const char *name=env->fn?instance_field(env->fn->node,subject,e->name,e->ref.id):e->name;
+        Node *f=record_field(record_decls[subject],name,&e->ref);
+#else
         Node *f=record_field(record_decls[subject],e->name,&e->ref);
+#endif
         e->slot=f->slot; return e->type=f->declared;
     }
     if(e->kind==EX_LENGTH||e->kind==EX_AT||e->kind==EX_APPEND||e->kind==EX_REPLACE) {

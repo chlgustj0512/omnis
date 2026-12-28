@@ -80,7 +80,7 @@ static int read_selection(Buffer *out,ReadSelection *item,const char *text,enum 
 
 /* Resolve only named members. A normal source search must still work
    before the lock or libraries exist. Never grant data-file access. */
-static void input_path_json(Buffer *out,const char *name,const char *module,const char *kind) {
+static void input_path_json(Buffer *out,const char *name,int part,const char *kind) {
     tool_document_location(name);
     HANDLE h=CreateFileW(wide(name),FILE_READ_ATTRIBUTES,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
     if(h==INVALID_HANDLE_VALUE) om_fail("E_IO","%s 파일을 열 수 없습니다.",kind);
@@ -89,7 +89,12 @@ static void input_path_json(Buffer *out,const char *name,const char *module,cons
     if(!actual) om_fail("E_INPUT_PATH","입력 목록의 폴더 안에 있는 일반 파일만 읽을 수 있습니다.");
     append(out,"{\"path\":"); json_string(out,name);
     append(out,",\"resolved\":"); json_string(out,utf8(actual));
-    optional_property(out,"module",module); append(out,"}");
+    if(part>=0) {
+        optional_property(out,"module",source_module(part));
+        optional_property(out,"bindings",source_arguments(part));
+        if(source_instance(part)) optional_property(out,"file",app_sources[part].label);
+    }
+    append(out,"}");
 }
 
 static int source_paths(const char *path,int dependencies) {
@@ -98,22 +103,23 @@ static int source_paths(const char *path,int dependencies) {
     int count=0;
     read_input_list(&path,&lock,&count,&libs);
     Buffer out={0};
-    append(&out,"{\"format\":\"omnis-source-paths/1\",\"sources\":[");
+    append(&out,app_instances?"{\"format\":\"omnis-source-paths/2\",\"sources\":[":
+                              "{\"format\":\"omnis-source-paths/1\",\"sources\":[");
     for(int i=0;i<app_document_count();++i) {
         const char *name=i?app_sources[i].path:path;
-        if(app_source_count) app_sources[i].label=obc_basename(name);
+        if(app_source_count) app_sources[i].label=source_label(i,name);
         if(i) append(&out,",");
-        input_path_json(&out,name,source_module(i),"원문");
+        input_path_json(&out,name,i,"원문");
     }
     check_source_labels();
     append(&out,"]");
     if(dependencies) {
         append(&out,",\"lock\":");
-        if(lock) input_path_json(&out,lock,NULL,"잠금"); else append(&out,"null");
+        if(lock) input_path_json(&out,lock,-1,"잠금"); else append(&out,"null");
         append(&out,",\"libraries\":[");
         for(int i=0;i<count;++i) {
             if(i) append(&out,",");
-            input_path_json(&out,libs[i],NULL,"패키지");
+            input_path_json(&out,libs[i],-1,"패키지");
         }
         append(&out,"]");
     }

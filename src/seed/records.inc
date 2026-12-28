@@ -14,6 +14,10 @@ static Node *find_record(const char *name,const char *id,const char *scope,int u
     return NULL;
 }
 static Type read_named_type(Parser *p) {
+#ifdef OMNIS_APP_INPUTS
+    Type bound=instance_type(p);
+    if(bound) return bound;
+#endif
     Token label=*peek(p);
     const char *scope=read_qualifier(p,&label);
     if(stored_type_only) om_fail("E_PACKAGE","저장된 묶음 종류에는 선언 번호가 필요합니다.");

@@ -121,6 +121,9 @@ static void check_document(void) {
     if(collecting_units && steps!=unit_parse_steps) unit_replayable=0;
 #endif
 #endif
+#ifdef OMNIS_APP_INPUTS
+    check_instances(0);
+#endif
     prepare_record_types();
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(rejected_source) {
@@ -217,6 +220,9 @@ static void check_document(void) {
         check_result_flow(f);
     }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
+#ifdef OMNIS_APP_INPUTS
+    check_instances(1);
+#endif
     ++checked_documents;
     checked_statements+=(unsigned)node_count;
     checked_functions+=(unsigned)function_count;

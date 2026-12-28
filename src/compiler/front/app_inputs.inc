@@ -46,6 +46,7 @@ static int app_snapshot_option(const wchar_t *option,const wchar_t *value,int ca
 static void clear_review_inputs(void) {
     app_sources=NULL;
     app_modules=app_module_names=NULL;
+    app_instances=NULL;
     app_module_count=0;
     app_source_count=multiple_app_files=0;
 }
@@ -89,10 +90,11 @@ static void check_source_labels(void) {
         om_fail("E_SOURCE","앱 원문마다 구별할 수 있는 파일 이름을 사용하세요.");
 }
 
-static void append_app_file(Buffer *files,const char *label,const char *hash,const char *module) {
+static void append_app_file(Buffer *files,const char *label,const char *hash,int i) {
     append(files,files->length?",{\"file\":" : "{\"file\":"); json_string(files,label);
     optional_property(files,"sourceTextSha256",hash);
-    optional_property(files,"module",module); append(files,"}");
+    optional_property(files,"module",source_module(i));
+    optional_property(files,"bindings",source_arguments(i)); append(files,"}");
 }
 
 /* The label is part of observable diagnostics. Frame its UTF-8 bytes
@@ -107,13 +109,24 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
     }
     app_sources[0]=(AppSource){path,obc_basename(path),source,0};
     Buffer manifest={0};
-    if(hash) append(&manifest,app_modules?"omnis-app-sources/2\n":"omnis-app-sources/1\n");
+    if(hash) append(&manifest,app_instances?"omnis-app-sources/3\n":
+                              app_modules?"omnis-app-sources/2\n":"omnis-app-sources/1\n");
     for(int i=0;i<app_source_count;i++) {
         AppSource *file=app_sources+i;
         if(i) {
-            tool_document_location(file->path);
-            file->label=obc_basename(file->path);
-            file->text=read_source(file->path);
+            AppInstance *instance=source_instance(i);
+            const char *physical=instance?instance->path:file->path;
+            tool_document_location(physical);
+            file->label=source_label(i,physical);
+            file->text=NULL;
+            /* Repeated instances of the same file see a single snapshot,
+               but have distinct diagnostic labels and checked trees. */
+            if(instance) for(int j=1;j<i;++j) {
+                AppInstance *prior=source_instance(j);
+                if(prior && equal(prior->path,physical)) { file->text=app_sources[j].text; break; }
+            }
+            if(!file->text) file->text=read_source(physical);
+            if(instance) file->path=file->label;
         }
         if(!hash) continue;
         const char *digest=revision_hash(file->text,strlen(file->text));
@@ -125,8 +138,14 @@ static char *read_app_snapshot(const char *path,const char **hash,Buffer *files)
             append(&manifest,size);
             if(module) append(&manifest,module);
         }
+        if(app_instances) {
+            const char *args=source_arguments(i);
+            snprintf(size,sizeof(size),"%zu:",args?strlen(args):(size_t)0);
+            append(&manifest,size);
+            if(args) append(&manifest,args);
+        }
         append(&manifest,digest); append(&manifest,"\n");
-        if(files) append_app_file(files,file->label,digest,source_module(i));
+        if(files) append_app_file(files,file->label,digest,i);
     }
     check_source_labels();
     if(hash) *hash=revision_hash(manifest.data,manifest.length);
@@ -163,7 +182,7 @@ static char *read_build_inputs(const char *path,ExpectedInputs expected,const ch
         /* A single linked file still uses the original source + lock key.
            Its display name is not part of the reviewed input. */
         report->key=input_key(hash,lock_hash,!!app_source_count);
-        if(report->list_files&&!app_source_count) append_app_file(&report->files,obc_basename(path),hash,NULL);
+        if(report->list_files&&!app_source_count) append_app_file(&report->files,obc_basename(path),hash,0);
         report->lock_hash=lock_hash;
     }
     return source;

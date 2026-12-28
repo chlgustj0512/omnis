@@ -43,9 +43,16 @@ static Type planned_type(TypePlan *plan,int index,int depth) {
            performs scope/visibility checks, and gives a pinned UUID priority. */
         int mark=start+(qualified(p)?2:0);
         require_type_plan(!step->arity && step->mark==mark);
-        result=read_type(p,depth);
-        require_type_plan(types[result].family==F_RECORD &&
-                          step->id==(p->pos==mark+3?mark+2:-1));
+#ifdef OMNIS_APP_INPUTS
+        result=instance_type(p);
+        if(result) require_type_plan(step->id==-1);
+        else
+#endif
+        {
+            result=read_type(p,depth);
+            require_type_plan(types[result].family==F_RECORD &&
+                              step->id==(p->pos==mark+3?mark+2:-1));
+        }
         ++*plan->bindings;
     } else {
         const char *dot=strchr(op,'.');

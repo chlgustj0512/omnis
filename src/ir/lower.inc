@@ -15,6 +15,14 @@ static int text_instruction_result(CoreOp op,Type t) {
     if(op==IR_TEXT_TAKE) return types[t].family==F_OPTION&&types[t].first==TY_TEXT;
     return op==IR_TEXT_REPLACE&&types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT;
 }
+/* Classify the required text operations, not the result type. Targets
+   decide which operations they support and report the offending site. */
+static int text_read_instruction(const CoreInst *i) {
+    return (i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&text_read_binary(i->c));
+}
+static int text_build_instruction(const CoreInst *i) {
+    return i->op==IR_TEXT_TAKE||i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b));
+}
 
 static void *core_grow(void *old,int count,int *capacity,size_t width) {
     int next=*capacity?*capacity*2:16;

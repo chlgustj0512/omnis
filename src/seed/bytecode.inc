@@ -805,8 +805,8 @@ static int text_profiles(void) {
     for(int j=0;j<function_count;++j)
         for(int pc=0;pc<core_functions[j].count;++pc) {
             CoreInst *i=core_functions[j].code+pc;
-            if((i->op==IR_UNARY&&i->b==EX_TEXT_LENGTH)||(i->op==IR_BINARY&&text_read_binary(i->c))) mask|=1;
-            if(i->op==IR_TEXT_TAKE||i->op==IR_TEXT_REPLACE||(i->op==IR_UNARY&&text_build_unary(i->b))) mask|=2;
+            if(text_read_instruction(i)) mask|=1;
+            if(text_build_instruction(i)) mask|=2;
         }
     return mask;
 }

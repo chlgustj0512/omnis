@@ -90,10 +90,8 @@ static void body_verify_sites(const BodyEvidence *e) {
             CoreInst *i=&core_functions[s.slot-1].code[s.pc-1];
             CoreOp op=i->op;
             if(!first[OM_REQ_REPLACE] && op==IR_LIST_REPLACE) first[OM_REQ_REPLACE]=k+1;
-            if(!first[OM_REQ_READ] && ((op==IR_UNARY && i->b==EX_TEXT_LENGTH) ||
-                (op==IR_BINARY && text_read_binary(i->c)))) first[OM_REQ_READ]=k+1;
-            if(!first[OM_REQ_BUILD] && (op==IR_TEXT_TAKE || op==IR_TEXT_REPLACE ||
-               (op==IR_UNARY && text_build_unary(i->b)))) first[OM_REQ_BUILD]=k+1;
+            if(!first[OM_REQ_READ] && text_read_instruction(i)) first[OM_REQ_READ]=k+1;
+            if(!first[OM_REQ_BUILD] && text_build_instruction(i)) first[OM_REQ_BUILD]=k+1;
             level=core_scope_level(op);
         }
         if(level>expected.scope) { expected.scope=level; first[OM_REQ_SCOPE]=k+1; }

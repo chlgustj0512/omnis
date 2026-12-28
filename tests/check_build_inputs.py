@@ -120,6 +120,12 @@ def verify_report(path, data):
             out.write(expected)
 
 
+def runner_flags(stage, meta):
+    return ["-std=c23", f"--embed-dir={stage}", "-DOMNIS_PORTABLE=1", "-DOMNIS_SOURCE_COMPILER=1",
+            f'-DOM_GROUPS_DIGEST="{meta["groups"]}"', f'-DOM_SCOPE_DIGEST="{meta["scope"]}"',
+            f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
+
+
 def include_map(zig, stage, meta):
     """Use the pinned preprocessor to resolve quoted headers, including nested ones.
 
@@ -130,9 +136,7 @@ def include_map(zig, stage, meta):
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/global"),
                ZIG_LOCAL_CACHE_DIR=str(ROOT / ".tools/zig-cache/local"))
     command = [zig, "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64", "-O2", "-E", "-H"]
-    flags = ["-std=c23", f"--embed-dir={stage}", "-DOMNIS_PORTABLE=1", "-DOMNIS_SOURCE_COMPILER=1",
-             f'-DOM_GROUPS_DIGEST="{meta["groups"]}"', f'-DOM_SCOPE_DIGEST="{meta["scope"]}"',
-             f"-I{stage}", *["-Isrc/" + h for h in meta["includes"]]]
+    flags = runner_flags(stage, meta)
     embedded = ["-std=c23", f"--embed-dir={stage}", "-Isrc", "-Isrc/bootstrap/portable"]
     result, inputs = {}, {}
     for unit in meta["units"]:
@@ -196,7 +200,7 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        for shared in (*SHARED_FRONTEND, "seed/ons_json.inc", "ir/operations.inc", "ir/lower.inc"):
+        for shared in (*SHARED_FRONTEND, "seed/ons_json.inc", "ir/operations.inc", "ir/lower.inc", "ir/verify.inc"):
             assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
         assert "ir/instructions.inc" in names, unit
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit

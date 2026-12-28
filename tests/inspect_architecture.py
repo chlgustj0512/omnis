@@ -12,25 +12,23 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
-from check_build_inputs import dependencies, digest
+from check_build_inputs import dependencies, digest, runner_flags
 
 
 def syntax(zig, stage, meta, unit, output):
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(Path(".tools/zig-cache/global").resolve()),
                ZIG_LOCAL_CACHE_DIR=str(Path(".tools/zig-cache/local").resolve()))
-    flags = ["-target", "x86_64-windows-gnu", "-O2", "-std=c11"]
+    flags = ["-target", "x86_64-windows-gnu", "-O2"]
     with TemporaryDirectory() as tmp:
         source = Path(tmp)/"command.i"
         dep = Path(tmp)/"inputs.d"
         with source.open("wb") as raw:
-            subprocess.run([zig, "cc", *flags, "-mcpu=x86_64", "-DOMNIS_PORTABLE=1",
-                            "-DOMNIS_SOURCE_COMPILER=1", f"-I{stage}",
-                            *["-Isrc/" + h for h in meta["includes"]], "-E",
-                            "-MMD", "-MF", dep, "-MT", "omnis", "src/" + unit],
+            subprocess.run([zig, "cc", *flags, "-mcpu=x86_64", "-E", *runner_flags(stage, meta),
+                            "-MMD", "-MT", "omnis", "-MF", dep, "src/" + unit],
                            env=env, stdout=raw, check=True)
         if dependencies(dep, stage) != set(meta["dependencies"][unit]):
             raise ValueError("Build inputs changed. Rebuild before inspection.")
-        subprocess.run([zig, "clang", *flags, "-fsyntax-only", "-Xclang", "-ast-dump", source],
+        subprocess.run([zig, "clang", *flags, "-std=c23", "-fsyntax-only", "-Xclang", "-ast-dump", source],
                        env=env, stdout=output, check=True)
 
 

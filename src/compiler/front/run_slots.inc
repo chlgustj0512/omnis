@@ -1,4 +1,4 @@
-#define IMAGE_RUNS_USAGE "omnis run-images --slice-instructions 명령수 --image 파일.obc 함수 [--arg 값 | --read-file 파일]... [--channel-bytes 수] [--chunk-bytes 수] [--limit 명령수] [--image 파일.obc 함수 ...]"
+#define IMAGE_RUNS_USAGE "omnis run-images --slice-instructions 명령수 --image 파일.obc 함수 [--arg 값 | --read-file 파일]... [--channel-bytes 수] [--chunk-bytes 수] [--image-memory 크기] [--limit 명령수] [--image 파일.obc 함수 ...]"
 
 /* The host schedules verified programs in input order. The two targets
    own their states, instruction units and result decoders. */

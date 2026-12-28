@@ -269,6 +269,40 @@ def image_turns(exe, home, image, saved):
     assert exercise([small, failed], 1, peak)[1] == rows
     p = subprocess.run([exe, "--run-memory", str(peak-1), *args], capture_output=True, timeout=30)
     assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr, p
+    # The same image, entry and argument keep independent live heaps.
+    # A local fault must carry the exact saved append site, even after GC.
+    grow = normal(image, ["size0", "1"], "512")
+    low_case = (*grow[1], "--image-memory", "2KiB")
+    high_case = (*grow[1], "--image-memory", "4KiB")
+    cmd = ["run-images", "--slice-instructions", "1", "--image", image]
+    p = subprocess.run([exe, *cmd, *low_case, "--image", image, *small[1]], capture_output=True, timeout=30)
+    assert p.returncode == 1 and not p.stderr, p
+    fault, peer = json.loads(p.stdout)["images"]
+    assert 0 < fault["instructions"] < grow[3] and "--image-memory" in fault["message"]
+    assert peer["value"] == "6" and "memoryLimitBytes" not in peer and "memoryPeakBytes" not in peer
+    low_job = image, low_case, None, fault["instructions"], ("E_RESOURCE", "17-3-2-2-1")
+    high_job = image, high_case, None, grow[3], "512"
+    for q in (1, 7, 16000000):
+        for jobs in ([low_job, high_job], [high_job, low_job]):
+            _, results, _ = exercise(jobs, q, "256KiB")
+            for job, row in zip(jobs, results, strict=True):
+                assert row["memoryLimitBytes"] == (2048 if job == low_job else 4096)
+                assert 0 < row["memoryPeakBytes"] <= row["memoryLimitBytes"] and row["collections"]
+    # First allocation, exact fit and one byte short. No implicit split.
+    args0 = [*cmd, *small[1], "--image-memory"]
+    p = subprocess.run([exe, "--memory-stats", *args0, "1GiB"], capture_output=True, timeout=30)
+    assert p.returncode == 0 and not json.loads(p.stderr)["split"], p
+    limit = json.loads(p.stdout)["images"][0]["memoryPeakBytes"]
+    assert json.loads(run(exe, *args0, limit))["images"][0]["value"] == "6"
+    p = subprocess.run([exe, *args0, str(limit-1)], capture_output=True, timeout=30)
+    assert p.returncode == 1 and not p.stderr and json.loads(p.stdout)["images"][0]["code"] == "E_RESOURCE", p
+    for cap in ("1", "2"):
+        p = subprocess.run([exe, "--run-memory", "1", *args0, cap], capture_output=True, timeout=30)
+        assert p.returncode == 3 and not p.stdout and b"--run-memory" in p.stderr, p
+    for bad in ("0", "-1", "2GiB", "1K"):
+        run(exe, *args0, bad, error="E_ARGUMENT")
+    run(exe, *args0, "1MiB", "--image-memory", 1, error="E_ARGUMENT")
+    run(exe, *cmd, *small[1], "--limit", 1, "--image-memory", 1, error="E_ARGUMENT")
     # An image stopped just before returning cannot pin the interrupted
     # stack for the next image. All eight faults fit when run in sequence.
     long_case = ["--image", image, "alternatingData", "--arg", "200", "--limit", "16500"]
@@ -322,14 +356,19 @@ def image_turns(exe, home, image, saved):
             match("task.start(worker(n:0))", ["return 7%q"], ["return 19"])])
     rejected.write_bytes(code.encode())
     run(exe, "build", rejected, rejected.with_suffix(".obc"))
-    cases = ["run-images", "--slice-instructions", 16000000, "--image", rejected.with_suffix(".obc"),
-             "main", "--arg", 0, "--image", image, "small", "--arg", 4]
-    low = subprocess.run([exe, "--run-memory", "4KiB", *map(str, cases)], capture_output=True, timeout=30)
-    assert low.returncode == 1 and not low.stderr, low
-    fault, peer = json.loads(low.stdout)["images"]
-    assert (fault["code"], fault["path"], peer["value"]) == ("E_ZERO_DIVIDE", "2-3-1-1", "6")
-    assert [r["value"] for r in json.loads(run(exe, "--run-memory", "8KiB", *cases))["images"]] == ["19", "6"]
+    start = ["run-images", "--slice-instructions", 16000000, "--image", rejected.with_suffix(".obc"),
+             "main", "--arg", 0]
+    sibling = ["--image", image, "small", "--arg", 4]
+    for shared, private in (("4KiB", []), ("1MiB", ["--image-memory", "4KiB"])):
+        low = subprocess.run([exe, "--run-memory", shared, *map(str, start + private + sibling)],
+                             capture_output=True, timeout=30)
+        assert low.returncode == 1 and not low.stderr, low
+        fault, peer = json.loads(low.stdout)["images"]
+        assert (fault["code"], fault["path"], peer["value"]) == ("E_ZERO_DIVIDE", "2-3-1-1", "6")
+    enough = run(exe, "--run-memory", "8KiB", *start, *sibling)
+    assert [r["value"] for r in json.loads(enough)["images"]] == ["19", "6"]
     assert all(digest(p) == before for p, before in files.items())
+    print("프로그램별 메모리 · 개별 중단과 원문 위치, 교대·회수, 경계와 전체 한도 우선순위")
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
     print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")
     print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")

@@ -5,21 +5,6 @@ static _Noreturn void om_memory_usage(void) {
     om_fail("E_ARGUMENT","명령 앞에 [--build-memory 크기] [--run-memory 크기] [--memory-stats]를 한 번씩만 쓰세요. "
             "크기는 1바이트부터 1GiB까지 양의 정수와 선택 단위 KiB, MiB, GiB입니다. build, read-source와 inspect-region은 준비 예산만 받습니다. 실행은 run, go, run-many, run-images, run-blocks, run-rv64, fold-file, fold-files, fold-rows, plan-stream, save-stream, verify-stream과 audit-tasks의 작업 비교를 지원합니다.");
 }
-static size_t om_memory_size(const wchar_t *s) {
-    const size_t max=(size_t)1<<30;
-    size_t n=0, unit=1;
-    while(*s>=L'0' && *s<=L'9') {
-        unsigned d=(unsigned)(*s++-L'0');
-        if(n>(max-d)/10) om_memory_usage();
-        n=n*10+d;
-    }
-    if(!wcscmp(s,L"KiB")) unit=1024;
-    else if(!wcscmp(s,L"MiB")) unit=1024*1024;
-    else if(!wcscmp(s,L"GiB")) unit=max;
-    else if(*s) om_memory_usage();
-    if(!n || n>max/unit) om_memory_usage();
-    return n*unit;
-}
 static void om_memory_report(void) {
     fprintf(stderr,"{\"format\":\"omnis-memory/1\",\"split\":%s,\"buildLimitBytes\":%zu,"
             "\"runLimitBytes\":%zu,\"buildPeakBytes\":%zu,\"runPeakBytes\":%zu,\"runsStarted\":%u}\n",
@@ -44,6 +29,7 @@ static void om_memory_cli(int *argc,wchar_t **argv) {
         } else break;
         if(*limit || ++i>=*argc) om_memory_usage();
         *limit=om_memory_size(argv[i++]);
+        if(!*limit) om_memory_usage();
     }
     if(i==1) return;
     if(i==*argc) om_memory_usage();

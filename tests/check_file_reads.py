@@ -113,6 +113,21 @@ def check(exe, fault, home):
                     assert (left["code"], left["file"], left["path"]) == ("E_RESOURCE", "first.omni", site)
                 else:
                     assert left["value"] == (stopped if tool == fault else success)
+    # A child running out of image memory keeps the typed stop result.
+    # Closing its lease consumes the one injected failure before the peer.
+    busy = build("busy", with_reader([
+        "var xs type:list<integer> value:[]",
+        "loop mode:times count:4096\n@-1 set target:xs value:list.append(xs,1)",
+        "return ok(list.length(xs))"]))
+    cmd = ["run-images", "--slice-instructions", 16000000, "--image", busy, "main",
+           "--read-file", raw, "--image-memory"]
+    with patch.dict(os.environ, OMNIS_TEST_FAIL_LEASE_CLOSE="1"):
+        for tool in (exe, fault):
+            for cap in ("4KiB", "128KiB"):
+                left, right = json.loads(run(tool, *cmd, cap, *job))["images"]
+                expected = stopped if tool == fault else "성공(성공(4096))"
+                assert left["value"] == ("성공(실패(작업중단(자원중단)))" if cap == "4KiB" else expected)
+                assert right["value"] == success and "fileCleanup" not in right
     assert raw.read_bytes() == data
     print("읽기 경계 · 만료·예산·운영체제 실패, 두 파일 끝 경로와 51바이트 회수 후 재사용 확인")
 

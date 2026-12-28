@@ -113,7 +113,7 @@ static int core_limited_run(void) {
 #ifdef OM_REGION_CELLS
     if(om_region_running || om_blocks_active) return 0;
 #endif
-    return om_policy && om_policy->split && om_policy->executing;
+    return om_limited_run();
 }
 /* A return or task completion can retire a whole stack without allocating
    anything. The growth threshold alone cannot detect that change. Test

@@ -64,10 +64,11 @@ typedef struct {
     CoreMachine machine;
     TaskRuntime tasks;
     int scheduled;
+    unsigned memory_peak;
     union { CallStorage storage; TaskCursor cursor; };
     SavedExecution location;
     unsigned long ticks,instructions;
-    unsigned limit;
+    unsigned limit,memory_limit;
     Allocation *heap,*host;
     size_t live,next;
     GcStats gc;
@@ -235,6 +236,10 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     task_run=&r->tasks;
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
+    if(r->memory_limit) {
+        core_require(r->live<=allocated);
+        om_policy->image=(OmImageMemory){allocated-r->live,r->memory_limit,r->memory_peak};
+    }
     if(!r->instructions) gc_begin();
     else {
         gc_base=NULL; gc_base_bytes=allocated-r->live;
@@ -243,6 +248,10 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     }
 
     int done=image_turn(r,slice);
+    if(r->memory_limit) {
+        r->memory_peak=om_policy->image.peak;
+        om_policy->image=(OmImageMemory){0};
+    }
     review_failure=NULL;
     if(gc_roots||gc_gray||gc_base) om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
     task_run=outer;
@@ -280,6 +289,12 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
         index>1?",":"",index,slot->digest,r->limit,r->instructions,slot->turns,slot->last,r->gc.cycles);
     if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","실행 정보를 표시하지 못했습니다.");
     append(out,prefix); json_string(out,r->entry);
+    if(r->memory_limit) {
+        n=snprintf(prefix,sizeof(prefix),",\"memoryLimitBytes\":%u,\"memoryPeakBytes\":%u",
+                   r->memory_limit,r->memory_peak);
+        if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","프로그램별 메모리를 표시하지 못했습니다.");
+        append(out,prefix);
+    }
     if(!f->code) {
         append(out,",\"status\":\"returned\",\"value\":");
         json_string(out,r->value.data?r->value.data:"");
@@ -350,6 +365,12 @@ static int run_images(int argc,wchar_t **argv) {
                     r->grants[r->argc].path=value;
                 } else args[r->argc]=value;
                 ++r->argc;
+            } else if(!wcscmp(key,L"--image-memory")) {
+                if(r->memory_limit || !(r->memory_limit=(unsigned)om_memory_size(value)))
+                    om_fail("E_ARGUMENT","--image-memory는 --limit 앞에 한 번만 지정하세요. 크기는 1바이트부터 1GiB까지이며 단위는 KiB, MiB, GiB입니다.");
+                /* Opting into a private cap must not split the default
+                   shared preparation and execution allowance. */
+                if(!om_policy) om_policy=&om_memory;
             } else if(!task_io_option(&r->tasks.io,utf8(key),utf8(value)))
                 om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
         }

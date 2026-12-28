@@ -2,7 +2,15 @@
    Private compiler helpers never attach their heaps to the command policy.
    MEMORY_LIMIT remains the legacy shared limit and an independent bound on
    channels, individual data structures and verifier internals. */
+/* The active image owns the live bytes above base, not other suspended
+   heaps. Rebase at every dispatch without resetting its high-water mark. */
 typedef struct {
+    size_t base;
+    unsigned limit,peak; /* Sizes accepted by the CLI are at most 1 GiB. */
+} OmImageMemory;
+
+typedef struct {
+    OmImageMemory image;
     size_t build_limit, run_limit, build_peak, run_peak, run_base;
     size_t allocations, allocated_bytes;
     unsigned runs;
@@ -21,8 +29,36 @@ static size_t om_region_reserved;
 #endif
 static OmMemory *om_policy;
 
+/* Both command front ends accept the same positive sizes. Zero denotes
+   a syntax error, never an implicit request for unlimited memory. */
+static size_t om_memory_size(const wchar_t *s) {
+    const size_t max=(size_t)1<<30;
+    size_t n=0, unit=1;
+    while(*s>=L'0' && *s<=L'9') {
+        unsigned d=(unsigned)(*s++-L'0');
+        if(n>(max-d)/10) return 0;
+        n=n*10+d;
+    }
+    if(!wcscmp(s,L"KiB")) unit=1024;
+    else if(!wcscmp(s,L"MiB")) unit=1024*1024;
+    else if(!wcscmp(s,L"GiB")) unit=max;
+    else if(*s) return 0;
+    if(!n || n>max/unit) return 0;
+    return n*unit;
+}
+
 static int om_charge_run(void) {
     return om_policy->executing && !om_policy->observing;
+}
+static int om_limited_run(void) {
+    return om_policy && om_policy->executing && (om_policy->split || om_policy->image.limit);
+}
+static size_t om_image_remaining(void) {
+    if(!om_policy || !om_policy->image.limit) return SIZE_MAX;
+    const OmImageMemory *m=&om_policy->image;
+    if(allocated<m->base || allocated-m->base>m->limit)
+        om_fail("E_INTERNAL","프로그램별 메모리 집계가 맞지 않습니다.");
+    return m->limit-(allocated-m->base);
 }
 static size_t om_available(size_t reserved) {
     size_t limit=MEMORY_LIMIT, used=allocated;
@@ -44,6 +80,11 @@ static size_t om_available(size_t reserved) {
 }
 static void om_memory_sample(size_t request) {
     if(!om_policy) return;
+    if(om_policy->image.limit) {
+        OmImageMemory *m=&om_policy->image;
+        size_t used=m->limit-om_image_remaining();
+        if(used>m->peak) m->peak=(unsigned)used;
+    }
     if(request && om_policy->report) {
         ++om_policy->allocations;
         om_policy->allocated_bytes+=request;

@@ -37,7 +37,7 @@ typedef struct Allocation {
     _Alignas(max_align_t) struct Allocation *next;
     size_t bytes;
     struct Allocation *bucket,*gray;
-    /* Only growable lists in a split run have a separate buffer. Keep
+    /* Only growable lists in a limited run have a separate buffer. Keep
        the header stable. A scan never exceeds the 27-bit list capacity. */
     void *cells;
     unsigned mark:3,queued:1,scanned:28,visible;
@@ -64,10 +64,14 @@ static void readback_drop(void);
 static void discard_idle_code(void);
 #include "memory_budget.inc"
 #ifdef OMNIS_GENERATOR_EXPORT
-static size_t available_bytes(void) { return om_available(retained_code_bytes); }
+static size_t shared_available(void) { return om_available(retained_code_bytes); }
 #else
-static size_t available_bytes(void) { return om_available(retained_code_bytes+readback_reserved+unit_reserved); }
+static size_t shared_available(void) { return om_available(retained_code_bytes+readback_reserved+unit_reserved); }
 #endif
+static size_t available_bytes(void) {
+    size_t shared=shared_available(),local=om_image_remaining();
+    return local<shared?local:shared;
+}
 static size_t room_for(size_t required) {
 #ifndef OMNIS_GENERATOR_EXPORT
     if(unit_reserved && required>available_bytes()) drop_idle_units();
@@ -128,6 +132,9 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         /* Failure to capture a diagnostic is fatal, even if the fault
            originated inside a child with a local resource trap. */
         task_resource_trap=NULL;
+        /* A terminal diagnostic belongs to the host report. Capturing it
+           must not recursively fault on the interrupted image's quota. */
+        if(om_policy) om_policy->image.limit=0;
         va_list args; va_start(args,format);
         int length=vsnprintf(NULL,0,format,args); va_end(args);
         if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
@@ -162,6 +169,14 @@ static _Noreturn void allocation_failure(const char *message) {
     if(!task_resource_trap) review_failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
+/* Soft reservations can inspect room_for without raising an error.
+   Mandatory allocations fail at the tighter boundary. A tie, arithmetic
+   overflow or actual allocator failure keeps the host failure policy. */
+static _Noreturn void budget_failure(const char *legacy) {
+    if(om_image_remaining()<shared_available())
+        om_fail("E_RESOURCE","개별 프로그램의 실행 메모리 한도를 넘었습니다 (--image-memory).");
+    allocation_failure(om_memory_reason(legacy));
+}
 void *om_alloc(size_t bytes) {
 #ifndef OMNIS_GENERATOR_EXPORT
     if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
@@ -169,7 +184,7 @@ void *om_alloc(size_t bytes) {
     if(bytes>SIZE_MAX-sizeof(Allocation))
         allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));
     if(bytes+sizeof(Allocation)>room_for(bytes+sizeof(Allocation)))
-        allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));
+        budget_failure("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다.");
     Allocation *p=calloc(1,sizeof(*p)+bytes);
     if(!p) allocation_failure("메모리를 확보할 수 없습니다.");
     p->next=allocations; p->bytes=sizeof(*p)+bytes;

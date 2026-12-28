@@ -27,7 +27,9 @@ def composed_app(exe, builder, app, *, reference=None):
     # Give the generated list a private root. Copy only the inputs of the
     # published reference, never an unchecked candidate's choice of files.
     name = Path(app).name
-    work = builder.parent / name
+    # Windows TEMP can use an 8.3 alias. Compare final paths on both
+    # sides, keeping the newly created copy under the same real parent.
+    work = builder.parent.resolve(strict=True) / name
     work.mkdir()
     original = ROOT / (name + ".omapp")
     manifest = work / original.name
@@ -38,8 +40,10 @@ def composed_app(exe, builder, app, *, reference=None):
     assert result["sha256"] == digest(manifest) and manifest.read_bytes() == original.read_bytes()
     for line in original.read_text(encoding="utf8").splitlines()[1:]:
         _, path = line.split(" ", 1)
-        source, copy = ROOT / path, work / path
-        assert source.resolve(strict=True).is_relative_to(ROOT) and copy.resolve().is_relative_to(work)
+        source = (ROOT / path).resolve(strict=True)
+        copy = (work / path).resolve()
+        source.relative_to(ROOT)
+        copy.relative_to(work)
         copy.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source, copy)
     if reference is None:

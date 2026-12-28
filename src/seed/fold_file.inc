@@ -28,7 +28,7 @@ static void fold_require_pure(const int *entries,int entry_count) {
 /* Each callback gets fresh computation counters. The job's memory budget,
    carried state and file ownership continue across callback boundaries. */
 static Value fold_call_slots(int entry,const Value *values,const int *slots) {
-    steps=0; obc_dispatches=0;
+    begin_execution_budget(0);
     return run_core_args(entry,values,slots);
 }
 static Value fold_call(int entry,const Value *values) {

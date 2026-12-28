@@ -91,6 +91,23 @@ def actual(exe, entry, lib, want, error=None, *, output=None):
     return report
 
 
+def consumer_budgets(exe, seed, lib, valid):
+    # Each array is valid JSON but not a lock. Four independent reads cost
+    # 4 * 250001 ticks, just over a single consumer's allowance.
+    wrong = lib.parent / "array.lock"
+    wrong.write_bytes(b"[" + b"0," * 249999 + b"0]")
+    broken = [["--consumer", f"bad{i}", wrong, *valid[3:]] for i in range(4)]
+    for runner in (exe, seed):
+        if not runner:
+            continue
+        options = dict(focus=INPUT, seed=runner == seed)
+        good, = review(runner, lib, valid, expected=["checked"], **options)
+        bad, = review(runner, lib, broken[0], expected=["baseline-error"], **options)
+        assert bad["diagnostic"]["code"] == "E_PACKAGE"
+        rows = review(runner, lib, *broken, valid, expected=["baseline-error"] * 4 + ["checked"], **options)
+        assert rows == [dict(bad, label=g[1]) for g in broken] + [good]
+
+
 def boundaries(exe, root, seed):
     old = package(exe, root, "old", CURRENT)
     narrow = package(exe, root, "small", CURRENT.replace("<13>", "<8>"))
@@ -101,6 +118,7 @@ def boundaries(exe, root, seed):
     values = (-129, -128, 0, 127, 128)
     entries = [consumer(root, "case" + str(i), main(f"A::처리(수치:{v})"), manifest, old)
                for i, v in enumerate(values)]
+    consumer_budgets(exe, seed, old, entries[2])
     statuses = ["candidate-error" if not -128 <= v <= 127 else "contract-changed" for v in values]
     rows = review(exe, narrow, *entries, expected=statuses)
     if seed:

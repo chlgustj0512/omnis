@@ -167,8 +167,7 @@ static void block_execute(BlockRun *b) {
         previous=i+1;
         input->length=om_region_input->used=b->binding.length=block_items(b,i);
         memcpy(dense_bytes(om_region_input),b->source+(size_t)i*FOLD_CHUNK_BYTES,input->length*b->width);
-        steps=0;
-        obc_dispatches=0;
+        begin_execution_budget(0);
         r->start=block_time(&clock,0);
         Value value=run_core_args(b->fn,b->args,b->slots);
         r->returned=block_time(&clock,0);

@@ -13,6 +13,7 @@ from check_state_identity import TASK, source
 from check_target import inspect
 from entry_budget import obc_entry
 from source_fixture import fixed_id, pin
+from test_channels import fn
 
 
 def program(n, form):
@@ -100,6 +101,44 @@ def boundary(exe, qemu, work, n, scalar, passes):
     assert len(images) == 1, images
 
 
+def revision_budget(exe, work):
+    # Three calls cost 8,100,033 instructions. Six in one image must still
+    # exhaust 16M, but the second revision owns a fresh image allowance.
+    counts = (900000, 899999, 899998)
+    cases = [arg for n in counts for arg in ("--case", "work", "--arg", str(n))]
+    pair = []
+    for delta in (1, 2):
+        text = fn(1, "work", [("n", "integer")], "integer", [
+            "loop mode:times count:n", f"return n+{delta}"])
+        text += fn(2, "other", [("n", "integer")], "integer", [
+            "loop mode:times count:n", "return n+3"])
+        pkg = work / f"version{delta}.ons"
+        run(exe, "pack", pkg, source(work, pin(text, "limit", 0, True)))
+        pair.extend((pkg, json.loads(pkg.read_bytes())["revision"]))
+        image = pkg.with_suffix(".obc")
+        run(exe, "build", pkg, image)
+        batch = json.loads(run(exe, "run-many", image, "--usage", *cases))
+        assert [s["instructions"] for s in batch["usage"]["samples"]] == [3*n+14 for n in counts]
+        assert [r["value"] for r in batch["results"]] == [str(n+delta) for n in counts]
+        execute(exe, ["run-many", image, *cases, *cases], None, site="1-3")
+    # Two functions x four inputs use exactly 16M instructions. The Omnis
+    # selector is a distinct image. One extra iteration must fail in the client.
+    contrast = ["contrast", image, "--fn", "work", "--fn", "other"]
+    for n in (666660, 666661, 666663, 666664):
+        contrast.extend(("--case", "--arg", str(n)))
+    assert json.loads(run(exe, *contrast))["selected"] == [1]
+    execute(exe, [*contrast[:-1], "666665"], None, site="2-4")
+    assert pair[1] != pair[3]
+    manifest = work / "work.examples"
+    run(exe, "pin-examples", *pair[:2], manifest, *cases)
+    pinned = [manifest, digest(manifest), "--changed-entries", "1"]
+    for command in ("compare-revisions", "compare-examples", "group-examples"):
+        args = cases if command == "compare-revisions" else pinned
+        result = json.loads(run(exe, command, *pair, *args))
+        assert [(r["id"], r["args"], r["before"], r["after"], r["changed"]) for r in result["results"]] == [
+            (fixed_id("limit/0/1"), [str(n)], str(n+1), str(n+2), True) for n in counts]
+
+
 def legacy(exe, previous, work):
     # Non-zero entry charges were part of existing executable contracts.
     # Recreate the exact legacy bytes from a known one-byte entry field.
@@ -142,6 +181,7 @@ if __name__ == "__main__":
     qemu = args.qemu.resolve(strict=True) if args.qemu else None
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        revision_budget(exe, root)
         legacy(exe, prev, root)
         for scalar, at in ((True, 999995), (False, 999989)):
             for extra in (0, 1):

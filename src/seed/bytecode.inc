@@ -1017,5 +1017,5 @@ static void load_obc(const char *data,size_t size) {
 #ifdef OMNIS_SOURCE_COMPILER
     obc_precharged=initial_steps!=0;
 #endif
-    steps=(unsigned long)initial_steps;
+    begin_execution_budget((unsigned long)initial_steps);
 }

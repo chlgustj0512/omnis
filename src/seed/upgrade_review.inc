@@ -192,6 +192,9 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
 #ifdef OMNIS_UPGRADE_CONTRACTS
     row->error.keep_contract=1;
 #endif
+    /* A malformed lock can unwind before any library or source is
+       loaded. Its parse work must never be charged to the next consumer. */
+    steps=0;
     review_failure=&row->error;
     if(!setjmp(row->error.jump)) check_upgrade_row(row,candidate,id,count,args);
     review_failure=NULL;

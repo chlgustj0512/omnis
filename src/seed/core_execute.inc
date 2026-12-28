@@ -173,7 +173,7 @@ resume: ;
 #ifdef OMNIS_VISIT_HOST
         if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
 #endif
-        if(loaded_obc && ++obc_dispatches>16000000ul) om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
+        charge_image_instruction();
         switch(i->op) {
             case IR_TICK: om_tick(); break;
             case IR_CONST: stack[sp++]=*i->literal; break;

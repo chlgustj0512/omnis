@@ -47,6 +47,7 @@ static void gate_table(void) {
 #include "value_sources.inc"
 #include "memory_cli.inc"
 #include "front/blocks.inc"
+#include "front/board_runs.inc"
 #include "front/entry_contract.inc"
 #include "front/app_readers.inc"
 #include "front/read_source.inc"
@@ -58,6 +59,7 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis check-target 원본 --rv64-virt [빌드 옵션] --fault faultKey \"기기 오류 한 줄\" [--json]");
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
         puts("omnis build 첫원문 새파일.obc --source 추가원문 ... [--lock 잠금 --library 패키지 ...]\nomnis check-target 첫원문 --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--json]");
+        puts(RV_RUNS_USAGE);
         puts(OM_ENTRY_USAGE);
         puts("omnis run|go|trace-tasks 첫원문.omni [함수] --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] [실행 옵션]");
         puts("omnis build --inputs 입력목록 새파일.obc [빌드 옵션]\nomnis check-target --inputs 입력목록 [--json]\nomnis run|go|trace-tasks --inputs 입력목록 [함수] [실행 옵션]");
@@ -116,11 +118,14 @@ int wmain(int argc,wchar_t **argv) {
         return previous_board_main(argc,argv);
     }
     int inspect=argc==3 && !wcscmp(argv[1],L"inspect-rv64");
-    if(inspect || ((argc==3 || (argc==4 && !wcscmp(argv[3],L"--stats"))) && !wcscmp(argv[1],L"run-rv64"))) {
+    int board=argc>=3 && !wcscmp(argv[1],L"run-rv64");
+    int single=board && (argc==3 || (argc==4 && !wcscmp(argv[3],L"--stats")));
+    int together=board && !single && !wcscmp(argv[2],L"--slice-instructions");
+    if(inspect || single || together) {
         SetConsoleOutputCP(CP_UTF8);
         atexit(cleanup);
-        const char *path=utf8(argv[2]);
-        int result=inspect?rv_inspect_image(path):rv_run(path,argc==4,NULL,NULL,0);
+        int result=together?rv_run_group(argc,argv):inspect?rv_inspect_image(utf8(argv[2])):
+                   rv_run(utf8(argv[2]),argc==4,NULL,NULL,0);
         if(ferror(stdout)||fflush(stdout)) om_fail("E_IO","보드 결과를 출력하지 못했습니다.");
         return result;
     }

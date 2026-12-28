@@ -26,11 +26,12 @@ static uint64_t rv_mulh(uint64_t a,uint64_t b) {
     uint64_t x=a1*b0+((a0*b0)>>32), y=a0*b1+(uint32_t)x;
     return a1*b1+(x>>32)+(y>>32)-((a>>63)?b:0)-((b>>63)?a:0);
 }
-static RvLayout *rv_debug;
-static void rv_fault(const char *kind,uint64_t pc,const char *reason) {
-    if(rv_debug) for(int k=0;k<function_count;++k) {
+/* A source map is only valid in the invocation that rebuilt and
+   compared this image. Unverified files report the machine address. */
+static void rv_locate(const RvLayout *debug,uint64_t pc) {
+    if(debug) for(int k=0;k<function_count;++k) {
         CoreFunction *f=core_functions+k;
-        RvLayout *l=rv_debug+k;
+        const RvLayout *l=debug+k;
         if(!f->source||pc<RV_ROM+l->start||pc>=RV_ROM+l->offset[f->count]) continue;
         location(f->source);
         for(int j=f->count-1;j>=0;j--) if(pc>=RV_ROM+l->offset[j]) {
@@ -38,6 +39,8 @@ static void rv_fault(const char *kind,uint64_t pc,const char *reason) {
         }
         break;
     }
+}
+static void rv_fault(const char *kind,uint64_t pc,const char *reason) {
     om_fail(kind,"기계어 주소 0x%llx: %s",(unsigned long long)pc,reason);
 }
 /* Decode a returned block only. The board never performs guest reduction,
@@ -87,11 +90,36 @@ typedef struct RomView RomView;
 #ifdef OMNIS_RV_STATES
 #include "state_read.inc"
 #endif
-static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,unsigned count,unsigned stack,int stats,const unsigned char *ram,unsigned switches,const RomView *view) {
-#ifndef OMNIS_RV_STATES
-    (void)view;
+enum { RV_INSTRUCTION_LIMIT=32000000 };
+/* The image and the writable arena live across yields. Neither the
+   interpreter nor a suspended board borrows storage from another board. */
+typedef struct {
+    uint64_t x[32],pc;
+    unsigned count,limit,stack,switches;
+    const unsigned char *rom;
+    size_t bytes;
+#ifdef OMNIS_RV_ROM
+    RomView view;
 #endif
-    char number[96]; const char *value=NULL;
+    unsigned char *ram;
+    unsigned *visits;
+    const char *fault;
+    int halted;
+} RvBoard;
+
+static const char *rv_value(const RvBoard *board,char number[96]) {
+    uint64_t result=board->x[10],tag=board->x[11],failed=board->x[12],pc=board->pc;
+    const unsigned char *ram=board->ram;
+#ifdef OMNIS_RV_STATES
+#ifdef OMNIS_RV_ROM
+    const RomView *view=&board->view;
+#else
+    const RomView *view=NULL;
+#endif
+#endif
+    if(board->fault) rv_fault("E_RV_BOARD",pc,board->fault);
+    if(!board->halted) rv_fault("E_RESOURCE",pc,"보드 명령 실행 한도를 넘었습니다.");
+    const char *value=NULL;
     if(tag==RV_POWER_DOMAIN) rv_fault("E_DOMAIN",pc,"0의 0제곱은 정의하지 않습니다.");
     if(tag==RV_RANGE) rv_fault("E_RV_RANGE",pc,"64비트로 정확하게 계산할 수 없습니다. 일반 실행기를 사용하세요.");
     if(tag==RV_DOMAIN) rv_fault("E_DOMAIN",pc,"반복 횟수는 0 이상이어야 합니다.");
@@ -105,7 +133,7 @@ static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,u
     else if(tag==RV_INT||tag==RV_UINT||tag==RV_RESULT||tag==RV_URESULT) {
         int checked=tag==RV_RESULT||tag==RV_URESULT;
         int neg=(tag==RV_INT||tag==RV_RESULT)&&(result>>63);
-        snprintf(number,sizeof(number),"%s%s%llu%s",checked?"성공(":"",neg?"-":"",
+        snprintf(number,96,"%s%s%llu%s",checked?"성공(":"",neg?"-":"",
                  (unsigned long long)(neg?0-result:result),checked?")":"");
         value=number;
         if(checked&&failed>1) rv_fault("E_RV_BOARD",pc,"잘못된 성공·실패 표시입니다.");
@@ -117,31 +145,25 @@ static void rv_report(uint64_t result,uint64_t tag,uint64_t failed,uint64_t pc,u
         else {
             if(result>fixed_mask(width)) rv_fault("E_RV_BOARD",pc,"비트열의 폭을 벗어났습니다.");
             char digits[67];
-            snprintf(number,sizeof(number),"%s%s%s",checked?"성공(":"",bit_string(digits,width,result),checked?")":"");
+            snprintf(number,96,"%s%s%s",checked?"성공(":"",bit_string(digits,width,result),checked?")":"");
             value=number;
         }
     } else if((tag==RV_BOOL||tag==RV_TRUTH)&&result<=tag)
         value=result==2?"모름":result?"참":"거짓";
     else rv_fault("E_RV_BOARD",pc,"유효한 결과 없이 정지했습니다.");
-    if(rv_record.visits) rv_profile_end(value,count,stack,switches);
-    else if(stats) {
-        printf("{\"instructions\":%u,\"stack_peak\":%u,",count,stack);
-        if(switches) printf("\"bank_switches\":%u,",switches);
-        fputs("\"value\":",stdout);
-        print_core_string(value); puts("}");
-    } else puts(value);
+    return value;
 }
-static int rv_run_checked(const char *path,int stats,const char *source,const char *entry,const RvEmit *prepared,int exact) {
+static void rv_open_board(RvBoard *board,const char *path,const char **digest) {
     tool_document_location(path);
 #ifdef OMNIS_RV_ROM
     size_t total;
     const unsigned char *file=(const unsigned char *)read_file_bytes(path,ROM_FILE_MAX,&total);
-    RomView view=rom_parse(file,total,rv_elf_name(path));
-    size_t bytes=view.commands;
-    const unsigned char *rom=view.code;
-    const RomView *image=&view;
+    board->view=rom_parse(file,total,rv_elf_name(path));
+    board->bytes=board->view.commands;
+    board->rom=board->view.code;
+    if(digest) *digest=revision_hash((const char *)file,total);
 #else
-    const RomView *image=NULL;
+    (void)digest;
     size_t bytes; int elf=rv_elf_name(path);
     unsigned char *rom=(unsigned char *)read_file_bytes(path,RV_MAX_CODE+RV_ELF,&bytes);
     if(elf) {
@@ -151,34 +173,36 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
         rom+=RV_ELF;
     }
     if(!bytes||bytes>RV_MAX_CODE||bytes%4) om_fail("E_RV_FILE","기계어 길이가 올바르지 않습니다.");
+    board->bytes=bytes;
+    board->rom=rom;
 #endif
-    uint64_t kernel=0;
-    if(source) {
-        RvEmit e=prepared?*prepared:rv_make(source,entry,0,exact);
-        tool_document_location(source);
-        if((size_t)e.pc!=bytes||memcmp(e.code,rom,bytes)
-#ifdef OMNIS_RV_ROM
-           ||e.data_size!=view.bytes||(view.bytes&&memcmp(e.data,view.data,view.bytes))
-#endif
-        )
-            om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
-        if(rv_profile) rv_profile_begin(&e);
-        rv_debug=e.functions;
-        if(e.rx) kernel=RV_ROM+e.rx[RX_copy];
-    }
-    unsigned char *ram=om_alloc(RV_RAM_SIZE);
-    uint64_t x[32]={0},pc=RV_ROM;
-    unsigned stack=0,switches=0;
-    for(unsigned count=1;count<=32000000;++count) {
-        if((pc&3)||pc-RV_ROM>=bytes) rv_fault("E_RV_BOARD",pc,"명령 주소가 잘못됐습니다.");
-        if(rv_record.visits) rv_record.visits[(pc-RV_ROM)/4]++;
+}
+static void rv_start_board(RvBoard *board,unsigned limit) {
+    board->pc=RV_ROM;
+    board->limit=limit;
+    board->ram=om_alloc(RV_RAM_SIZE);
+}
+/* A slice does no host I/O, allocation or diagnostic rendering. Count
+   fetched words (including EBREAK), never a rejected instruction address.
+   Return true at a terminal state, including exhaustion exactly on a yield. */
+static int rv_advance(RvBoard *board,unsigned slice) {
+    const unsigned char *rom=board->rom;
+    unsigned char *ram=board->ram;
+    uint64_t *x=board->x,pc=board->pc;
+    unsigned stack=board->stack,switches=board->switches,count=board->count;
+    unsigned stop=slice<board->limit-count?count+slice:board->limit;
+    while(count<stop) {
+        if((pc&3)||pc-RV_ROM>=board->bytes) {
+            board->fault="명령 주소가 잘못됐습니다."; break;
+        }
+        ++count;
+        if(board->visits) board->visits[(pc-RV_ROM)/4]++;
         uint32_t w=(uint32_t)rv_read(rom+(pc-RV_ROM),4);
         unsigned op=w&127,rd=(w>>7)&31,fn=(w>>12)&7,ext=w>>25;
         uint64_t a=x[(w>>15)&31],b=x[(w>>20)&31],n=rv_sign(w>>20,12);
         uint64_t next=pc+4,v=0;
         if(w==RV_BREAK) {
-            rv_report(x[10],x[11],x[12],pc,count,stack,stats,ram,switches,image);
-            return 0;
+            board->halted=1; break;
         } else if(op==0x13) {
             unsigned sh=(w>>20)&63;
             if(fn==0) v=a+n;
@@ -207,17 +231,21 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
             else if(fn==7) v=a&b;
             else goto invalid;
 #ifdef OMNIS_RV_ROM
-        } else if(op==3&&view.data&&(fn==3||fn==4)&&a+n-ROM_BASE<view.bytes) {
+        } else if(op==3&&board->view.data&&(fn==3||fn==4)&&a+n-ROM_BASE<board->view.bytes) {
             uint64_t off=a+n-ROM_BASE;
             if(fn==3) {
-                if((off&7)||!view.starts[off/8]) rv_fault("E_RV_BOARD",pc,"글자 길이의 시작 주소가 아닙니다.");
-                v=rv_read(view.data+off,8);
-            } else v=view.data[off];
+                if((off&7)||!board->view.starts[off/8]) {
+                    board->fault="글자 길이의 시작 주소가 아닙니다."; break;
+                }
+                v=rv_read(board->view.data+off,8);
+            } else v=board->view.data[off];
 #endif
         } else if((op==3||op==0x23)&&fn==3) {
             if(op==0x23) n=rv_sign((ext<<5)|rd,12);
             uint64_t off=a+n-RV_RAM;
-            if((off&7)||off>RV_RAM_SIZE-8) rv_fault("E_RV_BOARD",pc,"자료 주소가 잘못됐습니다.");
+            if((off&7)||off>RV_RAM_SIZE-8) {
+                board->fault="자료 주소가 잘못됐습니다."; break;
+            }
             if(op==3) v=rv_read(ram+off,8);
             else { rv_put(ram+off,b,8); rd=0; }
         } else if(op==0x6f) {
@@ -241,11 +269,55 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
             stack=(unsigned)(RV_RAM+RV_RAM_SIZE-v);
         pc=next; continue;
 invalid:
-        rv_fault("E_RV_BOARD",pc,"이 시험 보드에서 지원하지 않는 명령입니다.");
+        board->fault="이 시험 보드에서 지원하지 않는 명령입니다.";
+        break;
     }
-    if(kernel&&pc>=kernel&&x[RX_LINK]>=RV_ROM&&x[RX_LINK]<kernel) pc=x[RX_LINK];
-    rv_fault("E_RESOURCE",pc,"보드 명령 실행 한도를 넘었습니다.");
-    return 3;
+    board->pc=pc; board->count=count;
+    board->stack=stack; board->switches=switches;
+    return board->halted || board->fault || count==board->limit;
+}
+
+static int rv_run_checked(const char *path,int stats,const char *source,const char *entry,const RvEmit *prepared,int exact) {
+    RvBoard board={0};
+    rv_open_board(&board,path,NULL);
+    RvLayout *debug=NULL;
+    uint64_t kernel=0;
+    if(source) {
+        RvEmit e=prepared?*prepared:rv_make(source,entry,0,exact);
+        tool_document_location(source);
+        if((size_t)e.pc!=board.bytes||memcmp(e.code,board.rom,board.bytes)
+#ifdef OMNIS_RV_ROM
+           ||e.data_size!=board.view.bytes||(board.view.bytes&&memcmp(e.data,board.view.data,board.view.bytes))
+#endif
+        )
+            om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
+        if(rv_profile) rv_profile_begin(&e);
+        debug=e.functions;
+        if(e.rx) kernel=RV_ROM+e.rx[RX_copy];
+    }
+#ifdef OMNIS_SOURCE_COMPILER
+    om_memory_begin();
+#endif
+    rv_start_board(&board,RV_INSTRUCTION_LIMIT);
+    board.visits=rv_record.visits;
+    rv_advance(&board,RV_INSTRUCTION_LIMIT);
+    if(!board.halted&&!board.fault&&kernel&&board.pc>=kernel&&
+       board.x[RX_LINK]>=RV_ROM&&board.x[RX_LINK]<kernel) board.pc=board.x[RX_LINK];
+    rv_locate(debug,board.pc);
+    char number[96];
+    const char *value=rv_value(&board,number);
+    unsigned count=board.count,stack=board.stack,switches=board.switches;
+    if(rv_record.visits) rv_profile_end(value,count,stack,switches);
+    else if(stats) {
+        /* Finish all fallible allocations before publishing any JSON. */
+        char local[256];
+        Buffer escaped={local,0,sizeof(local)};
+        json_string(&escaped,value);
+        printf("{\"instructions\":%u,\"stack_peak\":%u,",count,stack);
+        if(switches) printf("\"bank_switches\":%u,",switches);
+        printf("\"value\":%s}\n",escaped.data);
+    } else puts(value);
+    return 0;
 }
 static int rv_run(const char *path,int stats,const char *source,const char *entry,int exact) {
     return rv_run_checked(path,stats,source,entry,NULL,exact);

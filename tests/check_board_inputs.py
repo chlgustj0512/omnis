@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 
 from entry_budget import board_hash
@@ -77,6 +78,101 @@ def check_image(tool, home, src, entry, expected, legacy, bootstrap=False):
     return board_hash(image, debit), board_hash(raw, debit)
 
 
+def interleave(tool, quantum, *jobs, expected_turns=None):
+    args = [tool, "run-rv64", "--slice-instructions", str(quantum)]
+    for image, limit in jobs:
+        args.extend(("--image", image))
+        if limit is not None:
+            args.extend(("--limit", str(limit)))
+    p = subprocess.run(args, capture_output=True, timeout=90)
+    assert not p.stderr and p.returncode in (0, 1), p
+    report = json.loads(p.stdout)
+    assert report["format"] == "omnis-rv-runs/1" and report["sliceInstructions"] == quantum
+    rows = report["images"]
+    assert p.returncode == int(any(r["status"] == "fault" for r in rows))
+    rounds = expected_turns or [(r["instructions"] + quantum - 1) // quantum for r in rows]
+    assert report["turns"] == sum(rounds)
+    for i, (r, (path, limit)) in enumerate(zip(rows, jobs, strict=True)):
+        assert r["index"] == i+1 and r["imageSha256"] == digest(path)
+        assert r["limit"] == (limit or 32000000) and 0 < r["instructions"] <= r["limit"]
+        assert r["turns"] == rounds[i]
+        # Later slots have not had their turn in this image's final round.
+        assert r["lastTurn"] == sum(min(n, rounds[i] - (j > i)) for j, n in enumerate(rounds))
+        if r["status"] == "fault":
+            assert r["code"] and r["message"] and "value" not in r
+        else:
+            assert r["status"] == "returned" and "code" not in r and "value" in r
+    return rows
+
+
+def check_interleave(tool, home):
+    # Store at the same guest address 0x21fff8, erase x5, then reload into a0.
+    # Eight instructions including EBREAK. No compiler or board as the oracle.
+    def sample(n):
+        path = home / f"ram{n}.bin"
+        words = (0x22000113, 0x00c11113, 0xff810113, (n << 20) | 0x293,
+                 0x00513023, 0x293, 0x00013503, 0x00100073)
+        path.write_bytes(b"".join(w.to_bytes(4, "little") for w in words))
+        return path
+
+    a, b = sample(17), sample(83)
+    bad = home / "invalid.bin"
+    bad.write_bytes(bytes(4))
+    for q in (1, 5, 8):
+        rows = interleave(tool, q, (a, 7), (b, 8), (bad, 1), (a, 8))
+        assert [(r["instructions"], r["stack_peak"], int(r["pc"], 16), r["bank_switches"],
+                 r.get("value", r.get("code"))) for r in rows] == [
+            (7, 8, 0x1001c, 0, "E_RESOURCE"), (8, 8, 0x1001c, 0, "83"),
+            (1, 0, 0x10000, 0, "E_RV_BOARD"), (8, 8, 0x1001c, 0, "17")]
+
+    # A bad fetch does not consume an instruction. With a one-word slice the
+    # attempted fetch has its own turn. At the limit there is no next fetch.
+    short = home / "no-break.bin"
+    short.write_bytes(bytes.fromhex("13000000"))  # one NOP
+    address, limit, other = interleave(tool, 1, (short, 2), (short, 1), (a, 8),
+                                       expected_turns=[2, 1, 8])
+    assert [(r["code"], r["instructions"], r["pc"]) for r in (address, limit)] == [
+        ("E_RV_BOARD", 1, "0x10004"), ("E_RESOURCE", 1, "0x10004")]
+    assert other["value"] == "17"
+
+    # Identical code with different ROM strings, another source and an exact sum.
+    exact = home / "pieces.elf"
+    run(tool, "build", ROOT / "examples/numbers/일곱조각.omni", exact, "--rv64", "주함수", "--exact")
+    images = (home / "대기중.elf", home / "다른이유.elf", home / "경계.bin", exact)
+    alone = [json.loads(run(tool, "run-rv64", path, "--stats")) for path in images]
+    assert [r["value"] for r in alone] == [
+        CASES["대기중"], '성공(미확인("점검 대기"))', "A가🪐", str(1 << 64)]
+    for q in (1, 37):
+        rows = interleave(tool, q, *((path, None) for path in images))
+        for r, single in zip(rows, alone, strict=True):
+            assert all(r[key] == single[key] for key in ("value", "instructions", "stack_peak"))
+            assert r["bank_switches"] == single.get("bank_switches", 0)
+
+    # A returned error value is valid data. A machine trap belongs only to its job.
+    zero = home / "division.elf"
+    run(tool, "build", ROOT / "examples/05-오류-위치.omni", zero, "--rv64", "주함수", "--exact")
+    run(tool, "verify-rv64", zero, ROOT / "examples/05-오류-위치.omni", "주함수", "--exact",
+        error="[1-2] E_ZERO_DIVIDE")
+    data, fault, later = interleave(tool, 3, (home / "끊김.elf", None), (zero, None), (b, None))
+    assert data["value"] == CASES["끊김"] and fault["code"] == "E_ZERO_DIVIDE" and later["value"] == "83"
+
+    group = ["run-rv64", "--slice-instructions", "5", "--image", a]
+    for options in (["--limit", "0"], ["--limit", "32000001"], ["--limit", "3", "--limit", "4"]):
+        run(tool, *group, *options, error="E_ARGUMENT")
+    run(tool, *group, *(["--image", b] * 16), error="E_COUNT")
+    run(tool, *group, "--image", home / "손상.elf", error="E_RV_FILE")
+    # The host pays for all live RAM and the full report once. If encoding
+    # the last field runs out of room, even the first byte must stay private.
+    for args in (["run-rv64", home / "긴글자.elf", "--stats"], group + ["--image", b]):
+        p = subprocess.run([tool, "--memory-stats", *args], capture_output=True, check=True, timeout=60)
+        stats = json.loads(p.stderr)
+        peak = stats["runPeakBytes"]
+        assert stats["runsStarted"] == 1 and peak >= (2 if args[1] == "--slice-instructions" else 1)*131072
+        run(tool, "--build-memory", 1, *args, error="E_RESOURCE")
+        run(tool, "--run-memory", peak-1, *args, error="E_RESOURCE")
+        assert json.loads(run(tool, "--run-memory", peak, *args)) == json.loads(p.stdout)
+
+
 def check(tools, legacy=None, bootstrap=None):
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -95,6 +191,8 @@ def check(tools, legacy=None, bootstrap=None):
             if reference is None:
                 reference = images
             assert images == reference, tool
+            if tool != bootstrap:
+                check_interleave(tool, home)
         if legacy:
             home = root / "초기형식"
             home.mkdir()
@@ -111,6 +209,8 @@ def check(tools, legacy=None, bootstrap=None):
         old = f"{2*(len(cases)-1)}개" if legacy else "별도 검사"
         print(f"보드 결과 · 실행기 {len(tools) + int(bootstrap is not None)}개, 상태와 안내 8종, 글자 3종, "
               f"기기 파일 {2*len(cases)}개, 글자 변경·손상 거절, 이전 형식 {old}")
+        if tools:
+            print("보드 교대 · 독립 RAM과 글자, 명령 한도·주소 오류, 정확한 수, 실패값과 중단, 메모리 경계")
 
 
 if __name__ == "__main__":

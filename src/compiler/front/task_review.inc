@@ -140,7 +140,7 @@ static void review_arguments(CoreMachine *m,CoreInst *i,Value *args,int accepted
            second copy of the source node. Never trace a placeholder. */
         audit_row();
         printf("\"event\":\"input\",\"actor\":%u,\"site\":%d,\"ticket\":%u,\"parameter\":%d",
-               m->serial,site,accepted?task_stats.started:0,slot);
+               m->serial,site,accepted?task_run->stats.started:0,slot);
         review_value(args[k]);
         puts("}");
     }

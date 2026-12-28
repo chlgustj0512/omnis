@@ -42,7 +42,7 @@ struct CoreMachine {
     int chunk_wait;
 };
 enum { CHUNK_RUNNING,CHUNK_PARKED,CHUNK_RETRY };
-static CoreMachine main_machine,*core_machines;
+static CoreMachine main_machine;
 static CoreFrame main_deeper[MAX_DEPTH-1];
 static CoreFrame *core_frame(CoreMachine *m,int depth) {
     if(depth==1) return &m->first;
@@ -69,7 +69,7 @@ static void trim_chunk_machine(CoreMachine *m) {
     }
 }
 static void collect_chunk_space(void) {
-    for(CoreMachine *m=core_machines;m;m=m->next) {
+    for(CoreMachine *m=task_run->head;m;m=m->next) {
         trim_chunk_machine(m);
         for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) trim_chunk_machine(pending);
     }
@@ -91,8 +91,9 @@ static void gc_machine_roots(CoreMachine *m) {
     }
 }
 static void gc_core_roots(void) {
-    if(core_machines&&!main_machine.depth) gc_value(&main_machine.result);
-    for(CoreMachine *m=core_machines;m;m=m->next) {
+    /* A root may return a heap value while its children still run. */
+    if(task_run->head&&!task_run->root->depth) gc_value(&task_run->root->result);
+    for(CoreMachine *m=task_run->head;m;m=m->next) {
         gc_machine_roots(m);
         for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) gc_machine_roots(pending);
     }
@@ -452,7 +453,7 @@ finish_frame:
 #include "tasks.inc"
 static Value run_core_args(int fn,const Value *args,const int *slots) {
     memset(main_deeper,0,sizeof(main_deeper));
-    main_machine=(CoreMachine){.deeper=main_deeper}; core_machines=&main_machine;
+    main_machine=(CoreMachine){.deeper=main_deeper}; task_run->head=task_run->root=&main_machine;
     core_enter(&main_machine,fn,args,slots);
     if(operand_trace&&slots) {
         CoreInst entry={.source=functions[fn].node};
@@ -462,6 +463,6 @@ static Value run_core_args(int fn,const Value *args,const int *slots) {
     if(fn==watch_function) watch_enter(&main_machine,functions[fn].node,-1,0,0);
     if(task_program()) task_schedule(); else (void)core_turn(&main_machine,0,NULL);
     Value result=main_machine.result;
-    core_machines=NULL;
+    task_run->head=NULL;
     return result;
 }

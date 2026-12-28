@@ -125,6 +125,9 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
 #endif
     if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
     if(review_failure&&strcmp(code,"E_INTERNAL")) {
+        /* Failure to capture a diagnostic is fatal, even if the fault
+           originated inside a child with a local resource trap. */
+        task_resource_trap=NULL;
         va_list args; va_start(args,format);
         int length=vsnprintf(NULL,0,format,args); va_end(args);
         if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
@@ -154,7 +157,9 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     exit(!strcmp(code,"E_RESOURCE")?3:2);
 }
 static _Noreturn void allocation_failure(const char *message) {
-    review_failure=NULL;
+    /* An admission or child trap can recover and keep running. In that
+       case the outer image still needs its diagnostic handler. */
+    if(!task_resource_trap) review_failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
 void *om_alloc(size_t bytes) {

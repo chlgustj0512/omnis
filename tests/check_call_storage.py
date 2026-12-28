@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from check_refactor import ROOT, digest, run
 from check_usage import command
 from source_fixture import fixed_id, pin
-from test_channels import fn
+from test_channels import call, cancel_after_direct, choose, fn, match, prog, sender_exit
 
 
 def program():
@@ -93,6 +93,53 @@ def failure(exe, image, roots, args, code, site):
     return error
 
 
+def scheduled_images(exe, home, files, sources, summaries):
+    # Use the ordinary task trace for the inner schedule, never the image
+    # scheduler's own turn counts. The expected values come from the programs.
+    def scheduled(name, answer, code=None, *, cancelled=0, limited=0):
+        path = home / (name + ".obc")
+        source, entry = ROOT/"examples/tasks"/(name + ".omni"), "주함수"
+        if code:
+            source, entry = path.with_suffix(".omni"), "main"
+            source.write_bytes(pin(code, name, 0, True).encode())
+            sources[path] = source.name, source.read_text(encoding="utf8").splitlines(), name
+        run(exe, "build", source, path)
+        files[path] = digest(path)
+        error = answer[0] if isinstance(answer, tuple) else None
+        value = run(exe, "run", path, entry, error=error)
+        trace = [json.loads(s) for s in call(exe, "trace-tasks", path, "--turns", entry, error=error).splitlines()]
+        attempts = sum(t["dispatches"] for t in trace if t["event"] == "turn")
+        if not error:
+            result = trace[-1]
+            assert result["value"] == value == answer and result["dispatches"] == attempts
+            counts = {k: result[k] for k in ("started", "peak", "turns", "waits", "dispatches")}
+            summaries[path] = dict(counts, channelParks=result.get("channelParks", 0),
+                                   cancelled=cancelled, limited=limited)
+        # Only sender_exit exhausts its fuel. The one refused dispatch
+        # consumes no OBC instruction. An exact cap must still allow cleanup.
+        count = attempts - limited
+        return path, [entry], None if error else count, count, answer
+
+    # Main returns a heap value before its child creates garbage. The value
+    # must remain reachable after main has left the scheduler's ready list.
+    code = fn(1, "slow", [], "result<integer,text>", [
+        "loop mode:times count:300\n@-1 const pair value:[29,17]", "return ok(0)"]) + fn(
+        2, "main", [], "result<list<integer>,task.start_error>", [
+            "const child value:propagate(task.start(slow()))", "return ok([33,45])"])
+    live = scheduled("live", "성공([33, 45])", code)
+    short = live[0], live[1], live[3]-1, live[3]-1, ("E_RESOURCE", "1-3")
+    return live, [
+        live, short, scheduled("저녁준비", "성공(성공(13))"),
+        scheduled("정리순서", '성공(있음([정리문제(3, 실행실패("나중에 받은 자원")), '
+                          '정리문제(2, 실행실패("먼저 받은 자원"))]))'),
+        scheduled("화면닫기", '성공(실패(실행실패("화면 닫힘")))', cancelled=1),
+        scheduled("한칸전달", "성공(7)"),
+        scheduled("direct", '성공(성공("empty"))', cancel_after_direct(), cancelled=1),
+        scheduled("fuel", "성공(성공(실패(peer_limited)))", sender_exit(True), limited=1),
+        scheduled("stall", ("E_TASK_CYCLE", "1-4"), prog(["return channel.send(tx,true)"])),
+    ]
+
+
 def image_turns(exe, home, image, saved):
     # Same entry names but different signatures, type tables and source sites.
     # Keep an input list alive across suspended calls and repeated collections.
@@ -105,6 +152,8 @@ def image_turns(exe, home, image, saved):
     original = home / "expanded.omni"
     run(exe, "unpack", saved, original)
     lines = original.read_text(encoding="utf8").splitlines()
+    sources = {image: (saved.name, lines, "call-storage")}
+    summaries = {}
 
     def normal(path, args, value):
         row = json.loads(run(exe, "run-many", path, "--usage", *command([args])))
@@ -143,13 +192,19 @@ def image_turns(exe, home, image, saved):
             assert row["lastTurn"] == sum(min(n, rounds[i] - (j > i)) for j, n in enumerate(rounds))
             if isinstance(answer, tuple):
                 code, site = answer
-                key = fixed_id("call-storage/0/" + site)
+                name, lines, group = sources[path]
+                key = fixed_id(group + "/0/" + site)
                 line, = [n for n, s in enumerate(lines, 1) if f'@id:"{key}"' in s]
                 assert row["status"] == "fault" and row["code"] == code and row["message"] and "value" not in row
                 assert (row["file"], row["line"], row["path"], row["id"]) == (
-                    saved.name, line, lines[line-1].split()[0], key)
+                    name, line, lines[line-1].split()[0], key)
+                assert "tasks" not in row
             else:
                 assert row["status"] == "returned" and row["value"] == answer and "code" not in row
+                if path in summaries:
+                    assert summaries[path].items() <= row["tasks"].items(), row
+                else:
+                    assert "tasks" not in row
         return args, report["images"], stats["runPeakBytes"]
 
     # The two images use the same local type numbers for incompatible
@@ -194,11 +249,43 @@ def image_turns(exe, home, image, saved):
     run(exe, "--run-memory", "8KiB", *args, "--image", other, "flip", "--arg", xs, error="E_RESOURCE")
     run(exe, *args, "--limit", 0, error="E_ARGUMENT")
     run(exe, *args, "--image", image, "small", "--arg", '"bad"', error="E_TYPE")
-    task = home / "task.obc"
-    run(exe, "build", ROOT/"examples/tasks/저녁준비.omni", task)
-    run(exe, *args, "--image", task, "주함수", error="E_BATCH_EFFECT")
+    live, tasks = scheduled_images(exe, home, files, sources, summaries)
+    for q in (1, 7, 32, 16000000):
+        exercise([items, *tasks, small], q)
+        exercise([small, *reversed(tasks), items], q)
+    _, rows, _ = exercise([live, items], 7, "32KiB")
+    assert all(r["collections"] > 1 for r in rows)
+    run(exe, "run-many", home/"저녁준비.obc", "--case", "주함수", error="E_BATCH_EFFECT")
+    grant = home / "file.obc"
+    run(exe, "build", ROOT/"examples/files/첫바이트.omni", grant)
+    run(exe, *args, "--image", grant, "주함수", error="E_BATCH_EFFECT")
+    # A channel raises the OBC feature level even when a separate function
+    # still takes file authority. Inspect the entire image before any turn.
+    mixed = home / "mixed.omni"
+    mixed.write_bytes((prog(["return channel.arm(rx)"]) +
+                       fn(2, "first", [("src0", "file.source")], "result<file.reader,file.error>",
+                          ["return file.open_read(src0)"])).encode())
+    run(exe, "build", mixed, mixed.with_suffix(".obc"))
+    run(exe, *args, "--image", mixed.with_suffix(".obc"), "main", error="E_BATCH_EFFECT")
+    # A recursive task needs a full stack reservation. The outer program
+    # must still catch a fault after that reservation has been refused.
+    rejected = home / "reject.omni"
+    code = fn(1, "worker", [("n", "integer")], "result<integer,text>", [
+        choose("n=0", "return ok(7)", "return worker(n:n-1)")]) + fn(
+        2, "main", [("q", "integer")], "integer", [
+            match("task.start(worker(n:0))", ["return 7%q"], ["return 19"])])
+    rejected.write_bytes(code.encode())
+    run(exe, "build", rejected, rejected.with_suffix(".obc"))
+    cases = ["run-images", "--slice-instructions", 16000000, "--image", rejected.with_suffix(".obc"),
+             "main", "--arg", 0, "--image", image, "small", "--arg", 4]
+    low = subprocess.run([exe, "--run-memory", "4KiB", *map(str, cases)], capture_output=True, timeout=30)
+    assert low.returncode == 1 and not low.stderr, low
+    fault, peer = json.loads(low.stdout)["images"]
+    assert (fault["code"], fault["path"], peer["value"]) == ("E_ZERO_DIVIDE", "2-3-1-1", "6")
+    assert [r["value"] for r in json.loads(run(exe, "--run-memory", "8KiB", *cases))["images"]] == ["19", "6"]
     assert all(digest(p) == before for p, before in files.items())
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
+    print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")
 
 
 def main(exe, prior, home):

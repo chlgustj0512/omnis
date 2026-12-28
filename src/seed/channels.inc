@@ -6,7 +6,6 @@ enum { CH_ACTIVE,CH_CLOSED,CH_FAILED,CH_CANCELLED,CH_LIMITED,CH_SPACE,CH_OWNER,
        CH_FULL,CH_NEEDS_RECEIVE,CH_STILL_OPEN,CH_EMPTY };
 static const char *const channel_errors[]={"","closed","peer_failed","peer_cancelled","peer_limited",
     "no_space","wrong_owner","slot_full","direct_requires_receive","still_open","empty"};
-static unsigned channel_serial,channel_parks;
 static size_t channel_slot_bytes(Type element) {
     return channel_sum(sizeof(Value),channel_layouts[element].bytes);
 }
@@ -44,8 +43,8 @@ static void channel_detach(Channel *ch) {
    channel has nobody to notify. Detach all weak links before sweeping any
    cell, while its neighbours and the owner's list heads are still valid. */
 static void gc_prune_channels(void) {
-    if(!channel_serial) return;
-    for(CoreMachine *m=core_machines;m;m=m->next) for(int side=0;side<2;side++) {
+    if(!task_run->channel_serial) return;
+    for(CoreMachine *m=task_run->head;m;m=m->next) for(int side=0;side<2;side++) {
         for(Channel *ch=m->channels[side],*next;ch;ch=next) {
             next=ch->next[side];
             if(!((Allocation *)ch-1)->mark) channel_detach(ch);
@@ -53,7 +52,7 @@ static void gc_prune_channels(void) {
     }
 }
 static void channel_close_cell(Channel *ch,int reason,unsigned actor) {
-    if(!ch->item.type) channel_reserved-=channel_charge(ch);
+    if(!ch->item.type) task_run->channel_reserved-=channel_charge(ch);
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) {
         review_count();
@@ -84,7 +83,7 @@ static int channel_ready(CoreMachine *m) {
 static Value channel_refuse(Type type,size_t cost) {
     if(task_trace) {
         printf("{\"event\":\"slot-refused\",\"actor\":%u,\"slotLimitBytes\":%zu,\"accountedSlotBytes\":%zu,",
-               task_actor,channel_budget,channel_reserved);
+               task_run->actor,channel_budget,task_run->channel_reserved);
         if(cost>MEMORY_LIMIT) puts("\"aboveVmLimit\":true}");
         else printf("\"requiredSlotBytes\":%zu}\n",cost);
     }
@@ -95,9 +94,9 @@ static Value channel_open(Type type,int direct) {
     size_t cost=direct?0:channel_slot_bytes(element);
     if(cost>channel_budget) return channel_refuse(type,cost);
     size_t cell_bytes=sizeof(Allocation)+sizeof(Channel);
-    if(cost>channel_budget-channel_reserved||cell_bytes>room_for(cell_bytes)) {
+    if(cost>channel_budget-task_run->channel_reserved||cell_bytes>room_for(cell_bytes)) {
         gc_collect();
-        if(cost>channel_budget-channel_reserved) return channel_refuse(type,cost);
+        if(cost>channel_budget-task_run->channel_reserved) return channel_refuse(type,cost);
     }
     /* The cell holds the descriptor. The sender already owns immutable
        backing storage. Acceptance, reading and recovery only move a root. */
@@ -106,12 +105,12 @@ static Value channel_open(Type type,int direct) {
     task_resource_trap=&trap;
     Channel *ch=om_alloc(sizeof(*ch));
     task_resource_trap=outer;
-    ch->serial=++channel_serial; ch->direct=direct; ch->element=element;
-    channel_reserved+=cost;
+    ch->serial=++task_run->channel_serial; ch->direct=direct; ch->element=element;
+    task_run->channel_reserved+=cost;
     if(task_trace&&(types[element].family==F_RECORD||types[element].family==F_FILE_CHUNK||channel_choice(element)))
         printf("{\"event\":\"channel-open%s\",\"channel\":%u,\"actor\":%u,\"reservedSlotBytes\":%zu}\n",
-               direct?"-direct":"",ch->serial,task_actor,cost);
-    else channel_event(direct?"open-direct":"open",ch,task_actor);
+               direct?"-direct":"",ch->serial,task_run->actor,cost);
+    else channel_event(direct?"open-direct":"open",ch,task_run->actor);
     return channel_ok(type,(Value){.payload=&ch->item});
 }
 static int channel_stack_base(const CoreFunction *fn) {
@@ -141,7 +140,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
     if(op==CH_RECOVER) {
         if(!ch->end||!ch->item.type) { *out=channel_error(type,ch->end?CH_EMPTY:CH_STILL_OPEN); return 1; }
         if(operand_trace) operand_channel(m,i,args,ch,0);
-        channel_reserved-=channel_charge(ch);
+        task_run->channel_reserved-=channel_charge(ch);
         *out=channel_ok(type,ch->item); ch->item=(Value){0}; channel_event("recover",ch,m->serial); return 1;
     }
     if(ch->bound[side]&&ch->bound[side]!=m->serial+1) { *out=channel_error(type,CH_OWNER); return 1; }
@@ -163,7 +162,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
         ch->permit=1; channel_event("permit",ch,m->serial);
     } else if(op==CH_RECEIVE&&ch->item.type) {
         if(operand_trace) operand_channel(m,i,args,ch,0);
-        if(ch->end) channel_reserved-=channel_charge(ch);
+        if(ch->end) task_run->channel_reserved-=channel_charge(ch);
         *out=channel_ok(type,ch->item); ch->item=(Value){0}; channel_event("read",ch,m->serial); return 1;
     } else if(op==CH_SEND&&channel_can_send(ch)) {
         if(operand_trace) operand_channel(m,i,args+1,ch,1);
@@ -183,7 +182,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
     } else {
         if(op==CH_RECEIVE&&!ch->direct) ch->permit=1;
         m->channel_wait=ch; m->channel_sending=op==CH_SEND;
-        ++channel_parks;
+        ++task_run->channel_parks;
         channel_event(op==CH_SEND?"wait-send":"wait-receive",ch,m->serial); return 0;
     }
     *out=channel_ok(type,(Value){.boolean=1}); return 1;

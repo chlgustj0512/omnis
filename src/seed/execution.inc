@@ -2,6 +2,21 @@
    A scheduled child charges its machine directly, even on a resource jump.
    Observation gets a scratch counter and cannot consume either allowance. */
 enum { OM_STEP_LIMIT=1000000 };
+/* A queued program owns its head, even after the entry has returned.
+   Selecting a different program never moves a machine or a queue link.
+   Tracing options and host memory policy belong to the invoking command. */
+typedef struct {
+    unsigned started,denied,finished,failed,cancelled,limited,waits,peak,turns;
+} TaskStats;
+typedef struct {
+    struct CoreMachine *head,*root;
+    TaskStats stats;
+    unsigned long dispatches;
+    unsigned count,actor,channel_serial,channel_parks;
+    size_t channel_reserved;
+} TaskRuntime;
+static TaskRuntime primary_tasks,*task_run=&primary_tasks;
+
 static unsigned long steps;
 static unsigned long *active_ticks=&steps;
 static jmp_buf *task_resource_trap;

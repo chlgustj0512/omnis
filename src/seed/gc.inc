@@ -24,7 +24,7 @@ static struct {
 #ifdef OM_LIST_BUFFERS
 _Static_assert(GC_CHUNK<8,"allocation mark width");
 #endif
-static size_t channel_budget=MEMORY_LIMIT,channel_reserved;
+static size_t channel_budget=MEMORY_LIMIT;
 static size_t channel_charge(const void *cell);
 static void gc_core_roots(void);
 static void gc_prune_channels(void);
@@ -106,7 +106,7 @@ static void gc_collect(void) {
     uint64_t fold_begin=fold_usage.enabled?fold_clock():0;
 #endif
     gc_peak(); gc_stats.cycles++;
-    channel_reserved=0;
+    task_run->channel_reserved=0;
     memset(gc_buckets,0,sizeof(gc_buckets));
     for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
 #ifdef OM_REGION_CELLS
@@ -123,7 +123,7 @@ static void gc_collect(void) {
         unsigned begin=a->scanned,end=a->visible;
         a->scanned=end;
         if(a->mark==GC_CHANNEL) {
-            channel_reserved+=channel_charge(a+1);
+            task_run->channel_reserved+=channel_charge(a+1);
             gc_value((Value *)(a+1));
         } else if(a->mark==GC_VALUE) gc_value((Value *)(a+1));
         else if(a->mark==GC_RECEIPT) {

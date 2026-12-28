@@ -1487,7 +1487,7 @@ static int run_revisions(int argc,char **argv,int reuse) {
     Allocation *base=allocations; size_t base_bytes=allocated;
     for(int arg=3;arg<argc;++arg) {
         reset_document(); tool_document_location(argv[arg]); steps=0;
-        core_machines=NULL;
+        task_run->head=NULL;
         int packed=0; const char *source=load_checked(argv[arg],&packed);
         int entry=find_entry(argv[2]);
         if(revision_cache) start_core_revision(revision_cache,source,arg+1<argc);
@@ -1953,9 +1953,9 @@ int wmain(int argc,wchar_t **wargv) {
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
         if(!task_audit||audit_events) fputs("{\"event\":\"result\"",stdout);
         printf(",\"started\":%u,\"peak\":%u,\"waits\":%u,\"turns\":%u",
-               task_stats.started,task_stats.peak,task_stats.waits,task_stats.turns);
+               task_run->stats.started,task_run->stats.peak,task_run->stats.waits,task_run->stats.turns);
         if(task_audit) audit_counts();
-        if(channel_serial) printf(",\"channelParks\":%u",channel_parks);
+        if(task_run->channel_serial) printf(",\"channelParks\":%u",task_run->channel_parks);
         if(file_trace||watching||operand_trace) printf(",\"fileObservations\":%u",file_observations);
         if(operand_trace) printf(",\"operandDefinitions\":%u",operand_count);
         if(watching) printf(",\"valueReads\":%u,\"valueWrites\":%u",watch_reads,watch_writes);

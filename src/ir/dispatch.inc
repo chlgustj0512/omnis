@@ -2,7 +2,7 @@
    the current instruction owns diagnostics, including budget and GC errors.
    The aggregate schedule and image caps do not restart with a child. */
 enum { TASK_SCOPE_LIMIT=16000000, OBC_DISPATCH_LIMIT=16000000 };
-static unsigned long obc_dispatches,task_scope_dispatches;
+static unsigned long obc_dispatches;
 
 /* Install the allowance of a verified image once. All ordinary calls
    against that image share the dispatch cap, including batch samples.
@@ -23,7 +23,7 @@ static void charge_image_instruction(void) {
 typedef struct { CoreInst *at; int pc,depth; } TurnPoint;
 static int core_dispatch(CoreMachine *m,CoreInst *i,int pc,unsigned budget,TurnPoint *observed) {
     location(i->source); current_line=i->line;
-    if(budget&&++task_scope_dispatches>TASK_SCOPE_LIMIT) {
+    if(budget&&++task_run->dispatches>TASK_SCOPE_LIMIT) {
         task_resource_trap=NULL;
         om_fail("E_RESOURCE","전체 작업 구역의 명령 예산을 넘었습니다.");
     }

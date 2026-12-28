@@ -61,7 +61,7 @@ static int run_revisions(int argc,char **argv,int reuse) {
     Allocation *base=allocations; size_t base_bytes=allocated;
     for(int arg=3;arg<argc;++arg) {
         reset_document(); tool_document_location(argv[arg]); steps=0;
-        core_machines=NULL;
+        task_run->head=NULL;
         int packed=0; const char *source=load_checked(argv[arg],&packed);
         int entry=find_entry(argv[2]);
         if(revision_cache) start_core_revision(revision_cache,source,arg+1<argc);

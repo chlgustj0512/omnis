@@ -8,7 +8,6 @@ static unsigned task_quantum=32;
 static void (*task_observer)(CoreMachine *,int,unsigned long,const TurnPoint *);
 static void (*task_stall)(void);
 #define TASK_DEFAULT_FUEL 250000u
-static unsigned task_count,task_actor;
 static int task_trace,wait_trace;
 /* Sequence numbers belong to this transport, never to program identity.
    Count every JSON row, including sites, returns and the final result. */
@@ -59,7 +58,6 @@ static const char *wait_outcome(const Value *result) {
     if(reason->tag==V_EXEC_FAILED) return "failed";
     return reason->boolean==STOP_CANCELLED?"cancelled":reason->boolean==STOP_CHILD?"child-failed":"resource";
 }
-static struct { unsigned started,denied,finished,failed,cancelled,limited,waits,peak,turns; } task_stats;
 #include "task_audit.inc"
 static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc) {
     int ready=handle.payload->type!=0;
@@ -79,11 +77,11 @@ static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc) {
     }
 }
 static Value task_refusal(Type t,int reason) {
-    ++task_stats.denied;
+    ++task_run->stats.denied;
     return (Value){.type=t,.inline_type=types[t].second,.tag=V_ERR,.boolean=reason};
 }
 static void task_enqueue(CoreMachine *m) {
-    CoreMachine **tail=&core_machines;
+    CoreMachine **tail=&task_run->head;
     while(*tail) tail=&(*tail)->next;
     m->next=NULL; *tail=m;
 }
@@ -100,8 +98,8 @@ static CoreMachine *task_reserve(CoreMachine *owner,size_t extra) {
     return child;
 }
 static void task_admit(CoreMachine *child) {
-    ((TaskReceipt *)child->ticket)->serial=child->serial=++task_stats.started;
-    if(++task_count>task_stats.peak) task_stats.peak=task_count;
+    ((TaskReceipt *)child->ticket)->serial=child->serial=++task_run->stats.started;
+    if(++task_run->count>task_run->stats.peak) task_run->stats.peak=task_run->count;
 }
 static void task_attach_cleanup(CoreMachine *owner,CoreMachine *child) {
     child->owner=owner;
@@ -122,7 +120,7 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     if(i->c&&(args[i->b].number.sign<0||!num_bounded_unsigned(args[i->b].number,UINT_MAX,&fuel)))
         return task_refusal(i->type,1);
     if(cleanup&&!owner) return task_refusal(i->type,2);
-    if(task_count==TASK_SLOTS) return task_refusal(i->type,0);
+    if(task_run->count==TASK_SLOTS) return task_refusal(i->type,0);
     /* Nothing becomes visible to another task until its first frame,
        completion cell and failure envelope have all been reserved. */
     Allocation *base=allocations; size_t base_bytes=allocated;
@@ -161,13 +159,13 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     }
     task_enqueue(child);
     if(owner) ++owner->children;
-    task_event("start",task_actor,child->serial);
+    task_event("start",task_run->actor,child->serial);
     if(child->is_scope) task_event("scope-open",owner?owner->serial:0,child->serial);
     return (Value){.type=i->type,.inline_type=ticket,.tag=V_OK,.boolean=(int)child->serial,.payload=child->ticket};
 }
 static int task_request_cancel(CoreMachine *m,unsigned actor,unsigned origin);
 static void task_cancel_members(CoreMachine *scope) {
-    for(CoreMachine *m=core_machines;m;m=m->next)
+    for(CoreMachine *m=task_run->head;m;m=m->next)
         if(m->owner==scope) (void)task_request_cancel(m,scope->serial,CANCEL_SCOPE);
 }
 static int task_request_cancel(CoreMachine *m,unsigned actor,unsigned origin) {
@@ -186,8 +184,8 @@ static int task_request_cancel(CoreMachine *m,unsigned actor,unsigned origin) {
     return 1;
 }
 static int task_cancel(Value handle) {
-    for(CoreMachine *m=core_machines;m;m=m->next) if(m->ticket&&m->ticket==handle.payload) {
-        return task_request_cancel(m,task_actor,CANCEL_EXPLICIT);
+    for(CoreMachine *m=task_run->head;m;m=m->next) if(m->ticket&&m->ticket==handle.payload) {
+        return task_request_cancel(m,task_run->actor,CANCEL_EXPLICIT);
     }
     return 0;
 }
@@ -203,17 +201,17 @@ static void task_complete(CoreMachine *m,int status) {
     if(task_audit) audit_finish(m,event);
     task_event(event,m->serial,m->serial);
     if(status==CORE_DONE&&m->result.tag==V_OK) {
-        *m->ticket=m->result; m->ticket->type=wait; ++task_stats.finished; return;
+        *m->ticket=m->result; m->ticket->type=wait; ++task_run->stats.finished; return;
     }
     Value *reason=m->reason_cell; Type type=types[wait].second;
     if(status==CORE_DONE) {
         core_require(m->result.tag==V_ERR);
-        *reason=m->result; reason->tag=V_EXEC_FAILED; reason->type=type; ++task_stats.failed;
+        *reason=m->result; reason->tag=V_EXEC_FAILED; reason->type=type; ++task_run->stats.failed;
     } else {
         *reason=(Value){.type=type,.inline_type=types[type].second,.tag=V_STOPPED,.boolean=(int)m->stop_reason};
-        if(m->stop_reason==STOP_CANCELLED) ++task_stats.cancelled;
-        else if(m->stop_reason==STOP_CHILD) ++task_stats.failed;
-        else ++task_stats.limited;
+        if(m->stop_reason==STOP_CANCELLED) ++task_run->stats.cancelled;
+        else if(m->stop_reason==STOP_CHILD) ++task_run->stats.failed;
+        else ++task_run->stats.limited;
     }
     *m->ticket=(Value){.type=wait,.tag=V_ERR,.payload=reason};
 }
@@ -264,7 +262,27 @@ static void task_publish(CoreMachine *m,int status) {
         group->last=link; ++group->count; ++owner->unobserved;
     }
 }
-static int task_turn(CoreMachine *m,TurnPoint *observed) {
+/* A host slice may stop in the middle of an actor's turn. Preserve the
+   round boundary (new children join the next round), the remaining quantum
+   and the caller's reuse cache. No C stack address survives suspension. */
+typedef struct {
+    CoreMachine **link,*last;
+    unsigned remaining;
+    int progress;
+#ifdef OMNIS_TASK_FRAMES
+    CallStorage storage;
+#endif
+} TaskCursor;
+static int task_compute(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint *observed) {
+#ifdef OMNIS_TASK_FRAMES
+    if(!c->remaining) c->storage=(CallStorage){.after_entry=core_allocated_bytes()};
+    return core_advance(m,commands,observed,1,&c->storage);
+#else
+    (void)c;
+    return core_turn(m,commands,observed);
+#endif
+}
+static int task_turn(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint *observed) {
     if(m->file_slot) { file_finish(m); return CORE_DONE; }
     if(m->cancel_requested) return CORE_LIMIT;
     jmp_buf trap; GcRoot *roots=gc_roots;
@@ -275,37 +293,50 @@ static int task_turn(CoreMachine *m,TurnPoint *observed) {
     if(setjmp(trap)) {
         gc_roots=roots;
         status=CORE_LIMIT;
-    } else status=core_turn(m,task_quantum,observed);
+    } else status=task_compute(c,m,commands,observed);
     leave_execution(outer);
     return status;
 }
-static void task_schedule(void) {
-    channel_serial=channel_parks=0; channel_reserved=0;
-    memset(&task_stats,0,sizeof(task_stats)); task_count=0; task_scope_dispatches=0;
-    while(core_machines) {
-        int progress=0;
-        /* Only machines already queued at the round boundary get a turn.
-           Otherwise a chain of children can indefinitely extend this pass
-           while an older runnable parent waits for its next turn. */
-        CoreMachine *last=core_machines;
-        while(last->next) last=last->next;
-        for(CoreMachine **link=&core_machines;*link;) {
+/* A zero boundary drains the queue, as in standalone execution. For a
+   finite OBC slice, return the actor about to execute the next instruction.
+   Cancellation, publication and fuel refusal can finish with zero commands. */
+static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
+    while(task_run->head) {
+        if(!c->link) {
+            c->progress=0;
+            c->last=task_run->head;
+            while(c->last->next) c->last=c->last->next;
+            c->link=&task_run->head;
+        }
+        for(CoreMachine **link=c->link;*link;) {
             CoreMachine *m=*link;
-            int end_of_round=m==last;
+            int end_of_round=m==c->last;
             if((m->closing&&m->children)||(!m->closing&&!m->cancel_requested&&
                (m->chunk_wait==CHUNK_PARKED||(m->waiting&&!m->waiting->type)||!channel_ready(m)))) {
                 link=&m->next; if(end_of_round) break;
                 continue;
             }
+            unsigned allotment=c->remaining?c->remaining:task_quantum;
+            unsigned commands=allotment;
+            if(boundary && !m->closing && !m->cancel_requested && (!m->ticket||m->fuel)
+               && task_run->dispatches<TASK_SCOPE_LIMIT) {
+                if(obc_dispatches==boundary) { c->link=link; return m; }
+                if(commands>boundary-obc_dispatches) commands=(unsigned)(boundary-obc_dispatches);
+            }
             m->waiting=NULL;
-            task_actor=m->serial;
-            unsigned long before=task_scope_dispatches;
+            task_run->actor=m->serial;
+            unsigned long before=task_run->dispatches;
             TurnPoint observed={0};
-            int status=m->closing?m->closing:m->ticket?task_turn(m,task_observer?&observed:NULL):
-                       core_turn(m,task_quantum,NULL);
-            ++task_stats.turns; progress=1;
-            if(task_observer) task_observer(m,status,task_scope_dispatches-before,observed.at?&observed:NULL);
-            if(status==CORE_WAITING) ++task_stats.waits;
+            int status=m->closing?m->closing:m->ticket?
+                task_turn(c,m,commands,task_observer?&observed:NULL):task_compute(c,m,commands,NULL);
+            if(status==CORE_READY && commands<allotment) {
+                c->remaining=allotment-commands;
+                continue;
+            }
+            c->remaining=0;
+            ++task_run->stats.turns; c->progress=1;
+            if(task_observer) task_observer(m,status,task_run->dispatches-before,observed.at?&observed:NULL);
+            if(status==CORE_WAITING) ++task_run->stats.waits;
             if(status==CORE_DONE||status==CORE_LIMIT) {
                 channel_finish(m,status==CORE_DONE?(m->result.tag==V_ERR?CH_FAILED:CH_CLOSED):
                                   m->stop_reason==STOP_CANCELLED?CH_CANCELLED:CH_LIMITED);
@@ -322,7 +353,7 @@ static void task_schedule(void) {
                 }
                 if(m->children) link=&m->next;
                 else {
-                    if(m->ticket) { task_publish(m,status); --task_count; }
+                    if(m->ticket) { task_publish(m,status); --task_run->count; }
                     else if(types[m->result.type].family==F_RESULT&&m->result.tag==V_ERR)
                         for(CoreMachine *child=m->next;child;child=child->next)
                             if(!child->owner) {
@@ -339,11 +370,12 @@ static void task_schedule(void) {
             } else link=&m->next;
             if(end_of_round) break;
         }
-        if(!progress) {
+        c->link=NULL;
+        if(!c->progress) {
             /* Let runnable consumers drain first. At quiescence grant one
                parked reader a retry in stable queue order. Its operands
                were already evaluated and it has not issued any host read. */
-            CoreMachine *reader=core_machines;
+            CoreMachine *reader=task_run->head;
             while(reader&&reader->chunk_wait!=CHUNK_PARKED) reader=reader->next;
             if(!reader) {
                 if(task_stall) task_stall();
@@ -352,4 +384,10 @@ static void task_schedule(void) {
             reader->chunk_wait=CHUNK_RETRY;
         }
     }
+    return NULL;
+}
+static void task_schedule(void) {
+    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head};
+    TaskCursor cursor={0};
+    (void)task_advance(&cursor,0);
 }

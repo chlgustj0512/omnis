@@ -65,7 +65,7 @@ static void audit_histogram(const char *name,const unsigned *counts,unsigned tot
     putchar('}');
 }
 static void responsibility_counts(void) {
-    audit_histogram("byCause",responsibility.ended,task_stats.started,0);
+    audit_histogram("byCause",responsibility.ended,task_run->stats.started,0);
     audit_histogram("unreadByCause",responsibility.unread,audit.unread_errors,1);
     audit_histogram("unreadRootByCause",responsibility.root,audit.root_errors,1);
     printf(",\"requireRead\":%s,\"allTicketErrorsRead\":%s",audit_require_read?"true":"false",
@@ -110,7 +110,7 @@ static void audit_value(AuditPass *p,Value value,int depth) {
     }
 }
 static void audit_arguments(CoreMachine *m,CoreInst *inst,int pc,Value *args,unsigned spawn) {
-    AuditPass p={.actor=m,.inst=inst,.pc=pc,.kind=spawn?"spawn":"call",.peer=spawn?task_stats.started:0};
+    AuditPass p={.actor=m,.inst=inst,.pc=pc,.kind=spawn?"spawn":"call",.peer=spawn?task_run->stats.started:0};
     for(int i=0;i<inst->b;++i) {
         p.slot=inst->arg_slots[i];
         audit_value(&p,args[i],0);

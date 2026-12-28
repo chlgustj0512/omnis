@@ -38,7 +38,8 @@ static void refresh_record_traits(void);
    Count shared children separately; totals above the VM limit need no more
    precision. Optional fields include the cost of a boxed present value. */
 enum { LAYOUT_NEW,LAYOUT_VISITING,LAYOUT_SAFE,LAYOUT_UNBOUNDED };
-static struct { unsigned char state; size_t bytes; } channel_layouts[MAX_NODES];
+typedef struct { unsigned char state; size_t bytes; } ChannelLayout;
+static ChannelLayout document_layouts[MAX_NODES],*channel_layouts=document_layouts;
 static size_t channel_sum(size_t a,size_t b) {
     return a>MEMORY_LIMIT||b>MEMORY_LIMIT-a?(size_t)MEMORY_LIMIT+1:a+b;
 }

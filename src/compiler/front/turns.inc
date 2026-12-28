@@ -35,14 +35,14 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
     }
     printf("{\"event\":\"%s\",\"actor\":%u,\"state\":\"%s\"",
            stalled?"blocked":"turn",m->serial,state);
-    if(!stalled) printf(",\"turn\":%u,\"dispatches\":%lu",task_stats.turns,dispatches);
+    if(!stalled) printf(",\"turn\":%u,\"dispatches\":%lu",task_run->stats.turns,dispatches);
     if(!stalled && m->ticket) printf(",\"ticks\":%lu",m->ticks);
     if(status==CORE_LIMIT&&observed) printf(",\"line\":%d",observed->at->line);
     if(pc>=0) printf(",\"site\":%d,\"pc\":%d,\"depth\":%d",site,pc,depth);
     if(m->closing&&stalled) {
         int comma=0;
         fputs(",\"children\":[",stdout);
-        for(CoreMachine *child=core_machines;child;child=child->next) if(child->owner==m) {
+        for(CoreMachine *child=task_run->head;child;child=child->next) if(child->owner==m) {
             printf("%s%u",comma?",":"",child->serial); comma=1;
         }
         putchar(']');
@@ -65,7 +65,7 @@ static void report_task_stall(void) {
     /* Report an actual suspended instruction, never the last instruction
        of an unrelated task that happened to finish in the previous round. */
     CoreMachine *focus=NULL;
-    for(CoreMachine *m=core_machines;m;m=m->next) {
+    for(CoreMachine *m=task_run->head;m;m=m->next) {
         int wait=m->closing?m->closing:m->waiting?CORE_WAITING:CORE_CHANNEL_WAIT;
         if(task_trace) trace_turn_position(m,wait,0,1,NULL);
         if(!m->closing&&(!focus||(!focus->channel_wait&&m->channel_wait))) focus=m;
@@ -112,11 +112,11 @@ static void begin_task_trace(void) {
 }
 static void trace_execution_result(const char *value,int watching) {
     printf(",\"started\":%u,\"peak\":%u,\"waits\":%u,\"turns\":%u",
-           task_stats.started,task_stats.peak,task_stats.waits,task_stats.turns);
+           task_run->stats.started,task_run->stats.peak,task_run->stats.waits,task_run->stats.turns);
     if(task_trace&&(quantum_set||trace_turns))
-        printf(",\"dispatches\":%lu",task_scope_dispatches);
+        printf(",\"dispatches\":%lu",task_run->dispatches);
     if(task_audit) audit_counts();
-    if(channel_serial) printf(",\"channelParks\":%u",channel_parks);
+    if(task_run->channel_serial) printf(",\"channelParks\":%u",task_run->channel_parks);
     if(file_trace||watching||operand_trace) printf(",\"fileObservations\":%u",file_observations);
     if(operand_trace) printf(",\"operandDefinitions\":%u",operand_count);
     if(watching) printf(",\"valueReads\":%u,\"valueWrites\":%u",watch_reads,watch_writes);

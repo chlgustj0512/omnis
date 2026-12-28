@@ -125,7 +125,7 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     core_require(source.boolean>0&&source.boolean<=MAX_PARAMS&&file_grants[source.boolean-1]);
     unsigned slot=0;
     while(slot<TASK_SLOTS&&file_leases[slot].handle) ++slot;
-    if(slot==TASK_SLOTS||task_count==TASK_SLOTS||file_generation==INT_MAX) return file_error(t,FILE_NO_ROOM,0);
+    if(slot==TASK_SLOTS||task_run->count==TASK_SLOTS||file_generation==INT_MAX) return file_error(t,FILE_NO_ROOM,0);
 
     /* Everything capable of raising a resource error precedes DuplicateHandle.
        The new handle and its close record become visible in the same VM step. */
@@ -217,7 +217,7 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     }
     if(task_trace&&actor) {
         printf("{\"event\":\"file-read-chunk\",\"actor\":%u,\"ticket\":%u,\"offset\":%llu,\"bytes\":%u,\"state\":\"%s\",\"osCode\":%u",
-               task_actor,file_leases[slot].serial,(unsigned long long)offset,count,error?"error":count?"data":"end",error);
+               task_run->actor,file_leases[slot].serial,(unsigned long long)offset,count,error?"error":count?"data":"end",error);
         if(managed) printf(",\"reservedBytes\":%zu,\"poolBytes\":%zu",count?sizeof(Allocation)+capacity:0,chunk_pool.used);
         puts("}");
     }

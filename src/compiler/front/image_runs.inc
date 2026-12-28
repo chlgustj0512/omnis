@@ -1,5 +1,5 @@
-/* General OBC execution in one host. No task, channel or file owner can
-   cross this boundary. Verify the whole group before the first IR turn. */
+/* One OBC program owns all its actors, channels and heap. There are
+   no file grants. Verify the whole group before the first IR turn. */
 #include "run_slots.inc"
 
 typedef struct {
@@ -13,6 +13,7 @@ typedef struct {
     unsigned *lengths;
     int *widths;
     Node **names;
+    ChannelLayout *layouts;
 } VerifiedProgram;
 
 /* All spelling, record and function references point into the immutable
@@ -29,10 +30,10 @@ static VerifiedProgram current_program(void) {
         .decls=functions,.code=core_functions,.records=core_records,
         .functions=function_count,.types=type_count,.capacity=type_capacity,
         .precharged=obc_precharged,.multiple=multiple_app_files,.lock=active_lock,
-        .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls
+        .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls,.layouts=channel_layouts
     };
 }
-static VerifiedProgram freeze_program(void) {
+static VerifiedProgram freeze_program(int scheduled) {
     VerifiedProgram p=current_program();
     p.capacity=p.types;
     p.info=save_column(types,sizeof(*types));
@@ -40,6 +41,7 @@ static VerifiedProgram freeze_program(void) {
     p.lengths=save_column(array_lengths,sizeof(*array_lengths));
     p.widths=save_column(fixed_bits,sizeof(*fixed_bits));
     p.names=save_column(record_decls,sizeof(*record_decls));
+    p.layouts=scheduled?save_column(channel_layouts,sizeof(*channel_layouts)):NULL;
     return p;
 }
 static void use_program(const VerifiedProgram *p) {
@@ -47,7 +49,7 @@ static void use_program(const VerifiedProgram *p) {
     core_functions=p->code; core_records=p->records;
     types=p->info; type_count=p->types; type_capacity=p->capacity;
     traits=p->properties; array_lengths=p->lengths;
-    fixed_bits=p->widths; record_decls=p->names;
+    fixed_bits=p->widths; record_decls=p->names; channel_layouts=p->layouts;
     obc_precharged=p->precharged; multiple_app_files=p->multiple; active_lock=p->lock;
 }
 
@@ -58,7 +60,9 @@ typedef struct {
     int fn,argc;
     Expr *literals[MAX_PARAMS];
     CoreMachine machine;
-    CallStorage storage;
+    TaskRuntime tasks;
+    int scheduled;
+    union { CallStorage storage; TaskCursor cursor; };
     SavedExecution location;
     unsigned long ticks,instructions;
     unsigned limit;
@@ -91,6 +95,20 @@ static void release_image_heaps(void) {
         while(a) { Allocation *next=a->next; release_allocation(a); a=next; }
     }
 }
+/* OBC feature levels overlap: a channel can raise the level of an image
+   which also reads files. Check both the types and every verified opcode.
+   New effect classes must opt in before running inside the shared host. */
+static int image_is_local(void) {
+    for(Type t=FIRST_COMPOUND;t<type_count;++t)
+        if(file_family(types[t].family)||types[t].family==F_FILE_CHUNK) return 0;
+    for(int j=0;j<function_count;++j)
+        for(int pc=0;pc<core_functions[j].count;++pc)
+            switch(core_features[core_functions[j].code[pc].op]) {
+                case IRF_BASE: case IRF_TASK: case IRF_SCOPE: case IRF_CLEANUP: case IRF_CHANNEL: break;
+                default: return 0;
+            }
+    return 1;
+}
 static void admit_image(ImageRun *r,const wchar_t **args) {
     reset_image_input();
     tool_document_location(r->slot.path);
@@ -99,12 +117,14 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     load_obc(data,bytes);
     tool_document_location(r->slot.path);
     r->slot.digest=revision_hash(data,bytes);
-    require_data_image("작업이나 외부 자원을 사용하는 실행 파일은 개별 실행하세요.");
+    if(!image_is_local()) om_fail("E_BATCH_EFFECT","파일 등 외부 자원을 사용하는 실행 파일은 개별 실행하세요.");
     r->fn=find_callable(r->entry);
     Function *f=&functions[r->fn];
     if(f->params!=r->argc) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
     for(int i=0;i<r->argc;++i) r->literals[i]=entry_data(utf8(args[i]),f->inputs[i]->declared);
-    r->program=freeze_program();
+    r->scheduled=task_program();
+    r->program=freeze_program(r->scheduled);
+    r->tasks.root=r->tasks.head=&r->machine;
     r->ticks=steps;
     r->location=current_execution();
     r->machine.frame_limit=task_frame_count(r->fn);
@@ -116,6 +136,8 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
    program owns either a rendered answer or a captured source diagnostic. */
 static int image_turn(ImageRun *r,unsigned slice) {
     if(setjmp(r->failure.jump)) {
+        /* A child fault can skip its local execution boundary. */
+        leave_execution(r->location);
         gc_roots=NULL;
         return 1;
     }
@@ -127,21 +149,27 @@ static int image_turn(ImageRun *r,unsigned slice) {
         for(int i=0;i<r->argc;++i) slots[i]=i;
         if(r->argc) evaluate_entry_inputs(r->fn,args,r->literals);
         core_enter(m,r->fn,args,slots);
-        r->storage.after_entry=core_allocated_bytes();
+        if(!r->scheduled) r->storage.after_entry=core_allocated_bytes();
     }
     unsigned left=r->limit-r->instructions;
-    int status=core_advance(m,slice<left?slice:left,NULL,0,&r->storage);
-    if(status==CORE_READY) {
+    unsigned budget=slice<left?slice:left;
+    CoreMachine *pending=NULL;
+    if(r->scheduled) pending=task_advance(&r->cursor,r->instructions+budget);
+    else {
+        int status=core_advance(m,budget,NULL,0,&r->storage);
+        if(status==CORE_READY) pending=m;
+        else if(status!=CORE_DONE) om_fail("E_INTERNAL","독립 계산이 외부 작업을 기다리고 있습니다.");
+    }
+    if(pending) {
         if(obc_dispatches<r->limit) return 0;
         /* Attribute refusal to the next instruction without executing or
            charging it, even when the slice ended exactly at the limit. */
-        CoreFrame *frame=core_frame(m,m->depth);
+        CoreFrame *frame=core_frame(pending,pending->depth);
         CoreInst *next=&core_functions[frame->fn].code[frame->pc];
         location(next->source); current_line=next->line;
         image_exhausted();
     }
-    if(status!=CORE_DONE) om_fail("E_INTERNAL","독립 계산이 외부 작업을 기다리고 있습니다.");
-    core_machines=NULL;
+    task_run->head=NULL;
     finish_entry(m->result);
     render_value(&r->value,m->result,0);
     return 1;
@@ -170,7 +198,8 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     use_program(&r->program);
     leave_execution(r->location);
     steps=r->ticks; obc_dispatches=r->instructions;
-    core_machines=&r->machine;
+    TaskRuntime *outer=task_run;
+    task_run=&r->tasks;
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
     if(!r->instructions) gc_begin();
@@ -183,7 +212,7 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     int done=image_turn(r,slice);
     review_failure=NULL;
     if(gc_roots||gc_gray||gc_base) om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
-    core_machines=NULL;
+    task_run=outer;
     r->instructions=obc_dispatches;
     r->gc=gc_stats;
     if(done) retire_image(r);
@@ -210,6 +239,16 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     if(!f->code) {
         append(out,",\"status\":\"returned\",\"value\":");
         json_string(out,r->value.data?r->value.data:"");
+        if(r->scheduled) {
+            const TaskStats *s=&r->tasks.stats;
+            n=snprintf(prefix,sizeof(prefix),
+                ",\"tasks\":{\"started\":%u,\"peak\":%u,\"turns\":%u,\"waits\":%u,"
+                "\"dispatches\":%lu,\"channelParks\":%u,\"cancelled\":%u,\"limited\":%u}",
+                s->started,s->peak,s->turns,s->waits,r->tasks.dispatches,r->tasks.channel_parks,
+                s->cancelled,s->limited);
+            if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","작업 정보를 표시하지 못했습니다.");
+            append(out,prefix);
+        }
     } else {
         append(out,",\"status\":\"fault\",\"code\":"); json_string(out,f->code);
         append(out,",\"message\":"); json_string(out,f->message);
@@ -257,6 +296,7 @@ static int run_images(int argc,wchar_t **argv) {
     VerifiedProgram prepared=current_program();
     SavedExecution outer=current_execution();
     unsigned long prepared_steps=steps;
+    begin_task_trace();
     om_memory_begin();
     unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
     use_program(&prepared);

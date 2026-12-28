@@ -48,7 +48,7 @@ static void audit_offer(CoreMachine *actor,CoreInst *inst,int pc,Value offer) {
            group?"task.scope":cleanup?"task.cleanup":"task.start");
     /* task_start has just committed exactly one serial. Cleanup returns a
        boolean registration receipt rather than a waitable ticket. */
-    if(accepted) printf(",\"ticket\":%u",task_stats.started);
+    if(accepted) printf(",\"ticket\":%u",task_run->stats.started);
     else printf(",\"reason\":\"%s\"",reasons[offer.boolean]);
 #ifdef OMNIS_TASK_REVIEW
     if(task_review&&accepted) printf(",\"frameLimit\":%u",task_frame_count(inst->a));
@@ -64,7 +64,7 @@ static void audit_file(CoreMachine *actor,CoreInst *inst,int pc) {
     int site=trace_site(inst);
     audit_row();
     printf("\"event\":\"admit\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"operation\":\"file.close\",\"ticket\":%u}\n",
-           actor->serial,task_owner(actor)->serial,site,pc,task_stats.started);
+           actor->serial,task_owner(actor)->serial,site,pc,task_run->stats.started);
 }
 static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,int accepted) {
     ++audit.requests;
@@ -145,9 +145,9 @@ static void audit_wait(CoreMachine *m,TaskReceipt *receipt,CoreInst *inst,int pc
 }
 static void audit_counts(void) {
     unsigned waitable=audit.normal+audit.scopes;
-    core_require(task_stats.started==waitable+audit.cleanups+audit.files &&
-                 task_stats.denied==audit.denial[0]+audit.denial[1]+audit.denial[2] &&
-                 task_stats.started==audit.done+audit.failed+audit.resource+audit.cancelled+audit.child_failed &&
+    core_require(task_run->stats.started==waitable+audit.cleanups+audit.files &&
+                 task_run->stats.denied==audit.denial[0]+audit.denial[1]+audit.denial[2] &&
+                 task_run->stats.started==audit.done+audit.failed+audit.resource+audit.cancelled+audit.child_failed &&
                  audit.first<=waitable && audit.unread_errors<=waitable-audit.first);
     printf(",\"tasks\":%u,\"scopes\":%u,\"cleanups\":%u,\"fileClosers\":%u,\"denied\":%u"
            ",\"refusals\":{\"capacity\":%u,\"budget\":%u,\"noScope\":%u}"
@@ -155,7 +155,7 @@ static void audit_counts(void) {
            ",\"requests\":%u,\"accepted\":%u,\"parks\":%u,\"reads\":%u,\"distinctRead\":%u"
            ",\"unread\":%u,\"unreadFailures\":%u,\"unreadRootFailures\":%u"
            ",\"settledMembers\":%u,\"unsettledMemberFailures\":%u,\"cleanupFailures\":%u",
-           audit.normal,audit.scopes,audit.cleanups,audit.files,task_stats.denied,audit.denial[0],audit.denial[1],audit.denial[2],
+           audit.normal,audit.scopes,audit.cleanups,audit.files,task_run->stats.denied,audit.denial[0],audit.denial[1],audit.denial[2],
            audit.done,audit.failed,audit.cancelled,audit.resource,audit.child_failed,
            audit.requests,audit.accepted,audit.parks,audit.reads,audit.first,waitable-audit.first,
            audit.unread_errors,audit.root_errors,audit.settled,audit.member_errors,audit.cleanup_errors);

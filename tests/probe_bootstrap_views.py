@@ -184,6 +184,7 @@ def scan_direct(zig, src, stage):
         assert all(sources.count(key) == 1 for key in required), unit
         for shared in (*SHARED_FRONTEND, "ir/operations.inc", "ir/lower.inc", "ir/verify.inc"):
             assert sources.count(shared) == 1, (unit, shared)
+        assert sources.count("ir/expr_plan.inc") == int(unit == host), unit
         assert "ir/instructions.inc" in sources, unit
         code = b"\n".join(line for line in run.stdout.splitlines() if line.strip())
         assert code

@@ -222,7 +222,7 @@ def include_map(zig, stage, meta):
     reached = set(result) | {key for rows in result.values() for _, key in rows}
     for unit, rows in result.items():
         names = [key for _, key in rows]
-        for key in CIRCUIT_INPUTS | {"compiler/expr_link.c"}:
+        for key in CIRCUIT_INPUTS | {"compiler/expr_link.c", "ir/expr_plan.inc"}:
             expected = unit == "compiler/compiler.c" or (
                 key == "seed/circuit.inc" and unit in (ADDRESS_UNIT, checker))
             assert names.count(key) == int(expected), (unit, key, names.count(key))

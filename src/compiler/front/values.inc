@@ -16,16 +16,23 @@ static void row_touch(const Value *v,char op);
 #else
 #define ROW_TOUCH(v,op) ((void)0)
 #endif
-/* A proven field-only input may carry small, pointer-free scalars in the
-   space otherwise used by a Number. Do not grow every stack and heap value. */
-enum { OM_INPUT_WORDS=4 };
-typedef struct { uint64_t words[OM_INPUT_WORDS]; unsigned negative; } OmInputWords;
-_Static_assert(sizeof(OmInputWords)<=sizeof(Number)&&_Alignof(OmInputWords)<=_Alignof(Number),"input layout");
+/* A field-only input or a list element can carry a short record without
+   heap edges. Keep each scalar type in the padding: expressions can run
+   before a bytecode field table exists. Never widen the Value slot. */
+#define OM_INLINE_RECORDS 1
+enum { RECORD_WORDS=4 };
+typedef struct {
+    uint64_t words[RECORD_WORDS];
+    unsigned negative;
+    unsigned char kinds[RECORD_WORDS];
+} RecordWords;
+_Static_assert(FIRST_COMPOUND<=UCHAR_MAX && sizeof(RecordWords)<=sizeof(Number) &&
+               _Alignof(RecordWords)<=_Alignof(Number),"record layout");
 struct Value {
     Type type,inline_type;
     union {
         Number number;
-        OmInputWords input;
+        RecordWords record;
 #ifdef OMNIS_ROW_REVIEW
         RowCell cell;
 #endif
@@ -121,6 +128,52 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
 #define OM_REGION_CELLS 1
 static ListStorage *om_region_result,*om_region_input;
 #endif
+static void core_require(int valid);
+static int record_scalar(Type t) {
+    return t==TY_INTEGER || t==TY_BOOLEAN || t==TY_LOGIC;
+}
+static int record_word(RecordWords *out,unsigned slot,const Value *field) {
+    Type t=field->type;
+    if(!record_scalar(t) || field->inline_type) return 0;
+    if(t==TY_INTEGER) {
+        const Number *n=&field->number;
+        if(!n->word || n->d!=1) return 0;
+        out->words[slot]=n->n;
+        if(n->sign<0) out->negative|=1u<<slot;
+    } else out->words[slot]=(unsigned)field->boolean;
+    out->kinds[slot]=(unsigned char)t;
+    return 1;
+}
+/* Compact only the copy published to the collection. In particular, a late
+   big integer leaves the original storage and all its GC edges intact. */
+static void compact_record(Value *item) {
+    if(types[item->type].family!=F_RECORD || !item->storage ||
+       !item->length || item->length>RECORD_WORDS) return;
+    RecordWords words={0};
+    for(unsigned k=0;k<item->length;++k)
+        if(!record_word(&words,k,&item->storage->items[k])) return;
+    item->record=words;
+    item->storage=NULL;
+}
+static Value record_value_at(Value v,unsigned slot) {
+    if(v.storage) return v.storage->items[slot];
+    core_require(types[v.type].family==F_RECORD && slot<v.length && v.length<=RECORD_WORDS);
+    Type t=v.record.kinds[slot];
+    uint64_t word=v.record.words[slot];
+    if(t==TY_INTEGER) {
+        int sign=(v.record.negative&(1u<<slot))?-1:word!=0;
+        return (Value){.type=t,.number={.word=1,.sign=sign,.n=word,.d=1}};
+    }
+    core_require(t==TY_BOOLEAN || t==TY_LOGIC);
+    return (Value){.type=t,.boolean=(int)word};
+}
+/* A copy is a fresh editable constructor until all overrides have run. */
+static void copy_record_fields(Value dest,Value base) {
+    core_require(dest.type==base.type && dest.length==base.length);
+    Value *fields=dest.storage->items;
+    if(base.storage) memcpy(fields,base.storage->items,dest.length*sizeof(Value));
+    else for(unsigned k=0;k<dest.length;++k) fields[k]=record_value_at(base,k);
+}
 #define OM_SCALAR_CELLS 1
 static size_t scalar_cell_size(Type t);
 static Value unpack_cell(Value list,unsigned index);
@@ -133,7 +186,6 @@ static void pack_cell(ListStorage *storage,unsigned index,Value item);
 #include "bits.inc"
 /* A checked fixed-width type defines the byte layout of both ordinary
    list cells and preallocated block input/output. No pointer is stored. */
-static void core_require(int valid);
 static size_t scalar_cell_size(Type t) {
     if(!machine_scalar(t)) return sizeof(Value);
     int width=packed_width(t);

@@ -550,7 +550,7 @@ resume: ;
                 if(size) v.storage=core_storage(frame,width+sp,size);
                 sp-=count;
                 if(size) {
-                    if(i->op==IR_MAKE_COPY) memcpy(v.storage->items,stack[sp-1].storage->items,size*sizeof(Value));
+                    if(i->op==IR_MAKE_COPY) copy_record_fields(v,stack[sp-1]);
                     else if(!list) for(unsigned k=0;k<size;++k) {
                         Type field=core_records[t].fields[k];
                         if(types[field].family==F_OPTION) v.storage->items[k]=(Value){.type=field,.tag=V_NONE};
@@ -559,6 +559,7 @@ resume: ;
                         int slot=list?k:i->arg_slots[k];
                         v.storage->items[slot]=stack[sp+k];
                         v.storage->items[slot].type=list?types[t].first:core_records[t].fields[slot];
+                        if(list) compact_record(&v.storage->items[slot]);
                     }
                 }
                 if(i->op==IR_MAKE_COPY) --sp;
@@ -575,7 +576,7 @@ resume: ;
                 Value base={0};
                 if(i->op==IR_COPY) base=stack[--sp];
                 if(size) {
-                    if(i->op==IR_COPY) memcpy(v.storage->items,base.storage->items,size*sizeof(Value));
+                    if(i->op==IR_COPY) copy_record_fields(v,base);
                     if(i->op==IR_RECORD) for(unsigned p=0;p<size;++p) {
                         Type field=core_records[t].fields[p];
                         if(types[field].family==F_OPTION) v.storage->items[p]=(Value){.type=field,.tag=V_NONE};
@@ -585,6 +586,7 @@ resume: ;
             }
             case IR_PUT: {
                 Value item=stack[--sp]; item.type=t; core_require((unsigned)i->a<stack[sp-1].length);
+                if(types[stack[sp-1].type].family==F_LIST) compact_record(&item);
                 stack[sp-1].storage->items[i->a]=item; break;
             }
             case IR_FIELD: stack[sp-1]=om_input_field(stack[sp-1],i); break;

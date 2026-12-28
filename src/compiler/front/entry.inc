@@ -137,7 +137,7 @@ static void render_value(Buffer *out,Value value,int nested) {
         for(Node *f=record->child;f;f=f->next) {
             if(f!=record->child) append(out,", ");
             append(out,display_name(f->name)); append(out,": ");
-            render_value(out,value.storage->items[f->slot],nested+1);
+            render_value(out,record_value_at(value,f->slot),nested+1);
         }
         append(out,")");
     } else if(types[value.type].family==F_FILE_CHUNK) {

@@ -80,6 +80,60 @@ def limits(exe, home):
             assert budget_run(exe, limit, "run", file, "widening", "--arg", n) == "참", (file, n)
 
 
+def records(exe, home):
+    source, image = home/"keys.omni", home/"keys.obc"
+    key = "행관리::행키"
+    keys = f"list<{key}>"
+    big = 2**260+3
+    # Reverse the constructor arguments and keep both forks live across GC.
+    code = fn(1, "keys", [("n", "integer")], keys, [
+        f"var rows type:{keys} value:[]",
+        "loop mode:times count:n\n@-1 const k value:list.length(rows)+1\n"
+        f"@-2 set target:rows value:list.append(rows,{key}(행번호:k,표번호:k%17))",
+        "return rows",
+    ]) + fn(2, "sumKeys", [("n", "integer")], "integer", [
+        "var total type:integer value:0",
+        "loop mode:each items:keys(n) name:r\n@-1 set target:total value:total+r.표번호*r.행번호",
+        "return total",
+    ]) + fn(3, "forkKeys", [("n", "integer")], f"list<option<{key}>>", [
+        "const rows value:keys(n)",
+        "match value:list.at(rows,n)\n@-1 case pattern:none\n@-1-1 return []\n"
+        "@-2 case pattern:some(last)\n"
+        "@-2-1 const a value:list.append(rows,record.copy(last,표번호:-7))\n"
+        f"@-2-2 const b value:list.append(rows,record.copy(last,행번호:n*{big}))\n"
+        "@-2-3 match value:list.replace(a,n,record.copy(last,행번호:-9))\n"
+        "@-2-3-1 case pattern:none\n@-2-3-1-1 return []\n"
+        "@-2-3-2 case pattern:some(changed)\n"
+        "@-2-3-2-1 loop mode:times count:3000\n@-2-3-2-1-1 const scratch value:[1,2]\n"
+        "@-2-3-2-2 return [list.at(rows,n+1),list.at(rows,n),list.at(a,n),list.at(a,n+1),"
+        "list.at(changed,n),list.at(b,n+1)]",
+    ])
+    code += ("4 record Flags\n4-1 field x type:integer\n4-2 field y type:integer\n"
+             "4-3 field ready type:boolean\n4-4 field flag type:logic\n")
+    code += fn(5, "mixed", [("a", "integer"), ("b", "integer")], "list<Flags>", [
+        "const pair value:Flags(flag:logic.unknown_value,ready:true,y:b,x:a)",
+        "const cells type:list<Flags> value:[pair]",
+        "match value:list.at(cells,1)\n@-1 case pattern:none\n@-1-1 return []\n"
+        "@-2 case pattern:some(r)\n@-2-1 return [r,record.copy(r,y:a,ready:false)]",
+    ])
+    source.write_bytes(code.encode())
+    rows = Path(__file__).resolve().parents[1]/"src/stdlib/rows/행관리.omni"
+    run(exe, "build", source, image, "--source", rows)
+    for n in (1024, 1025):
+        result = budget_run(exe, 256*1024, "run", image, "sumKeys", "--arg", n)
+        assert result == str(sum(i*(i % 17) for i in range(1, n+1))), (n, result)
+    for n in (3, 1024, 1025):
+        result = budget_run(exe, 512*1024, "run", image, "forkKeys", "--arg", n)
+        pairs = [(n % 17, n), (n % 17, n), (-7, n), (n % 17, -9), (n % 17, n*big)]
+        expected = [f"있음({key}(표번호: {a}, 행번호: {b}))" for a, b in pairs]
+        assert result == "[없음, " + ", ".join(expected) + "]", (n, result)
+    for a, b in ((-7, 0), (1-2**64, 2**64-1), (-1, big)):
+        result = run(exe, "run", image, "mixed", "--arg", a, "--arg", b)
+        assert result == (f"[Flags(x: {a}, y: {b}, ready: 참, flag: 모름), "
+                          f"Flags(x: {a}, y: {a}, ready: 거짓, flag: 모름)]"), result
+    print("묶음 목록 · 256KiB 행키 합계, 쪽 경계에서 분기·사본·큰 정수와 원본 보존")
+
+
 def headroom(exe, home):
     # Dead scratch changes the timing of collection, never the answer.
     # Keep a prefix, read the new tail, then force reuse after pressure.
@@ -159,6 +213,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         views(exe, Path(tmp))
         limits(exe, Path(tmp))
+        records(exe, Path(tmp))
         image = headroom(exe, Path(tmp))
         if args.prior_exe:
             compare_limits(exe, args.prior_exe.resolve(strict=True), image)

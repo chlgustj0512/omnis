@@ -33,7 +33,11 @@ static void result_tree_node(Buffer *out,Buffer *scalar,Value value,int package,
         for(Node *f=record_decls[t]->child;f;f=f->next) {
             if(f!=record_decls[t]->child) append(out,",");
             json_string(out,f->name); append(out,":");
+#ifdef OM_INLINE_RECORDS
+            result_tree_node(out,scalar,record_value_at(value,f->slot),package,depth+1);
+#else
             result_tree_node(out,scalar,value.storage->items[f->slot],package,depth+1);
+#endif
         }
         append(out,"}");
     } else if(matchable(t)) {

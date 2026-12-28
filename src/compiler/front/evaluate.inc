@@ -148,6 +148,7 @@ static int target_equality(Value a,Value b,int depth) {
    prefix: another list may have subsequently appended to the same storage. */
 static Value replace_list(Type option,Value list,unsigned position,Value item) {
     if(!position) return (Value){.type=option,.tag=V_NONE};
+    compact_record(&item);
     if(uses_pages(list)) {
         if(page_reserve(list)>available_bytes()) {
             GcRoot keep,add;
@@ -266,6 +267,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
             else gc_room(need);
             gc_pop(&item); gc_pop(&list);
         }
+        compact_record(&b);
         return append_list(a,b);
     }
     /* Only numbers have an ordering. Equality on other values can be
@@ -318,7 +320,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         }
         if(value.length) {
             value.storage=list_storage(value.length,value.length); value.storage->used=value.length;
-            if(e->kind==EX_COPY) memcpy(value.storage->items,base.storage->items,value.length*sizeof(Value));
+            if(e->kind==EX_COPY) copy_record_fields(value,base);
             else for(Node *f=record->child;f;f=f->next) if(types[f->declared].family==F_OPTION)
                 value.storage->items[f->slot]=(Value){.type=f->declared,.tag=V_NONE};
             GcRoot building;
@@ -345,7 +347,9 @@ static Value eval(Expr *e,Frame *frame,int depth) {
             if(!item) om_fail("E_INTERNAL","목록의 항목 수가 선언과 다릅니다.");
             Value value=eval(item,frame,depth+1);
             if(frame->propagating) { gc_pop(&building); return (Value){0}; }
-            value.type=types[e->type].first; list.storage->items[index]=value;
+            value.type=types[e->type].first;
+            compact_record(&value);
+            list.storage->items[index]=value;
             item=item->next_element;
         }
         if(item) om_fail("E_INTERNAL","목록의 항목 수가 선언과 다릅니다.");
@@ -418,7 +422,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         }
         return array_value((ArrayOp)e->slot,e->type,a,offset);
     }
-    if(e->kind==EX_FIELD) return a.storage->items[e->slot];
+    if(e->kind==EX_FIELD) return record_value_at(a,e->slot);
     if(text_build_unary(e->kind)||e->kind==EX_TEXT_LENGTH||e->kind==EX_LENGTH||e->kind==EX_UNARY||(e->kind==EX_FIXED&&!e->right))
         return unary_value(e->kind,e->name,e->type,a);
     if(e->kind==EX_BINARY && equal(e->name,"and")&&a.boolean==LOGIC_FALSE) { result.boolean=0; return result; }

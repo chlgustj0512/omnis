@@ -10,9 +10,9 @@ _Static_assert(MAX_PARAMS<=16,"input slot mask");
 static int om_input_shape(Type t) {
     if(types[t].family!=F_RECORD) return 0;
     const CoreRecord *r=&core_records[t];
-    if(r->count<1 || r->count>OM_INPUT_WORDS) return 0;
+    if(r->count<1 || r->count>RECORD_WORDS) return 0;
     for(int k=0;k<r->count;++k)
-        if(r->fields[k]!=TY_INTEGER && r->fields[k]!=TY_BOOLEAN && r->fields[k]!=TY_LOGIC) return 0;
+        if(!record_scalar(r->fields[k])) return 0;
     return 1;
 }
 
@@ -80,21 +80,14 @@ static int om_input_pack(const CoreFunction *f,int pc,const CoreInst *make,Value
         /* Build off-stack: a late fallback must preserve all original
            operands, including named arguments supplied out of order.
            The null storage pointer is intentional. GC sees no heap edges. */
-        Value packed={.type=type,.input={0},.length=(unsigned)r->count};
+        Value packed={.type=type,.record={0},.length=(unsigned)r->count};
         unsigned seen=0;
         for(int p=0;p<r->count;++p) {
             int slot=make->arg_slots[p];
             if((unsigned)slot>=(unsigned)r->count || (seen&(1u<<slot)) ||
-               v[p].type!=r->fields[slot] || v[p].inline_type) return 0;
+               v[p].type!=r->fields[slot]) return 0;
             seen|=1u<<slot;
-            if(v[p].type==TY_INTEGER) {
-                const Number *n=&v[p].number;
-                if(!n->word || n->d!=1) return 0;
-                packed.input.words[slot]=n->n;
-                if(n->sign<0) packed.input.negative|=1u<<slot;
-            } else {
-                packed.input.words[slot]=(unsigned)v[p].boolean;
-            }
+            if(!record_word(&packed.record,(unsigned)slot,&v[p])) return 0;
         }
         *v=packed;
     }
@@ -103,20 +96,15 @@ static int om_input_pack(const CoreFunction *f,int pc,const CoreInst *make,Value
 }
 
 static Value om_input_field(Value v,const CoreInst *i) {
-    if(!om_inputs_active) return v.storage->items[i->b];
-    if(v.inline_type) {
+    if(om_inputs_active && v.inline_type) {
         core_require(v.inline_type==TY_INTEGER && v.type==i->a && i->type==TY_INTEGER &&
                      i->b==0 && core_records[v.type].count==1);
         return unwrap(v);
     }
-    if(v.storage) return v.storage->items[i->b];
-    core_require(v.type==i->a && v.length<=OM_INPUT_WORDS && (unsigned)i->b<v.length &&
-                 core_records[v.type].fields[i->b]==i->type);
-    uint64_t word=v.input.words[i->b];
-    if(i->type==TY_INTEGER) {
-        int sign=(v.input.negative&(1u<<i->b))?-1:word!=0;
-        return (Value){.type=TY_INTEGER,.number={.word=1,.sign=sign,.n=word,.d=1}};
-    }
-    core_require(i->type==TY_BOOLEAN || i->type==TY_LOGIC);
-    return (Value){.type=i->type,.boolean=(int)word};
+    if(!v.storage)
+        core_require(v.type==i->a && v.length==(unsigned)core_records[v.type].count &&
+                     (unsigned)i->b<v.length && core_records[v.type].fields[i->b]==i->type);
+    Value field=record_value_at(v,(unsigned)i->b);
+    core_require(field.type==i->type);
+    return field;
 }

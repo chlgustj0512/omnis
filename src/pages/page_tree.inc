@@ -20,6 +20,10 @@ static int uses_pages(Value v) {
     return types[v.type].family==F_LIST&&((v.storage&&v.storage->tier)||v.length>=PAGE_MIN);
 }
 static Value list_item(Value list,unsigned index) {
+#ifdef OM_INLINE_RECORDS
+    /* Equality, member selection and task audits also visit record fields. */
+    if(!list.storage) return record_value_at(list,index);
+#endif
     while(list.storage->tier) {
         unsigned shift=1+list.storage->tier*5;
         list.storage=page_rows(list.storage)[index>>shift];

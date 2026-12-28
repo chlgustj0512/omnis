@@ -185,7 +185,54 @@ def plan_cases(exe, home, image, source, spans, expected):
         refusal(exe, command, reason, dest, ticket)
     plan.write_bytes(b"[]")
     checked(exe, image, entries, paths, home/"unchanged.wav", original, selected=True)
-    print("녹음 계획 · JSON과 WAV 두 원본, 구간별 표본·부가 자료와 저장 거절 대조")
+
+    # One frame per gain. With samples of +/-256 the expected magnitude
+    # is exactly the gain. Leave a full chunk after the last edit.
+    mono = home/"mono512.wav"
+    tail = struct.pack("<512h", *range(512))
+    mono.write_bytes(riff(fmt(16), pcm(struct.pack("<512h", *([256, -256]*256))+tail)))
+    rows, samples = [], []
+    for i in range(512):
+        gain = (257*i) % 512
+        row = {"시작": i, "한계": i+1, "배율": gain}
+        if i % 2:
+            row["끝배율"] = gain
+        rows.append(row)
+        samples.append(-gain if i % 2 else gain)
+
+    def encode(items):
+        return json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode()
+
+    plan.write_bytes(encode(rows))
+    answer = riff(fmt(16), pcm(struct.pack("<512h", *samples)+tail))
+    ticket = checked(exe, image, entries, [plan, mono], home/"edited512.wav", answer,
+                     selected=True, limit="256KiB")
+
+    # A repeated interval across an empty block is still an overlap.
+    overlap = encode(rows[:1])[:-1].ljust(1024) + b"," + encode(rows[:1])[1:]
+    # A gain range error is reported only after the entire plan parses.
+    rows[0]["배율"] = 65537
+    invalid = encode(rows)
+    rows[-1]["배율"] = None
+    late = encode(rows)
+    cli = [exe, "--run-memory", "256KiB"]
+    command = [image, *entries, *grants([plan, mono])]
+    for raw, reason in [(overlap, "E_GAIN_ORDER 구간을 겹치지 않게 시간순으로 지정하세요"),
+                        (invalid, "E_GAIN_RANGE 원래 음량 256을 기준으로 0~65536을 지정하세요"),
+                        (late, "E_PLAN_INTEGER@"+str(late.index(b"null"))),
+                        (invalid[:-1], "E_JSON_END@"+str(len(invalid)-1))]:
+        plan.write_bytes(raw)
+        before = group(home)
+        review = json.loads(run(*cli, "plan-stream", *command, "--review-stream"))
+        assert review["status"] == "err" and review["plan"]["summary"] == reason, review
+        assert [item["chunks"] for item in review["plan"]["inputs"]] == [(len(raw)+511)//512, 0]
+        run(*cli, "save-stream", *command, "--out", dest, "--expect", ticket, error=reason)
+        assert group(home) == before
+    # Raw columns do not constitute a validated stream start.
+    fake = "계획표(표:구간표(시작들:[0],한계들:[1],배율들:[-1],끝지정들:[0],끝배율들:[0]))"
+    run(*cli, "plan-stream", image, "계획확정", "구간음량", "구간완료",
+        "--read-file", mono, "--arg", fake, error="E_STREAM_TYPE")
+    print("녹음 계획 · 256KiB에서 배율 512개, 뒤 원음·조각 간 겹침·오류 순서와 저장 거절 대조")
 
 
 def region_cases(exe, home, image, planned):

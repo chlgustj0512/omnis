@@ -1,0 +1,53 @@
+#define IMAGE_RUNS_USAGE "omnis run-images --slice-instructions 명령수 --image 파일.obc 함수 [--arg 값 ...] [--limit 명령수] [--image 파일.obc 함수 ...]"
+
+/* The host schedules verified programs in input order. The two targets
+   own their states, instruction units and result decoders. */
+enum { RUN_IMAGES_MAX=16 };
+typedef struct {
+    const char *path,*digest;
+    unsigned turns,last;
+} RunSlot;
+
+static unsigned run_quantity(const wchar_t *s,unsigned maximum) {
+    unsigned n=0;
+    for(;*s;++s) {
+        if(*s<L'0'||*s>L'9'||n>(maximum-(unsigned)(*s-L'0'))/10)
+            om_fail("E_ARGUMENT","명령 수는 1부터 %u까지의 정수입니다.",maximum);
+        n=10*n+(unsigned)(*s-L'0');
+    }
+    if(!n) om_fail("E_ARGUMENT","명령 수는 1 이상이어야 합니다.");
+    return n;
+}
+
+static unsigned run_schedule(RunSlot **jobs,unsigned count,unsigned slice,
+                             int (*advance)(RunSlot *,unsigned)) {
+    RunSlot *ready[RUN_IMAGES_MAX];
+    memcpy(ready,jobs,count*sizeof(*jobs));
+    unsigned turns=0,pending=count;
+    while(pending) {
+        unsigned next=0;
+        for(unsigned i=0;i<pending;++i) {
+            RunSlot *job=ready[i];
+            ++job->turns;
+            job->last=++turns;
+            if(!advance(job,slice)) ready[next++]=job;
+        }
+        pending=next;
+    }
+    return turns;
+}
+
+static int run_report(RunSlot **jobs,unsigned count,unsigned slice,unsigned turns,
+                      const char *format,int (*result)(Buffer *,const RunSlot *,unsigned)) {
+    Buffer out={0};
+    append(&out,"{\"format\":"); json_string(&out,format);
+    append(&out,",\"sliceInstructions\":"); integer_text(&out,(int)slice);
+    append(&out,",\"turns\":"); integer_text(&out,(int)turns);
+    append(&out,",\"images\":[");
+    int failed=0;
+    for(unsigned i=0;i<count;++i) failed|=result(&out,jobs[i],i+1);
+    append(&out,"]}");
+    puts(out.data);
+    if(ferror(stdout)||fflush(stdout)) om_fail("E_IO","실행 결과를 출력하지 못했습니다.");
+    return failed;
+}

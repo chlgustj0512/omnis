@@ -60,6 +60,7 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis check-target 원본 [--rv64 [함수] [--exact | --exact-small | --exact-opt] | --rv64-virt [함수] | --circuit 함수] [빌드 옵션] [--json]");
         puts("omnis build 첫원문 새파일.obc --source 추가원문 ... [--lock 잠금 --library 패키지 ...]\nomnis check-target 첫원문 --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--json]");
         puts(RV_RUNS_USAGE);
+        puts(IMAGE_RUNS_USAGE);
         puts(OM_ENTRY_USAGE);
         puts("omnis run|go|trace-tasks 첫원문.omni [함수] --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] [실행 옵션]");
         puts("omnis build --inputs 입력목록 새파일.obc [빌드 옵션]\nomnis check-target --inputs 입력목록 [--json]\nomnis run|go|trace-tasks --inputs 입력목록 [함수] [실행 옵션]");
@@ -98,6 +99,7 @@ int wmain(int argc,wchar_t **argv) {
             return portable_go(argc,argv);
         }
     }
+    if(argc>=2 && !wcscmp(argv[1],L"run-images")) return om_run_image(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"run-blocks")) return om_run_blocks(argc,argv);
     if(argc>=2 && !wcscmp(argv[1],L"inspect-region")) return om_region_inspect(argc,argv);
     if(argc<2 || (argc==2 && !wcscmp(argv[1],L"--help"))) puts("omnis build 원본 새파일.elf --rv64-virt [함수] [--uart-block 바이트수] [--stats]\nomnis build 원본 새파일.elf --rv64-virt (--task 함수 | --file-in 파일함수 | --disk-in 파일함수 | --uart-in 입력함수 | --uart-out 출력함수 | --uart-io 입출력함수) ... [--slice-us 마이크로초] [--list-reserve 칸수] [--trace-switches] [--stats]\nomnis inspect-region 실행파일.obc 함수 [--expect 파일지문]\nomnis build 원본 새파일.obc [--require-region 함수 ...]\nomnis run-many 파일.obc [--expect 파일지문] [--usage] --region --case 함수 [--arg 값 ...]");

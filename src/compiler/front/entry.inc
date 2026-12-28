@@ -54,6 +54,18 @@ static Expr *entry_data(const char *text,Type expected) {
     reading_owner=prior; type_uses=prior_uses;
     return e;
 }
+static void evaluate_entry_inputs(int fn,Value *args,Expr **literals) {
+    if(literals) {
+        Frame frame={0};
+        GcRoot pending;
+        gc_push(&pending,args,functions[fn].params);
+        for(int k=0;k<functions[fn].params;++k) if(literals[k]) {
+            args[k]=eval(literals[k],&frame,0);
+            args[k].type=functions[fn].inputs[k]->declared;
+        }
+        gc_pop(&pending);
+    }
+}
 static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     if(!use_core&&task_types_present()) { compile_core(fn); use_core=1; }
     /* A reused caller may have a newly compiled (and deeper) callee. */
@@ -72,16 +84,7 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     }
     om_memory_begin();
     gc_begin();
-    if(literals) {
-        Frame frame={0};
-        GcRoot pending;
-        gc_push(&pending,args,functions[fn].params);
-        for(int k=0;k<functions[fn].params;++k) if(literals[k]) {
-            args[k]=eval(literals[k],&frame,0);
-            args[k].type=functions[fn].inputs[k]->declared;
-        }
-        gc_pop(&pending);
-    }
+    evaluate_entry_inputs(fn,args,literals);
     return use_core;
 }
 static void collect_returned(Value result) {
@@ -100,13 +103,16 @@ static void collect_returned(Value result) {
         gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
     }
 }
-static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
-    Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
+static void finish_entry(Value result) {
     collect_returned(result);
     /* The entry has returned. Display and verification have their own
        bounded traversal. A precharged OBC retains the old combined limit.
        Never replenish during a call, iteration, suspension or child task. */
     if(!loaded_obc || !obc_precharged) steps=0;
+}
+static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
+    Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);
+    finish_entry(result);
     return result;
 }
 static Value execute_entry(int fn,int use_core) {

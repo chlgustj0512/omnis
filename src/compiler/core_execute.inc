@@ -261,22 +261,21 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
         next->loops=NULL; next->loop_capacity=0;
     }
 }
-/* Collection moves bytes from allocated to reclaimed. During a turn
-   their sum detects new allocations without counting collection itself. */
-static size_t core_allocated_bytes(void) { return allocated+gc_stats.reclaimed; }
-static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
-    FrameSpare spares[FRAME_SPARES]={0};
-    size_t after_entry=core_allocated_bytes();
+/* Count only growth in this heap. A host yield can change the bytes held
+   by other programs without allocating anything in this call. */
+static size_t core_allocated_bytes(void) { return allocated-gc_base_bytes+gc_stats.reclaimed; }
+typedef struct { FrameSpare spares[FRAME_SPARES]; size_t after_entry; } CallStorage;
+static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int scheduled,CallStorage *storage) {
     unsigned remaining=budget;
     Value returned;
     /* Scheduled tasks, debug observers and statically reserved regions keep
-       their own frames. The synchronous machine never parks between calls. */
+       their own frames. A host yield preserves the entire synchronous stack. */
     int inspect_frames=task_audit;
 #ifdef OMNIS_TASK_REVIEW
     /* A task case may also invoke an ordinary synchronous entry point. */
     if(core_limited_run() && (task_review || task_measuring)) inspect_frames=0;
 #endif
-    int lend=!budget && m==&main_machine && !operand_trace && !inspect_frames && watch_function<0;
+    int lend=!scheduled && !operand_trace && !inspect_frames && watch_function<0;
 #ifdef OM_REGION_CELLS
     if(om_region_running || om_blocks_active) lend=0;
 #endif
@@ -299,7 +298,7 @@ resume: ;
             return 0;
         }
         CoreInst *i=&f->code[pc];
-        if(!core_dispatch(m,i,pc,budget,observed)) return CORE_LIMIT;
+        if(!core_dispatch(m,i,pc,scheduled,observed)) return CORE_LIMIT;
         if(gc_due()) { frame->live=width+sp; gc_collect(); }
         int origin_pc=pc,old_sp=sp;
         ++pc; Type t=i->type;
@@ -483,7 +482,7 @@ resume: ;
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
                 CoreFunction *callee=&core_functions[i->a];
                 if(next && core_limited_run() && gc_stats.cycles)
-                    fit_inactive_frame(next,callee,spares,core_allocated_bytes()!=after_entry);
+                    fit_inactive_frame(next,callee,storage->spares,core_allocated_bytes()!=storage->after_entry);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;
                 int fits=forward && frame->capacity>=core_frame_cells(callee);
@@ -498,7 +497,7 @@ resume: ;
                 if(fits) { next->values=frame->values; next->capacity=frame->capacity; }
                 sp-=i->b; frame->live=width+sp; frame->pc=pc; frame->sp=sp;
                 core_enter(m,i->a,stack+sp,i->arg_slots);
-                after_entry=core_allocated_bytes();
+                storage->after_entry=core_allocated_bytes();
                 /* The child now owns the only live copy. If it needed a
                    larger allocation, the old cells are also collectible. */
                 if(forward) { frame->values=NULL; frame->capacity=frame->live=0; }
@@ -636,6 +635,10 @@ finish_frame:
     }
     frame->values[dest]=returned; frame->live=dest+1;
     goto resume;
+}
+static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
+    CallStorage storage={.after_entry=core_allocated_bytes()};
+    return core_advance(m,budget,observed,budget!=0,&storage);
 }
 /* Tasks reserve all their frame descriptors up front, but only synchronous
    calls can increase their depth. The verified graph belongs to this program.

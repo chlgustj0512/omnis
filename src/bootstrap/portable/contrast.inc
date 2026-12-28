@@ -94,8 +94,7 @@ static int portable_contrast(int argc,wchar_t **argv) {
     if(expected&&!equal(expected,digest)) om_fail("E_EXPECT","검산할 실행 파일의 지문이 다릅니다.");
     open_standalone_checker(NULL,NULL);
     load_obc(image,bytes);
-    if(task_types_present()||scope_features_present())
-        om_fail("E_BATCH_EFFECT","작업이나 외부 자원을 사용하는 실행 파일은 비교할 수 없습니다.");
+    require_data_image("작업이나 외부 자원을 사용하는 실행 파일은 비교할 수 없습니다.");
     int ids[CONTRAST_MAX];
     for(int j=0;j<width;j++) {
         ids[j]=find_callable(names[j]);

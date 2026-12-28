@@ -1,0 +1,268 @@
+/* General OBC execution in one host. No task, channel or file owner can
+   cross this boundary. Verify the whole group before the first IR turn. */
+#include "run_slots.inc"
+
+typedef struct {
+    Function *decls;
+    CoreFunction *code;
+    CoreRecord *records;
+    int functions,types,capacity,precharged,multiple;
+    ImportLock *lock;
+    TypeInfo *info;
+    TypeTraits *properties;
+    unsigned *lengths;
+    int *widths;
+    Node **names;
+} VerifiedProgram;
+
+/* All spelling, record and function references point into the immutable
+   preparation heap. Parser scratch arrays are reused by the next load.
+   Freeze only their occupied prefixes, once, after checking entry data. */
+static void *save_column(const void *data,size_t width) {
+    size_t size=(size_t)type_count*width;
+    void *copy=om_alloc(size);
+    memcpy(copy,data,size);
+    return copy;
+}
+static VerifiedProgram current_program(void) {
+    return (VerifiedProgram){
+        .decls=functions,.code=core_functions,.records=core_records,
+        .functions=function_count,.types=type_count,.capacity=type_capacity,
+        .precharged=obc_precharged,.multiple=multiple_app_files,.lock=active_lock,
+        .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls
+    };
+}
+static VerifiedProgram freeze_program(void) {
+    VerifiedProgram p=current_program();
+    p.capacity=p.types;
+    p.info=save_column(types,sizeof(*types));
+    p.properties=save_column(traits,sizeof(*traits));
+    p.lengths=save_column(array_lengths,sizeof(*array_lengths));
+    p.widths=save_column(fixed_bits,sizeof(*fixed_bits));
+    p.names=save_column(record_decls,sizeof(*record_decls));
+    return p;
+}
+static void use_program(const VerifiedProgram *p) {
+    functions=p->decls; function_count=p->functions;
+    core_functions=p->code; core_records=p->records;
+    types=p->info; type_count=p->types; type_capacity=p->capacity;
+    traits=p->properties; array_lengths=p->lengths;
+    fixed_bits=p->widths; record_decls=p->names;
+    obc_precharged=p->precharged; multiple_app_files=p->multiple; active_lock=p->lock;
+}
+
+typedef struct {
+    RunSlot slot;
+    VerifiedProgram program;
+    const char *entry;
+    int fn,argc;
+    Expr *literals[MAX_PARAMS];
+    CoreMachine machine;
+    CallStorage storage;
+    SavedExecution location;
+    unsigned long ticks,instructions;
+    unsigned limit;
+    Allocation *heap,*host;
+    size_t live,next;
+    GcStats gc;
+    ReviewFailure failure;
+    Buffer value;
+} ImageRun;
+
+/* The allocator counts the sum of all heaps. Only the active list is
+   collectible. Between turns, the host owns every disconnected list, even
+   on a fatal allocation failure where the CLI exits via atexit. */
+typedef struct {
+    ImageRun *rows[RUN_IMAGES_MAX];
+    unsigned count;
+} ImageHeaps;
+static ImageHeaps *exit_heaps;
+static void release_image_heaps(void) {
+    ImageHeaps *set=exit_heaps;
+    if(!set) return;
+    exit_heaps=NULL;
+    for(unsigned i=0;i<set->count;++i) {
+        ImageRun *r=set->rows[i];
+        if(r->host) { /* Fatal error in the active heap. */
+            release_since(NULL,0);
+            allocations=r->host;
+        }
+        Allocation *a=r->heap;
+        while(a) { Allocation *next=a->next; release_allocation(a); a=next; }
+    }
+}
+static void admit_image(ImageRun *r,const wchar_t **args) {
+    reset_image_input();
+    tool_document_location(r->slot.path);
+    size_t bytes;
+    const char *data=read_file_bytes(r->slot.path,ONS_LIMIT,&bytes);
+    load_obc(data,bytes);
+    tool_document_location(r->slot.path);
+    r->slot.digest=revision_hash(data,bytes);
+    require_data_image("작업이나 외부 자원을 사용하는 실행 파일은 개별 실행하세요.");
+    r->fn=find_callable(r->entry);
+    Function *f=&functions[r->fn];
+    if(f->params!=r->argc) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
+    for(int i=0;i<r->argc;++i) r->literals[i]=entry_data(utf8(args[i]),f->inputs[i]->declared);
+    r->program=freeze_program();
+    r->ticks=steps;
+    r->location=current_execution();
+    r->machine.frame_limit=task_frame_count(r->fn);
+    if(r->machine.frame_limit>1)
+        r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
+}
+
+/* No borrowed stack root or error handler survives a yield. A terminal
+   program owns either a rendered answer or a captured source diagnostic. */
+static int image_turn(ImageRun *r,unsigned slice) {
+    if(setjmp(r->failure.jump)) {
+        gc_roots=NULL;
+        return 1;
+    }
+    review_failure=&r->failure;
+    CoreMachine *m=&r->machine;
+    if(!r->instructions) {
+        Value args[MAX_PARAMS]={0};
+        int slots[MAX_PARAMS];
+        for(int i=0;i<r->argc;++i) slots[i]=i;
+        if(r->argc) evaluate_entry_inputs(r->fn,args,r->literals);
+        core_enter(m,r->fn,args,slots);
+        r->storage.after_entry=core_allocated_bytes();
+    }
+    unsigned left=r->limit-r->instructions;
+    int status=core_advance(m,slice<left?slice:left,NULL,0,&r->storage);
+    if(status==CORE_READY) {
+        if(obc_dispatches<r->limit) return 0;
+        /* Attribute refusal to the next instruction without executing or
+           charging it, even when the slice ended exactly at the limit. */
+        CoreFrame *frame=core_frame(m,m->depth);
+        CoreInst *next=&core_functions[frame->fn].code[frame->pc];
+        location(next->source); current_line=next->line;
+        image_exhausted();
+    }
+    if(status!=CORE_DONE) om_fail("E_INTERNAL","독립 계산이 외부 작업을 기다리고 있습니다.");
+    core_machines=NULL;
+    finish_entry(m->result);
+    render_value(&r->value,m->result,0);
+    return 1;
+}
+/* Transfer only the owned strings required by the final report.
+   A trapped call may still own its entire stack. Do not trace that
+   interrupted stack or allocate a second copy at the memory limit. */
+static void retire_image(ImageRun *r) {
+    const ReviewFailure *f=&r->failure;
+    while(allocations) {
+        Allocation *a=allocations;
+        allocations=a->next;
+        const void *data=a+1;
+        if(f->code ? data==f->message||data==f->file||data==f->path||data==f->id
+                   : data==r->value.data) {
+            a->next=r->host;
+            r->host=a;
+        } else {
+            allocated-=a->bytes;
+            release_allocation(a);
+        }
+    }
+}
+static int image_advance(RunSlot *slot,unsigned slice) {
+    ImageRun *r=(ImageRun *)slot;
+    use_program(&r->program);
+    leave_execution(r->location);
+    steps=r->ticks; obc_dispatches=r->instructions;
+    core_machines=&r->machine;
+    r->host=allocations;
+    allocations=r->heap; r->heap=NULL;
+    if(!r->instructions) gc_begin();
+    else {
+        gc_base=NULL; gc_base_bytes=allocated-r->live;
+        gc_next=gc_base_bytes+r->next;
+        gc_stats=r->gc;
+    }
+
+    int done=image_turn(r,slice);
+    review_failure=NULL;
+    if(gc_roots||gc_gray||gc_base) om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
+    core_machines=NULL;
+    r->instructions=obc_dispatches;
+    r->gc=gc_stats;
+    if(done) retire_image(r);
+    else {
+        r->heap=allocations;
+        r->live=allocated-gc_base_bytes;
+        r->next=gc_next-gc_base_bytes;
+        r->location=current_execution();
+        r->ticks=steps;
+    }
+    allocations=r->host; r->host=NULL;
+    return done;
+}
+static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
+    const ImageRun *r=(const ImageRun *)slot;
+    const ReviewFailure *f=&r->failure;
+    char prefix[384];
+    int n=snprintf(prefix,sizeof(prefix),
+        "%s{\"index\":%u,\"imageSha256\":\"%s\",\"limit\":%u,\"instructions\":%lu,"
+        "\"turns\":%u,\"lastTurn\":%u,\"collections\":%zu,\"entry\":",
+        index>1?",":"",index,slot->digest,r->limit,r->instructions,slot->turns,slot->last,r->gc.cycles);
+    if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","실행 정보를 표시하지 못했습니다.");
+    append(out,prefix); json_string(out,r->entry);
+    if(!f->code) {
+        append(out,",\"status\":\"returned\",\"value\":");
+        json_string(out,r->value.data?r->value.data:"");
+    } else {
+        append(out,",\"status\":\"fault\",\"code\":"); json_string(out,f->code);
+        append(out,",\"message\":"); json_string(out,f->message);
+        append(out,",\"file\":"); json_string(out,f->file);
+        append(out,",\"line\":"); integer_text(out,f->line);
+        append(out,",\"path\":"); json_string(out,f->path);
+        if(f->id) { append(out,",\"id\":"); json_string(out,f->id); }
+    }
+    append(out,"}");
+    return f->code!=NULL;
+}
+
+static int run_images(int argc,wchar_t **argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    atexit(cleanup);
+    if(argc<7||wcscmp(argv[2],L"--slice-instructions")) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+    unsigned slice=run_quantity(argv[3],OBC_DISPATCH_LIMIT);
+    ImageHeaps *set=om_alloc(sizeof(*set));
+    RunSlot *jobs[RUN_IMAGES_MAX];
+    for(int i=4;i<argc;) {
+        tool_document_location("<run-images>");
+        if(i+2>=argc||wcscmp(argv[i],L"--image")||!*argv[i+1]||!wcsncmp(argv[i+1],L"--",2)||
+           !*argv[i+2]||!wcsncmp(argv[i+2],L"--",2)) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+        if(set->count==RUN_IMAGES_MAX) om_fail("E_COUNT","한 번에 프로그램을 %d개까지 지정하세요.",RUN_IMAGES_MAX);
+        ImageRun *r=om_alloc(sizeof(*r));
+        r->slot.path=utf8(argv[i+1]); r->entry=utf8(argv[i+2]);
+        r->limit=OBC_DISPATCH_LIMIT;
+        i+=3;
+        const wchar_t *args[MAX_PARAMS];
+        while(i<argc&&!wcscmp(argv[i],L"--arg")) {
+            if(++i==argc||r->argc==MAX_PARAMS) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+            args[r->argc++]=argv[i++];
+        }
+        if(i<argc&&!wcscmp(argv[i],L"--limit")) {
+            if(++i==argc) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
+            r->limit=run_quantity(argv[i++],OBC_DISPATCH_LIMIT);
+        }
+        admit_image(r,args);
+        set->rows[set->count]=r;
+        jobs[set->count++]=&r->slot;
+    }
+    if(atexit(release_image_heaps)) om_fail("E_RESOURCE","실행 메모리 해제를 준비하지 못했습니다.");
+    exit_heaps=set;
+    tool_document_location("<run-images>");
+    VerifiedProgram prepared=current_program();
+    SavedExecution outer=current_execution();
+    unsigned long prepared_steps=steps;
+    om_memory_begin();
+    unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
+    use_program(&prepared);
+    leave_execution(outer);
+    begin_execution_budget(prepared_steps);
+    int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
+    release_image_heaps();
+    return failed;
+}

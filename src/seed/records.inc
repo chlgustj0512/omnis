@@ -98,7 +98,7 @@ static void prepare_record_types(void) {
     for(Node *n=roots;n;n=n->next) if(n->kind==K_RECORD) {
         reading_owner=n; parse_fields(n); attach_import(n);
         if(find_record(n->name,NULL,n->module,n->unit)) om_fail("E_NAME","묶음 이름이 중복됩니다: %s",n->name);
-        if(type_count==MAX_NODES) om_fail("E_RESOURCE","자료형 수 한도를 넘었습니다.");
+        if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수 한도를 넘었습니다.");
         n->record_type=type_count++;
         types[n->record_type]=(TypeInfo){F_RECORD,0,0,n->module?qualified_spelling(n,n->name):n->name,0};
         record_decls[n->record_type]=n;

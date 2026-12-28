@@ -63,3 +63,31 @@ Windows PowerShell에서 `$runner`는 현재 실행기, `$previous`는 비교 �
 ```powershell
 python -B -X utf8 tests/check_step_budget.py --exe $runner --previous $previous --qemu $qemu
 ```
+
+## 10-3-4-35-5 · 서로 다른 프로그램을 한 프로세스에서 교대 실행하기
+
+`run-images`는 일반 실행기의 OBC(검사한 중간 명령 파일)를 입력 순서로 한 차례씩 실행한다. 다음은 소리 표본을 두 배로 키우는 동안 게임 점수를 계산하는 예다. 저장소 최상위에서 `$runner`에 [현행 실행기](../../BUILD.md)의 경로를 지정한다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "교대-$([guid]::NewGuid())")
+$audio = Join-Path $work audio.obc
+$score = Join-Path $work score.obc
+& $runner build examples/refactor/09-주기계산.omni $audio
+if ($LASTEXITCODE) { throw '음량 프로그램 제작 실패' }
+& $runner build examples/rv64/연속득점.omni $score
+if ($LASTEXITCODE) { throw '득점 프로그램 제작 실패' }
+& $runner --run-memory 64KiB --memory-stats run-images --slice-instructions 16 `
+  --image $audio 소리블록 --arg '[2,-3,0,5]' --arg 2 --limit 122 `
+  --image $score 주함수
+```
+
+음량 계산은 8차례에 122명령으로 `[4, -6, 0, 10]`, 득점은 13차례에 195명령으로 `140`을 반환한다. 122를 121로 낮추면 음량 계산만 `09-주기계산.omni`의 `2-6`에서 멈춘다. 두 번째 계산은 그대로 끝난다.
+
+- `--image 파일 함수`는 1~16개다. 각 입력에 `--arg 값`을 반복한 다음 그 프로그램의 총 명령 한도 `--limit`을 줄 수 있다. 한도와 한 차례의 최대 명령 수는 각각 1~16,000,000이다. 한도를 생략하면 최댓값을 쓴다. 계산 단계 예산과 파일에 기록된 선차감도 프로그램마다 적용하고, 교대할 때 다시 채우지 않는다.
+- 모든 파일, 함수와 입력 형식을 먼저 검사한다. `run-many`와 같은 [허용 범위](../../src/seed/bytecode.inc)를 쓴다. 자식 작업·채널·파일 권한이 있는 프로그램은 실행 전에 거절한다. [교대 순서](../../src/compiler/front/run_slots.inc)는 시험 보드와 공유하지만 명령의 단위는 서로 다르다.
+- 표준 출력 `omnis-image-runs/1`의 `images`는 입력 순이다. `instructions`는 실행한 명령 수, `turns`는 해당 프로그램이 받은 차례 수, `lastTurn`은 마지막 차례의 전체 순번이다. 입력값 평가에서 중단되면 첫 차례에 명령 0개일 수 있다. `returned`에는 `실패(...)`도 값으로 담는다. `fault`는 오류 코드, 설명, 파일, 줄, 구조 번호와 확인할 수 있는 고정 ID를 싣는다. 모두 반환하면 종료 코드 0, 개별 중단이 있으면 1이다.
+- [프로그램별 실행 상태](../../src/compiler/front/image_runs.inc)는 함수표와 자료형표, 호출 위치, 남은 한도와 회수 대상을 각각 보관한다. [메모리 한도](MEMORY-BUDGET.md)는 전체 묶음에 적용한다. 중단·완료 시 결과나 진단에 필요한 글자만 남긴다. 호스트 할당 실패는 전체 요청을 중단하고 일부 결과를 출력하지 않는다. 동시 보관량 때문에 단독 실행이 성공하던 메모리 한도에서 묶음 실행이 실패할 수 있다.
+
+실행은 한 스레드에서 진행한다. 실제 시간 보장, 멀티코어 병렬 실행, 별도 프로세스의 보호 경계는 제공하지 않는다.
+
+Windows에서 50만 번 반복 후 7을 돌려주는 프로그램 두 개를 64명령씩 교대했다. 매번 프로세스를 새로 띄워 예열 1회 후 순서를 번갈아 12회 측정했다. 별도 검사 환경을 여는 개발 후보에서 기존 입력 처리 경로를 재사용하는 최종 후보로 바꾸자 최고 상주 메모리의 중앙값은 19,652,608 → 7,307,264바이트, 경과 시간은 32.90 → 19.85ms였다. 한 명령마다 교대하면 최종 후보도 75.24ms가 걸렸다. 단독 실행은 직전판 13.98ms, 최종 후보 14.22ms로 측정 범위가 겹쳤다. 이 예로 일반적인 속도 향상이나 실시간 처리를 보장할 수 없다.

@@ -37,7 +37,7 @@ static ListStorage *dense_storage(unsigned required,size_t preferred,size_t widt
     size_t available=room_for(overhead+(size_t)required*width);
     size_t limit=available>overhead?(available-overhead)/width:0;
 #ifdef OMNIS_CONFIGURED_MEMORY
-    if(required>limit) om_fail("E_RESOURCE","%s",om_memory_reason("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
+    if(required>limit) allocation_failure(om_memory_reason("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산)."));
 #else
     if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 #endif

@@ -11,9 +11,11 @@ static void begin_execution_budget(unsigned long initial_steps) {
     steps=initial_steps;
     obc_dispatches=0;
 }
+static _Noreturn void image_exhausted(void) {
+    om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
+}
 static void charge_image_instruction(void) {
-    if(loaded_obc && ++obc_dispatches>OBC_DISPATCH_LIMIT)
-        om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
+    if(loaded_obc && ++obc_dispatches>OBC_DISPATCH_LIMIT) image_exhausted();
 }
 
 /* The caller keeps this only until the turn event. A resource jump can

@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from check_refactor import digest, run
+from check_refactor import ROOT, digest, run
 from check_usage import command
 from source_fixture import fixed_id, pin
 from test_channels import fn
@@ -93,6 +93,114 @@ def failure(exe, image, roots, args, code, site):
     return error
 
 
+def image_turns(exe, home, image, saved):
+    # Same entry names but different signatures, type tables and source sites.
+    # Keep an input list alive across suspended calls and repeated collections.
+    source, other = home / "store.omni", home / "store.obc"
+    source.write_bytes((fn(1, "flip", [("xs", "list<integer>")], "result<option<list<integer>>,text>", [
+        "loop mode:times count:100\n@-1 const copy0 value:[xs,xs]", "return ok(some(xs))"]) +
+        fn(2, "outer", [], "result<integer,text>", ['return err("음소거")'])).encode())
+    run(exe, "build", source, other)
+    files = {p: digest(p) for p in (image, other)}
+    original = home / "expanded.omni"
+    run(exe, "unpack", saved, original)
+    lines = original.read_text(encoding="utf8").splitlines()
+
+    def normal(path, args, value):
+        row = json.loads(run(exe, "run-many", path, "--usage", *command([args])))
+        assert row["results"][0]["value"] == value
+        assert run(exe, "run", path, *command([args])[1:]) == value
+        return path, args, None, row["usage"]["samples"][0]["instructions"], value
+
+    flip = normal(image, ["flip", "63", "17", "29"], "2917")
+    items = normal(other, ["flip", "[29,17]"], "성공(있음([29, 17]))")
+    failed = normal(other, ["outer"], '실패("음소거")')
+    small = normal(image, ["small", "4"], "6")
+    count = small[3]
+    exact = image, small[1], count, count, "6"
+    short = image, small[1], count-1, count-1, ("E_RESOURCE", "4-3")
+    # The remainder fails before the two return instructions.
+    zero = image, ["outer", "0"], None, normal(image, ["outer", "1"], "0")[3]-2, ("E_ZERO_DIVIDE", "8-3")
+
+    def exercise(jobs, quantum, memory="1MiB"):
+        args = ["run-images", "--slice-instructions", str(quantum)]
+        for path, case, limit, _, _ in jobs:
+            args.extend(("--image", path, *command([case])[1:]))
+            if limit is not None:
+                args.extend(("--limit", str(limit)))
+        p = subprocess.run([exe, "--memory-stats", "--run-memory", str(memory), *args],
+                           capture_output=True, timeout=60)
+        assert p.returncode == int(any(isinstance(j[4], tuple) for j in jobs)), p
+        report, stats = json.loads(p.stdout), json.loads(p.stderr)
+        assert report["format"] == "omnis-image-runs/1" and report["sliceInstructions"] == quantum
+        rounds = [(j[3]+quantum-1)//quantum for j in jobs]
+        assert report["turns"] == sum(rounds) and stats["runsStarted"] == 1
+        for i, (job, row) in enumerate(zip(jobs, report["images"], strict=True)):
+            path, case, limit, count, answer = job
+            assert row["index"] == i+1 and row["imageSha256"] == files[path] and row["entry"] == case[0]
+            assert row["limit"] == (limit or 16000000) and row["instructions"] == count, row
+            assert row["turns"] == rounds[i]
+            assert row["lastTurn"] == sum(min(n, rounds[i] - (j > i)) for j, n in enumerate(rounds))
+            if isinstance(answer, tuple):
+                code, site = answer
+                key = fixed_id("call-storage/0/" + site)
+                line, = [n for n, s in enumerate(lines, 1) if f'@id:"{key}"' in s]
+                assert row["status"] == "fault" and row["code"] == code and row["message"] and "value" not in row
+                assert (row["file"], row["line"], row["path"], row["id"]) == (
+                    saved.name, line, lines[line-1].split()[0], key)
+            else:
+                assert row["status"] == "returned" and row["value"] == answer and "code" not in row
+        return args, report["images"], stats["runPeakBytes"]
+
+    # The two images use the same local type numbers for incompatible
+    # layouts. Check rendering as well as the calculations and call stacks.
+    records = []
+    for field, bits, numbers in (("mark", "001", "5,17"), ("tag", "0000011", "3,5,7,9")):
+        src = home / (field + ".omni")
+        path = src.with_suffix(".obc")
+        array = f"array<integer,{len(numbers.split(','))}>"
+        code = (f"1 record Packet\n1-1 field {field} type:bits<{len(bits)}>\n1-2 field data type:{array}\n" +
+                fn(2, "main", [], "Packet", [f"const xs value:{array}.of({numbers})",
+                                            f"return Packet({field}:0b{bits},data:xs)"]))
+        src.write_bytes(code.encode())
+        run(exe, "build", src, path)
+        files[path] = digest(path)
+        value = f"Packet({field}: 0b{bits}, data: 배열[{numbers.replace(',', ', ')}])"
+        records.append(normal(path, ["main"], value))
+
+    jobs = [zero, items, short, failed, flip, exact, *records]
+    for q in (1, 7, 16000000):
+        exercise(jobs, q)
+        exercise(jobs[::-1], q)
+    data = normal(image, ["alternatingData", "200"], str(200*(2*200+7)))
+    _, rows, _ = exercise([data, items], 7, "32KiB")
+    assert all(r["collections"] > 1 for r in rows)
+    args, rows, peak = exercise([small, failed], 1)
+    assert exercise([small, failed], 1, peak)[1] == rows
+    p = subprocess.run([exe, "--run-memory", str(peak-1), *args], capture_output=True, timeout=30)
+    assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr, p
+    # An image stopped just before returning cannot pin the interrupted
+    # stack for the next image. All eight faults fit when run in sequence.
+    long_case = ["--image", image, "alternatingData", "--arg", "200", "--limit", "16500"]
+    p = subprocess.run([exe, "--run-memory", "32KiB", "run-images", "--slice-instructions", "16000000",
+                        *long_case*8, "--image", image, "small", "--arg", "4"],
+                       capture_output=True, timeout=30)
+    assert p.returncode == 1 and not p.stderr, p
+    rows = json.loads(p.stdout)["images"]
+    assert [r.get("code", r.get("value")) for r in rows] == ["E_RESOURCE"]*8 + ["6"]
+    # Exhausting the host's heap is fatal, including list allocations
+    # rejected before they reach the underlying allocator.
+    xs = "[" + ",".join(["1"]*300) + "]"
+    run(exe, "--run-memory", "8KiB", *args, "--image", other, "flip", "--arg", xs, error="E_RESOURCE")
+    run(exe, *args, "--limit", 0, error="E_ARGUMENT")
+    run(exe, *args, "--image", image, "small", "--arg", '"bad"', error="E_TYPE")
+    task = home / "task.obc"
+    run(exe, "build", ROOT/"examples/tasks/저녁준비.omni", task)
+    run(exe, *args, "--image", task, "주함수", error="E_BATCH_EFFECT")
+    assert all(digest(p) == before for p, before in files.items())
+    print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
+
+
 def main(exe, prior, home):
     source = home / "calls.omni"
     source.write_bytes(pin(program(), "call-storage", 0, True).encode())
@@ -149,6 +257,7 @@ def main(exe, prior, home):
     roots = json.loads(saved.read_bytes())["roots"]
     errors = [failure(exe, image, roots, *probe) for probe in problems]
     assert "깊이 한도(64)" in errors[0]
+    image_turns(exe, home, image, saved)
     print("호출 공간 · 64단계", samples[len(depths)-1]["gcPeakBytes"], "바이트 · 4,000회 교차",
           long["gcPeakBytes"], "바이트 · 큰 정수 회수", measurements[0]["collections"], "회")
     if prior:

@@ -5,29 +5,33 @@ enum { TY_NONE, TY_INTEGER, TY_RATIONAL, TY_BOOLEAN, TY_TEXT, TY_LOGIC, FIRST_CO
 enum { LOGIC_FALSE, LOGIC_TRUE, LOGIC_UNKNOWN };
 typedef enum { F_PLAIN, F_OPTION, F_OBSERVATION, F_RESULT, F_LIST, F_RECORD, F_TASK, F_TASK_REASON, F_START_ERROR, F_STOP_REASON, F_ISSUE, F_FILE_SOURCE, F_FILE_READER, F_FILE_ERROR, F_FILE_RECEIVER, F_CHANNEL_RX, F_CHANNEL_TX, F_CHANNEL_ERROR, F_FILE_CHUNK, F_ARRAY } Family;
 enum { ARRAY_LIMIT=1024*1024 };
-static unsigned array_lengths[MAX_NODES];
+static unsigned document_lengths[MAX_NODES],*array_lengths=document_lengths;
 enum { FILE_CHUNK_LIMIT=4096 };
 typedef enum { V_INVALID, V_SOME, V_NONE, V_CONFIRMED, V_UNCONFIRMED, V_OK, V_ERR, V_EXEC_FAILED, V_STOPPED } Variant;
 typedef struct { Family family; Type first,second; const char *spelling; int depth; } TypeInfo;
-static TypeInfo types[MAX_NODES]={
+static TypeInfo document_types[MAX_NODES]={
     {F_PLAIN,0,0,"",0}, {F_PLAIN,0,0,"integer",0}, {F_PLAIN,0,0,"rational",0},
     {F_PLAIN,0,0,"boolean",0}, {F_PLAIN,0,0,"text",0}, {F_PLAIN,0,0,"logic",0}
 };
-static int type_count=FIRST_COMPOUND;
+/* Parsing grows the document tables. A verified, suspended image only
+   needs the occupied prefix. During execution it cannot intern new types. */
+static TypeInfo *types=document_types;
+static int type_count=FIRST_COMPOUND, type_capacity=MAX_NODES;
 static int sequence_type(Type t) { return types[t].family==F_LIST||types[t].family==F_ARRAY; }
 /* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
    strings. These are type keys, independent of the data's bit pattern. */
-static int fixed_bits[MAX_NODES];
+static int document_bits[MAX_NODES],*fixed_bits=document_bits;
 static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&types[t].family==F_PLAIN; }
 static int fixed(Type t) { return machine_scalar(t)&&fixed_bits[t]<=64; }
 static int bit_width(Type t) { return machine_scalar(t)&&fixed_bits[t]>64?fixed_bits[t]-64:0; }
 static int fixed_head(const char *s) { return equal(s,"signed")||equal(s,"unsigned"); }
 typedef struct { int finite,unknown,width; } TypeTraits;
-static TypeTraits traits[MAX_NODES] = {
+static TypeTraits document_traits[MAX_NODES] = {
     [TY_INTEGER]={1,0,0},[TY_RATIONAL]={1,0,0},[TY_BOOLEAN]={1,0,0},
     [TY_TEXT]={1,0,0},[TY_LOGIC]={1,1,0}
 };
-static Node *record_decls[MAX_NODES];
+static TypeTraits *traits=document_traits;
+static Node *document_records[MAX_NODES],**record_decls=document_records;
 typedef struct TypeUse TypeUse;
 struct TypeUse { Reference ref; const char *name; Node *from; const char *qualifier; TypeUse *next; };
 static TypeUse *type_uses;
@@ -95,7 +99,7 @@ static Type compound_type(Family family,Type first,Type second) {
     int depth=1+(types[first].depth>types[second].depth?types[first].depth:types[second].depth);
     size_t bytes=strlen(family_words[family])+strlen(types[first].spelling)+4;
     if(family==F_RESULT||family==F_TASK) bytes+=strlen(types[second].spelling);
-    if(depth>32||bytes>8192||type_count==MAX_NODES) om_fail("E_RESOURCE","합성 자료형의 크기 한도를 넘었습니다.");
+    if(depth>32||bytes>8192||type_count>=type_capacity) om_fail("E_RESOURCE","합성 자료형의 크기 한도를 넘었습니다.");
     char *spelling=om_alloc(bytes);
     if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) snprintf(spelling,bytes,"%s",family_words[family]);
     else if(family==F_RESULT||family==F_TASK) snprintf(spelling,bytes,"%s<%s,%s>",family_words[family],types[first].spelling,types[second].spelling);
@@ -157,7 +161,7 @@ static int matchable(Type t) {
 }
 static Type scalar_type(int bits) {
     for(int i=FIRST_COMPOUND;i<type_count;++i) if(machine_scalar(i)&&fixed_bits[i]==bits) return i;
-    if(type_count==MAX_NODES) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
+    if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
     char *s=om_alloc(24);
     snprintf(s,24,"%s<%d>",bits>64?"bits":bits<0?"signed":"unsigned",bits>64?bits-64:abs(bits));
     fixed_bits[type_count]=bits;
@@ -181,7 +185,7 @@ static Type array_type(Type item,unsigned length) {
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
         if(types[t].family==F_ARRAY&&types[t].first==item&&array_lengths[t]==length) return t;
     size_t bytes=strlen(types[item].spelling)+24;
-    if(length>ARRAY_LIMIT||type_count==MAX_NODES||types[item].depth>=32||bytes>8192)
+    if(length>ARRAY_LIMIT||type_count>=type_capacity||types[item].depth>=32||bytes>8192)
         om_fail("E_RESOURCE","고정 배열 자료형의 크기 한도를 넘었습니다.");
     char *name=om_alloc(bytes);
     snprintf(name,bytes,"array<%s,%u>",types[item].spelling,length);

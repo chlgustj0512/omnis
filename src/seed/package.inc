@@ -596,8 +596,8 @@ static void reset_document(void) {
     memset(channel_layouts,0,sizeof(channel_layouts));
     node_count=0; function_count=0; roots=NULL;
     type_uses=NULL; type_count=FIRST_COMPOUND; stored_type_only=0; reading_owner=NULL;
-    memset(record_decls,0,sizeof(record_decls));
-    memset(traits+FIRST_COMPOUND,0,sizeof(traits)-FIRST_COMPOUND*sizeof(*traits));
+    memset(record_decls,0,(size_t)type_capacity*sizeof(*record_decls));
+    memset(traits+FIRST_COMPOUND,0,(size_t)(type_capacity-FIRST_COMPOUND)*sizeof(*traits));
 #ifdef OM_GROW_DOCUMENT
     functions=NULL;
 #else

@@ -1,22 +1,9 @@
-/* A run group admits every image before executing any of them. Each job
-   owns a private OM-RV1 address space. The host heap is shared and bounded. */
-enum { RV_MAX_IMAGES=16 };
+#include "run_slots.inc"
 #define RV_RUNS_USAGE "omnis run-rv64 --slice-instructions 명령수 --image 파일.elf|파일.bin [--limit 명령수] [--image 파일 ...]"
-typedef struct {
-    RvBoard board;
-    const char *path,*digest;
-    unsigned turns,last;
-} RvJob;
+typedef struct { RunSlot slot; RvBoard board; } RvJob;
 
-static unsigned rv_allowance(const wchar_t *s) {
-    unsigned n=0;
-    for(;*s;++s) {
-        if(*s<L'0'||*s>L'9'||n>(RV_INSTRUCTION_LIMIT-(unsigned)(*s-L'0'))/10)
-            om_fail("E_ARGUMENT","명령 수는 1부터 %u까지의 정수입니다.",RV_INSTRUCTION_LIMIT);
-        n=10*n+(unsigned)(*s-L'0');
-    }
-    if(!n) om_fail("E_ARGUMENT","명령 수는 1 이상이어야 합니다.");
-    return n;
+static int rv_job_advance(RunSlot *job,unsigned slice) {
+    return rv_advance(&((RvJob *)job)->board,slice);
 }
 
 /* Use the single-board decoder even for malformed results. Only decoding
@@ -33,8 +20,8 @@ static const char *rv_try_value(const RvBoard *board,char number[96],ReviewFailu
     return value;
 }
 
-static int rv_job_result(Buffer *out,const RvJob *job,unsigned index) {
-    const RvBoard *b=&job->board;
+static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
+    const RvBoard *b=&((const RvJob *)job)->board;
     tool_document_location(job->path);
     char prefix[384];
     int n=snprintf(prefix,sizeof(prefix),
@@ -65,50 +52,29 @@ static int rv_job_result(Buffer *out,const RvJob *job,unsigned index) {
 
 static int rv_run_group(int argc,wchar_t **argv) {
     if(argc<6) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
-    unsigned slice=rv_allowance(argv[3]),count=0;
-    RvJob *jobs[RV_MAX_IMAGES],*ready[RV_MAX_IMAGES];
+    unsigned slice=run_quantity(argv[3],RV_INSTRUCTION_LIMIT),count=0;
+    RunSlot *jobs[RUN_IMAGES_MAX];
     for(int i=4;i<argc;) {
         if(wcscmp(argv[i++],L"--image")||i==argc||!*argv[i]||!wcsncmp(argv[i],L"--",2))
             om_fail("E_ARGUMENT",RV_RUNS_USAGE);
-        if(count==RV_MAX_IMAGES) om_fail("E_COUNT","한 번에 보드 입력을 %d개까지 지정하세요.",RV_MAX_IMAGES);
+        if(count==RUN_IMAGES_MAX) om_fail("E_COUNT","한 번에 보드 입력을 %d개까지 지정하세요.",RUN_IMAGES_MAX);
         RvJob *job=om_alloc(sizeof(*job));
-        jobs[count++]=job;
-        job->path=utf8(argv[i++]);
+        jobs[count++]=&job->slot;
+        job->slot.path=utf8(argv[i++]);
         job->board.limit=RV_INSTRUCTION_LIMIT;
         if(i<argc&&!wcscmp(argv[i],L"--limit")) {
             if(++i==argc) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
-            job->board.limit=rv_allowance(argv[i++]);
+            job->board.limit=run_quantity(argv[i++],RV_INSTRUCTION_LIMIT);
         }
     }
-    for(unsigned i=0;i<count;++i) rv_open_board(&jobs[i]->board,jobs[i]->path,&jobs[i]->digest);
+    for(unsigned i=0;i<count;++i)
+        rv_open_board(&((RvJob *)jobs[i])->board,jobs[i]->path,&jobs[i]->digest);
     om_memory_begin();
     for(unsigned i=0;i<count;++i) {
+        RvBoard *b=&((RvJob *)jobs[i])->board;
         tool_document_location(jobs[i]->path);
-        rv_start_board(&jobs[i]->board,jobs[i]->board.limit);
-        ready[i]=jobs[i];
+        rv_start_board(b,b->limit);
     }
-
-    /* Compact in place, preserving the order of the surviving jobs. */
-    unsigned turns=0,pending=count;
-    while(pending) {
-        unsigned next=0;
-        for(unsigned i=0;i<pending;++i) {
-            RvJob *job=ready[i];
-            ++job->turns;
-            job->last=++turns;
-            if(!rv_advance(&job->board,slice)) ready[next++]=job;
-        }
-        pending=next;
-    }
-
-    Buffer out={0};
-    append(&out,"{\"format\":\"omnis-rv-runs/1\",\"sliceInstructions\":");
-    integer_text(&out,(int)slice);
-    append(&out,",\"turns\":"); integer_text(&out,(int)turns);
-    append(&out,",\"images\":[");
-    int failed=0;
-    for(unsigned i=0;i<count;++i) failed|=rv_job_result(&out,jobs[i],i+1);
-    append(&out,"]}");
-    puts(out.data);
-    return failed;
+    unsigned turns=run_schedule(jobs,count,slice,rv_job_advance);
+    return run_report(jobs,count,slice,turns,"omnis-rv-runs/1",rv_job_result);
 }

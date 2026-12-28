@@ -9,7 +9,8 @@ typedef struct GcRoot {
 static GcRoot *gc_roots;
 static Allocation *gc_base,*gc_gray;
 static size_t gc_base_bytes,gc_next;
-static struct { size_t cycles,reclaimed,peak; } gc_stats;
+typedef struct { size_t cycles,reclaimed,peak; } GcStats;
+static GcStats gc_stats;
 /* Bounded index and intrusive work list: collection allocates no memory.
    Even the traversal of deeply nested or shared values uses no recursion. */
 #define GC_BUCKETS 8192u

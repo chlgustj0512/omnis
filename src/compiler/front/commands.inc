@@ -21,9 +21,11 @@ static int stream_driver(DriverKind kind) {
 #ifdef OMNIS_GENERATOR_EXPORT
 #include "stream/transform.inc"
 #include "driver_contract.inc"
+#include "image_runs.inc"
 #endif
 int wmain(int argc,wchar_t **wargv) {
 #ifdef OMNIS_GENERATOR_EXPORT
+    if(argc>=2&&!wcscmp(wargv[1],L"run-images")) return run_images(argc,wargv);
     if(argc>=2&&stream_driver(file_driver(wargv[1]))) return stream_command(argc,wargv);
 #endif
     atexit(cleanup);

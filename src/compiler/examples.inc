@@ -6,12 +6,11 @@ static _Noreturn void example_usage(void) {
     om_fail("E_ARGUMENT","pin-examples 원본 판본 새예시파일 --case 함수 [--arg 값] ... | run-examples 원본 판본 예시파일 지문 | compare-examples 원본 판본 사본 판본 예시파일 지문 [--changed-entries 수]");
 }
 static void example_next_image(void) {
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
+    reset_image_input();
     memset(programs,0,sizeof(programs));
     memset(flow_programs,0,sizeof(flow_programs));
     memset(plans,0,sizeof(plans));
-    reset_document();active_lock=NULL;prepare_commands=NULL;
+    prepare_commands=NULL;
 }
 static void example_cases(Probes *p,int argc,wchar_t **argv,int at) {
     while(at<argc) {

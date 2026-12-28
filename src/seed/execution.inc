@@ -16,9 +16,12 @@ typedef struct {
     int line;
 } SavedExecution;
 
+static SavedExecution current_execution(void) {
+    return (SavedExecution){active_ticks,task_resource_trap,source_name,current_path,
+                            located_id,located_file,located_path,current_line};
+}
 static SavedExecution enter_execution(unsigned long *counter,jmp_buf *trap) {
-    SavedExecution outer={active_ticks,task_resource_trap,source_name,current_path,
-                          located_id,located_file,located_path,current_line};
+    SavedExecution outer=current_execution();
     active_ticks=counter;
     task_resource_trap=trap;
     return outer;

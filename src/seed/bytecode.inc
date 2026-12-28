@@ -794,6 +794,12 @@ static int scope_features_present(void) {
         }
     return groups;
 }
+static inline void require_data_image(const char *reason) {
+    /* The source effect graph is not carried by an OBC. Only allow images
+       whose verified feature set excludes tasks and all resource lifetimes. */
+    if(task_types_present()||scope_features_present())
+        om_fail("E_BATCH_EFFECT","%s",reason);
+}
 static int uses_list_replace(void) {
     for(int j=0;j<function_count;++j)
         for(int pc=0;pc<core_functions[j].count;++pc)
@@ -969,8 +975,18 @@ static int obc_input(const char *path,const char *data,size_t size) {
 }
 #ifdef OMNIS_SOURCE_COMPILER
 static int obc_precharged;
+#ifdef OM_GROW_DOCUMENT
+/* Reset the verifier's scratch and counters before reading another image.
+   Suspended code and declarations remain owned by the preparation heap. */
+static void reset_image_input(void) {
+    loaded_obc=portable_core=packed_constructors=core_function_count=0;
+    steps=obc_proof_work=0;
+    reset_document(); active_lock=NULL;
+}
+#endif
 #endif
 static void load_obc(const char *data,size_t size) {
+    if(types!=document_types) om_fail("E_INTERNAL","실행 중인 자료형표에 프로그램을 불러올 수 없습니다.");
     size_t magic=sizeof(obc_magic)-1;
     obc_expect(size>=magic+64&&!memcmp(data,obc_magic,magic));
     obc_expect(!memcmp(revision_hash(data,size-64),data+size-64,64));

@@ -87,6 +87,12 @@ def contracts(send):
         send("열기",[literal(name),str(v),"[]"],err("ROW_VERSION"))
 
     huge = 10**52+7
+    # All multiples of 1397 collided in the first partitioning scheme.
+    prefix = [table(-1397*i) for i in range(260)] + [table(-huge),table(huge)]
+    bad = table(7,col(1,lo=2,hi=1))
+    send("검사",[book(prefix+[bad,table(huge)])],err("RANGE_SCHEMA",7,c=1))
+    send("검사",[book(prefix+[table(huge),bad])],err("TABLE_DUPLICATE",huge))
+
     # Check the first failing item, even when later numbers repeat.
     wide = [table(-huge,col(0),col(-huge,True),col(huge)),
             table(0,col(-huge)),table(huge)]
@@ -231,6 +237,48 @@ def graphs(send, full):
     return dict(counts)
 
 
+def number_cases(exe,home,transactions=None):
+    # Generate the records inside Omnis. Passing 1,024 records in a literal
+    # would test input token limits before reaching duplicate detection.
+    src,image = home/"번호.omni",home/"번호.obc"
+    if transactions:
+        kind,item = "거래::계획","거래번호:번호,읽기전용:참,단계들:[]"
+        operation = f"거래::제어(원본:{book([])},계획들:항목들,신호들:[])"
+        size,duplicate = "목록.길이(항목들)+목록.길이(출력값.기록들)","E_TX_ID_DUPLICATE"
+    else:
+        kind,item = "행관리::표","표번호:번호,칸들:[]"
+        operation = '행관리::열기(장부명:"예약",구조판:1,표들:항목들)'
+        size,duplicate = "목록.길이(출력값.표들)","E_TABLE_DUPLICATE"
+    src.write_bytes(f"""1 함수 확인
+1-1 입력 개수 종류:정수
+1-2 입력 간격 종류:정수
+1-3 출력 결과<정수,글자>
+1-4 변수 항목들 종류:목록<{kind}> 값:[]
+1-5 변수 번호 종류:정수 값:1
+1-6 반복 방식:정해진횟수 횟수:개수
+1-6-1 바꾸기 대상:항목들 값:목록.추가(항목들,{kind}({item}))
+1-6-2 조건 값:간격<1024
+1-6-2-1 참일때
+1-6-2-1-1 바꾸기 대상:번호 값:1+(번호-1+간격)%1024
+1-6-2-2 거짓일때
+1-6-2-2-1 바꾸기 대상:번호 값:번호+간격
+1-7 대조 값:{operation}
+1-7-1 경우 패턴:실패(오류)
+1-7-1-1 반환 실패(오류.코드)
+1-7-2 경우 패턴:성공(출력값)
+1-7-2-1 반환 성공({size})
+""".encode())
+    extra = ("--source",transactions) if transactions else ()
+    invoke(exe,"build",src,image,"--source",SRC,*extra)
+    for n,stride,limit in [(1,367,8736 if transactions else "5KiB"),
+                           (622,1397,"1MiB"), (768,367,"512KiB" if transactions else "256KiB"),
+                           (1024,1,"1MiB"),(1024,1023,"1MiB"),(1025,367,"1MiB")]:
+        distinct = len({i*stride % 1024 for i in range(n)}) if stride < 1024 else n
+        want = ok(n) if distinct==n else f'실패("{duplicate}")'
+        got = invoke(exe,"--run-memory",limit,"run",image,"확인","--arg",n,"--arg",stride)
+        assert got==want,(n,stride,limit,got,want)
+
+
 def batch(exe,image,full):
     fingerprint = digest(image)
     queue = []
@@ -339,6 +387,7 @@ def check(exe,full=False):
         home = Path(tmp)
         links = identity(exe,home,full)
         app = example(exe,home,full)
+        number_cases(exe,home)
         source_image = home/"원문.obc"
         invoke(exe,"build",SRC,source_image)
         counts = batch(exe,source_image,full)

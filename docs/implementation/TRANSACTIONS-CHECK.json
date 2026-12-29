@@ -1,21 +1,21 @@
 {
-  "compiler": "230cfabc7fff25e01e7f2a5d2aedf178e88b6dc4cc9fa7832a81a75b40e6ed6d",
+  "compiler": "22dd165933565901aeeb45b91bae8ec2e048cfee21d69381eb83eb5c2ed5e598",
   "sources": {
-    "거래.omni": "997660b09a6d16555e7af6cef9a05f43b5d935224a7d126ac243bffad685e40f",
+    "거래.omni": "50a390178964197565d9344002101ec2e66694f0d64712bf73e81f3a2a3f3ea7",
     "거래연결.omni": "acaf68e469418585b82de19bb2654af4dcc42b590a1bf1df10130b96d4110b1f",
-    "행관리.ons": "1952c37031a436ddc9c51683218c1eb330e1cf98073a4bf12e57f9c274464607",
-    "행관리-거래.ons": "431b5182d41d625c450c556e34c63620e9333a4b73bc94d9b1299484119609fe",
-    "행관리-거래연결.ons": "ae3c3fd87722680494bc84ebbd9fefa1a05d528186f33efceab6dcd67489e911",
+    "행관리.ons": "95c4a87f5438b132daf39e64566ad88e8f6ca292ed16b1431e97b49d8a808e5c",
+    "행관리-거래.ons": "651570df7aa3155f701f3a750cf4ebdf657065e2c88c1d94b8f5d5c155e39406",
+    "행관리-거래연결.ons": "c127f5c6998404fea58b91e7ff6741b01781fbaa373fc8d4e604705725f2f346",
     "이체.omni": "b0e1ecc976968d35f84e4c3fa428650e45cc073b5668203bcf4f9bd10b26e124",
-    "거래.lock": "f32802bed5c088c7a886a67e158b7e89df3d9239b4375b3869455a72a63ff20e",
-    "이체.lock": "50dc02072cf4c39bd1e06b3d9c9b566a65faefc1a30e90bb4f20b64e83780966",
-    "장부.lock": "ddc55c445b9969d43dc888d4b0fa26fd5ab81da1b6189386ba4736890f52366a"
+    "거래.lock": "813f2d929ff187101abcd47598279d7ca553bbca6bd9741040b7849139fadd7f",
+    "이체.lock": "6d7f2824d0ab478c8d45adfb1b6f902391c7d25839a650ea8c64ce810f9db053",
+    "장부.lock": "023515df0494bb6b31f5cc3cc06e1e1ea0c1ced3c427c355d2610dd0d1136a96"
   },
   "links": {
     "nodeCounts": [
-      516,
-      973,
-      1025
+      574,
+      1045,
+      1097
     ],
     "roundTrips": 12,
     "wrongLocksRefused": 2
@@ -27,14 +27,14 @@
     "channelCases": 10
   },
   "batch": {
-    "scenarios": 255,
-    "contracts": 39,
+    "scenarios": 257,
+    "contracts": 41,
     "serial": 216
   },
   "imagesCompared": 2,
   "tests": {
-    "check_transactions.py": "a678f3dc2cd0ef8de56773c9e54c727fd4bde77094812e84caa7fd4b8a0994ba",
-    "check_rows.py": "34df5152cb3d23f7909dd96fdcc6c49d67e42d0dea3dfc65cda00c1179421201",
+    "check_transactions.py": "506c5e1b253cf7d730ddae4258b1831bfcf45ee8d991f5ee4c3e0be9ecdde2b7",
+    "check_rows.py": "b3decfa458eed8550af92fbf34370224db1152087ae9e10e6c834ed20ae6ce98",
     "check_relations.py": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
   }
 }

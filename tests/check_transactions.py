@@ -9,7 +9,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from check_rows import ROOT, SRC as ROWS, LIB as BASE, LINK as BASE_LINK
-from check_rows import book, cell, col, err, key, ok, opt, row, seq, table, ver
+from check_rows import book, cell, col, err, key, number_cases, ok, opt, row, seq, table, ver
 from check_relations import digest, invoke, literal, structure
 
 SRC = ROWS.with_name("거래.omni")
@@ -87,6 +87,9 @@ def cases(send):
     run([plan(1,[query()]),plan(1,[change(1)])],err("TX_ID_DUPLICATE"))
     run([plan(0,[query()])],err("TX_ID"))
     huge = 10**52+7
+    prefix = [plan(i*1397,[]) for i in range(1,261)] + [plan(huge,[])]
+    for a,b,code in [(0,huge,"TX_ID"),(huge,0,"TX_ID_DUPLICATE")]:
+        run(prefix+[plan(a,[]),plan(b,[])],err(code),signals=[signal("오류",1)])
     for numbers,code in [([huge,1,huge,0],"TX_ID_DUPLICATE"),([huge,-1,huge],"TX_ID")]:
         run([plan(n,[query()]) for n in numbers],err(code),signals=[])
     run([plan(huge,[]),plan(1,[])],ok(report(ledger(),[],[])),signals=[])
@@ -335,6 +338,7 @@ def check(exe,full=False):
         home = Path(tmp)
         links = packages(exe,home,full)
         app = example(exe,home,full)
+        number_cases(exe,home,SRC)
         source_image = home/"원문.obc"
         invoke(exe,"build",SRC,source_image,*BASE_LINK)
         counts = batches(exe,source_image,full)

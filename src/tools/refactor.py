@@ -19,6 +19,7 @@ from refactor_explore import explore, function_root
 from refactor_inline import Inline, resolve_caller
 import refactor_fold
 import refactor_app
+import refactor_anchor
 import refactor_tasks
 from refactor_inputs import InputChange, TaskChecks, entry_policy
 import refactor_trace
@@ -43,11 +44,11 @@ def cli():
     p = argparse.ArgumentParser(description="원본과 사본을 함께 실행하고 구조 변경을 검토합니다.",
                                 allow_abbrev=False)
     p.add_argument("source", type=Path, help="단독 원문·패키지, 연결 앱 또는 .omapp 입력 목록")
-    p.add_argument("action", choices=["guide", "assist", "explore", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move", "share"])
-    p.add_argument("target", nargs="?", default="", help="함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
+    p.add_argument("action", choices=["guide", "assist", "explore", "anchor", "extract", "block", "bundle", "signature", "reorder", "inline", "value", "move", "share"])
+    p.add_argument("target", nargs="?", default="", help="anchor의 기준 패키지(.ons), 함수·묶음 이름, 소속::이름 또는 옮길 모듈의 별명")
     p.add_argument("item", nargs="?", default="", help="값 이름 또는 반환, 문장 범위(시작..끝, @direct:값, @chain:값), 새 묶음 이름, signature의 새 내부 함수, inline의 호출 함수 또는 @all, value의 칸=자료형 또는 입력=자료형, 이동 목적지 별명")
     p.add_argument("name", nargs="?", help="분리할 새 함수 이름, 묶음 입력을 받을 내부 함수 이름 또는 inline의 선택 문장, value의 다음 항목=자료형")
-    p.add_argument("more", nargs="*", metavar="항목=자료형", help="value에서 함께 지정할 항목들. 기존 묶음은 항목=@이름")
+    p.add_argument("more", nargs="*", default=[], metavar="항목=자료형", help="value에서 함께 지정할 항목들. 기존 묶음은 항목=@이름")
     p.add_argument("--also", action="append", nargs=3, default=[], metavar=("앱", "함수", "값"),
                    help="share에서 같은 계산을 공용 함수로 바꿀 곳. 기준 앱은 @main, 다른 앱은 원문 상대 경로")
     p.add_argument("--lock", type=Path, help="앱의 잠금 파일")
@@ -138,6 +139,8 @@ def cli():
     p.add_argument("--bundle-as", help="guide에서 선택한 원래 함수의 입력을 묶을 새 이름")
     p.add_argument("--move-to", help="guide에서 선택한 함수가 속한 모듈의 이동 목적지 별명")
     a = p.parse_args()
+    if a.action == "anchor":
+        refactor_anchor.options(p, a)
     if a.app_sources and not a.workspace:
         p.error("--app-sources에는 --workspace가 필요합니다.")
     if a.app_sources or (a.workspace and a.extra_sources and a.action != "explore"):
@@ -160,7 +163,7 @@ def cli():
     if listed or a.extra_sources or a.app_file:
         if not listed and any(f.suffix != ".omni" for f in [a.source, *a.extra_sources]):
             p.error("--source와 --app-file은 앱 원문(.omni)에 사용합니다.")
-        problem = refactor_app.view_option_error(a)
+        problem = None if a.action == "anchor" else refactor_app.view_option_error(a)
         if problem:
             p.error(f"E_SCOPE {problem}")
     if a.run_memory is not None:
@@ -220,7 +223,7 @@ def cli():
             p.error("explore [함수] [--choices]는 저장하거나 실행 예시를 평가하지 않는 조회 명령입니다.")
         if a.choices and not a.target:
             p.error("--choices 앞에 살펴볼 함수 이름을 지정하세요.")
-    elif a.choices or not a.target or (not a.item and a.action != "reorder"):
+    elif a.choices or not a.target or (not a.item and a.action not in ("reorder", "anchor")):
         p.error("편집 대상과 항목이 필요합니다. --choices는 explore에서만 사용합니다.")
     if a.pair and not a.workspace:
         p.error("--pair에는 --workspace가 필요합니다.")
@@ -283,6 +286,8 @@ def cli():
     if a.move_to and not a.lock:
         p.error("--move-to는 연결된 앱에서만 사용할 수 있습니다.")
     steps = [] if a.action in ("assist", "guide") else [[a.action, a.target, a.item] + ([a.name] if a.name else []), *a.then]
+    if a.action == "anchor":
+        steps = a.then
     if a.action == "reorder":
         if a.item or a.name:
             p.error("reorder 함수 --order 입력 ... 형식입니다. 새 함수는 만들지 않습니다.")
@@ -320,7 +325,7 @@ def cli():
         a.fields = [normalize("NFC", arg) for arg in a.fields]
     if a.library and not a.lock:
         p.error("--library에는 --lock이 필요합니다.")
-    a.cases = [] if files or a.task_case else a.cases or [["주함수"]]
+    a.cases = [] if files or a.task_case or (a.action == "anchor" and not a.then) else a.cases or [["주함수"]]
     a.target, a.item = normalize("NFC", a.target), normalize("NFC", a.item)
     if a.name:
         a.name = normalize("NFC", a.name)
@@ -365,6 +370,7 @@ class Project:
         self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
         self.input_list = self.input_root = None
+        self.input_handles = handles
         self.members = None
         self.input_identities = set()
         if is_input_list(a.source):
@@ -373,6 +379,8 @@ class Project:
         suffix = a.source.suffix.lower() if self.input_list else a.source.suffix
         require(suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
+        if a.action == "anchor":
+            self.anchor = self.snapshot(a.anchor)
         self.sources = [self.app]
         for i, path in enumerate(getattr(a, "extra_sources", []), 1):
             # The compiler assigns a document number per occurrence. Only
@@ -403,7 +411,7 @@ class Project:
                     " ".join("--edit-library " + alias for alias in sorted(edits - requested)))
         # Every step must use the same checked view, even if a package
         # extraction comes before the first change in the application.
-        use_view = bool(self.input_list) or len(self.sources) > 1
+        use_view = bool(self.input_list) or len(self.sources) > 1 or a.action == "anchor"
         if prior:
             use_view = prior.linked_app is not None
         elif not use_view and suffix == ".omni":
@@ -437,7 +445,11 @@ class Project:
         # Keep their original paths through a sequence, including module moves.
         self.package_targets = prior.package_targets if prior else {self.libs[pair] for pair in targets}
         self.folds = {} if a.action == "explore" else refactor_fold.bind(a, self.app, self.case_target)
-        self.tasks = {} if a.action == "explore" else refactor_tasks.bind(a, self.app, self.case_target)
+        # The outer anchor compares packed images. Its nested source edit
+        # checks the same calls with the original file and line identities.
+        main = self.anchor if a.action == "anchor" else self.app
+        self.tasks = {} if a.action == "explore" else refactor_tasks.bind(a, main, self.case_target)
+        self.task_checks = None
         self.probes = bind_cases(a, self.case_target, self.app, self.consumers, (*self.folds, *self.tasks))
         self.case_locks = {name: self.consumers[name][0] if name in self.consumers else None for name in self.probes}
         self.track_sites = (prior.track_sites if prior else bool(self.linked_apps) or bool(getattr(a, "task_files", None)) or
@@ -461,7 +473,8 @@ class Project:
                  Path(__file__).with_name("refactor_tasks.py"), Path(__file__).with_name("refactor_task_files.py"),
                  Path(__file__).with_name("refactor_trace.py"), Path(__file__).with_name("refactor_inputs.py"),
                  Path(__file__).with_name("refactor_share.py"), Path(refactor_app.__file__),
-                 Path(__file__).with_name("refactor_app_explore.py"), Path(__file__).with_name("refactor_app_inputs.py"))
+                 Path(__file__).with_name("refactor_app_explore.py"), Path(__file__).with_name("refactor_app_inputs.py"),
+                 Path(refactor_anchor.__file__))
         self.tools = {p: digest(p.read_bytes()) for p in tools}
         scan = None
         if self.inventory_bytes is not None:
@@ -508,7 +521,6 @@ class Project:
         --inputs so the compiler owns paths, module scope and import order."""
         require(handles is not None and not refactor_app.view_option_error(a), "E_SCOPE 앱 입력 목록의 작업을 확인하세요.")
         self.input_root = Workspace(a.source.parent, self.work)
-        self.input_handles = handles
         self.input_list = self.snapshot(a.source)
         listing = json.loads(self.run("read-source", "--inputs", absolute(a.source), "--dependencies"))
         require(listing["format"] in ("omnis-source-paths/1", "omnis-source-paths/2") and listing["sources"],
@@ -533,12 +545,13 @@ class Project:
         return args
 
     def read_input(self, path):
-        if not self.input_root:
+        if not self.input_root and self.a.action != "anchor":
             return path.read_bytes()
         path = absolute(path)
-        self.input_root.key(path)
+        if self.input_root:
+            self.input_root.key(path)
         stream = self.input_handles.enter_context(refactor_fold.read_only(path))
-        if self.members and path.suffix.lower() == ".omni":
+        if self.a.action == "anchor" or (self.members and path.suffix.lower() == ".omni"):
             stat = os.fstat(stream.fileno())
             identity = stat.st_dev, stat.st_ino
             require(stat.st_ino and identity not in self.input_identities,
@@ -1149,7 +1162,7 @@ class Project:
     def verify(self, previous=None):
         share = self.share = Share(self) if self.a.action == "share" else None
         if previous is None:
-            before = self.execute(self.base, self.work/"before.obc")
+            before = self.before_results = self.execute(self.base, self.work/"before.obc")
             baseline = self.check_consumers(self.base, "before")
         else:
             invariant(previous["after"] == self.checked)
@@ -1499,6 +1512,17 @@ def report_step(report):
         print()
 
 
+def next_step(a, step):
+    nxt = copy(a)
+    nxt.seen, nxt.pick, nxt.request, nxt.expect = None, None, None, None
+    nxt.action, nxt.target = step[:2]
+    nxt.item = step[2] if len(step) >= 3 else ""
+    nxt.name = step[3] if len(step) >= 4 else None
+    nxt.more = step[4:]
+    nxt.then = []
+    return nxt
+
+
 def prepare(original):
     """Verify a sequence, leaving the final copy private until publication."""
     project, a = original, original.a
@@ -1510,13 +1534,8 @@ def prepare(original):
         if step[0] == "block":
             require(not any(NUMBER.fullmatch(s) for s in step[2].split("..")),
                     "E_RANGE 앞 단계에서 문장 번호가 바뀔 수 있습니다. 이름이나 고정 ID를 지정하세요.")
-        nxt = copy(a)
-        nxt.seen, nxt.pick, nxt.request = None, None, None
-        nxt.action, nxt.target = step[:2]
-        nxt.item = step[2] if len(step) >= 3 else ""
-        nxt.name = step[3] if len(step) >= 4 else None
-        nxt.more = step[4:]
-        nxt.source, nxt.expect, nxt.then = project.after/project.app, None, []
+        nxt = next_step(a, step)
+        nxt.source = project.after/project.app
         if project.linked_app:
             nxt.extra_sources = [project.after/name for name in project.sources[1:]]
         if project.lock:
@@ -1576,6 +1595,8 @@ def publish(original, project, report):
 
 
 def display_report(report):
+    if report["operation"] == "anchor":
+        return refactor_anchor.display(report, display_report)
     steps = report.get("steps", [report])
     for i, step in enumerate(steps, 1):
         if len(steps) > 1:
@@ -1685,7 +1706,7 @@ def dispatch(a, stack):
     if a.out:
         require(not a.out.exists(), "E_DESTINATION 이미 있는 경로입니다. 새 폴더 이름을 지정하세요.")
     with TemporaryDirectory(prefix="om-refactor-", dir=a.out.parent if a.out else None) as tmp:
-        if is_input_list(a.source):
+        if is_input_list(a.source) or a.action == "anchor":
             original = Project(a, Path(tmp), handles=stack)
         else:
             original = Project(a, Path(tmp))
@@ -1706,7 +1727,10 @@ def dispatch(a, stack):
                 from refactor_app_explore import explore_app
                 return explore_app(original)
             return explore(original)
-        project, report = prepare(original)
+        if a.action == "anchor":
+            project, report = original, refactor_anchor.prepare_release(original, next_step, prepare)
+        else:
+            project, report = prepare(original)
         # Fail on a malformed report while the checked copy is still private.
         if a.json:
             message = json.dumps(report, ensure_ascii=False)
@@ -1722,7 +1746,10 @@ def dispatch(a, stack):
         print("미리보기")
     print(message, end="")
     print("원본·요청 지문  " + report["basis"])
-    print(f"새 사본  {a.out}" if a.out else "저장하려면 --out 뒤에 새 폴더 이름을 지정하세요.")
+    if not a.out and a.action == "anchor":
+        print("저장하려면 --expect 지문 --out 새폴더를 지정하세요.")
+    else:
+        print(f"새 사본  {a.out}" if a.out else "저장하려면 --out 뒤에 새 폴더 이름을 지정하세요.")
 
 
 if __name__ == "__main__":

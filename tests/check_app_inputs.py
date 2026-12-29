@@ -254,6 +254,93 @@ def shared_app(suite):
     print("공유 원문 편집 · 자료형 세 조합, 호출 6곳, 두 단계, 중첩 반복과 원본 보존")
 
 
+def anchor_sources(suite):
+    from check_call_inputs import child
+    from check_transactions import ROWS, SRC, CHANNEL, LIVE
+    home, exe = suite.home, suite.exe
+    split = [ROWS, "anchor", LIVE, "--source", SRC, "--source", CHANNEL]
+    preview = json.loads(run(*suite.tool, *split))
+    dest, report = suite.edit("기준 연결", *split, "--expect", preview["basis"])
+    assert preview == report and not report["results"]
+    assert (dest/LIVE.name).read_bytes() == LIVE.read_bytes()
+    assert report["change"]["preserved"] == len(json.loads(LIVE.read_bytes())["nodes"])
+    run(exe, "pack", home/"again.ons", *(dest/p.name for p in (CHANNEL, ROWS, SRC)))
+    assert (home/"again.ons").read_bytes() == LIVE.read_bytes()
+
+    # Mixed line endings, sparse paths, a partial pin, a second-file header,
+    # and two different functions with the same name and return value.
+    first, second, lib = home/"앞.omni", home/"둘.omni", home/"작게.ons"
+    uid = fixed_id("first")
+    text = (f'\ufeff1-20 반환 값:(\r\n  가::계산()\r\n)\r\n\r\n1 함수 주함수 @id:"{uid}"\r\n1-10 출력 정수\r\n')
+    first.write_bytes(text.encode())
+    second.write_bytes((f'@package "{fixed_id("pair")}" {{"keep":true}}\n'
+                        '1 함수 계산 모듈:가 범위:공개\n1-1 출력 정수\n1-2 반환 7+0\n'
+                        '2 함수 계산 모듈:나 범위:공개\n2-1 출력 정수\n2-2 반환 7+0\n').encode())
+    run(exe, "pack", lib, first, second)
+    inputs = {p: p.read_bytes() for p in (first, second, lib)}
+    args = [first, "anchor", lib, "--source", second, "--then", "extract", "가::계산", "반환", "계산부", "--case", "주함수"]
+    preview = json.loads(run(*suite.tool, *args))
+    approve = ["--expect", preview["basis"]]
+    suite.edit("미검토", *args, error="E_STALE")
+    dest, report = suite.edit("편집 연결", *args, *approve)
+    assert preview["revisionTemporary"] and not report["revisionTemporary"]
+    assert report["change"] == dict(preserved=9, added=8) and report["results"][0]["value"] == "7"
+    old, new = [json.loads(p.read_bytes()) for p in (lib, dest/lib.name)]
+    assert old["packageId"] == new["packageId"] and new["extensions"]["keep"] is True
+    assert old["revision"] != new["revision"] == report["afterRevision"]
+    assert {n["id"] for n in old["nodes"]} < {n["id"] for n in new["nodes"]}
+    assert (dest/first.name).read_bytes().splitlines(keepends=True)[0:2] == text.encode().splitlines(keepends=True)[0:2]
+    first.write_bytes(text.replace("가::", "나::").encode())
+    run(exe, "build", first, home/"wrong.obc", "--source", second)
+    assert run(exe, "run", home/"wrong.obc", "주함수") == "7"
+    run(*suite.tool, *args, error="E_ANCHOR")
+    suite.edit("검토 뒤 변경", *args, *approve, error="E_STALE")
+    first.write_bytes(text.replace(uid, fixed_id("wrong")).encode())
+    run(*suite.tool, *args, error="E_ID")
+    first.write_bytes(inputs[first])
+
+    # Neither altered source bytes nor a valid but different extension may
+    # be approved just because the checked calls return the expected value.
+    original = refactor.Project.run
+    for kind, code in (("source", "E_STALE"), ("extension", "E_INVERSE")):
+        def changed(project, op, *params, **kwargs):
+            result = original(project, op, *params, **kwargs)
+            if op == "pack" and params[0].name == lib.name:
+                path = params[0]
+                if kind == "source" and path.parent == project.after:
+                    (path.parent/first.name).write_bytes(inputs[first])
+                if kind == "extension" and path.parent != project.after:
+                    doc = json.loads(path.read_bytes())
+                    doc["extensions"]["keep"] = 1
+                    path.write_bytes(refactor.serialize(doc))
+            return result
+
+        out = home/("tamper-" + kind)
+        argv = [CLI, *args, *approve, "--out", out, "--exe", exe]
+        with patch.object(sys, "argv", list(map(str, argv))), patch.object(refactor.Project, "run", changed):
+            try:
+                refactor.main(refactor.cli())
+            except Refusal as error:
+                assert code in str(error) and not out.exists(), error
+            else:
+                raise AssertionError(kind)
+    assert all(p.read_bytes() == data for p, data in inputs.items())
+
+    # Only aligned task histories match across this reorder. Compare raw
+    # records against the package belonging to the same revision.
+    program = child("some(0)", False)
+    cut = program.index("4 function")
+    worker, caller, lib = home/"take.omni", home/"entry.omni", home/"tasks.ons"
+    worker.write_bytes(program[:cut].encode())
+    caller.write_bytes(program[cut:].encode())
+    run(exe, "pack", lib, worker, caller)
+    run_args = [worker, "anchor", lib, "--then", "reorder", "take0", "--source", caller,
+                "--order", "h", "w", "n", *(f"p{i}" for i in range(13)), "--task-case", "main"]
+    result = json.loads(run(*suite.tool, *run_args))
+    assert [r["value"] for r in result["results"]] == ["성공(성공(423))"] * 2
+    print("원문 ID · 분할 원문 재포장, 동명 참조와 사본 변조 거절, 함수 분리와 작업 입력 순서 변경")
+
+
 def private(suite):
     home = suite.home
     first, other = home/"use.omni", home/"worker.omni"
@@ -478,6 +565,7 @@ if __name__ == "__main__":
         real_apps(suite)
         listed_apps(suite)
         shared_app(suite)
+        anchor_sources(suite)
         private(suite)
         lib = package(suite.exe, suite.home, "record", helper(1))
         links = ["--lock", lock(suite.exe, lib), "--library", lib]

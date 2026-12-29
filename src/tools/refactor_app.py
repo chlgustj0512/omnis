@@ -447,7 +447,7 @@ class Application:
                 require(modules == self.modules, "E_SCOPE 입력 목록의 모듈 소속이 바뀌었습니다.")
             self.modules = modules
             self.manifest = (key, report["sources"])
-        if listed or standalone:
+        if listed or standalone or project.a.action == "anchor":
             for file, row in zip(self.files, report["sources"], strict=True):
                 require(self.source_digest(project, directory, file) == row["sourceTextSha256"],
                         f"E_STALE 편집을 위해 확인한 원문이 달라졌습니다. {file}")

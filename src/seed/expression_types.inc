@@ -330,6 +330,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
             if(types[base].family!=F_RECORD) om_fail("E_TYPE","묶음.복사의 첫 인자는 묶음 값이어야 합니다.");
             record=record_decls[base];
         }
+        require_construct(env->fn?env->fn->node:NULL,record);
         unsigned char *seen=om_alloc((size_t)record->slot+1);
         for(int i=0;i<e->argc;++i) {
             if(!e->arguments[i].name) require_assignment(0,NULL,0,0);

@@ -58,6 +58,7 @@ typedef struct {
     /* A member key uses the canonical type. A root key uses its body hash. */
     const char *id,*owner_id,*key,*site,*use;
     Kind kind;
+    int module_construct; /* -1 unless this is an exposed record. */
 } UpgradeMember;
 typedef struct { UpgradeMember *items; size_t count; } UpgradeSurface;
 
@@ -134,7 +135,7 @@ static UpgradeSurface used_contracts(int unit) {
             Buffer type={0},site={0};
             write_type(&type,n->declared);
             write_contract_site(&site,n);
-            result.items[result.count++]=(UpgradeMember){om_copy(n->id,36),owner_id,type.data,site.data,use.data,n->kind};
+            result.items[result.count++]=(UpgradeMember){om_copy(n->id,36),owner_id,type.data,site.data,use.data,n->kind,-1};
         }
         /* Field order and names can be observed when a record is rendered.
            For an internal function keep the header as part of its body. */
@@ -144,7 +145,8 @@ static UpgradeSurface used_contracts(int unit) {
         Buffer text={0};
         review_body(&text,body,&selected,&refs,uses,example,unit);
         const char *hash=retain_text(base,bytes,revision_hash(text.data,text.length));
-        result.items[result.count++]=(UpgradeMember){owner_id,owner_id,hash,location.data,use.data,owner->kind};
+        int construct=i<exposed && owner->kind==K_RECORD?(int)owner->module_construct:-1;
+        result.items[result.count++]=(UpgradeMember){owner_id,owner_id,hash,location.data,use.data,owner->kind,construct};
     }
     qsort(result.items,result.count,sizeof(UpgradeMember),member_order);
     return result;
@@ -157,6 +159,15 @@ static void write_contract_changes(Buffer *contracts,Buffer *implementations,Upg
         int order=!a?1:!b?-1:member_order(a,b);
         if(order<=0) i++; else a=NULL;
         if(order>=0) j++; else b=NULL;
+        /* Construction is a property of the record declaration itself.
+           Report it independently of any change to the fields below it. */
+        if(a && b && a->module_construct>=0 && b->module_construct>=0 && a->module_construct!=b->module_construct) {
+            if(contracts->length) append(contracts,",");
+            append(contracts,"{\"change\":\"construct\",\"exampleUse\":"); append(contracts,b->use);
+            append(contracts,",\"before\":"); append(contracts,a->site);
+            append(contracts,",\"after\":"); append(contracts,b->site);
+            append(contracts,"}");
+        }
         if(a && b && a->kind==b->kind && equal(a->key,b->key)) continue;
         Kind kind=b?b->kind:a->kind;
         int root=kind==K_FUNCTION || kind==K_RECORD;

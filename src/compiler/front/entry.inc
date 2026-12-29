@@ -24,7 +24,7 @@ static EntryForm entry_form(Type type) {
         case F_PLAIN: case F_OPTION: case F_OBSERVATION: case F_LIST:
             return ENTRY_DATA; /* atoms, none, unknown_value(text), [] */
         case F_FILE_SOURCE: return ENTRY_GRANT;
-        case F_RECORD: return ENTRY_FIELDS;
+        case F_RECORD: return record_decls[type]&&!can_construct(NULL,record_decls[type])?ENTRY_LIVE:ENTRY_FIELDS;
         case F_ARRAY: return types[type].array_length?ENTRY_ELEMENT:ENTRY_DATA;
         case F_RESULT: case F_TASK_REASON: return ENTRY_BRANCH;
         case F_TASK: case F_FILE_READER: case F_FILE_RECEIVER: case F_CHANNEL_RX: case F_CHANNEL_TX:

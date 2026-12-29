@@ -41,10 +41,7 @@ static ClockDesign board_clock(const char *config) {
     ClockDesign d={.profile=clock_profile(config)};
     int step=find_callable(d.profile.step);
     Function *decl=&functions[step];
-    location(decl->node);
-    d.state=decl->result;
-    if(types[d.state].family!=F_RECORD||!decl->params||decl->inputs[0]->declared!=d.state)
-        om_fail("E_CLOCK_TYPE","전이 함수의 첫 입력과 출력에 같은 상태 묶음을 지정하세요.");
+    d.state=clock_state_type(decl);
     Node *fields=record_decls[d.state]->child;
     if(!fields) om_fail("E_CLOCK_TYPE","상태 묶음에 한 칸 이상 필요합니다.");
     for(Node *field=fields;field;field=field->next) {

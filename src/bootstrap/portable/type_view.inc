@@ -32,7 +32,7 @@ static void profile_types(Buffer *b,const char *image) {
             append(b,",\"name\":");json_string(b,r->name);
             if(r->module) {
                 append(b,",\"module\":");json_string(b,r->module);
-                type_view_int(b,"scope",r->visibility+1);
+                type_view_int(b,"scope",declaration_scope(r)+1);
             }
             if(decoded_profile.version==3) type_view_int(b,"origin",r->document_index);
             append(b,",\"fields\":[");

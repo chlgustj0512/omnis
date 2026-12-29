@@ -148,6 +148,7 @@ static void write_pattern(Buffer *b,Pattern *p) {
 }
 static void write_attributes(Buffer *b,Node *n) {
     append(b,"{"); int count=0;
+    if(n->module_construct) { field(b,&count,"construct"); json_string(b,"module"); }
     if(n->kind==K_LOOP) {
         if(n->mode==LOOP_TIMES||n->mode==LOOP_EACH) {
             field(b,&count,n->mode==LOOP_TIMES?"count":"items"); write_expression(b,n->expr);
@@ -496,6 +497,11 @@ static void restore_node(Decoder *d,StoredNode *n,const char *path,int depth) {
             const char *name=string_value(v);
             if(!equal(kind,"case")) { append(out," name:"); append(out,quote_name(name,'"')); }
             if(scope) { append(out," module:"); append(out,quote_name(scope,'"')); }
+        }
+        else if(equal(v->key,"construct")) {
+            if(!equal(kind,"record")||!equal(string_value(v),"module"))
+                bad_package("묶음 생성 범위가 잘못됐습니다.");
+            append(out," construct:module");
         }
         else if(equal(v->key,"visibility")) {
             const char *vis=string_value(v);

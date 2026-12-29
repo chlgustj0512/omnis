@@ -197,6 +197,22 @@ def shapes(exe, home):
     assert change["after"]["kind"] == "field" and change["after"]["id"] == INPUT
     assert change["exampleUse"]["path"] == "1-2"
 
+    # The consumer only passes the list along. The nested record, fields
+    # and call sites retain their IDs in both directions.
+    plain = nested + fn(4, "크기" + PUBLIC, [("자료", "list<겉>")], "integer", ["return list.length(자료)"])
+    restricted = plain.replace("안쪽" + PUBLIC, "안쪽" + PUBLIC + " construct:module")
+    forward = "A::크기(A::생성())"
+    for label, old, new, flags in (("restrict", plain, restricted, (None, "module")),
+                                   ("release", restricted, plain, ("module", None))):
+        row = compare_pair(exe, home, label, old, new, forward, "contract-changed", "1", "1")
+        assert "changedImplementations" not in row and "changedReferences" not in row
+        change, = row["changedContracts"]
+        assert change["change"] == "construct"
+        assert change["before"]["id"] == change["after"]["id"] == fixed_id("lib/0/1")
+        assert (change["before"].get("construct"), change["after"].get("construct")) == flags
+    compare_pair(exe, home, "same-scope", restricted, restricted.replace("construct:module", "생성:모듈"),
+                 forward, "checked", "1", "1")
+
     # A type's visible name can stay the same even as its nominal ID changes.
     row = compare_pair(exe, home, "nominal", nested, nested, "list.length(A::생성())",
                        "contract-changed", "1", "1", (fixed_id("lib/0/2"), OTHER))

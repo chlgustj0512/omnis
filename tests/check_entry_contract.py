@@ -105,6 +105,62 @@ def shapes(suite):
                    "--task-case", "main", error="E_ENTRY")
 
 
+def construction(suite):
+    # Receiving a checked value is independent of naming its type or reading its fields.
+    code = """1 묶음 표 모듈:금고 범위:공개 생성:모듈
+1-1 칸 수 종류:정수
+2 함수 발급 모듈:금고 범위:공개
+2-1 입력 초기 종류:정수
+2-2 출력 표
+2-3 반환 표(수:초기)
+3 함수 증가 모듈:금고 범위:공개
+3-1 입력 이전 종류:표
+3-2 출력 표
+3-3 반환 묶음.복사(이전,수:이전.수+1)
+4 함수 읽기
+4-1 입력 현재 종류:금고::표
+4-2 출력 정수
+4-3 반환 현재.수
+5 함수 주함수
+5-1 출력 목록<정수>
+5-2 상수 이전 값:금고::발급(초기:37)
+5-3 상수 이후 값:금고::증가(이전)
+5-4 반환 [이전.수,읽기(이후)]
+""" + fn(6, "선택입구", [("현재", "option<금고::표>")], "integer", ["return 5"])
+    exe = suite.exe
+    p = package(suite, code, "construct")
+    doc = read(p)
+    record, = [n for n in doc["nodes"] if n["kind"] == "record"]
+    assert record["attributes"]["construct"] == "module"
+    for path, verb in routes(suite, p):
+        assert run(exe, verb, path) == "[37, 38]"
+        desc = inspect(exe, path, "읽기")
+        assert desc["status"] == "runtime-required" and desc["requiresLiveInput"]
+        run(exe, verb, path, "읽기", "--arg", "금고::표(수:100)", error="E_CONSTRUCT")
+        assert inspect(exe, path, "선택입구")["status"] == "positional"
+        assert run(exe, verb, path, "선택입구", "--arg", "none") == "5"
+        run(exe, verb, path, "선택입구", "--arg", "some(금고::표(수:100))", error="E_CONSTRUCT")
+
+    dest = suite.home/"renamed.ons"
+    run(exe, "patch", p, doc["revision"], dest, record["id"], "name", "새표")
+    src = suite.home/"view.omni"
+    for lang, style in (("ko", "--compact"), ("en", "--explicit"), ("both", "--compact")):
+        src.write_bytes((run(exe, "show", dest, "--lang", lang, style)+"\n").encode())
+        assert run(exe, "go", src) == "[37, 38]"
+        run(exe, "go", src, "읽기", "--arg", "금고::새표(수:100)", error="E_CONSTRUCT")
+
+    for old, new, error in (
+        ("금고::발급(초기:37)", "금고::표(수:37)", "[5-2] E_CONSTRUCT"),
+        ("금고::증가(이전)", "묶음.복사(이전,수:38)", "[5-3] E_CONSTRUCT"),
+        ("모듈:금고 범위:공개 생성:모듈", "생성:모듈", "E_CONSTRUCT"),
+        ("생성:모듈", "생성:공개", "E_CONSTRUCT"),
+        ("생성:모듈", "생성:모듈 construct:module", "E_FIELD"),
+        ("함수 읽기", "함수 읽기 생성:모듈", "E_FIELD"),
+    ):
+        src.write_bytes(code.replace(old, new).encode())
+        run(exe, "go", src, error=error)
+
+
 def supplied(suite):
     # A --task-case for start() alone does not exercise a file driver. Even then
     # protect the externally supplied byte chunk from an in-place reorder.
@@ -256,4 +312,5 @@ if __name__ == "__main__":
         nested(suite)
         access(suite)
         shapes(suite)
+        construction(suite)
         print("시작 입력 계약 · 원문·패키지·컴파일 파일·연결 검사, 17가지 입력, 작업표 묶음 재배치, 파일 조각 순서 보호, 잘못된 판본·대상 거절")

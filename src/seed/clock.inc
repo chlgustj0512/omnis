@@ -77,16 +77,23 @@ static NetWord clock_pins(Net *n,Type t,char op,int slot) {
     for(int bit=0;bit<net_width(t);bit++) word.pin[bit]=net_new(n,op,slot,bit);
     return word;
 }
+/* Unlike a value returned by a checked factory, external state pins
+   can supply any bit pattern, including before the first reset. */
+static Type clock_state_type(Function *decl) {
+    location(decl->node);
+    Type state=decl->result;
+    if(types[state].family!=F_RECORD||!decl->params||decl->inputs[0]->declared!=state)
+        om_fail("E_CLOCK_TYPE","전이 함수의 첫 입력과 출력에 같은 상태 묶음을 지정하세요.");
+    require_construct(NULL,record_decls[state]);
+    return state;
+}
 static ClockDesign clock_build(const char *source,const char *config) {
     int packed=0;
     (void)load_checked(source,&packed);
     ClockDesign d={.profile=clock_profile(config)};
     int index=find_callable(d.profile.step);
     Function *decl=&functions[index];
-    location(decl->node);
-    d.state=decl->result;
-    if(types[d.state].family!=F_RECORD||!decl->params||decl->inputs[0]->declared!=d.state)
-        om_fail("E_CLOCK_TYPE","전이 함수의 첫 입력과 출력에 같은 상태 묶음을 지정하세요.");
+    d.state=clock_state_type(decl);
     for(Node *field=record_decls[d.state]->child;field;field=field->next) {
         location(field); (void)net_width(field->declared); ++d.registers;
     }

@@ -403,6 +403,17 @@ def module_sources(exe, home):
     print("원문 모듈 · 두 진입점과 내부 호출, 판본과 오류 위치, 명시한 모듈과 실행 파일 일치")
 
 
+def listed_copy(exe, work, plan, extra=""):
+    work.mkdir()
+    deps = json.loads(run(exe, "read-source", "--inputs", plan, "--dependencies"))
+    for src in {Path(row["path"]) for row in deps["sources"]}:
+        dest = work / src.relative_to(ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(src, dest)
+    (work / plan.name).write_bytes(plan.read_bytes() + extra.encode())
+    return work / plan.name
+
+
 def queue_instances(exe, home):
     import csv
 
@@ -435,10 +446,24 @@ def queue_instances(exe, home):
         writer = csv.writer(stream)
         writer.writerow(["번호", "사건"])
         writer.writerows(enumerate(texts))
-    receipt = json.loads(run(exe, "--run-memory", "64KiB", "fold-rows", image, "시작", "갱신", "완료",
-                             "--read-file", path, "--arg", 2, "--arg", 65))
-    assert receipt["phase"] == "finish" and receipt["rows"] == len(texts) and receipt["root"]["tag"] == "ok"
-    assert [v["value"] for v in receipt["root"]["payload"]["list"]] == texts[-65:]
+    # Factory creation and internal copies remain available to both specializations.
+    work = home / "보호대기열"
+    plan = listed_copy(exe, work, ROOT / "대기열.omapp")
+    queue = work / "src/stdlib/groups/대기열.omni"
+    queue.write_bytes(queue.read_bytes().replace("1 묶음 상자\n".encode(), "1 묶음 상자 생성:모듈\n".encode()))
+    protected = work / "보호.obc"
+    run(exe, "build", "--inputs", plan, protected)
+    for program in (image, protected):
+        receipt = json.loads(run(exe, "--run-memory", "64KiB", "fold-rows", program, "시작", "갱신", "완료",
+                                 "--read-file", path, "--arg", 2, "--arg", 65))
+        assert receipt["phase"] == "finish" and receipt["rows"] == len(texts) and receipt["root"]["tag"] == "ok"
+        assert [v["value"] for v in receipt["root"]["payload"]["list"]] == texts[-65:]
+    assert run(exe, "run", protected, "구간합", "--arg", "[2,5,1]", "--arg", 2) == "성공([7, 6])"
+    run(exe, "run", protected, "수줄::꺼내기", "--arg", empty, error="E_CONSTRUCT")
+    app = work / "examples/collections/최근기록.omni"
+    app.write_bytes(app.read_bytes().replace("값:다음.현재".encode(), "값:묶음.복사(다음.현재,한도:0)".encode()))
+    run(exe, "go", "--inputs", plan, "구간합", "--arg", "[2,5,1]", "--arg", 2,
+        error="[5-7-2] E_CONSTRUCT")
     print("대기열 · 구간합과 4,096행의 마지막 65건, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 
@@ -509,13 +534,7 @@ def text_maps(exe, home):
     # Retain the old and new versions in a single program. A, OC and PH
     # share a bucket. The two maps use A for both a product and a user.
     work = home / "대응표"
-    work.mkdir()
-    deps = json.loads(run(exe, "read-source", "--inputs", plan, "--dependencies"))
-    for src in {Path(row["path"]) for row in deps["sources"]}:
-        dest = work / src.relative_to(ROOT)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        copyfile(src, dest)
-    (work / plan.name).write_bytes(plan.read_bytes() + "원문 판본.omni\n".encode())
+    copied = listed_copy(exe, work, plan, "원문 판본.omni\n")
     (work / "판본.omni").write_bytes("""
 9 함수 판본확인
 9-1 출력 결과<판정,글자>
@@ -536,7 +555,12 @@ def text_maps(exe, home):
     전파(구매표::조회(현재:예전.사용자별,키:"A"))=있음(상점::내역(주문수:1,합계:1/1)) 그리고
     전파(구매표::조회(현재:지금.사용자별,키:"A"))=있음(상점::내역(주문수:2,합계:5/3)))
 """.encode())
-    assert run(exe, "go", "--inputs", work / plan.name, "판본확인") == "성공(참)"
+    assert run(exe, "go", "--inputs", copied, "판본확인") == "성공(참)"
+    table = work / "src/stdlib/groups/글자표.omni"
+    table.write_bytes(table.read_bytes().replace("2 묶음 표\n".encode(), "2 묶음 표 생성:모듈\n".encode()))
+    assert run(exe, "go", "--inputs", copied, "판본확인") == "성공(참)"
+    for value in (valid, broken):
+        run(exe, "go", "--inputs", copied, "가격표::조회", "--arg", value, "--arg", '"A"', error="E_CONSTRUCT")
     print("글자표 · 상품 단가와 사용자 기록, 같은 쪽의 키·이전 판본·손상된 순번, 주문장 4,096행")
 
 

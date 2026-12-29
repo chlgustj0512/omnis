@@ -77,14 +77,42 @@ def cross_run(exe, previous, work):
     print(f"이전판과 예제 {len(PROGRAMS)}개 명령 파일 및 양방향 실행 일치")
 
 
-def reject_text_image(exe, seed, image, body, before, after, *, stack=False):
+def write_mutation(image, body, before, after):
     from hashlib import sha256
     assert len(before) == len(after) and before in body
     bad = body.replace(before, after, 1)
     image.write_bytes(bad + sha256(bad).hexdigest().encode())
+
+
+def reject_text_image(exe, seed, image, body, before, after, *, stack=False):
+    write_mutation(image, body, before, after)
     # A valid literal with the wrong type must reach the stack check.
     for runner in (exe, seed):
         run(runner, "run", image, error="E_OBC: 중간 명령" if stack else "E_OBC")
+
+
+def record_construction(exe, seed, work):
+    from test_modules import fn, record
+    source = work / "guard.omni"
+    api = record(1, "M", "visibility:public") + fn(2, "make", "R(v:7)", "module:M visibility:public", "R")
+    record_scope, function_scope = b"\x05\x01R\x03\x01M", b"\x04make\x02\x03\x01M"
+    for case, expr in (("factory", "M::make()"), ("direct", "M::R(v:7)"), ("copy", "묶음.복사(M::make(),v:7)")):
+        image = work / f"guard-{case}.obc"
+        source.write_bytes((api + fn(3, "main", f"({expr}).v")).encode())
+        run(exe, "build", source, image)
+        body = image.read_bytes()[:-64]
+        # Only the scope changes. The same instructions returned 7 in every case.
+        for runner in (exe, seed):
+            assert run(runner, "run", image) == "7"
+        changes = [(record_scope, 7, None if case == "factory" else "[3-2] E_CONSTRUCT")]
+        if case == "factory":
+            # No flag without a scope, out of range, or on a function declaration.
+            changes.extend([(record_scope, 4, "E_OBC"), (record_scope, 8, "E_OBC"), (function_scope, 7, "E_OBC")])
+        for marker, scope, error in changes:
+            assert body.count(marker) == 1
+            write_mutation(image, body, marker, marker[:-3] + bytes([scope]) + marker[-2:])
+            for runner in (exe, seed):
+                assert run(runner, "run", image, error=error) == ("" if error else "7")
 
 
 def replace_text(exe, seed, work):
@@ -429,6 +457,7 @@ def check(exe, base, work, previous=None):
     assert previous != exe, "choose a different comparison runner"
     runners = (exe, previous) if previous else (exe,)
     seed = base / "seed.exe"
+    record_construction(exe, seed, work)
     replace_text(exe, seed, work)
     exact_text(exe, seed, work)
     find_any(exe, seed, work, previous)

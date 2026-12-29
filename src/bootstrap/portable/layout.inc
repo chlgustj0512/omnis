@@ -182,7 +182,7 @@ static void layout_begin(ObcStream *s,ObcStream *check,int initial,const char *l
         if(f==F_RECORD) {
             Node *r=record_decls[t];
             layout_add(s,b,(OmDecl){.shape="record",.family=f,.first=r->slot,.origin=r->document_index,
-                       .scoped=r->module!=NULL,.visibility=r->visibility},r->name,r->module);
+                       .scoped=r->module!=NULL,.visibility=declaration_scope(r)},r->name,r->module);
             for(Node *p=r->child;p;p=p->next)
                 layout_add(s,b,(OmDecl){.shape="field",.first=p->declared},p->name,NULL);
         } else if(f==F_PLAIN) {

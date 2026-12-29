@@ -131,6 +131,7 @@ static int show_exports(int argc,char **argv) {
         append(&b,"{\"module\":"); json_string(&b,n->module);
         append(&b,",\"kind\":"); json_string(&b,kind_names[n->kind]);
         append(&b,","); export_label(&b,n,ids);
+        if(n->module_construct) append(&b,",\"construct\":\"module\"");
         append(&b,n->kind==K_RECORD?",\"fields\":[":",\"inputs\":[");
         Node *c=n->child;
         for(;c&&(c->kind==K_INPUT||c->kind==K_FIELD);c=c->next) {

@@ -65,6 +65,7 @@ static void write_location(Buffer *b,Node *n,int linked) {
     if(n->module) {
         append(b,",\"module\":"); json_string(b,n->module);
         append(b,",\"visibility\":"); json_string(b,visibility_names[n->visibility]);
+        if(n->module_construct) append(b,",\"construct\":\"module\"");
     }
     append(b,",\"path\":"); json_string(b,n->path_text); append(b,"}");
 }

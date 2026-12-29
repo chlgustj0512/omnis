@@ -50,7 +50,7 @@ static void key_string(Buffer *b,const char *v) {
 }
 static void key_decl(Buffer *b,Node *n) {
     key_string(b,n->name); key_string(b,n->id); key_int(b,n->declared);
-    key_string(b,n->module); key_int(b,n->visibility);
+    key_string(b,n->module); key_int(b,declaration_scope(n));
 }
 static void start_core_revision(CoreRevisionCache *cache,const char *source,int save) {
     Buffer b={0};

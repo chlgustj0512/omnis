@@ -141,10 +141,15 @@ static const char *obc_name(ObcStream *s,const char *name) {
 }
 /* Version 1 stays byte-identical for programs without module declarations.
    Version 2 attaches a scope to each nominal and function declaration. */
-static void obc_scope(ObcStream *s,Node *n) {
+static void obc_scope(ObcStream *s,Node *n,int record) {
     if(s->version==1) return;
     table_role(s,TT_SCOPE);
-    int scope=obc_uint(s,n->module?n->visibility+1:0,S_PUBLIC+1);
+    int scope=obc_uint(s,n->module?declaration_scope(n)+1:0,S_PUBLIC+1+(record?MODULE_CONSTRUCT:0));
+    if(scope&MODULE_CONSTRUCT) {
+        obc_expect(record&&scope!=MODULE_CONSTRUCT);
+        n->module_construct=1;
+        scope-=MODULE_CONSTRUCT;
+    }
     if(!scope) return;
     s->scoped=1;
     n->visibility=scope-1;
@@ -299,7 +304,7 @@ static void obc_types(ObcStream *s) {
                 Node *origin=obc_origin(s,r);
                 if(s->cursor) *r=*origin;
             }
-            obc_scope(s,r);
+            obc_scope(s,r,1);
             table_role(s,TT_FIELDS);
             int fields=obc_uint(s,r->slot,MAX_NODES);
             s->declarations+=1+fields; obc_expect(s->declarations<=s->origin_count);
@@ -617,7 +622,12 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             obc_expect(sequence_type(t)); i->a=obc_uint(s,i->a,1024*1024);
             obc_expect(types[t].family!=F_ARRAY||(unsigned)i->a==types[t].array_length); break;
         case IR_MAKE_RECORD: case IR_MAKE_COPY:
-            obc_expect(types[t].family==F_RECORD); obc_arguments(s,i,core_records[t].count); break;
+            obc_expect(types[t].family==F_RECORD);
+            if(!can_construct(f->source,record_decls[t])) {
+                location(i->source);
+                require_construct(f->source,record_decls[t]);
+            }
+            obc_arguments(s,i,core_records[t].count); break;
         case IR_MAKE_VARIANT:
             i->a=obc_uint(s,i->a,s->tasks?V_STOPPED:V_ERR); obc_expect(i->a>0&&variants[i->a].family==types[t].family); break;
         case IR_TICK: case IR_DROP: case IR_END: obc_expect(!t); break;
@@ -672,7 +682,7 @@ static void obc_functions(ObcStream *s) {
             Node *n=om_alloc(sizeof(*n)); *n=*origin; n->name=name;
             f->source=decl->node=n; decl->name=name;
         }
-        obc_scope(s,decl->node);
+        obc_scope(s,decl->node,0);
         if(s->cursor) {
             attach_import(decl->node);
             obc_expect(!find_record(name,NULL,decl->node->module,decl->node->unit));

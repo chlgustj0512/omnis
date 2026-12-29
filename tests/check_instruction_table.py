@@ -77,6 +77,16 @@ def cross_run(exe, previous, work):
     print(f"이전판과 예제 {len(PROGRAMS)}개 명령 파일 및 양방향 실행 일치")
 
 
+def reject_text_image(exe, seed, image, body, before, after, *, stack=False):
+    from hashlib import sha256
+    assert len(before) == len(after) and before in body
+    bad = body.replace(before, after, 1)
+    image.write_bytes(bad + sha256(bad).hexdigest().encode())
+    # A valid literal with the wrong type must reach the stack check.
+    for runner in (exe, seed):
+        run(runner, "run", image, error="E_OBC: 중간 명령" if stack else "E_OBC")
+
+
 def replace_text(exe, seed, work):
     source, image, package = (work / ("교체." + ext) for ext in ("omni", "obc", "ons"))
     source.write_text("""1 함수 바꿔
@@ -117,7 +127,15 @@ def replace_text(exe, seed, work):
     for operands in ['1,"",""', '"",1,""', '"","",1', '"",""', '"","","",""']:
         source.write_text("1 function main\n1-1 output result<text,text>\n"
                           f"1-2 return text.replace({operands})\n", encoding="utf8")
-        run(exe, "run", source, error="[1-2] " + ("E_TYPE" if "1" in operands else "E_SYNTAX"))
+        for runner in (exe, seed):
+            run(runner, "run", source, error="[1-2] " + ("E_TYPE" if "1" in operands else "E_SYNTAX"))
+    body = image.read_bytes()[:-64]
+    marker = bytes([0x3f, 46 - 31, 6])
+    assert body.count(marker) == 2
+    reject_text_image(exe, seed, image, body, marker, bytes([0x3f, 46 - 31, 4]))
+    # Replace only the middle literal "abab" with integer 1234.
+    reject_text_image(exe, seed, image, body, bytes([0x21, 4, 4])+b"abab",
+                      bytes([0x21, 1, 4])+b"1234", stack=True)
     print("글자 교체 · 한영 원문·패키지·명령 파일, 겹침·빈 찾을글·유니코드·실행 한도")
 
 
@@ -272,7 +290,6 @@ def find_any(exe, seed, work, previous=None):
 
 
 def take_until(exe, seed, work, previous=None):
-    from hashlib import sha256
     source, image, package = (work / ("구간." + ext) for ext in ("omni", "obc", "ons"))
     source.write_text("""1 함수 구간
 1-1 입력 원문 종류:글자
@@ -315,15 +332,16 @@ def take_until(exe, seed, work, previous=None):
         source.write_text("1 function main\n1-1 output option<text>\n"
                           f"1-2 return text.take_until({operands})\n", encoding="utf8")
         code = "E_SYNTAX" if operands.count(",") != 2 else "E_TYPE"
-        run(exe, "run", source, error="[1-2] " + code)
+        for runner in (exe, seed):
+            run(runner, "run", source, error="[1-2] " + code)
     body = raw[:-64]
     marker = bytes([0x3f, 47 - 31, 6])
     assert body.count(marker) == 3
     for change in (bytes([0x3f, 47 - 31, 4]), bytes([0x3f, 46 - 31, 6])):
-        bad = body.replace(marker, change, 1)
-        image.write_bytes(bad + sha256(bad).hexdigest().encode())
-        for runner in (exe, seed):
-            run(runner, "run", image, error="E_OBC")
+        reject_text_image(exe, seed, image, body, marker, change)
+    # Keep both the operation and the result type. Only 3 becomes "3".
+    reject_text_image(exe, seed, image, body, bytes([0x21, 1, 1])+b"3",
+                      bytes([0x21, 4, 1])+b"3", stack=True)
     source.write_text("""1 function main
 1-1 output integer
 1-2 match text.take_until("abc",1,"c")

@@ -14,8 +14,17 @@ static const struct TextOperation *text_operation(const char *op) {
         if(equal(op,text_operations[j].name)) return &text_operations[j];
     return NULL;
 }
-static int text_ternary(ExprKind kind) {
-    return kind==EX_TEXT_REPLACE||kind==EX_TEXT_TAKE;
+/* Only primitive handles are stable across documents. The source checker
+   interns the result after checking the arguments. An image only reads it. */
+typedef struct {
+    Type left,middle,last;
+    Family family;
+    Type first,second;
+} TextTernary;
+static const TextTernary *text_ternary(ExprKind kind) {
+    static const TextTernary take={TY_TEXT,TY_INTEGER,TY_TEXT,F_OPTION,TY_TEXT,TY_NONE};
+    static const TextTernary replace={TY_TEXT,TY_TEXT,TY_TEXT,F_RESULT,TY_TEXT,TY_TEXT};
+    return kind==EX_TEXT_TAKE?&take:kind==EX_TEXT_REPLACE?&replace:NULL;
 }
 static int text_read_binary(ExprKind kind) {
     return kind==EX_TEXT_AT||kind==EX_TEXT_FIND;

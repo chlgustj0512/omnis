@@ -60,12 +60,14 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
                 if(i->b==ARR_AT) s=core_pop_type(s,TY_INTEGER);
                 s=core_push_type(&v,core_pop_type(s,i->a),t);
                 break;
-            case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
-                core_require(text_instruction_result(i->op,t));
-                s=core_pop_type(s,TY_TEXT);
-                s=core_pop_type(s,i->op==IR_TEXT_TAKE?TY_INTEGER:TY_TEXT);
-                s=core_pop_type(s,TY_TEXT);
+            case IR_TEXT_TAKE: case IR_TEXT_REPLACE: {
+                const TextTernary *sig=text_instruction_signature(i->op,t);
+                core_require(sig!=NULL);
+                s=core_pop_type(s,sig->last);
+                s=core_pop_type(s,sig->middle);
+                s=core_pop_type(s,sig->left);
                 s=core_push_type(&v,s,t); break;
+            }
             case IR_LIST_REPLACE: {
                 Type list=types[t].first;
                 core_require(types[t].family==F_OPTION&&types[list].family==F_LIST);

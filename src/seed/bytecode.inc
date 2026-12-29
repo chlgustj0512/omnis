@@ -558,7 +558,7 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             if(i->b==ARR_GET) i->c=obc_uint(s,i->c,ARRAY_LIMIT);
             obc_expect(array_instruction_types(i->a,i->b,i->c,t)); break;
         case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
-            obc_expect(s->text_build&&text_instruction_result(i->op,t));
+            obc_expect(s->text_build&&text_instruction_signature(i->op,t));
             break;
         case IR_LIST_REPLACE:
             obc_expect(s->list_replace&&types[t].family==F_OPTION&&types[types[t].first].family==F_LIST);

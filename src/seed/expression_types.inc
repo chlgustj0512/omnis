@@ -189,12 +189,12 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(types[err].family!=F_FILE_ERROR) om_fail("E_FILE_TYPE","파일 오류값이 필요합니다.");
         return e->type=e->kind==EX_FILE_CODE?TY_TEXT:compound_type(F_OPTION,TY_INTEGER,0);
     }
-    if(text_ternary(e->kind)) {
-        Type middle=e->kind==EX_TEXT_TAKE?TY_INTEGER:TY_TEXT;
-        require_value(TY_TEXT,check_expr_as(e->left,env,depth+1,TY_TEXT),e->left);
-        require_value(middle,check_expr_as(e->right,env,depth+1,middle),e->right);
-        require_value(TY_TEXT,check_expr_as(e->elements,env,depth+1,TY_TEXT),e->elements);
-        return e->type=e->kind==EX_TEXT_TAKE?compound_type(F_OPTION,TY_TEXT,0):compound_type(F_RESULT,TY_TEXT,TY_TEXT);
+    const TextTernary *text=text_ternary(e->kind);
+    if(text) {
+        require_value(text->left,check_expr_as(e->left,env,depth+1,text->left),e->left);
+        require_value(text->middle,check_expr_as(e->right,env,depth+1,text->middle),e->right);
+        require_value(text->last,check_expr_as(e->elements,env,depth+1,text->last),e->elements);
+        return e->type=compound_type(text->family,text->first,text->second);
     }
     if(e->kind==EX_TEXT_NUMBER) {
         Type input=check_expr_as(e->left,env,depth+1,0);

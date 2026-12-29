@@ -9,11 +9,13 @@ static struct { Node *statement; int pc; Expr *read,*call,*launch; } read_locati
 
 /* Both the bootstrap and the current VM check the same stack contract. */
 static ExprKind text_instruction(CoreOp op) {
-    return op==IR_TEXT_TAKE?EX_TEXT_TAKE:EX_TEXT_REPLACE;
+    return op==IR_TEXT_TAKE?EX_TEXT_TAKE:op==IR_TEXT_REPLACE?EX_TEXT_REPLACE:EX_VALUE;
 }
-static int text_instruction_result(CoreOp op,Type t) {
-    if(op==IR_TEXT_TAKE) return types[t].family==F_OPTION&&types[t].first==TY_TEXT;
-    return op==IR_TEXT_REPLACE&&types[t].family==F_RESULT&&types[t].first==TY_TEXT&&types[t].second==TY_TEXT;
+static const TextTernary *text_instruction_signature(CoreOp op,Type t) {
+    const TextTernary *sig=text_ternary(text_instruction(op));
+    if(!sig||types[t].family!=sig->family||types[t].first!=sig->first||types[t].second!=sig->second)
+        return NULL;
+    return sig;
 }
 /* Classify the required text operations, not the result type. Targets
    decide which operations they support and report the offending site. */

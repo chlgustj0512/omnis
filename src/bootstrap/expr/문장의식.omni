@@ -109,7 +109,7 @@
 628-8-2 거짓일때
 628-9 조건 값:kind="function" 또는 kind="record"
 628-9-1 참일때
-628-9-1-1 반환 mask=1 또는 mask=513 또는 mask=1537
+628-9-1-1 반환 mask=1 또는 mask=513 또는 mask=1537 또는 mask=1025
 628-9-2 거짓일때
 628-10 조건 값:kind="field" 또는 kind="input"
 628-10-1 참일때

@@ -13,7 +13,7 @@ function New-OmnisManifest([string]$Tool,[string]$Work) {
         $layout=Join-Path $Work 'fields.obc'
         foreach ($path in $check,$tables,$gate,$layout) { $handles.Add([IO.File]::OpenRead($path)) }
         $seal=Get-OmnisDigest $check
-        if ($seal -cne '28e7a9d1ee63bec1e0f639966afca2a6f7e8322d7e2a7627a87c0fa09148a320') { throw 'E_COMPONENT_RULE' }
+        if ($seal -cne 'ec34b00607e2483c6da77f32f618d7295cd6a8b211199e0bef675829ee06447d') { throw 'E_COMPONENT_RULE' }
         if ((Get-OmnisDigest $tables) -cne 'f4d6dc308d29a795cd188f5762de680cc3ed9444c9f0bd143e7590aafa9f39dd') { throw 'E_BOARD_PROGRAM' }
         $rows=(Invoke-OmnisStep $Tool @('run',$check,'구성목록')) | ConvertFrom-Json -NoEnumerate
         if ($rows.Count -ne 8) { throw 'E_COMPONENT_COUNT' }

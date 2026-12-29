@@ -362,9 +362,44 @@ def module_sources(exe, home):
     assert image.read_bytes() == reference.read_bytes()
     manifest.write_bytes(body.encode())
     run(exe, "run", *listed, error="E_INPUT_MODULE")
+    explicit_use = use.read_bytes()
     use.write_bytes(raw)
     manifest.write_bytes(body.replace("모듈 계산 값", "원문 값").encode())
     run(exe, "run", *listed, error="E_INPUT_MODULE")
+    # The private helper is shared across two files, not with the
+    # unqualified main or a command-line caller. Compare handwritten output.
+    image, reference = work/"내부.obc", work/"명시내부.obc"
+    explicit = part.read_bytes().decode().replace("값 모듈:계산 범위:패키지", "값 모듈:계산 범위:모듈")
+    local = explicit.replace(" 모듈:계산 범위:패키지", "").replace(" 모듈:계산", "")
+    part.write_bytes(local.encode())
+    run(exe, "run", part, error="값.omni:4 [2] E_VISIBILITY")
+    manifest.write_bytes(body.encode())
+    run(exe, "run", *listed, *guard, error="E_INPUT_SOURCE")
+    run(exe, "build", *listed, image)
+    for app in (listed, [image]):
+        assert run(exe, "run", *app) == "86"
+        run(exe, "run", *app, "계산::값", error="E_VISIBILITY")
+    original = main.read_bytes()
+    main.write_bytes(original.replace("계산::합".encode(), "계산::값".encode()))
+    run(exe, "build", *listed, reference, error="앱.omni:3 [1-2] E_VISIBILITY")
+    assert not reference.exists()
+    main.write_bytes(original)
+    part.write_bytes(local.replace("범위:모듈", "visibility:public").encode())
+    run(exe, "run", *listed, error="값.omni:4 [2] E_VISIBILITY")
+    part.write_bytes(local.replace("범위:모듈", "visibility:package").encode())
+    assert run(exe, "run", *listed, "계산::값") == "3"
+    # Wrapping a private record in option must not export its type.
+    hidden = ("3 묶음 내부값 범위:모듈\n3-1 칸 수치 종류:정수\n"
+              "4 함수 꺼내기\n4-1 출력 option<내부값>\n4-2 반환 없음\n")
+    part.write_bytes((local + hidden).encode())
+    run(exe, "run", *listed, error="값.omni:10 [4-1] E_VISIBILITY")
+    part.write_bytes((local + hidden.replace("꺼내기", "꺼내기 범위:모듈")).encode())
+    assert run(exe, "run", *listed) == "86"
+    part.write_bytes(explicit.encode())
+    use.write_bytes(explicit_use)
+    manifest.write_bytes(plain.encode())
+    run(exe, "build", *listed, reference)
+    assert image.read_bytes() == reference.read_bytes()
     print("원문 모듈 · 두 진입점과 내부 호출, 판본과 오류 위치, 명시한 모듈과 실행 파일 일치")
 
 

@@ -1,7 +1,7 @@
 1 함수 구성목록
 1-1 출력 목록<목록<글자>>
 1-2 반환 [
-    ["generator.obc","생성기","232551","5fafaa392109edf2817a13513707224c51cf28a4dbc63e977da8395adb597ed6"],
+    ["generator.obc","생성기","232580","d3c5234634f788c2199ac6949d999a3bbb09072152e59842f020a80c77b6196d"],
     ["contracts.obc","검사기","124078","0290e8b5c801c54676af408da16d1319abfdf8a201455b292bc31fdddbc6916a"],
     ["profile.obc","실행규격","28257","7d6b4c3258fff333f37b07f42d96a5cd3d1b2531f5ba8c52c8dcd659a2a19fd3"],
     ["spans.obc","원문구간","5266","c53bae32e1bbf7b6c6c40aa5b2ad17790f7d569724e13e9f781ec7fdef78e1fc"],

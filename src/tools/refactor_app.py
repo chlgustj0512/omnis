@@ -68,7 +68,8 @@ class SourceEdit(Edit):
         # A list-imposed module already applies to every declaration in
         # this file. Keep it in the semantic edit but never spell it twice.
         if inherited_module:
-            invariant(inherited_module == self.module and attrs["visibility"] == "package")
+            invariant(inherited_module == self.module and attrs["visibility"] in ("package", "module"))
+            return " visibility:module" if attrs["visibility"] == "module" else ""
         elif self.module:
             return f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
         return ""

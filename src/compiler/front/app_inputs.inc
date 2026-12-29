@@ -64,7 +64,7 @@ static int app_document(int index) {
 /* Called after parsing the source fields and before binding any uses.
    Don't let a listed file join a hand-written module and gain access
    to its internals. Imported aliases are checked by attach_import. */
-static void bind_app_module(Node *n) {
+static void bind_app_module(Node *n,int explicit_scope) {
     if(!app_modules||!multiple_app_files||n->unit) return;
     int i=app_document(n->document_index);
     require_plan(n->filename==app_sources[i].path);
@@ -74,8 +74,10 @@ static void bind_app_module(Node *n) {
         if(bsearch(&n->module,app_module_names,app_module_count,sizeof(*app_module_names),compare_app_modules))
             om_fail("E_INPUT_MODULE","원문 모듈과 입력 목록의 모듈 이름이 겹칩니다: %s",n->module);
     } else if(module) {
+        if(explicit_scope&&n->visibility==S_PUBLIC)
+            om_fail("E_VISIBILITY","입력 목록으로 지정한 모듈의 범위는 모듈 또는 패키지입니다.");
         n->module=module;
-        n->visibility=S_PACKAGE;
+        if(!explicit_scope) n->visibility=S_PACKAGE;
     }
 }
 

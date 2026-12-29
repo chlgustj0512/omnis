@@ -6,7 +6,7 @@ static void print_core_string(const char *value);
 #define OMNIS_APP_INPUTS 1
 static void parse_additional_sources(char *source,const char *path);
 static int app_document(int index);
-static void bind_app_module(Node *n);
+static void bind_app_module(Node *n,int explicit_scope);
 static Type instance_type(Parser *p);
 static const char *instance_field(Node *owner,Type subject,const char *name,const char *id);
 static void check_instances(int finish);

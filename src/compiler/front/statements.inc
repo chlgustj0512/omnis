@@ -269,15 +269,15 @@ static void parse_fields(Node *n) {
         case K_THEN: case K_ELSE: case K_UNKNOWN: break;
     }
     if((fields&required)!=required || (fields&~allowed)) om_fail("E_FIELD","문장 종류에 필요한 자리가 없거나 허용되지 않은 자리가 있습니다.");
+#ifdef OMNIS_APP_INPUTS
+    if(!n->parent) bind_app_module(n,fields&1024);
+#endif
     if((fields&1024)&&!n->module) om_fail("E_VISIBILITY","공개 범위를 정할 때는 소속 모듈도 적어 주세요.");
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(scan && (mismatch || index!=scan->field_count))
         om_fail("E_FIELD_PROFILE","문장 속성의 이름 또는 범위가 원문과 일치하지 않습니다.");
     if(p.inline_types) require_type_plan(annotations.used==scan->annotation_count);
     if(n->scan) apply_declared_name(n);
-#ifdef OMNIS_APP_INPUTS
-    if(!n->parent) bind_app_module(n);
-#endif
 #ifdef OM_REUSE_LIBRARY
     if(collecting_units) {
         if(current_line!=n->line && steps!=before) unit_replayable=0;

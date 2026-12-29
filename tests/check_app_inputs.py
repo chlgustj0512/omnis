@@ -219,6 +219,23 @@ def shared_app(suite):
             assert run(exe, "run", "--inputs", dest/app.name, name+"::"+fn,
                        "--arg", pair[0], "--arg", pair[1]) == value.strip('"')
     assert before == tree(folder)
+    # A shared private function and both generated helpers must remain
+    # callable from each instance's own wrapper only.
+    original, template = caller.read_bytes(), common.read_bytes()
+    caller.write_bytes(original.replace("::고르기".encode(), "::경유".encode()))
+    common.write_bytes(template.replace("1 함수 고르기".encode(), "1 함수 고르기 범위:모듈".encode()))
+    private_plan = json.loads(run(*suite.tool, *sequence))
+    assert private_plan["basis"] != planned["basis"]
+    private_dest, saved = suite.edit("공유 원문 내부 함수", *sequence, "--expect", private_plan["basis"])
+    assert [r["value"] for r in saved["results"]] == ["15", '"x"']
+    assert saved["changed"] == [common.name]
+    assert (private_dest/common.name).read_bytes().count(b"visibility:module") == 2
+    for module in ("첫", "둘", "셋"):
+        for name in ("고르기", "선택도우미", "값읽기"):
+            run(exe, "run", "--inputs", private_dest/app.name, module+"::"+name, error="E_VISIBILITY")
+    caller.write_bytes(original)
+    common.write_bytes(template)
+    assert before == tree(folder)
     # Inject edits that preserve every current answer and the concrete
     # types. Neither changing the callee nor freezing T may pass review.
     app.write_bytes(app.read_bytes().replace("T=글자".encode(), "T=정수".encode()))

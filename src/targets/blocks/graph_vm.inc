@@ -4,7 +4,7 @@ void om_helper_plan(int base,int n,const int *width,const int *roots,int nr,
                     const int *starts,const int *edges,int *parent,int *ends) {
     require_generator(n>0 && n<=128 && nr>=0 && nr<=n);
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Type graph=functions[address_fn[2]].inputs[3]->declared;
     Value rows={.type=graph,.storage=list_storage(n,n)};
     for(int i=0;i<n;++i) {

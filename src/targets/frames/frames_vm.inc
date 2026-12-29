@@ -1,7 +1,7 @@
 /* Inputs are already typed and bounded by the compiler, not user bytecode. */
 int om_frame_plan(int call,const int *scalars,const int *items,int count,int *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     int n=call?3:5;
     Value args[6];
     for(int j=0;j<n;j++) args[j]=logic_index(scalars[j]);

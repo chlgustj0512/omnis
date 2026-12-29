@@ -1,6 +1,6 @@
 int om_conversion_plan(const char *name,int width,int sign,int *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={{.type=TY_TEXT,.text=name},logic_index(width),logic_index(sign)};
     GcRoot root;
     gc_push(&root,args,3);

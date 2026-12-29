@@ -20,7 +20,7 @@ static int batch_measured;
 static void batch_start(int k) {
     if(k!=batch_measured||k>=OM_ITEM_LIMIT) om_fail("E_INTERNAL","실행 측정 순서가 다릅니다.");
     BatchUsage *row=&batch_usage_rows[k];
-    row->instructions=obc_dispatches;
+    row->instructions=task_run->budget.instructions;
 #ifdef OM_REGION_FRAMES
     row->allocations=om_memory.allocations;
     row->bytes=om_memory.allocated_bytes;
@@ -34,10 +34,10 @@ static void batch_end(void) {
     LARGE_INTEGER end;
     if(!QueryPerformanceCounter(&end)) om_fail("E_CLOCK","실행 시간을 읽을 수 없습니다.");
     BatchUsage *row=&batch_usage_rows[batch_measured++];
-    if(end.QuadPart<row->time.QuadPart || obc_dispatches<row->instructions)
+    if(end.QuadPart<row->time.QuadPart || task_run->budget.instructions<row->instructions)
         om_fail("E_INTERNAL","실행 측정값이 거꾸로 갔습니다.");
     row->time.QuadPart=end.QuadPart-row->time.QuadPart;
-    row->instructions=obc_dispatches-row->instructions;
+    row->instructions=task_run->budget.instructions-row->instructions;
 #ifdef OM_REGION_FRAMES
     row->allocations=om_memory.allocations-row->allocations;
     row->bytes=om_memory.allocated_bytes-row->bytes;

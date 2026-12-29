@@ -6,7 +6,7 @@ typedef struct {
     Function *decls;
     CoreFunction *code;
     CoreRecord *records;
-    int functions,types,capacity,precharged,multiple;
+    int functions,types,capacity,multiple;
     ImportLock *lock;
     TypeInfo *info;
     TypeTraits *properties;
@@ -29,7 +29,7 @@ static VerifiedProgram current_program(void) {
     return (VerifiedProgram){
         .decls=functions,.code=core_functions,.records=core_records,
         .functions=function_count,.types=type_count,.capacity=type_capacity,
-        .precharged=obc_precharged,.multiple=multiple_app_files,.lock=active_lock,
+        .multiple=multiple_app_files,.lock=active_lock,
         .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls,.layouts=channel_layouts
     };
 }
@@ -50,7 +50,7 @@ static void use_program(const VerifiedProgram *p) {
     types=p->info; type_count=p->types; type_capacity=p->capacity;
     traits=p->properties; array_lengths=p->lengths;
     fixed_bits=p->widths; record_decls=p->names; channel_layouts=p->layouts;
-    obc_precharged=p->precharged; multiple_app_files=p->multiple; active_lock=p->lock;
+    multiple_app_files=p->multiple; active_lock=p->lock;
 }
 
 typedef struct {
@@ -66,8 +66,7 @@ typedef struct {
     int scheduled;
     unsigned memory_peak;
     union { CallStorage storage; TaskCursor cursor; };
-    SavedExecution location;
-    unsigned long ticks,instructions;
+    SavedLocation location;
     unsigned limit,memory_limit;
     Allocation *heap,*host;
     size_t live,next;
@@ -118,6 +117,7 @@ static int image_effects_allowed(int grants) {
 }
 static void admit_image(ImageRun *r,const wchar_t **args) {
     TaskRuntime *outer=task_run;
+    r->tasks.budget.ticks=&r->machine.ticks;
     task_run=&r->tasks; /* Channel limits affect verification and frame masks. */
     reset_image_input();
     tool_document_location(r->slot.path);
@@ -142,8 +142,7 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     r->scheduled=task_program();
     r->program=freeze_program(r->scheduled);
     r->tasks.root=r->tasks.head=&r->machine;
-    r->ticks=steps;
-    r->location=current_execution();
+    r->location=current_location();
     task_run=outer;
     r->machine.frame_limit=task_frame_count(r->fn);
     if(r->machine.frame_limit>1)
@@ -168,13 +167,13 @@ static void open_image_inputs(ImageRun *r) {
 static int image_turn(ImageRun *r,unsigned slice) {
     if(setjmp(r->failure.jump)) {
         /* A child fault can skip its local execution boundary. */
-        leave_execution(r->location);
+        leave_execution((SavedExecution){&r->machine.ticks,NULL,r->location});
         gc_roots=NULL;
         return 1;
     }
     review_failure=&r->failure;
     CoreMachine *m=&r->machine;
-    if(!r->instructions) {
+    if(!r->tasks.budget.instructions) {
         Value args[MAX_PARAMS]={0};
         int slots[MAX_PARAMS];
         for(int i=0;i<r->argc;++i) {
@@ -185,17 +184,17 @@ static int image_turn(ImageRun *r,unsigned slice) {
         core_enter(m,r->fn,args,slots);
         if(!r->scheduled) r->storage.after_entry=core_allocated_bytes();
     }
-    unsigned left=r->limit-r->instructions;
+    unsigned left=r->limit-r->tasks.budget.instructions;
     unsigned budget=slice<left?slice:left;
     CoreMachine *pending=NULL;
-    if(r->scheduled) pending=task_advance(&r->cursor,r->instructions+budget);
+    if(r->scheduled) pending=task_advance(&r->cursor,r->tasks.budget.instructions+budget);
     else {
         int status=core_advance(m,budget,NULL,0,&r->storage);
         if(status==CORE_READY) pending=m;
         else if(status!=CORE_DONE) om_fail("E_INTERNAL","독립 계산이 외부 작업을 기다리고 있습니다.");
     }
     if(pending) {
-        if(obc_dispatches<r->limit) return 0;
+        if(r->tasks.budget.instructions<r->limit) return 0;
         /* Attribute refusal to the next instruction without executing or
            charging it, even when the slice ended exactly at the limit. */
         CoreFrame *frame=core_frame(pending,pending->depth);
@@ -230,17 +229,16 @@ static void retire_image(ImageRun *r) {
 static int image_advance(RunSlot *slot,unsigned slice) {
     ImageRun *r=(ImageRun *)slot;
     use_program(&r->program);
-    leave_execution(r->location);
-    steps=r->ticks; obc_dispatches=r->instructions;
     TaskRuntime *outer=task_run;
     task_run=&r->tasks;
+    restore_location(r->location);
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
     if(r->memory_limit) {
         core_require(r->live<=allocated);
         om_policy->image=(OmImageMemory){allocated-r->live,r->memory_limit,r->memory_peak};
     }
-    if(!r->instructions) gc_begin();
+    if(!r->tasks.budget.instructions) gc_begin();
     else {
         gc_base=NULL; gc_base_bytes=allocated-r->live;
         gc_next=gc_base_bytes+r->next;
@@ -253,9 +251,8 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         om_policy->image=(OmImageMemory){0};
     }
     review_failure=NULL;
-    if(gc_roots||gc_gray||gc_base) om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
-    task_run=outer;
-    r->instructions=obc_dispatches;
+    if(gc_roots||gc_gray||gc_base||task_resource_trap||r->tasks.budget.ticks!=&r->machine.ticks)
+        om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
     r->gc=gc_stats;
     if(done) {
         /* A fatal image fault bypasses deferred cleanups. Revoke while
@@ -273,9 +270,9 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         r->heap=allocations;
         r->live=allocated-gc_base_bytes;
         r->next=gc_next-gc_base_bytes;
-        r->location=current_execution();
-        r->ticks=steps;
+        r->location=current_location();
     }
+    task_run=outer;
     allocations=r->host; r->host=NULL;
     return done;
 }
@@ -286,7 +283,7 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     int n=snprintf(prefix,sizeof(prefix),
         "%s{\"index\":%u,\"imageSha256\":\"%s\",\"limit\":%u,\"instructions\":%lu,"
         "\"turns\":%u,\"lastTurn\":%u,\"collections\":%zu,\"entry\":",
-        index>1?",":"",index,slot->digest,r->limit,r->instructions,slot->turns,slot->last,r->gc.cycles);
+        index>1?",":"",index,slot->digest,r->limit,r->tasks.budget.instructions,slot->turns,slot->last,r->gc.cycles);
     if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","실행 정보를 표시하지 못했습니다.");
     append(out,prefix); json_string(out,r->entry);
     if(r->memory_limit) {
@@ -387,14 +384,12 @@ static int run_images(int argc,wchar_t **argv) {
     for(unsigned k=0;k<set->count;++k) open_image_inputs(set->rows[k]);
     tool_document_location("<run-images>");
     VerifiedProgram prepared=current_program();
-    SavedExecution outer=current_execution();
-    unsigned long prepared_steps=steps;
+    SavedLocation outer=current_location();
     begin_task_trace();
     om_memory_begin();
     unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
     use_program(&prepared);
-    leave_execution(outer);
-    begin_execution_budget(prepared_steps);
+    restore_location(outer);
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     release_image_heaps();
     return failed;

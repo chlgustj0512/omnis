@@ -19,46 +19,60 @@ typedef struct {
     size_t channel_budget;
     int channel_set;
 } TaskIO;
+/* The command owns the preparation counter. Each admitted program binds
+   its own root counter before loading any code. Children and observers
+   temporarily redirect only ticks, never the shared instruction count. */
+typedef struct {
+    unsigned long *ticks;
+    unsigned long instructions;
+    int precharged;
+} ExecutionBudget;
 typedef struct {
     struct CoreMachine *head,*root;
+    ExecutionBudget budget;
     TaskStats stats;
-    TaskIO io;
     unsigned long dispatches;
+    TaskIO io;
     unsigned count,actor,channel_serial,channel_parks;
     size_t channel_reserved;
 } TaskRuntime;
-static TaskRuntime primary_tasks={.io.channel_budget=MEMORY_LIMIT},*task_run=&primary_tasks;
-
 static unsigned long steps;
-static unsigned long *active_ticks=&steps;
+static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT};
+static TaskRuntime *task_run=&primary_tasks;
 static jmp_buf *task_resource_trap;
 static const char *source_name="<입력>", *current_path="-";
 static const char *located_id,*located_file,*located_path;
 static int current_line=1;
 
+/* A suspended image retains a source site, never an actor's temporary
+   counter or a pointer to a stack-local jump buffer. */
+typedef struct {
+    const char *file,*path,*id,*id_file,*id_path;
+    int line;
+} SavedLocation;
+static SavedLocation current_location(void) {
+    return (SavedLocation){source_name,current_path,located_id,located_file,located_path,current_line};
+}
+static void restore_location(SavedLocation site) {
+    source_name=site.file; current_path=site.path; current_line=site.line;
+    located_id=site.id; located_file=site.id_file; located_path=site.id_path;
+}
 typedef struct {
     unsigned long *counter;
     jmp_buf *trap;
-    const char *file,*path,*id,*id_file,*id_path;
-    int line;
+    SavedLocation location;
 } SavedExecution;
-
-static SavedExecution current_execution(void) {
-    return (SavedExecution){active_ticks,task_resource_trap,source_name,current_path,
-                            located_id,located_file,located_path,current_line};
-}
 static SavedExecution enter_execution(unsigned long *counter,jmp_buf *trap) {
-    SavedExecution outer=current_execution();
-    active_ticks=counter;
+    SavedExecution outer={task_run->budget.ticks,task_resource_trap,current_location()};
+    task_run->budget.ticks=counter;
     task_resource_trap=trap;
     return outer;
 }
 static void leave_execution(SavedExecution outer) {
-    active_ticks=outer.counter;
+    task_run->budget.ticks=outer.counter;
     task_resource_trap=outer.trap;
-    source_name=outer.file; current_path=outer.path; current_line=outer.line;
-    located_id=outer.id; located_file=outer.id_file; located_path=outer.id_path;
+    restore_location(outer.location);
 }
 void om_tick(void) {
-    if(++*active_ticks>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다.");
+    if(++*task_run->budget.ticks>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다.");
 }

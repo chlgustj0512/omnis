@@ -1,7 +1,7 @@
 /* Crossing the VM boundary copies at most eleven (function, operand) pairs. */
 int om_constant_plan(uint64_t value,int *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value arg={.type=TY_INTEGER,.number={.word=1,.sign=value!=0,.n=value,.d=1}};
     GcRoot keep;
     gc_push(&keep,&arg,1);

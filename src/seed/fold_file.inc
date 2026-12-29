@@ -115,9 +115,9 @@ static void fold_observe(FoldPhase phase,uint64_t chunks) {
         fold_chunk_time(chunks,ticks);
     } else if(phase==FOLD_START) fold_usage.start=ticks;
     else fold_usage.finish=ticks;
-    if(UINT64_MAX-fold_usage.instructions<obc_dispatches)
+    if(UINT64_MAX-fold_usage.instructions<task_run->budget.instructions)
         om_fail("E_RESOURCE","누적 명령 수가 측정 범위를 넘었습니다.");
-    fold_usage.instructions+=obc_dispatches;
+    fold_usage.instructions+=task_run->budget.instructions;
     gc_peak();
 }
 static void fold_usage_emit(int completed) {

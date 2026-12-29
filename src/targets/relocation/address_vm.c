@@ -8,7 +8,8 @@ static void address_load(void) {
     require_generator(!gc_roots && logic_fn<0);
     reset_document();
     active_lock=NULL;
-    steps=obc_proof_work=obc_dispatches=0;
+    obc_proof_work=0;
+    begin_execution_budget(0);
     loaded_obc=portable_core=packed_constructors=core_function_count=0;
     size_t len;
     const char *image=om_address_data(&len);
@@ -30,7 +31,7 @@ static void address_load(void) {
 void om_addresses(int mode,int base,const int *data,int count,int *out) {
     require_generator((mode==0 || mode==1) && count>0 && count<=128);
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(base),wiring_indices(data,mode?3*count:count)};
     GcRoot keep;
     gc_push(&keep,args,2);

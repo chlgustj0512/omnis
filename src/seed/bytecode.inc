@@ -984,13 +984,13 @@ static int obc_input(const char *path,const char *data,size_t size) {
     return (size>=sizeof(obc_magic)-1&&!memcmp(data,obc_magic,sizeof(obc_magic)-1))||(ext&&!_stricmp(ext,".obc"));
 }
 #ifdef OMNIS_SOURCE_COMPILER
-static int obc_precharged;
 #ifdef OM_GROW_DOCUMENT
 /* Reset the verifier's scratch and counters before reading another image.
    Suspended code and declarations remain owned by the preparation heap. */
 static void reset_image_input(void) {
     loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
+    obc_proof_work=0;
+    begin_execution_budget(0);
     reset_document(); active_lock=NULL;
 }
 #endif
@@ -1023,7 +1023,7 @@ static void load_obc(const char *data,size_t size) {
 #endif
     if(s.version==3) {
         active_lock=parse_lock(obc_string(&s,NULL));
-        steps=0;
+        *task_run->budget.ticks=0;
     }
     obc_origins(&s,NULL);
 #ifdef OMNIS_SOURCE_COMPILER
@@ -1041,7 +1041,7 @@ static void load_obc(const char *data,size_t size) {
     obc_expect(s.version==1||s.scoped);
     verify_imports();
 #ifdef OMNIS_SOURCE_COMPILER
-    obc_precharged=initial_steps!=0;
+    task_run->budget.precharged=initial_steps!=0;
 #endif
     begin_execution_budget((unsigned long)initial_steps);
 }

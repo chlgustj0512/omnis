@@ -101,6 +101,43 @@ def boundary(exe, qemu, work, n, scalar, passes):
     assert len(images) == 1, images
 
 
+def image_budgets(exe, work):
+    # A scalar loop uses n+5 ticks, including the returned literal, and one
+    # more to print it. Only historical OBC1 shares its debit with display.
+    # Six entries together exceed the single-image 16M instruction limit.
+    images = []
+    for n, debit, succeeds in ((999995, 0, True), (999994, 1, False),
+                               (999996, 0, False), (999993, 1, True)):
+        name = f"limit{n}"
+        src = work / (name + ".omni")
+        src.write_bytes(pin(program(n, "scalar"), name, 0, True).encode())
+        image = src.with_suffix(".obc")
+        run(exe, "build", src, image)
+        if debit:
+            image.write_bytes(obc_entry(image.read_bytes(), 0, debit))
+        # Each iteration emits three instructions. The excess tick stops
+        # before the final literal and return. Display faults follow both.
+        instructions = 3*n + 10 - (2 if n+5+debit > 1000000 else 0)
+        images.append((image, succeeds, instructions))
+    images += [images[3], images[0]]
+    for quantum, jobs in ((1, images), (16000000, images[::-1])):
+        args = [part for image, _, _ in jobs for part in ("--image", image, "main")]
+        p = subprocess.run([exe, "run-images", "--slice-instructions", str(quantum), *args],
+                           capture_output=True, timeout=90)
+        assert p.returncode == 1 and not p.stderr, p
+        rows = json.loads(p.stdout)["images"]
+        for row, (image, succeeds, instructions) in zip(rows, jobs, strict=True):
+            assert row["imageSha256"] == digest(image) and row["instructions"] == instructions, row
+            assert row["turns"] == (instructions+quantum-1)//quantum, row
+            if succeeds:
+                assert row["status"] == "returned" and row["value"] == "0", row
+            else:
+                assert row["status"] == "fault" and row["code"] == "E_RESOURCE", row
+                assert row["file"] == image.with_suffix(".omni").name and row["path"] == "1-3", row
+                assert row["id"] == fixed_id(image.stem + "/0/1-3"), row
+    print("계산 소유 · 교대와 역순에서 프로그램별 100만 단계, 출력 차감과 오류 ID, 합계 1,600만 명령 초과")
+
+
 def revision_budget(exe, work):
     # Three calls cost 8,100,033 instructions. Six in one image must still
     # exhaust 16M, but the second revision owns a fresh image allowance.
@@ -182,6 +219,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         revision_budget(exe, root)
+        image_budgets(exe, root)
         legacy(exe, prev, root)
         for scalar, at in ((True, 999995), (False, 999989)):
             for extra in (0, 1):

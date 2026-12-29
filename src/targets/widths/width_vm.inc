@@ -1,7 +1,7 @@
 /* The bytecode owns instruction choice. Only a bounded integer list crosses over. */
 int om_width_plan(const char *op,int width,int uns,int mode,unsigned short *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value arg=op ? (Value){.type=TY_TEXT,.text=op} : logic_index(width);
     Value args[]={arg,logic_index(uns),logic_index(mode)};
     GcRoot keep;

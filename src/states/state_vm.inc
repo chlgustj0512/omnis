@@ -14,13 +14,13 @@ static void om_state_reply(int fn,Value *args,int n,uint64_t *out,int count) {
 }
 void om_state_path(const int *codes,int depth,int leaf,uint64_t *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={wiring_indices(codes,depth),logic_index(leaf)};
     om_state_reply(12,args,2,out,2);
 }
 void om_state_at(int size,int width,int sign,uint64_t *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(size),logic_index(width),logic_index(sign)};
     om_state_reply(13,args,3,out,4);
 }

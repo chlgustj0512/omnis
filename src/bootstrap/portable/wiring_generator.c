@@ -15,7 +15,8 @@ void om_wiring_open(int highest) {
     require_generator(logic_fn<0 && !gc_roots);
     reset_document();
     active_lock=NULL;
-    steps=obc_proof_work=obc_dispatches=0;
+    obc_proof_work=0;
+    begin_execution_budget(0);
     loaded_obc=portable_core=packed_constructors=core_function_count=0;
     size_t size;
     const char *code=om_logic_code(&size);
@@ -85,7 +86,7 @@ static Value wiring_cells(const LogicCell *cells,int count) {
 int om_wiring_block(int base,const LogicCell *rows,int size,const int *roots,int count,
                     const int *inputs,int ports,const int *widths,int registers,int *selected) {
     require_generator(logic_fn>=0 && !number_table.length && size>0 && size<=ROUTE_BATCH && count<=size);
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(base),wiring_cells(rows,size),wiring_indices(roots,count),
                   wiring_indices(inputs,ports),wiring_indices(widths,registers)};
     GcRoot keep;
@@ -104,7 +105,7 @@ int om_wiring_block(int base,const LogicCell *rows,int size,const int *roots,int
 /* Keep the table across writer batches only. Simulation never needs it. */
 void om_logic_start(void) {
     require_generator(logic_fn>=0 && !number_table.length);
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value arg=logic_index(table_limit);
     Value reply=run_core_args(table_fn,&arg,(const int[]){0});
     number_table=unwrap(reply);
@@ -114,7 +115,7 @@ void om_logic_start(void) {
 
 void om_logic_lines(const LogicCell *cells,int count,LogicSink sink,void *context) {
     require_generator(number_table.length && count>0 && count<=LOGIC_BATCH);
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={wiring_cells(cells,count),number_table};
     GcRoot keep;
     gc_push(&keep,args,2);

@@ -2,7 +2,7 @@
 int om_origin_plan(int start,const int *pairs,int count,int *out) {
     require_generator(count>0 && count<=128);
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(start),wiring_indices(pairs,2*count)};
     GcRoot keep;
     gc_push(&keep,args,2);

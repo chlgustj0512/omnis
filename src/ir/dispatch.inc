@@ -2,20 +2,19 @@
    the current instruction owns diagnostics, including budget and GC errors.
    The aggregate schedule and image caps do not restart with a child. */
 enum { TASK_SCOPE_LIMIT=16000000, OBC_DISPATCH_LIMIT=16000000 };
-static unsigned long obc_dispatches;
 
 /* Install the allowance of a verified image once. All ordinary calls
    against that image share the dispatch cap, including batch samples.
    Streaming and block callbacks explicitly start per-call allowances. */
 static void begin_execution_budget(unsigned long initial_steps) {
-    steps=initial_steps;
-    obc_dispatches=0;
+    *task_run->budget.ticks=initial_steps;
+    task_run->budget.instructions=0;
 }
 static _Noreturn void image_exhausted(void) {
     om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
 }
 static void charge_image_instruction(void) {
-    if(loaded_obc && ++obc_dispatches>OBC_DISPATCH_LIMIT) image_exhausted();
+    if(loaded_obc && ++task_run->budget.instructions>OBC_DISPATCH_LIMIT) image_exhausted();
 }
 
 /* The caller keeps this only until the turn event. A resource jump can

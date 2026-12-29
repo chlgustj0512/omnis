@@ -171,8 +171,8 @@ static void block_execute(BlockRun *b) {
         r->start=block_time(&clock,0);
         Value value=run_core_args(b->fn,b->args,b->slots);
         r->returned=block_time(&clock,0);
-        r->instructions=obc_dispatches;
-        b->instructions+=obc_dispatches;
+        r->instructions=task_run->budget.instructions;
+        b->instructions+=task_run->budget.instructions;
         unsigned char *out=b->output+(size_t)i*b->stride;
         if(b->list_result) {
             r->items=value.length;

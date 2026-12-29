@@ -337,8 +337,8 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
             unsigned commands=allotment;
             if(boundary && !m->closing && !m->cancel_requested && (!m->ticket||m->fuel)
                && task_run->dispatches<TASK_SCOPE_LIMIT) {
-                if(obc_dispatches==boundary) { c->link=link; return m; }
-                if(commands>boundary-obc_dispatches) commands=(unsigned)(boundary-obc_dispatches);
+                if(task_run->budget.instructions==boundary) { c->link=link; return m; }
+                if(commands>boundary-task_run->budget.instructions) commands=(unsigned)(boundary-task_run->budget.instructions);
             }
             m->waiting=NULL;
             task_run->actor=m->serial;
@@ -405,7 +405,9 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
 }
 static void task_schedule(void) {
     /* The host already granted the entry inputs and selected their budgets. */
-    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head,.io=task_run->io};
+    /* Starting a new task scope must not replenish the program budget. */
+    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head,
+                            .budget=task_run->budget,.io=task_run->io};
     TaskCursor cursor={0};
     (void)task_advance(&cursor,0);
 }

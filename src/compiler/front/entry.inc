@@ -111,7 +111,7 @@ static void finish_entry(Value result) {
     /* The entry has returned. Display and verification have their own
        bounded traversal. A precharged OBC retains the old combined limit.
        Never replenish during a call, iteration, suspension or child task. */
-    if(!loaded_obc || !obc_precharged) steps=0;
+    if(!loaded_obc || !task_run->budget.precharged) *task_run->budget.ticks=0;
 }
 static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
     Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);

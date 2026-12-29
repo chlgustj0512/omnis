@@ -123,7 +123,7 @@ static void generate(const OmScan *scan,const char *text,size_t bytes,const char
             Number number={.sign=(n>0)-(n<0),.word=1,.n=(unsigned)abs(n),.d=1};
             args[3]=append_list(args[3],(Value){.type=TY_INTEGER,.number=number});
         }
-        steps=0; obc_dispatches=0;
+        begin_execution_budget(0);
         answer=run_core_args(plan_fn,args,(int[]){0,1,2,3});
     }
     Value payload=unwrap(answer);

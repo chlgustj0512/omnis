@@ -39,7 +39,7 @@ int om_wire_header(int version,int machine,int tasks,int scope,int replaceable,i
     Value args[]={natural(version),natural(machine),truth(tasks),natural(scope),
                   truth(replaceable),truth(arrays),natural(text)};
     const int slots[]={0,1,2,3,4,5,6};
-    steps=0; obc_dispatches=0;
+    begin_execution_budget(0);
     int size=wire_reply(run_core_args(header_entry,args,slots),bytes,capacity);
     release_since(gc_base,gc_base_bytes);
     return size;

@@ -2,7 +2,7 @@
 void om_rom_positions(int start,const int *sizes,int count,int *out) {
     require_generator(start>=0&&count>0&&count<=128);
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(start),wiring_indices(sizes,count)};
     GcRoot root;
     gc_push(&root,args,2);
@@ -16,7 +16,7 @@ void om_rom_positions(int start,const int *sizes,int count,int *out) {
 }
 void om_rom_header(unsigned char *file,int code,int data) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={logic_index(code),logic_index(data)};
     GcRoot root;
     gc_push(&root,args,2);

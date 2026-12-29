@@ -1,7 +1,7 @@
 /* Only octets cross the boundary of the private Omnis interpreter. */
 void om_image_header(unsigned char *bytes,int length,int address,int align) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     int setup[]={address,align};
     Value args[]={logic_index(length),wiring_indices(setup,2)};
     GcRoot keep;

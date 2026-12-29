@@ -115,7 +115,7 @@ int om_source_open(const char *image,int allow_legacy) {
 }
 static Value invoke(int fn,Value *args) {
     static const int positions[]={0,1,2,3,4,5,6};
-    steps=0; obc_dispatches=0;
+    begin_execution_budget(0);
     return run_core_args(fn,args,positions);
 }
 static void finish(void) { release_since(gc_base,gc_base_bytes); }

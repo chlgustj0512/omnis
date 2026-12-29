@@ -1,7 +1,7 @@
 /* The callable is pure and receives only a canonical operator spelling and a bit. */
 int om_arithmetic_plan(const char *op,int uns,int *out) {
     if(address_fn[0]<0) address_load();
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value args[]={{.type=TY_TEXT,.text=op},logic_index(uns)};
     GcRoot keep;
     gc_push(&keep,args,2);

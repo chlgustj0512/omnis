@@ -11,7 +11,8 @@ void om_logic_start(void) {
     require_generator(logic_fn<0 && !gc_roots);
     reset_document();
     active_lock=NULL;
-    steps=obc_proof_work=obc_dispatches=0;
+    obc_proof_work=0;
+    begin_execution_budget(0);
     loaded_obc=portable_core=packed_constructors=core_function_count=0;
     size_t size;
     const char *code=om_logic_code(&size);
@@ -58,7 +59,7 @@ void om_logic_lines(const LogicCell *cells,int count,LogicSink sink,void *contex
         arg.storage->items[j]=row;
         arg.storage->used=++arg.length;
     }
-    steps=obc_dispatches=0;
+    begin_execution_budget(0);
     Value reply=run_core_args(logic_fn,&arg,(const int[]){0});
     Value lines=unwrap(reply);
     if(reply.tag==V_ERR) om_fail("E_HDL_WRITER","회로 출력기가 연결을 거절했습니다. %s",lines.text);

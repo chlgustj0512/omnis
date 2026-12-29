@@ -442,6 +442,104 @@ def queue_instances(exe, home):
     print("대기열 · 구간합과 4,096행의 마지막 65건, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 
+def text_maps(exe, home):
+    import csv
+    from fractions import Fraction
+
+    image, plan = home / "주문장.obc", ROOT / "주문장.omapp"
+    run(exe, "build", "--inputs", plan, image)
+
+    def process(path):
+        return json.loads(run(exe, "--run-memory", "256KiB", "fold-rows", image,
+                              "시작", "반영", "완료", "--read-file", path))
+
+    def totals(receipt):
+        assert receipt["phase"] == "finish" and receipt["root"]["tag"] == "ok"
+        for entry in receipt["root"]["payload"]["list"]:
+            fields = entry["fields"]
+            record = fields["내용"]["fields"]
+            yield fields["키"]["value"], (int(record["주문수"]["value"]), Fraction(record["합계"]["value"]))
+
+    assert list(totals(process(ROOT / "examples/collections/주문장.csv"))) == [
+        ("나래", (2, Fraction(3, 2))), ("다온", (2, 1))]
+    # Use ordinary dictionaries and exact fractions independently of the index.
+    path = home / "구매.csv"
+    names = ["A", "OC", "PH", "나,래", '웃음 "😀"', "줄\n바꿈", "틀", "NA", "e\u0301", "é"]
+    names += ["상점" + str(i) for i in range(len(names), 64)]
+    prices, expected = {}, {}
+    header = ["종류", "상품", "사용자", "값"]
+    with path.open("w", encoding="utf8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        for i in range(4096):
+            if i < 64 or i % 5 == 0:
+                item = names[i if i < 64 else i // 5 % 64]
+                prices[item] = Fraction(i * 17 % 41, 3 + i % 5)
+                writer.writerow(["단가", item, "", str(prices[item])])
+            else:
+                item, user, units = names[(31*i+1) % 64], names[(11*i+i//64) % 64], 1+i % 17
+                writer.writerow(["주문", item, user, units])
+                count, paid = expected.get(user, (0, 0))
+                expected[user] = count+1, paid+prices[item]*units
+    result = process(path)
+    assert result["rows"] == 4096 and list(totals(result)) == list(expected.items())
+
+    for bad, code in [("주문,PH,A,1", "E_PRODUCT"), ("단가,A,,1/0", "E_ZERO_DIVIDE"),
+                      ("주문,A,,1", "E_ORDER"), ("주문,A,A,0", "E_QUANTITY"), ("단가,A,,-1", "E_PRICE")]:
+        path.write_bytes((",".join(header) + "\n단가,A,,1/3\n주문,A,A,3\n" + bad + "\n주문,A,A,2\n").encode())
+        result = process(path)
+        assert result["phase"] == "step" and result["rows"] == 3
+        assert result["root"]["tag"] == "err" and result["root"]["payload"]["value"] == code
+
+    for key in ("A", "OC"):
+        duplicate = f'[가격표::항목(키:"{key}",내용:1/3),가격표::항목(키:"{key}",내용:0/1)]'
+        assert run(exe, "run", image, "가격표::복원", "--arg", duplicate) == '실패("E_DUPLICATE_KEY")'
+
+    # A bad index can be the right length but point A to B's slot.
+    broken = ('가격표::표(색인:글자색인::색인(쪽들:[[글자색인::자리(키:"A",순번:2),'
+              '글자색인::자리(키:"B",순번:2)]],개수:2),항목들:[가격표::항목(키:"A",내용:1/3),가격표::항목(키:"B",내용:0/1)])')
+    valid = broken.replace("순번:2", "순번:1", 1)
+    assert run(exe, "run", image, "가격표::조회", "--arg", valid, "--arg", '"A"') == "성공(있음(1/3))"
+    for table in (broken, valid.replace("개수:2", "개수:1"), valid.replace("순번:1", "순번:3")):
+        for name, args in [("조회", []), ("지정", ["--arg", "1/2"])]:
+            assert run(exe, "run", image, "가격표::"+name, "--arg", table, "--arg", '"A"', *args) == '실패("E_STATE")'
+    run(exe, "run", image, "구매표::조회", "--arg", broken, "--arg", '"A"', error="E_TYPE")
+    run(exe, "run", image, "가격표::원래항목", error="E_VISIBILITY")
+
+    # Retain the old and new versions in a single program. A, OC and PH
+    # share a bucket. The two maps use A for both a product and a user.
+    work = home / "대응표"
+    work.mkdir()
+    deps = json.loads(run(exe, "read-source", "--inputs", plan, "--dependencies"))
+    for src in {Path(row["path"]) for row in deps["sources"]}:
+        dest = work / src.relative_to(ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(src, dest)
+    (work / plan.name).write_bytes(plan.read_bytes() + "원문 판본.omni\n".encode())
+    (work / "판본.omni").write_bytes("""
+9 함수 판본확인
+9-1 출력 결과<판정,글자>
+9-2 상수 빈장 값:전파(시작(["종류","상품","사용자","값"]))
+9-3 상수 첫값 값:전파(반영(이전:빈장,행:["단가","A","","1/3"]))
+9-4 상수 공짜 값:전파(반영(이전:첫값,행:["단가","OC","","0"]))
+9-5 상수 예전 값:전파(반영(이전:공짜,행:["주문","A","A","3"]))
+9-6 상수 수정 값:전파(반영(이전:예전,행:["단가","A","","2/3"]))
+9-7 상수 지금 값:전파(반영(이전:수정,행:["주문","A","A","1"]))
+9-8 반환 성공(
+    전파(가격표::복원(지금.상품별.항목들))=지금.상품별 그리고
+    전파(구매표::복원(지금.사용자별.항목들))=지금.사용자별 그리고
+    전파(가격표::조회(현재:예전.상품별,키:"A"))=있음(1/3) 그리고
+    전파(가격표::조회(현재:지금.상품별,키:"A"))=있음(2/3) 그리고
+    전파(가격표::조회(현재:지금.상품별,키:"OC"))=있음(0/1) 그리고
+    전파(가격표::조회(현재:지금.상품별,키:"PH"))=없음 그리고
+    전파(구매표::조회(현재:빈장.사용자별,키:"A"))=없음 그리고
+    전파(구매표::조회(현재:예전.사용자별,키:"A"))=있음(상점::내역(주문수:1,합계:1/1)) 그리고
+    전파(구매표::조회(현재:지금.사용자별,키:"A"))=있음(상점::내역(주문수:2,합계:5/3)))
+""".encode())
+    assert run(exe, "go", "--inputs", work / plan.name, "판본확인") == "성공(참)"
+    print("글자표 · 상품 단가와 사용자 기록, 같은 쪽의 키·이전 판본·손상된 순번, 주문장 4,096행")
+
+
 def module_instances(exe, home):
     from source_fixture import fixed_id, pin
 
@@ -586,6 +684,7 @@ if __name__ == "__main__":
         module_sources(runner, home)
         module_instances(runner, home)
         queue_instances(runner, home)
+        text_maps(runner, home)
         applications(runner, home)
         print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")
         print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")

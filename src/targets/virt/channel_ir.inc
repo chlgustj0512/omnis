@@ -380,7 +380,7 @@ static int vc_tag(Type t) {
     if(inner==TY_TEXT) return ST_TEXT;
     if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type(inner);
     if(bit_width(inner)) return 127+bit_width(inner);
-    return rv_unsigned(inner)?RV_URESULT:RV_RESULT;
+    return fixed_unsigned(inner)?RV_URESULT:RV_RESULT;
 }
 
 /* At the root a task may forward a start failure or an integer error

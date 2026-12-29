@@ -26,7 +26,7 @@ static void body_collect(BodyEvidence *e) {
         Family f=types[t].family;
         obc_expect((unsigned)f<FAMILIES);
         if(f==F_PLAIN) {
-            int key=fixed_bits[t];
+            int key=scalar_key(t);
             obc_expect(key>=-64 && key!=0 && key<=128);
             if(width_seen[64+key]) continue;
             width_seen[64+key]=1;

@@ -65,7 +65,7 @@ static void block_bind(BlockRun *b,const wchar_t **params,int count,int state) {
         if(types[t].family==F_LIST) {
             Type item=types[t].first;
             if(b->input>=0 || !fixed(item)) block_type();
-            int bits=abs(fixed_bits[item]);
+            int bits=scalar_width(item);
             if(bits!=8&&bits!=16&&bits!=32&&bits!=64) block_type();
             b->input=k;
             b->width=(size_t)bits/8;
@@ -87,7 +87,7 @@ static void block_bind(BlockRun *b,const wchar_t **params,int count,int state) {
     b->list_result=types[result].family==F_LIST;
     if(b->list_result) {
         Type item=types[result].first;
-        if(!fixed(item)||abs(fixed_bits[item])%8 ||
+        if(!fixed(item)||scalar_width(item)%8 ||
            b->plan.nodes[b->fn].output_input!=b->input+1) block_type();
         b->out_width=om_region_cell_bytes(result);
         b->stride=max_items*b->out_width;
@@ -208,8 +208,8 @@ static void block_emit(const BlockRun *b,const char *hash,const char *input_hash
            hash,input_hash,b->size,(unsigned)FOLD_CHUNK_BYTES,b->frequency,b->rate,
            b->rate?b->capacity:0,b->high_resolution?"true":"false",b->count,b->count-b->lost,
            b->lost,b->late,b->lost?"false":"true",b->state>=0?"true":"false",b->resets,
-           b->instructions,gc_stats.cycles,fixed_bits[types[b->args[b->input].type].first],
-           fixed_bits[b->list_result?types[result].first:result],b->list_result?"true":"false",
+           b->instructions,gc_stats.cycles,scalar_key(types[b->args[b->input].type].first),
+           scalar_key(b->list_result?types[result].first:result),b->list_result?"true":"false",
            region,om_region_pool.completed,b->plan.space.output_bytes);
     for(unsigned i=0;i<b->count;++i) {
         const BlockSample *r=b->rows+i;

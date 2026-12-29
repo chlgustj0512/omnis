@@ -52,7 +52,7 @@ static void vr_manifest(const VirtIO *io) {
             Type leaf=f->leaf;
             const char *kind=types[leaf].family==F_RECORD?"record":leaf==TY_LOGIC?"logic":
                 types[leaf].family==F_FILE_CHUNK?"fileChunk":
-                leaf==TY_BOOLEAN?"boolean":bit_width(leaf)?"bits":rv_unsigned(leaf)?"unsigned":"signed";
+                leaf==TY_BOOLEAN?"boolean":bit_width(leaf)?"bits":fixed_unsigned(leaf)?"unsigned":"signed";
             printf("%s{\"name\":",n==record->child?"":",");
             print_core_string(n->name);
             printf(",\"offset\":%u,\"bits\":%d,\"presence\":%d,\"kind\":\"%s\",",

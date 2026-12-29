@@ -10,7 +10,12 @@ typedef enum { V_INVALID, V_SOME, V_NONE, V_CONFIRMED, V_UNCONFIRMED, V_OK, V_ER
 typedef struct {
     Family family;
     Type first,second;
-    unsigned array_length; /* F_ARRAY only. Zero is a valid length. */
+    /* Disjoint by family. Keep both child handles separate: callers
+       can walk them even when this type has no children. */
+    union {
+        unsigned array_length; /* F_ARRAY, including zero. */
+        int scalar_key;        /* Machine F_PLAIN only. */
+    };
     const char *spelling;
     int depth;
     /* Derived during verification. Excludes the slot's own Value and
@@ -29,10 +34,14 @@ static int type_count=FIRST_COMPOUND, type_capacity=MAX_NODES;
 static int sequence_type(Type t) { return types[t].family==F_LIST||types[t].family==F_ARRAY; }
 /* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
    strings. These are type keys, independent of the data's bit pattern. */
-static int document_bits[MAX_NODES],*fixed_bits=document_bits;
 static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&types[t].family==F_PLAIN; }
-static int fixed(Type t) { return machine_scalar(t)&&fixed_bits[t]<=64; }
-static int bit_width(Type t) { return machine_scalar(t)&&fixed_bits[t]>64?fixed_bits[t]-64:0; }
+static int scalar_key(Type t) { return machine_scalar(t)?types[t].scalar_key:0; }
+static int fixed(Type t) { int k=scalar_key(t); return k!=0&&k<=64; }
+static int fixed_signed(Type t) { return scalar_key(t)<0; }
+static int fixed_unsigned(Type t) { return fixed(t)&&!fixed_signed(t); }
+static int bit_width(Type t) { int k=scalar_key(t); return k>64?k-64:0; }
+static int scalar_width(Type t) { int k=scalar_key(t); return k>64?k-64:abs(k); }
+static inline int fixed_byte(Type t) { return scalar_key(t)==8; }
 static int fixed_head(const char *s) { return equal(s,"signed")||equal(s,"unsigned"); }
 typedef struct { int finite,unknown,width; } TypeTraits;
 static TypeTraits document_traits[MAX_NODES] = {
@@ -169,12 +178,11 @@ static int matchable(Type t) {
     return (family>=F_OPTION&&family<=F_RESULT)||family==F_TASK_REASON;
 }
 static Type scalar_type(int bits) {
-    for(int i=FIRST_COMPOUND;i<type_count;++i) if(machine_scalar(i)&&fixed_bits[i]==bits) return i;
+    for(int i=FIRST_COMPOUND;i<type_count;++i) if(scalar_key(i)==bits) return i;
     if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
     char *s=om_alloc(24);
     snprintf(s,24,"%s<%d>",bits>64?"bits":bits<0?"signed":"unsigned",bits>64?bits-64:abs(bits));
-    fixed_bits[type_count]=bits;
-    types[type_count]=(TypeInfo){.family=F_PLAIN,.spelling=s};
+    types[type_count]=(TypeInfo){.family=F_PLAIN,.scalar_key=bits,.spelling=s};
     traits[type_count]=(TypeTraits){1,0,0};
     return type_count++;
 }
@@ -206,7 +214,7 @@ static Type array_type(Type item,unsigned length) {
 /* A packed port/register has element zero in the least significant bits.
    Zero means this type has no representation in one nonempty 64-bit word. */
 static int packed_width(Type t) {
-    if(machine_scalar(t)) return bit_width(t)?bit_width(t):abs(fixed_bits[t]);
+    if(machine_scalar(t)) return scalar_width(t);
     if(t==TY_BOOLEAN) return 1;
     if(types[t].family!=F_ARRAY) return 0;
     int part=packed_width(types[t].first);

@@ -296,6 +296,38 @@ def image_turns(exe, home, image, saved):
                 conversions.append((path, job[1], limit, limit, ("E_RESOURCE", "3-3")))
     assert len(array_slots) == 1
 
+    # The same local handle must keep its own sign, bit-string kind and
+    # width after every switch. Decode the stored table independently.
+    scalars, scalar_slots = [], set()
+    for kind, width, expr, expected in [
+            ("signed", 1, "signed<1>.wrap(1)", "-1"),
+            ("unsigned", 1, "unsigned<1>.wrap(1)", "1"),
+            ("bits", 1, "bits.bit_not(0b0)", "0b1"),
+            ("signed", 8, "signed<8>.wrap_add(127,1)", "-128"),
+            ("unsigned", 64, "unsigned<64>.wrap_sub(0,1)", str(2**64-1)),
+            ("bits", 64, "bits.bit_not(0b" + "0"*64 + ")", "0b" + "1"*64)]:
+        group = f"{kind}{width}"
+        src = home / (group + ".omni")
+        path = src.with_suffix(".obc")
+        code = fn(1, "main", [], f"{kind}<{width}>", ["return " + expr])
+        src.write_bytes(pin(code, group, 0, True).encode())
+        sources[path] = src.name, src.read_text(encoding="utf8").splitlines(), group
+        run(exe, "build", src, path)
+        files[path] = digest(path)
+        table = {}
+        decode(path.read_bytes(), table_trace=table)
+        entry, = table["rows"]
+        assert entry["family"] == "machine" and entry["width"] == width
+        assert entry.get("signed") is (None if kind == "bits" else kind == "signed")
+        scalar_slots.add(entry["type"])
+        job = normal(path, ["main"], expected)
+        scalars.append(job)
+        limit = job[3]-1
+        scalars.append((path, job[1], limit, limit, ("E_RESOURCE", "1-2")))
+    assert len(scalar_slots) == 1
+    exercise(scalars, 1)
+    exercise(scalars[::-1], 1)
+
     jobs = [zero, items, short, failed, flip, exact, *records, *conversions]
     for q in (1, 7, 16000000):
         exercise(jobs, q)
@@ -408,6 +440,7 @@ def image_turns(exe, home, image, saved):
     assert all(digest(p) == before for p, before in files.items())
     print("프로그램별 메모리 · 개별 중단과 원문 위치, 교대·회수, 경계와 전체 한도 우선순위")
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
+    print("고정 폭 교대 · 같은 자료형 번호에서 부호·비트열 구별, 1·8·64비트 경계와 중단 위치")
     print("배열 교대 · 같은 자료형 번호에 길이 2와 4, 목록 변환의 성공과 없음, 반환 직전 중단 위치")
     print("통신 크기 · 같은 자료형 번호의 서로 다른 묶음, 정확한 예산과 한 바이트 미달, 전달과 회수")
     print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")

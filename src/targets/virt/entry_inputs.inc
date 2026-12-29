@@ -32,15 +32,15 @@ static int vt_mismatch(VirtMode mode,int count,const Type *types_in,Type result)
                 break;
             case VT_RX: case VT_TX:
                 if(types[t].family!=(spec->inputs[i]==VT_RX?F_CHANNEL_RX:F_CHANNEL_TX) ||
-                   !virt_byte(types[t].first)) return i;
+                   !fixed_byte(types[t].first)) return i;
                 break;
             case VT_BYTE_IN: case VT_PREVIOUS:
-                if(!virt_byte(t)) return i;
+                if(!fixed_byte(t)) return i;
                 break;
             case VT_UNBOUND: om_fail("E_INTERNAL","기기 입력 위치가 비어 있습니다.");
         }
     }
-    return mode==VT_BLOCK && !virt_byte(result)?count:VT_MATCH;
+    return mode==VT_BLOCK && !fixed_byte(result)?count:VT_MATCH;
 }
 static void vt_check_inputs(CoreFunction *f,VirtMode mode) {
     int bad=vt_mismatch(mode,f->params,f->locals,f->result);

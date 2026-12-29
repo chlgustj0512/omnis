@@ -9,8 +9,6 @@ enum { VT_BYTE=8, VT_FLAG=12, VT_VALUE=13, VT_COUNT=14 };
 _Static_assert(RV_MAX_CODE<=RV_RAM && MAX_DEPTH*2032+16<=RV_RAM_SIZE,
                "boot stack must be disjoint from code and fit all call frames");
 
-static int virt_byte(Type t) { return rv_unsigned(t) && fixed_bits[t]==8; }
-
 #include "targets/virt/entry_inputs.inc"
 
 static void virt_contract(RvEmit *e,CoreFunction *f) {

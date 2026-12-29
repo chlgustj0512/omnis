@@ -13,7 +13,7 @@ static int vl_result(Type t) {
     return vl_list(t);
 }
 static int vl_width(Type item) {
-    int n=(item==TY_INTEGER||vf_capability(item))?64:truth_type(item)?2:bit_width(item)?bit_width(item):abs(fixed_bits[item]);
+    int n=(item==TY_INTEGER||vf_capability(item))?64:truth_type(item)?2:scalar_width(item);
     core_require(n>=1&&n<=64);
     return n<=8?0:n<=16?1:n<=32?2:3;
 }

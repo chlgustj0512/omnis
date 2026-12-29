@@ -10,7 +10,6 @@ typedef struct {
     ImportLock *lock;
     TypeInfo *info;
     TypeTraits *properties;
-    int *widths;
     Node **names;
 } VerifiedProgram;
 
@@ -28,7 +27,7 @@ static VerifiedProgram current_program(void) {
         .decls=functions,.code=core_functions,.records=core_records,
         .functions=function_count,.types=type_count,.capacity=type_capacity,
         .multiple=multiple_app_files,.lock=active_lock,
-        .info=types,.properties=traits,.widths=fixed_bits,.names=record_decls
+        .info=types,.properties=traits,.names=record_decls
     };
 }
 static VerifiedProgram freeze_program(void) {
@@ -36,7 +35,6 @@ static VerifiedProgram freeze_program(void) {
     p.capacity=p.types;
     p.info=save_column(types,sizeof(*types));
     p.properties=save_column(traits,sizeof(*traits));
-    p.widths=save_column(fixed_bits,sizeof(*fixed_bits));
     p.names=save_column(record_decls,sizeof(*record_decls));
     return p;
 }
@@ -44,7 +42,7 @@ static void use_program(const VerifiedProgram *p) {
     functions=p->decls; function_count=p->functions;
     core_functions=p->code; core_records=p->records;
     types=p->info; type_count=p->types; type_capacity=p->capacity;
-    traits=p->properties; fixed_bits=p->widths; record_decls=p->names;
+    traits=p->properties; record_decls=p->names;
     multiple_app_files=p->multiple; active_lock=p->lock;
 }
 

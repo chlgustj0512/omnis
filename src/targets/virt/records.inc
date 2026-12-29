@@ -58,7 +58,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->bits=io->disk?64:VF_BITS;
         w->chunk=1;
     }
-    else if(machine_scalar(t)) w->bits=bit_width(t)?bit_width(t):abs(fixed_bits[t]);
+    else if(machine_scalar(t)) w->bits=scalar_width(t);
     else if(types[t].family==F_OPTION) {
         VrWord *inner=vr_plan(io,types[t].first,depth+1);
         vr_nest(w,inner);
@@ -161,7 +161,7 @@ static void vr_field(RvEmit *e,VrWord *w,int pos,int slot) {
         vr_slice(e,T1,0,w->options,0);
         rv_sd(e,T1,e->layout->shadow+e->operands+slot);
     }
-    vr_slice(e,T0,pos+w->options,w->bits-w->options,fixed(w->leaf)&&fixed_bits[w->leaf]<0);
+    vr_slice(e,T0,pos+w->options,w->bits-w->options,fixed_signed(w->leaf));
     rv_set(e,slot,T0);
 }
 static void vr_pack(RvEmit *e,VrWord *words,Type t,int base,int count,const int *slots,int copy) {

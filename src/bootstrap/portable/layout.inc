@@ -188,7 +188,7 @@ static void layout_begin(ObcStream *s,ObcStream *check,int initial,const char *l
         } else if(f==F_PLAIN) {
             int bits=bit_width(t);
             layout_add(s,b,(OmDecl){.shape=bits?"bits":"fixed",.family=f,
-                       .first=bits?bits:abs(fixed_bits[t]),.second=!bits&&fixed_bits[t]<0},NULL,NULL);
+                       .first=scalar_width(t),.second=fixed_signed(t)},NULL,NULL);
         } else {
             layout_add(s,b,(OmDecl){.shape=f==F_ARRAY?"array":"pair",.family=f,.first=types[t].first,
                        .second=f==F_ARRAY?(int)types[t].array_length:types[t].second},NULL,NULL);

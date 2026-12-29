@@ -23,7 +23,7 @@ static void vr_extract(RvEmit *e,VrWord *w,int pos,int slot) {
     int bits=w->bits-w->options;
     for(int k=0;k<bits;k+=64) {
         int width=bits-k>64?64:bits-k;
-        vr_window(e,slot,pos+w->options+k,width,fixed(w->leaf)&&fixed_bits[w->leaf]<0,T0);
+        vr_window(e,slot,pos+w->options+k,width,fixed_signed(w->leaf),T0);
         vr_set(e,slot,k/64,T0);
     }
 }

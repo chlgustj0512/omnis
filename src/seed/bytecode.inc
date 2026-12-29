@@ -283,7 +283,7 @@ static void obc_types(ObcStream *s) {
             if(s->cursor) obc_expect(array_type(item,(unsigned)length)==t);
         } else if(family==F_PLAIN) {
             obc_expect(s->machine);
-            int code=s->cursor?0:bit_width(t)?127+bit_width(t):2*(abs(fixed_bits[t])-1)+(fixed_bits[t]<0);
+            int code=s->cursor?0:bit_width(t)?127+bit_width(t):2*(scalar_width(t)-1)+(fixed_signed(t));
             table_role(s,TT_MACHINE);
             code=obc_uint(s,code,(s->machine&2)?191:127);
             if(s->cursor) {

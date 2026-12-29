@@ -34,7 +34,7 @@ static int bit_arity(const char *op) {
 static int bit_valid(const char *op,Type a,Type b,Type dst) {
     int w=bit_width(a),v=bit_width(dst);
     if(equal(op,"reinterpret")) return !b&&
-        ((fixed(a)&&v==abs(fixed_bits[a]))||(fixed(dst)&&w==abs(fixed_bits[dst])));
+        ((fixed(a)&&v==scalar_width(a))||(fixed(dst)&&w==scalar_width(dst)));
     if(!w||!v) return 0;
     if(equal(op,"concat")) return bit_width(b)&&w+bit_width(b)==v;
     if(bit_checked(op)) return (b==TY_INTEGER||fixed(b))&&(equal(op,"slice")?v<=w:a==dst);

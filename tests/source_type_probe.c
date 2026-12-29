@@ -35,8 +35,10 @@ static void shape(Buffer *b,Type t,int *count) {
     if(f==F_RECORD) {
         atom(b,record_decls[t]->path_text,count);
     } else if(machine_scalar(t)) {
-        size_atom(b,(unsigned)(bit_width(t)?bit_width(t):abs(fixed_bits[t])),count);
-        atom(b,bit_width(t)?"bits":fixed_bits[t]<0?"signed":"unsigned",count);
+        /* Decode the stored key independently of the production helpers. */
+        int key=types[t].scalar_key;
+        size_atom(b,(unsigned)(key>64?key-64:abs(key)),count);
+        atom(b,key>64?"bits":key<0?"signed":"unsigned",count);
     } else if(f==F_PLAIN) atom(b,types[t].spelling,count);
     else {
         if(types[t].first) shape(b,types[t].first,count);

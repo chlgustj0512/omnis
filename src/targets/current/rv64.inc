@@ -109,8 +109,8 @@ static int rv_type(Type t) {
     if(types[t].family==F_ARRAY&&packed_width(t)) return RV_UINT;
     if(bit_width(t)) return 63+bit_width(t);
     if(rv_checked(t)&&bit_width(types[t].first)) return 127+bit_width(types[t].first);
-    if(fixed(t)) return rv_unsigned(t)?RV_UINT:RV_INT;
-    if(rv_checked(t)) return rv_unsigned(types[t].first)?RV_URESULT:RV_RESULT;
+    if(fixed(t)) return fixed_unsigned(t)?RV_UINT:RV_INT;
+    if(rv_checked(t)) return fixed_unsigned(types[t].first)?RV_URESULT:RV_RESULT;
     if(t==TY_INTEGER) return RV_INT;
     if(t==TY_BOOLEAN) return RV_BOOL;
     if(t==TY_LOGIC) return RV_TRUTH;
@@ -218,7 +218,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 int part=packed_width(t);
                 rv_get(e,T0,top);
                 if(i->c) rv_i(e,0x13,T0,5,T0,i->c*part);
-                rv_conversion(e,CV_FIELD,part,fixed(t)&&fixed_bits[t]<0);
+                rv_conversion(e,CV_FIELD,part,fixed_signed(t));
             } else om_fail("E_RV_OP","이 배열 연산에는 일반 실행기를 사용하세요.");
             rv_set(e,top,T0); break;
         }

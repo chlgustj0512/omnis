@@ -99,7 +99,7 @@ static NetWord net_shift(Net *n,CoreInst *i,NetWord a,NetWord b) {
     } else {
         int size=net_width(i->b);
         for(int k=0;k<64;k++)
-            off.pin[k]=k<size?b.pin[k]:fixed_bits[i->b]<0?b.pin[size-1]:0;
+            off.pin[k]=k<size?b.pin[k]:fixed_signed(i->b)?b.pin[size-1]:0;
     }
     NetWord limit=net_const((unsigned)end);
     a.fail=net_not(n,net_less(n,&off,&limit,64,0));
@@ -117,7 +117,7 @@ static NetWord net_sum(Net *n,CoreInst *i,NetWord a,NetWord b) {
     const char *op=i->primitive; char calc=*fixed_operator(op);
     if(calc!='+'&&calc!='-') net_op_error();
     Type t=net_payload(i->type);
-    int w=net_width(t),neg=fixed_bits[t]<0,sub=calc=='-',carry=sub,prev=0;
+    int w=net_width(t),neg=fixed_signed(t),sub=calc=='-',carry=sub,prev=0;
     NetWord r={0};
     for(int k=0;k<w;k++) {
         prev=carry;
@@ -179,7 +179,7 @@ static NetWord net_binary(Net *n,CoreInst *i,NetWord a,NetWord b) {
         r.pin[0]=equal(op,"!=")?different:net_not(n,different);
     } else if(precedence(op)==30&&fixed(i->a)) {
         int rev=equal(op,">")||equal(op,"<=");
-        int lt=net_less(n,rev?&b:&a,rev?&a:&b,w,fixed_bits[i->a]<0);
+        int lt=net_less(n,rev?&b:&a,rev?&a:&b,w,fixed_signed(i->a));
         r.pin[0]=strlen(op)==2?net_not(n,lt):lt;
     } else net_op_error();
     return r;
@@ -419,7 +419,7 @@ static void print_net_word(Type t,uint64_t value) {
         char s[67]; fputs(bit_string(s,width,bits),stdout);
     } else if(t==TY_BOOLEAN) fputs(bits?"참":"거짓",stdout);
     else {
-        int negative=fixed_bits[t]<0&&(bits>>(width-1));
+        int negative=fixed_signed(t)&&(bits>>(width-1));
         printf("%s%llu",negative?"-":"",(unsigned long long)(negative?((0-bits)&fixed_mask(width)):bits));
     }
 }

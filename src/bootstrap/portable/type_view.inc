@@ -25,8 +25,8 @@ static void profile_types(Buffer *b,const char *image) {
         type_view_int(b,"bytes",x->offsets[t+1]-x->offsets[t]);
         append(b,",\"family\":");json_string(b,h.family==F_PLAIN?"machine":family_words[h.family]);
         if(h.family==F_PLAIN) {
-            type_view_int(b,"width",bit_width(t)?bit_width(t):abs(fixed_bits[t]));
-            if(fixed(t)) { append(b,",\"signed\":");append(b,profile_bool(fixed_bits[t]<0)); }
+            type_view_int(b,"width",scalar_width(t));
+            if(fixed(t)) { append(b,",\"signed\":");append(b,profile_bool(fixed_signed(t))); }
         } else if(h.family==F_RECORD) {
             Node *r=record_decls[t];
             append(b,",\"name\":");json_string(b,r->name);

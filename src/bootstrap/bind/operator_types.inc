@@ -9,20 +9,17 @@ static const char *operator_word(Expr *e) {
     return e->kind==EX_STRUCTURE_EQUAL?"structural_equal":e->name;
 }
 static const char *width_family(Type t) {
-    if(fixed(t)) return fixed_bits[t]<0?"signed":"unsigned";
+    if(fixed(t)) return fixed_signed(t)?"signed":"unsigned";
     if(bit_width(t)) return "bits";
     if(t==TY_INTEGER) return "integer";
     return t?"other":"";
-}
-static int value_width(Type t) {
-    return fixed(t)?abs(fixed_bits[t]):bit_width(t);
 }
 static Type checked_bits(Expr *e,Type a,Type b) {
     int width=0,checked=0;
     Type dst=e->annotation;
     ++bit_checks;
-    switch(om_bit_check(e->name,width_family(a),value_width(a),width_family(b),value_width(b),
-                        width_family(dst),value_width(dst),&width,&checked)) {
+    switch(om_bit_check(e->name,width_family(a),scalar_width(a),width_family(b),scalar_width(b),
+                        width_family(dst),scalar_width(dst),&width,&checked)) {
         case OM_BIT_MISSING_WIDTH: om_fail("E_WIDTH","잘라내기와 재해석에는 결과의 폭을 직접 적으세요.");
         case OM_BIT_CONCAT_WIDTH: om_fail("E_WIDTH","비트열은 1부터 64칸까지 지원합니다.");
         case OM_BIT_INVALID: om_fail("E_TYPE","%s에 사용할 비트열의 폭과 입력 종류를 확인하세요.",e->name);
@@ -38,7 +35,7 @@ static void checked_fixed_literal(Expr *e,Type dst) {
     int wide=0;
     uint64_t magnitude=fixed_raw(n,&wide);
     ++literal_checks;
-    if(!om_literal_fits(width_family(dst),value_width(dst),n.sign,magnitude,wide))
+    if(!om_literal_fits(width_family(dst),scalar_width(dst),n.sign,magnitude,wide))
         om_fail("E_RANGE","%s에 담을 수 없는 정수입니다.",types[dst].spelling);
 }
 static int operator_width(Type source,Type target) {

@@ -17,7 +17,7 @@ static uint64_t fixed_mask(int width) {
     return UINT64_MAX>>(64-width);
 }
 static uint64_t fixed_limit(Type t,int negative) {
-    int bits=fixed_bits[t];
+    int bits=scalar_key(t);
     if(bits>0) return negative?0:fixed_mask(bits);
     return (UINT64_C(1)<<(-bits-1))-(negative?0:1);
 }
@@ -61,9 +61,9 @@ static Value fixed_finish(const char *op,Type result,uint64_t mag,int negative,i
         if(checked) return (Value){.type=result,.inline_type=TY_TEXT,.tag=V_ERR,.text="E_RANGE"};
         if(!strncmp(op,"saturate",8)) mag=limit;
         else if(!strncmp(op,"wrap",4)) {
-            int width=abs(fixed_bits[t]);
+            int width=scalar_width(t);
             uint64_t mask=fixed_mask(width),r=(negative?0-mag:mag)&mask;
-            negative=fixed_bits[t]<0&&(r>>(width-1))!=0;
+            negative=fixed_signed(t)&&(r>>(width-1))!=0;
             mag=negative?(0-r)&mask:r;
         } else om_fail("E_RANGE","%s의 범위를 벗어났습니다.",types[t].spelling);
     }

@@ -56,7 +56,7 @@ static void remember_unit(char *source,Allocation *base,size_t bytes,
     u->total=type_count; u->declared=declared_types; u->mapped=FIRST_COMPOUND;
     for(int t=0;t<type_count;t++) {
         TypeInfo info=types[t];
-        u->types[t]=(UnitType){info.family,info.family==F_PLAIN?fixed_bits[t]:info.first,
+        u->types[t]=(UnitType){info.family,info.family==F_PLAIN?scalar_key(t):info.first,
             info.family==F_ARRAY?(int)info.array_length:info.second,traits[t],record_decls[t],
             t<FIRST_COMPOUND?t:0};
     }

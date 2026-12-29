@@ -130,7 +130,7 @@ static void vl_lookup(RvEmit *e,Type t,int arg) {
 }
 static void vl_load(RvEmit *e,int dest,int base,Type item) {
     int shift=vl_width(item);
-    int sign=fixed(item)&&!rv_unsigned(item);
+    int sign=fixed_signed(item);
     rv_i(e,3,dest,shift<3&&!sign?shift+4:shift,base,0);
 }
 static void vl_store(RvEmit *e,int reg,int base,Type item) {

@@ -1,6 +1,5 @@
 /* The board lowers an exact intermediate to a high and low register
    pair. The checked flag is separate: every 64-bit pattern remains data. */
-static int rv_unsigned(Type t) { return fixed(t)&&fixed_bits[t]>0; }
 static int rv_checked(Type t) {
     return types[t].family==F_RESULT&&types[t].second==TY_TEXT&&
            (machine_scalar(types[t].first)||types[t].first==TY_INTEGER);
@@ -33,22 +32,22 @@ static void rv_narrow(RvEmit *e,CoreInst *i,int k,int binary) {
     if(equal(op,"of")||(!binary&&equal(op,"+"))) return;
     rv_get(e,T0,k);
     if(equal(op,"widen")) {
-        if(fixed_bits[i->a]==64) rv_guard(e,5,T0,0,RV_RANGE);
+        if(fixed_unsigned(i->a)&&scalar_width(i->a)==64) rv_guard(e,5,T0,0,RV_RANGE);
         return;
     }
     int low_only=!strncmp(op,"wrap",4),unsigned_product=0;
     if(binary) {
-        char calc=*fixed_operator(op); int uns=rv_unsigned(i->a);
+        char calc=*fixed_operator(op); int uns=fixed_unsigned(i->a);
         rv_get(e,T1,k+1); rv_pair(e,calc,uns,low_only);
         unsigned_product=uns&&calc=='*';
     } else if(equal(op,"-")) {
         rv_addi(e,T1,T0,0); rv_addi(e,T0,0,0);
-        rv_pair(e,'-',rv_unsigned(i->a),0);
+        rv_pair(e,'-',fixed_unsigned(i->a),0);
     } else {
         rv_addi(e,T2,T0,0);
-        if(!low_only) rv_high(e,A0,T0,rv_unsigned(i->a));
+        if(!low_only) rv_high(e,A0,T0,fixed_unsigned(i->a));
     }
-    int width=abs(fixed_bits[dst]),uns=rv_unsigned(dst);
+    int width=scalar_width(dst),uns=fixed_unsigned(dst);
     if(width<64) {
         rv_i(e,0x13,T0,1,T2,64-width);
         rv_i(e,0x13,T0,5,T0,(uns?0:0x400)+64-width);
@@ -84,5 +83,5 @@ static int rv_u64_literal(CoreFunction *f,int pc) {
     ++pc;
     if(pc<f->count&&f->code[pc].op==IR_UNARY&&equal(f->code[pc].primitive,"+")) ++pc;
     return pc<f->count&&f->code[pc].op==IR_UNARY&&equal(f->code[pc].primitive,"of")&&
-           fixed(f->code[pc].type)&&fixed_bits[f->code[pc].type]==64;
+           fixed_unsigned(f->code[pc].type)&&scalar_width(f->code[pc].type)==64;
 }

@@ -2,8 +2,7 @@
 static int stream_output(Type t) {
     if(t==TY_TEXT||types[t].family==F_FILE_CHUNK) return 1;
     if(!sequence_type(t)) return 0;
-    Type item=types[t].first;
-    return fixed(item)&&fixed_bits[item]==8;
+    return fixed_byte(types[t].first);
 }
 /* The same command form and output rule serve the host and check-driver.
    A returned error is never data, even when both alternatives are text. */

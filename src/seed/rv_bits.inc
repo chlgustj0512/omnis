@@ -27,7 +27,7 @@ static void rv_bitop(RvEmit *e,CoreInst *i,int k,int binary) {
     } else if(equal(op,"reinterpret")) {
         rv_addi(e,T2,T0,0);
         if(width) rv_bit_trim(e,width,0);
-        else if(fixed_bits[t]<0) rv_bit_trim(e,-fixed_bits[t],1);
+        else if(fixed_signed(t)) rv_bit_trim(e,scalar_width(t),1);
     } else rv_r(e,equal(op,"bit_and")?7:equal(op,"bit_or")?6:4,0,T2,T0,T1);
     rv_set(e,k,T2);
 }

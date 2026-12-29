@@ -207,7 +207,7 @@ static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
         return op==ARR_GET?item:some_item(t,item);
     }
     if(op==ARR_TO) { a.type=t; return a; }
-    if(op==ARR_FROM&&a.length==array_lengths[types[t].first]) {
+    if(op==ARR_FROM&&a.length==types[types[t].first].array_length) {
         a.type=types[t].first; return some_item(t,a);
     }
     return (Value){.type=t,.tag=V_NONE};

@@ -41,7 +41,7 @@ static void shape(Buffer *b,Type t,int *count) {
     else {
         if(types[t].first) shape(b,types[t].first,count);
         if(f==F_RESULT || f==F_TASK) shape(b,types[t].second,count);
-        if(f==F_ARRAY) size_atom(b,array_lengths[t],count);
+        if(f==F_ARRAY) size_atom(b,types[t].array_length,count);
         atom(b,family_words[f],count);
     }
 }

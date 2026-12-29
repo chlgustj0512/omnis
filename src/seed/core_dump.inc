@@ -94,7 +94,7 @@ static void print_core(void) {
         } else if(family!=F_PLAIN) {
             fputs(",\"family\":",stdout); print_core_string(family_words[family]);
             printf(",\"first\":%d,\"second\":%d",types[t].first,types[t].second);
-            if(family==F_ARRAY) printf(",\"length\":%u",array_lengths[t]);
+            if(family==F_ARRAY) printf(",\"length\":%u",types[t].array_length);
         }
         putchar('}');
     }

@@ -410,7 +410,7 @@ static void print_net_word(Type t,uint64_t value) {
         Type item=types[t].first;
         int part=net_width(item);
         fputs("배열[",stdout);
-        for(unsigned k=0;k<array_lengths[t];++k) {
+        for(unsigned k=0;k<types[t].array_length;++k) {
             if(k) fputs(", ",stdout);
             print_net_word(item,bits>>(k*part));
         }

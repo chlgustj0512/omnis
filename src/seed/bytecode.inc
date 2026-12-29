@@ -279,7 +279,7 @@ static void obc_types(ObcStream *s) {
             table_role(s,TT_FIRST);
             Type item=obc_uint(s,s->cursor?0:types[t].first,t-1); obc_expect(item);
             table_role(s,TT_SECOND);
-            int length=obc_uint(s,s->cursor?0:(int)array_lengths[t],ARRAY_LIMIT);
+            int length=obc_uint(s,s->cursor?0:(int)types[t].array_length,ARRAY_LIMIT);
             if(s->cursor) obc_expect(array_type(item,(unsigned)length)==t);
         } else if(family==F_PLAIN) {
             obc_expect(s->machine);
@@ -615,7 +615,7 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             break;
         case IR_MAKE_LIST:
             obc_expect(sequence_type(t)); i->a=obc_uint(s,i->a,1024*1024);
-            obc_expect(types[t].family!=F_ARRAY||(unsigned)i->a==array_lengths[t]); break;
+            obc_expect(types[t].family!=F_ARRAY||(unsigned)i->a==types[t].array_length); break;
         case IR_MAKE_RECORD: case IR_MAKE_COPY:
             obc_expect(types[t].family==F_RECORD); obc_arguments(s,i,core_records[t].count); break;
         case IR_MAKE_VARIANT:

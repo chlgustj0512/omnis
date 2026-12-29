@@ -135,7 +135,7 @@ static void origin_difference(TypeReport *r,Type *a,Type *b) {
         else if(x.family==F_OPTION) { word="some"; label="있음"; }
         else if(x.family==F_OBSERVATION) { word="confirmed"; label="확인"; }
         else if(x.family==F_LIST) { word="item"; label="항목"; }
-        else if(x.family==F_ARRAY && array_lengths[*a]==array_lengths[*b]) { word="item"; label="원소"; }
+        else if(x.family==F_ARRAY && x.array_length==y.array_length) { word="item"; label="원소"; }
         else break;
         append(&r->json,parts?",":",\"difference\":["); json_string(&r->json,word);
         append(&r->text,parts?" → ":" · 자료형 차이 "); append(&r->text,label);

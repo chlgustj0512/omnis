@@ -582,7 +582,7 @@ static void tf_step(TfSearch *s,TfState *a) {
                 }
                 if(i->op==IR_ARRAY_OP&&i->b==ARR_TO) break;
                 if(i->op==IR_ARRAY_OP&&i->b==ARR_FROM) {
-                    int fits=(unsigned)n==array_lengths[types[i->type].first];
+                    int fits=(unsigned)n==types[types[i->type].first].array_length;
                     stack[base]=tf_variant(s,variants[fits?V_SOME:V_NONE].side,fits?first:NULL);
                     break;
                 }

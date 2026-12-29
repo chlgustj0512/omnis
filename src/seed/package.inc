@@ -33,7 +33,7 @@ static void write_type(Buffer *b,Type t) {
         json_string(b,"record"); append(b,","); json_string(b,record_decls[t]->id);
     } else {
         json_string(b,family_words[types[t].family]); append(b,","); write_type(b,types[t].first);
-        if(types[t].family==F_ARRAY) { char n[16]; snprintf(n,sizeof(n),",%u",array_lengths[t]); append(b,n); }
+        if(types[t].family==F_ARRAY) { char n[16]; snprintf(n,sizeof(n),",%u",types[t].array_length); append(b,n); }
         if(types[t].family==F_RESULT||types[t].family==F_TASK) { append(b,","); write_type(b,types[t].second); }
     }
     append(b,"]");

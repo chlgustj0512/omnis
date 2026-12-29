@@ -44,7 +44,7 @@ static void profile_types(Buffer *b,const char *image) {
         } else {
             if(h.first) type_view_int(b,"first",h.first);
             if(h.second) type_view_int(b,"second",h.second);
-            if(h.family==F_ARRAY) type_view_int(b,"length",(int)array_lengths[t]);
+            if(h.family==F_ARRAY) type_view_int(b,"length",(int)h.array_length);
         }
         append(b,"}");
     }

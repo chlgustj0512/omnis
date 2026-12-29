@@ -191,7 +191,7 @@ static void layout_begin(ObcStream *s,ObcStream *check,int initial,const char *l
                        .first=bits?bits:abs(fixed_bits[t]),.second=!bits&&fixed_bits[t]<0},NULL,NULL);
         } else {
             layout_add(s,b,(OmDecl){.shape=f==F_ARRAY?"array":"pair",.family=f,.first=types[t].first,
-                       .second=f==F_ARRAY?(int)array_lengths[t]:types[t].second},NULL,NULL);
+                       .second=f==F_ARRAY?(int)types[t].array_length:types[t].second},NULL,NULL);
         }
     }
     layout_add(s,b,(OmDecl){.shape="count",.first=function_count},NULL,NULL);

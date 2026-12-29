@@ -114,7 +114,7 @@ static void state_range(RvEmit *e,CoreInst *i,int h) {
 
 static void state_array(RvEmit *e,CoreInst *i,int k) {
     Type item=types[i->a].first;
-    int count=(int)array_lengths[i->a],width=packed_width(item);
+    int count=(int)types[i->a].array_length,width=packed_width(item);
     int sign=fixed(item)&&fixed_bits[item]<0;
     uint64_t plan[4];
     om_state_at(count,width,sign,plan);

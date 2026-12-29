@@ -332,7 +332,7 @@ static ReaderFact reader_identify(ReaderReview *r,Type t,ReaderFact v) {
         if(!v.id) v.id=++r->serial;
     } else if(!v.record&&(reader_shape(t)||types[t].family==F_ARRAY)) {
         v.record=reader_record();
-        if(types[t].family==F_ARRAY) v.record->extent=array_lengths[t]+1;
+        if(types[t].family==F_ARRAY) v.record->extent=types[t].array_length+1;
     }
     return v;
 }
@@ -583,7 +583,7 @@ static ReaderFact reader_sequence(ReaderReview *r,ReaderFrame *f,Expr *e,
     int array=e->kind==EX_ARRAY_OP;
     if(array&&e->slot==ARR_TO) return left;
     if(array&&e->slot==ARR_FROM) {
-        unsigned size=array_lengths[e->annotation];
+        unsigned size=types[e->annotation].array_length;
         if(extent&&extent!=size+1) return (ReaderFact){.known=V_NONE};
         if(!extent) {
             ReaderRecord *view=reader_record();

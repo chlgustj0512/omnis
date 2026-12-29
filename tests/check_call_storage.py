@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from check_refactor import ROOT, digest, run
 from check_usage import command
+from decode_instructions import decode
 from source_fixture import fixed_id, pin
 from test_channels import call, cancel_after_direct, choose, fn, match, prog, sender_exit
 from test_file_chunks import checksum
@@ -262,21 +263,40 @@ def image_turns(exe, home, image, saved):
 
     # The two images use the same local type numbers for incompatible
     # layouts. Check rendering as well as the calculations and call stacks.
-    records = []
-    for field, bits, numbers in (("mark", "001", "5,17"), ("tag", "0000011", "3,5,7,9")):
+    records, conversions, array_slots = [], [], set()
+    packets = (("mark", "001", [5, 17]), ("tag", "0000011", [3, 5, 7, 9]))
+    for field, bits, values in packets:
         src = home / (field + ".omni")
         path = src.with_suffix(".obc")
-        array = f"array<integer,{len(numbers.split(','))}>"
+        array = f"array<integer,{len(values)}>"
+        numbers = ",".join(map(str, values))
         code = (f"1 record Packet\n1-1 field {field} type:bits<{len(bits)}>\n1-2 field data type:{array}\n" +
                 fn(2, "main", [], "Packet", [f"const xs value:{array}.of({numbers})",
-                                            f"return Packet({field}:0b{bits},data:xs)"]))
-        src.write_bytes(code.encode())
+                                            f"return Packet({field}:0b{bits},data:xs)"]) +
+                fn(3, "convert", [("xs", "list<integer>")], f"option<{array}>",
+                   [f"return {array}.from_list(xs)"]))
+        src.write_bytes(pin(code, field, 0, True).encode())
+        sources[path] = src.name, src.read_text(encoding="utf8").splitlines(), field
         run(exe, "build", src, path)
         files[path] = digest(path)
-        value = f"Packet({field}: 0b{bits}, data: 배열[{numbers.replace(',', ', ')}])"
+        table = {}
+        decode(path.read_bytes(), table_trace=table)
+        entry, = (t for t in table["rows"] if t["family"] == "array")
+        assert (entry["first"], entry["length"]) == (1, len(values))
+        array_slots.add(entry["type"])
+        value = f"Packet({field}: 0b{bits}, data: 배열{values})"
         records.append(normal(path, ["main"], value))
+        # Each list must fit in exactly one image, including after a yield.
+        for _, _, xs in packets:
+            answer = f"있음(배열{xs})" if len(xs) == len(values) else "없음"
+            job = normal(path, ["convert", str(xs)], answer)
+            conversions.append(job)
+            if len(xs) == len(values):
+                limit = job[3]-1  # Stop just before returning the converted array.
+                conversions.append((path, job[1], limit, limit, ("E_RESOURCE", "3-3")))
+    assert len(array_slots) == 1
 
-    jobs = [zero, items, short, failed, flip, exact, *records]
+    jobs = [zero, items, short, failed, flip, exact, *records, *conversions]
     for q in (1, 7, 16000000):
         exercise(jobs, q)
         exercise(jobs[::-1], q)
@@ -388,6 +408,7 @@ def image_turns(exe, home, image, saved):
     assert all(digest(p) == before for p, before in files.items())
     print("프로그램별 메모리 · 개별 중단과 원문 위치, 교대·회수, 경계와 전체 한도 우선순위")
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
+    print("배열 교대 · 같은 자료형 번호에 길이 2와 4, 목록 변환의 성공과 없음, 반환 직전 중단 위치")
     print("통신 크기 · 같은 자료형 번호의 서로 다른 묶음, 정확한 예산과 한 바이트 미달, 전달과 회수")
     print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")
     print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")

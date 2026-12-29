@@ -145,7 +145,7 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
                 s=core_pop_type(s,t); core_require(s&&s->type==i->a); break;
             case IR_LIST: core_require(types[t].family==F_LIST&&i->a>=0); s=core_push_type(&v,s,t); break;
             case IR_MAKE_LIST:
-                core_require(sequence_type(t)&&(types[t].family!=F_ARRAY||(unsigned)i->a==array_lengths[t]));
+                core_require(sequence_type(t)&&(types[t].family!=F_ARRAY||(unsigned)i->a==types[t].array_length));
                 for(int k=0;k<i->a;++k) s=core_pop_type(s,types[t].first);
                 s=core_push_type(&v,s,t); break;
             case IR_MAKE_RECORD: case IR_MAKE_COPY: {

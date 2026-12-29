@@ -128,7 +128,7 @@ int wmain(int argc,wchar_t **argv) {
         printf(",%d,%d,%d]\n",d.first,d.second,d.family==F_RECORD?ordinal(record_decls[t]):0);
         if(d.family==F_PLAIN || d.family==F_ARRAY) {
             printf("[\"layout\",%d,",t); string_column(d.spelling);
-            printf(",%u]\n",d.family==F_ARRAY?array_lengths[t]:0);
+            printf(",%u]\n",d.family==F_ARRAY?d.array_length:0);
         }
     }
     for(int i=0;i<node_count;++i) {

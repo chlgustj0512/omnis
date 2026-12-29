@@ -61,8 +61,8 @@ static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
     }
     if(types[list].family==F_ARRAY) {
         Type item=types[e->annotation].first;
-        if(e->length!=array_lengths[e->annotation])
-            om_fail("E_ARRAY_SIZE","배열 길이 %u와 적은 원소 수 %u가 다릅니다.",array_lengths[e->annotation],(unsigned)e->length);
+        if(e->length!=types[e->annotation].array_length)
+            om_fail("E_ARRAY_SIZE","배열 길이 %u와 적은 원소 수 %u가 다릅니다.",types[e->annotation].array_length,(unsigned)e->length);
         for(Expr *v=e->elements;v;v=v->next_element)
             require_value(item,check_expr_as(v,env,depth+1,item),v);
         return e->annotation;
@@ -146,7 +146,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(e->slot==ARR_LENGTH) return e->type=TY_INTEGER;
         require_type(TY_INTEGER,check_expr(e->right,env,depth+1));
         if(e->slot==ARR_AT) return e->type=compound_type(F_OPTION,item,TY_NONE);
-        unsigned count=array_lengths[a],offset;
+        unsigned count=types[a].array_length,offset;
         if(e->right->kind!=EX_VALUE||!count||!num_bounded_unsigned(e->right->value.number,count-1,&offset))
             om_fail("E_ARRAY_OFFSET","고정조회에는 배열 안의 0기반 정수 리터럴이 필요합니다. 계산한 위치는 배열.조회를 쓰세요.");
         e->length=offset;

@@ -199,7 +199,7 @@ resume: ;
                 if(member_trace) {
                     unsigned length=a.length;
                     int slot=-1;
-                    if(i->b==ARR_FROM) slot=(int)array_lengths[types[t].first];
+                    if(i->b==ARR_FROM) slot=(int)types[types[t].first].array_length;
                     else if((i->b==ARR_AT||i->b==ARR_GET)&&pos<length) slot=(int)pos;
                     member_op(m,i,origin_pc,array_trace_words[i->b],base,base,sp-base,i->b==ARR_FROM?0:-1,length,slot,NULL,0);
                 }

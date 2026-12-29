@@ -263,7 +263,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 break;
             }
             if(i->b==ARR_LENGTH) {
-                rv_li(e,T0,array_lengths[i->a]);
+                rv_li(e,T0,types[i->a].array_length);
             } else if(i->b==ARR_GET) {
                 int part=packed_width(t);
                 rv_get(e,T0,top);

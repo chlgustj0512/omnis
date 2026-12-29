@@ -98,7 +98,7 @@ static int array_instruction_types(Type input,int op,int offset,Type output) {
     }
     if(types[input].family!=F_ARRAY) return 0;
     Type item=types[input].first;
-    if(op==ARR_GET) return (unsigned)offset<array_lengths[input]&&output==item;
+    if(op==ARR_GET) return (unsigned)offset<types[input].array_length&&output==item;
     if(op==ARR_AT) return types[output].family==F_OPTION&&types[output].first==item;
     if(op==ARR_TO) return types[output].family==F_LIST&&types[output].first==item;
     return op==ARR_LENGTH&&output==TY_INTEGER;

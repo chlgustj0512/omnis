@@ -93,10 +93,10 @@ static int collection_read(Expr *e,ResultFlow *flow,int consume,const StageSite 
         op=ops[e->slot];
         message="배열에서 누락될 수 있는 결과를 먼저 보관하거나 처리하세요.";
         if(op==CL_FROM) {
-            size=array_lengths[e->annotation];
+            size=types[e->annotation].array_length;
             number=literal?e->left->length:0;
             fixed=literal;
-        } else size=array_lengths[e->left->type];
+        } else size=types[e->left->type].array_length;
     } else {
         op=e->kind==EX_AT?CL_ITEM:CL_SIZE;
         size=literal?e->left->length:0;

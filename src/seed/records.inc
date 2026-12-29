@@ -164,7 +164,7 @@ static void refresh_record_traits(void) {
                     next.width+=part.width;
                     if(next.width>OM_RESULT_FIELDS) next.width=OM_RESULT_FIELDS+1;
                 }
-            } else if(types[t].family==F_ARRAY) next=array_traits(types[t].first,array_lengths[t]);
+            } else if(types[t].family==F_ARRAY) next=array_traits(types[t].first,types[t].array_length);
             else next=compound_traits(types[t].family,types[t].first,types[t].second);
             if(next.finite!=traits[t].finite||next.unknown!=traits[t].unknown||next.width!=traits[t].width) {
                 traits[t]=next; changed=1;

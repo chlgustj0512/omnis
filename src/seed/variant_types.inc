@@ -5,12 +5,12 @@ enum { TY_NONE, TY_INTEGER, TY_RATIONAL, TY_BOOLEAN, TY_TEXT, TY_LOGIC, FIRST_CO
 enum { LOGIC_FALSE, LOGIC_TRUE, LOGIC_UNKNOWN };
 typedef enum { F_PLAIN, F_OPTION, F_OBSERVATION, F_RESULT, F_LIST, F_RECORD, F_TASK, F_TASK_REASON, F_START_ERROR, F_STOP_REASON, F_ISSUE, F_FILE_SOURCE, F_FILE_READER, F_FILE_ERROR, F_FILE_RECEIVER, F_CHANNEL_RX, F_CHANNEL_TX, F_CHANNEL_ERROR, F_FILE_CHUNK, F_ARRAY } Family;
 enum { ARRAY_LIMIT=1024*1024 };
-static unsigned document_lengths[MAX_NODES],*array_lengths=document_lengths;
 enum { FILE_CHUNK_LIMIT=4096 };
 typedef enum { V_INVALID, V_SOME, V_NONE, V_CONFIRMED, V_UNCONFIRMED, V_OK, V_ERR, V_EXEC_FAILED, V_STOPPED } Variant;
 typedef struct {
     Family family;
     Type first,second;
+    unsigned array_length; /* F_ARRAY only. Zero is a valid length. */
     const char *spelling;
     int depth;
     /* Derived during verification. Excludes the slot's own Value and
@@ -192,15 +192,15 @@ static TypeTraits array_traits(Type item,unsigned length) {
 }
 static Type array_type(Type item,unsigned length) {
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(types[t].family==F_ARRAY&&types[t].first==item&&array_lengths[t]==length) return t;
+        if(types[t].family==F_ARRAY&&types[t].first==item&&types[t].array_length==length) return t;
     size_t bytes=strlen(types[item].spelling)+24;
     if(length>ARRAY_LIMIT||type_count>=type_capacity||types[item].depth>=32||bytes>8192)
         om_fail("E_RESOURCE","고정 배열 자료형의 크기 한도를 넘었습니다.");
     char *name=om_alloc(bytes);
     snprintf(name,bytes,"array<%s,%u>",types[item].spelling,length);
-    types[type_count]=(TypeInfo){.family=F_ARRAY,.first=item,.spelling=name,.depth=types[item].depth+1};
+    types[type_count]=(TypeInfo){.family=F_ARRAY,.first=item,.array_length=length,
+                                  .spelling=name,.depth=types[item].depth+1};
     traits[type_count]=array_traits(item,length);
-    array_lengths[type_count]=length;
     return type_count++;
 }
 /* A packed port/register has element zero in the least significant bits.
@@ -210,7 +210,7 @@ static int packed_width(Type t) {
     if(t==TY_BOOLEAN) return 1;
     if(types[t].family!=F_ARRAY) return 0;
     int part=packed_width(types[t].first);
-    return part&&array_lengths[t]<=64u/(unsigned)part?(int)array_lengths[t]*part:0;
+    return part&&types[t].array_length<=64u/(unsigned)part?(int)types[t].array_length*part:0;
 }
 static Type read_type(Parser *p,int depth) {
     if(depth>32) om_fail("E_RESOURCE","자료형 중첩 한도를 넘었습니다.");

@@ -57,7 +57,7 @@ static void start_core_revision(CoreRevisionCache *cache,const char *source,int 
     key_string(&b,package_id); key_int(&b,type_count);
     for(Type t=0;t<type_count;++t) {
         key_int(&b,types[t].family); key_int(&b,types[t].first); key_int(&b,types[t].second);
-        if(types[t].family==F_ARRAY) key_int(&b,(int)array_lengths[t]);
+        if(types[t].family==F_ARRAY) key_int(&b,(int)types[t].array_length);
         if(machine_scalar(t)) key_int(&b,64+fixed_bits[t]);
         if(types[t].family==F_RECORD) {
             Node *r=record_decls[t]; key_decl(&b,r); key_int(&b,r->slot);

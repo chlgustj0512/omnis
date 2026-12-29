@@ -305,11 +305,11 @@ static void obc_types(ObcStream *s) {
             s->declarations+=1+fields; obc_expect(s->declarations<=s->origin_count);
             if(s->cursor) {
                 obc_expect(type_count==t&&!find_record(name,NULL,r->module,r->unit));
-                r->kind=K_RECORD; r->name=name; r->record_type=t; r->slot=fields;
+                r->kind=K_RECORD; r->name=name; r->slot=fields;
                 if(s->version<3) { r->filename=source_name; r->path_text="-"; r->line=1; }
                 attach_import(r);
-                r->next=roots; roots=r; record_decls[t]=r;
-                types[type_count++]=(TypeInfo){F_RECORD,0,0,r->module?qualified_spelling(r,name):name,0};
+                r->next=roots; roots=r;
+                register_record_type(r);
                 core_records[t]=(CoreRecord){fields,om_alloc((size_t)fields*sizeof(Type))};
             }
             Node **next=&r->child;

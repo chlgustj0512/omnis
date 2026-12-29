@@ -7,7 +7,7 @@ enum { CH_ACTIVE,CH_CLOSED,CH_FAILED,CH_CANCELLED,CH_LIMITED,CH_SPACE,CH_OWNER,
 static const char *const channel_errors[]={"","closed","peer_failed","peer_cancelled","peer_limited",
     "no_space","wrong_owner","slot_full","direct_requires_receive","still_open","empty"};
 static size_t channel_slot_bytes(Type element) {
-    return channel_sum(sizeof(Value),channel_layouts[element].bytes);
+    return channel_sum(sizeof(Value),types[element].channel_bytes);
 }
 static size_t channel_charge(const void *cell) {
     const Channel *ch=cell;

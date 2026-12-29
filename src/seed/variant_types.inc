@@ -8,10 +8,19 @@ enum { ARRAY_LIMIT=1024*1024 };
 static unsigned document_lengths[MAX_NODES],*array_lengths=document_lengths;
 enum { FILE_CHUNK_LIMIT=4096 };
 typedef enum { V_INVALID, V_SOME, V_NONE, V_CONFIRMED, V_UNCONFIRMED, V_OK, V_ERR, V_EXEC_FAILED, V_STOPPED } Variant;
-typedef struct { Family family; Type first,second; const char *spelling; int depth; } TypeInfo;
+typedef struct {
+    Family family;
+    Type first,second;
+    const char *spelling;
+    int depth;
+    /* Derived during verification. Excludes the slot's own Value and
+       never participates in type identity or the stored program. */
+    unsigned channel_bytes;
+} TypeInfo;
 static TypeInfo document_types[MAX_NODES]={
-    {F_PLAIN,0,0,"",0}, {F_PLAIN,0,0,"integer",0}, {F_PLAIN,0,0,"rational",0},
-    {F_PLAIN,0,0,"boolean",0}, {F_PLAIN,0,0,"text",0}, {F_PLAIN,0,0,"logic",0}
+    [TY_NONE]={.family=F_PLAIN,.spelling=""}, [TY_INTEGER]={.family=F_PLAIN,.spelling="integer"},
+    [TY_RATIONAL]={.family=F_PLAIN,.spelling="rational"}, [TY_BOOLEAN]={.family=F_PLAIN,.spelling="boolean"},
+    [TY_TEXT]={.family=F_PLAIN,.spelling="text"}, [TY_LOGIC]={.family=F_PLAIN,.spelling="logic"}
 };
 /* Parsing grows the document tables. A verified, suspended image only
    needs the occupied prefix. During execution it cannot intern new types. */
@@ -104,7 +113,7 @@ static Type compound_type(Family family,Type first,Type second) {
     if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) snprintf(spelling,bytes,"%s",family_words[family]);
     else if(family==F_RESULT||family==F_TASK) snprintf(spelling,bytes,"%s<%s,%s>",family_words[family],types[first].spelling,types[second].spelling);
     else snprintf(spelling,bytes,"%s<%s>",family_words[family],types[first].spelling);
-    types[type_count]=(TypeInfo){family,first,second,spelling,depth};
+    types[type_count]=(TypeInfo){.family=family,.first=first,.second=second,.spelling=spelling,.depth=depth};
     traits[type_count]=compound_traits(family,first,second);
     return type_count++;
 }
@@ -165,7 +174,7 @@ static Type scalar_type(int bits) {
     char *s=om_alloc(24);
     snprintf(s,24,"%s<%d>",bits>64?"bits":bits<0?"signed":"unsigned",bits>64?bits-64:abs(bits));
     fixed_bits[type_count]=bits;
-    types[type_count]=(TypeInfo){F_PLAIN,0,0,s,0};
+    types[type_count]=(TypeInfo){.family=F_PLAIN,.spelling=s};
     traits[type_count]=(TypeTraits){1,0,0};
     return type_count++;
 }
@@ -189,7 +198,7 @@ static Type array_type(Type item,unsigned length) {
         om_fail("E_RESOURCE","고정 배열 자료형의 크기 한도를 넘었습니다.");
     char *name=om_alloc(bytes);
     snprintf(name,bytes,"array<%s,%u>",types[item].spelling,length);
-    types[type_count]=(TypeInfo){F_ARRAY,item,0,name,types[item].depth+1};
+    types[type_count]=(TypeInfo){.family=F_ARRAY,.first=item,.spelling=name,.depth=types[item].depth+1};
     traits[type_count]=array_traits(item,length);
     array_lengths[type_count]=length;
     return type_count++;

@@ -593,7 +593,7 @@ static void reset_document(void) {
         has_linked_units=0;
     }
 #endif
-    memset(document_layouts,0,sizeof(document_layouts));
+    memset(channel_state,0,sizeof(channel_state));
     node_count=0; function_count=0; roots=NULL;
     type_uses=NULL; type_count=FIRST_COMPOUND; stored_type_only=0; reading_owner=NULL;
     memset(record_decls,0,(size_t)type_capacity*sizeof(*record_decls));

@@ -13,7 +13,6 @@ typedef struct {
     unsigned *lengths;
     int *widths;
     Node **names;
-    ChannelLayout *layouts;
 } VerifiedProgram;
 
 /* All spelling, record and function references point into the immutable
@@ -30,10 +29,10 @@ static VerifiedProgram current_program(void) {
         .decls=functions,.code=core_functions,.records=core_records,
         .functions=function_count,.types=type_count,.capacity=type_capacity,
         .multiple=multiple_app_files,.lock=active_lock,
-        .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls,.layouts=channel_layouts
+        .info=types,.properties=traits,.lengths=array_lengths,.widths=fixed_bits,.names=record_decls
     };
 }
-static VerifiedProgram freeze_program(int scheduled) {
+static VerifiedProgram freeze_program(void) {
     VerifiedProgram p=current_program();
     p.capacity=p.types;
     p.info=save_column(types,sizeof(*types));
@@ -41,7 +40,6 @@ static VerifiedProgram freeze_program(int scheduled) {
     p.lengths=save_column(array_lengths,sizeof(*array_lengths));
     p.widths=save_column(fixed_bits,sizeof(*fixed_bits));
     p.names=save_column(record_decls,sizeof(*record_decls));
-    p.layouts=scheduled?save_column(channel_layouts,sizeof(*channel_layouts)):NULL;
     return p;
 }
 static void use_program(const VerifiedProgram *p) {
@@ -49,7 +47,7 @@ static void use_program(const VerifiedProgram *p) {
     core_functions=p->code; core_records=p->records;
     types=p->info; type_count=p->types; type_capacity=p->capacity;
     traits=p->properties; array_lengths=p->lengths;
-    fixed_bits=p->widths; record_decls=p->names; channel_layouts=p->layouts;
+    fixed_bits=p->widths; record_decls=p->names;
     multiple_app_files=p->multiple; active_lock=p->lock;
 }
 
@@ -140,7 +138,7 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     prepare_chunk_inputs();
     if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
-    r->program=freeze_program(r->scheduled);
+    r->program=freeze_program();
     r->tasks.root=r->tasks.head=&r->machine;
     r->location=current_location();
     task_run=outer;

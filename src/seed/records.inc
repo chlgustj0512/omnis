@@ -42,38 +42,41 @@ static void refresh_record_traits(void);
    Count shared children separately; totals above the VM limit need no more
    precision. Optional fields include the cost of a boxed present value. */
 enum { LAYOUT_NEW,LAYOUT_VISITING,LAYOUT_SAFE,LAYOUT_UNBOUNDED };
-typedef struct { unsigned char state; size_t bytes; } ChannelLayout;
-static ChannelLayout document_layouts[MAX_NODES],*channel_layouts=document_layouts;
-static size_t channel_sum(size_t a,size_t b) {
-    return a>MEMORY_LIMIT||b>MEMORY_LIMIT-a?(size_t)MEMORY_LIMIT+1:a+b;
+/* Only the verifier traverses type graphs. A ready image retains the
+   bounded size in its own type table, never the traversal state. */
+static unsigned char channel_state[MAX_NODES];
+_Static_assert(MEMORY_LIMIT<UINT_MAX,"channel size including overflow marker");
+static unsigned channel_sum(size_t a,size_t b) {
+    return a>MEMORY_LIMIT||b>MEMORY_LIMIT-a?MEMORY_LIMIT+1:(unsigned)(a+b);
 }
 static int channel_element(Type root) {
+    const unsigned chunk_bytes=channel_sum(sizeof(Allocation),FILE_CHUNK_LIMIT);
     if(channel_scalar(root)) return 1;
     if(types[root].family==F_FILE_CHUNK) {
-        channel_layouts[root].bytes=sizeof(Allocation)+FILE_CHUNK_LIMIT;
+        types[root].channel_bytes=chunk_bytes;
         return 1;
     }
     /* Include every possible box, even if this send contains none. */
     if(types[root].family!=F_RECORD && !channel_choice(root)) return 0;
-    if(channel_layouts[root].state) return channel_layouts[root].state==LAYOUT_SAFE;
+    if(channel_state[root]) return channel_state[root]==LAYOUT_SAFE;
     /* Explicit frames avoid expanding shared subrecords exponentially or
        consuming the host call stack for chains of forward declarations. */
-    typedef struct { Type type,pending; Node *field; size_t bytes; } LayoutFrame;
+    typedef struct { Type type,pending; Node *field; unsigned bytes; } LayoutFrame;
     static LayoutFrame stack[MAX_NODES];
     int depth=1;
     stack[0]=(LayoutFrame){.type=root};
     while(depth) {
         LayoutFrame *f=&stack[depth-1];
         Type t=f->type;
-        if(channel_layouts[t].state==LAYOUT_NEW) {
-            channel_layouts[t].state=LAYOUT_VISITING;
+        if(channel_state[t]==LAYOUT_NEW) {
+            channel_state[t]=LAYOUT_VISITING;
             if(types[t].family==F_OPTION) {
-                f->bytes=sizeof(Allocation)+sizeof(Value);
+                f->bytes=channel_sum(sizeof(Allocation),sizeof(Value));
                 f->pending=types[t].first;
             } else {
                 Node *r=record_decls[t];
                 f->field=r->child;
-                if(r->slot) f->bytes=sizeof(Allocation)+sizeof(ListStorage)+(size_t)r->slot*sizeof(Value);
+                if(r->slot) f->bytes=channel_sum(sizeof(Allocation)+sizeof(ListStorage),(size_t)r->slot*sizeof(Value));
             }
         }
         if(!f->pending&&f->field) {
@@ -81,32 +84,38 @@ static int channel_element(Type root) {
         }
         Type child=f->pending;
         if(!child) {
-            channel_layouts[t].state=LAYOUT_SAFE; channel_layouts[t].bytes=f->bytes; --depth;
+            types[t].channel_bytes=f->bytes;
+            channel_state[t]=LAYOUT_SAFE; --depth;
         } else if(types[child].family==F_FILE_CHUNK) {
-            f->bytes=channel_sum(f->bytes,sizeof(Allocation)+FILE_CHUNK_LIMIT);
+            f->bytes=channel_sum(f->bytes,chunk_bytes);
             f->pending=0;
         } else if(channel_scalar(child)) {
             f->pending=0;
         } else if(types[child].family!=F_RECORD&&types[child].family!=F_OPTION) {
-            channel_layouts[t].state=LAYOUT_UNBOUNDED; --depth;
-        } else if(channel_layouts[child].state==LAYOUT_NEW) {
+            channel_state[t]=LAYOUT_UNBOUNDED; --depth;
+        } else if(channel_state[child]==LAYOUT_NEW) {
             stack[depth++]=(LayoutFrame){.type=child};
-        } else if(channel_layouts[child].state==LAYOUT_SAFE) {
-            f->bytes=channel_sum(f->bytes,channel_layouts[child].bytes); f->pending=0;
+        } else if(channel_state[child]==LAYOUT_SAFE) {
+            f->bytes=channel_sum(f->bytes,types[child].channel_bytes); f->pending=0;
         } else {
-            channel_layouts[t].state=LAYOUT_UNBOUNDED; --depth;
+            channel_state[t]=LAYOUT_UNBOUNDED; --depth;
         }
     }
-    return channel_layouts[root].state==LAYOUT_SAFE;
+    return channel_state[root]==LAYOUT_SAFE;
+}
+/* Both source and OBC have checked the name and the available type
+   number. Initialize the entire descriptor before resolving fields. */
+static void register_record_type(Node *n) {
+    n->record_type=type_count++;
+    types[n->record_type]=(TypeInfo){.family=F_RECORD,.spelling=n->module?qualified_spelling(n,n->name):n->name};
+    record_decls[n->record_type]=n;
 }
 static void prepare_record_types(void) {
     for(Node *n=roots;n;n=n->next) if(n->kind==K_RECORD) {
         reading_owner=n; parse_fields(n); attach_import(n);
         if(find_record(n->name,NULL,n->module,n->unit)) om_fail("E_NAME","묶음 이름이 중복됩니다: %s",n->name);
         if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수 한도를 넘었습니다.");
-        n->record_type=type_count++;
-        types[n->record_type]=(TypeInfo){F_RECORD,0,0,n->module?qualified_spelling(n,n->name):n->name,0};
-        record_decls[n->record_type]=n;
+        register_record_type(n);
 #ifdef OMNIS_BOOTSTRAP_NATIVE
         if(indexed_roots) index_root(&record_roots,n,n->record_type);
 #endif

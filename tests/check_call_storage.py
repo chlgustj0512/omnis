@@ -162,7 +162,25 @@ def scheduled_images(exe, home, files, sources, summaries):
             "const child value:propagate(task.start(slow()))", "return ok([33,45])"])
     live = scheduled("live", "성공([33, 45])", code)
     short = live[0], live[1], live[3]-1, live[3]-1, ("E_RESOURCE", "1-3")
+    # Each Packet is the first record in its own program. The slot needs
+    # one Value, an allocation and a list header, then one Value per field.
+    # Reopen without closing so the collector must release the old charge.
+    slots = []
+    for n in (1, 3):
+        fields = "".join(f"1-{i} field f{i} type:boolean\n" for i in range(1, n+1))
+        args = ",".join(f"f{i}:{'true' if i == n else 'false'}" for i in range(1, n+1))
+        code = "1 record Packet\n" + fields + fn(2, "main", [], "result<boolean,channel.error>", [
+            "var last type:boolean value:false",
+            "loop mode:times count:3\n@-1 const rx value:propagate(channel.open<Packet>())"
+            "\n@-2 const ready value:propagate(channel.arm(rx))"
+            f"\n@-3 const sent value:propagate(channel.send(channel.sender(rx),Packet({args})))"
+            "\n@-4 const got value:propagate(channel.receive(rx))"
+            f"\n@-5 set target:last value:got.f{n}", "return ok(last)"])
+        size = 88 + 48 + 8 + n*88
+        for quota, value in ((size, "성공(참)"), (size-1, "실패(no_space)")):
+            slots.append(scheduled(f"slots{n}", value, code, options=("--channel-bytes", str(quota))))
     return live, [
+        *slots,
         live, short, scheduled("저녁준비", "성공(성공(13))"),
         scheduled("정리순서", '성공(있음([정리문제(3, 실행실패("나중에 받은 자원")), '
                           '정리문제(2, 실행실패("먼저 받은 자원"))]))'),
@@ -370,6 +388,7 @@ def image_turns(exe, home, image, saved):
     assert all(digest(p) == before for p, before in files.items())
     print("프로그램별 메모리 · 개별 중단과 원문 위치, 교대·회수, 경계와 전체 한도 우선순위")
     print("프로그램 교대 · 동명 함수와 독립 자료형, 재귀·명령 한도·오류 위치, 목록 회수와 메모리 경계")
+    print("통신 크기 · 같은 자료형 번호의 서로 다른 묶음, 정확한 예산과 한 바이트 미달, 전달과 회수")
     print("작업 교대 · 단독 작업 집계와 예산, 취소·정리, 두 연결 방식과 대기 중단, 먼저 반환한 목록 보존")
     print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")
 

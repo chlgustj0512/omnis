@@ -255,7 +255,7 @@ static int target_fault_result(size_t bytes,const char *sha) {
 #include "target_values.inc"
 static int target_ready(size_t bytes,const char *sha) {
     target_view.phase="image";
-    review_failure=NULL;
+    task_run->failure=NULL;
     if(target_view.fault.expected) return target_fault_result(bytes,sha);
     int json=target_view.json;
     if(json) {

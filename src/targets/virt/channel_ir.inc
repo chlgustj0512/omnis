@@ -549,7 +549,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     size_t end_bytes=allocated;
     for(int j=0;j<f->count;j++) if(l->depth[j]>=0 && f->code[j].type) {
         CoreInst *i=f->code+j;
-        location(i->source); current_line=i->line;
+        instruction_location(i);
         if(i->op==IR_FILE_MOVE) io->moves=1;
         if(io->files && i->op==IR_CLEANUP) io->ordered_readers=1;
         vc_type(io,i->type);
@@ -565,7 +565,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     for(int j=0;j<f->count;j++) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
-        location(i->source); current_line=i->line;
+        instruction_location(i);
         if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
         if(text_read_instruction(i))
@@ -635,7 +635,7 @@ static void vc_plan_inputs(RvEmit *e) {
             }
         }
         if(words>VR_ARG_WORDS) {
-            location(i->source); current_line=i->line;
+            instruction_location(i);
             om_fail("E_VIRT_RECORD_FRAME","%s 함수의 입력 전달에 %d바이트가 필요합니다. 가상 기기의 한도는 %d바이트입니다.",
                     f->source->name,8*words,8*(int)VR_ARG_WORDS);
         }

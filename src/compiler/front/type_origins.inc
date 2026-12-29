@@ -9,13 +9,13 @@ typedef struct OutputOrigin {
 /* Retain only resolved declarations in this failed document. The successful
    checker and the stored syntax need no new table. Never re-resolve names. */
 static void remember_output(const Node *n) {
-    if(!review_failure || !review_failure->keep_contract || !n->unit ||
+    if(!task_run->failure || !task_run->failure->keep_contract || !n->unit ||
        n->kind!=K_OUTPUT || !n->id || !n->parent || !n->parent->id) return;
-    for(OutputOrigin *v=review_failure->outputs;v;v=v->next)
+    for(OutputOrigin *v=task_run->failure->outputs;v;v=v->next)
         if(v->output==n) return;
     OutputOrigin *v=om_alloc(sizeof(*v));
-    v->output=n; v->next=review_failure->outputs;
-    review_failure->outputs=v;
+    v->output=n; v->next=task_run->failure->outputs;
+    task_run->failure->outputs=v;
 }
 static const Node *origin_declaration(const Expr *value) {
     if(!value) return NULL;

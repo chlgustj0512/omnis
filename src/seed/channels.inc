@@ -100,11 +100,11 @@ static Value channel_open(Type type,int direct) {
     }
     /* The cell holds the descriptor. The sender already owns immutable
        backing storage. Acceptance, reading and recovery only move a root. */
-    jmp_buf trap; jmp_buf *outer=task_resource_trap;
-    if(setjmp(trap)) { task_resource_trap=outer; return channel_error(type,CH_SPACE); }
-    task_resource_trap=&trap;
+    jmp_buf trap; jmp_buf *outer=task_run->trap;
+    if(setjmp(trap)) { task_run->trap=outer; return channel_error(type,CH_SPACE); }
+    task_run->trap=&trap;
     Channel *ch=om_alloc(sizeof(*ch));
-    task_resource_trap=outer;
+    task_run->trap=outer;
     ch->serial=++task_run->channel_serial; ch->direct=direct; ch->element=element;
     task_run->channel_reserved+=cost;
     if(task_trace&&(types[element].family==F_RECORD||types[element].family==F_FILE_CHUNK||channel_choice(element)))

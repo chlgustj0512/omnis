@@ -27,51 +27,59 @@ typedef struct {
     unsigned long instructions;
     int precharged;
 } ExecutionBudget;
+/* A statement ID belongs to one source site. Replacing a document or
+   path clears the ID; narrowing the line inside that statement keeps it. */
+typedef struct {
+    const char *file,*path,*id;
+    int line;
+} SourceLocation;
 typedef struct {
     struct CoreMachine *head,*root;
     ExecutionBudget budget;
     TaskStats stats;
     unsigned long dispatches;
     TaskIO io;
+    SourceLocation site;
+    /* Borrowed handlers must not outlive their C stack frames. */
+    jmp_buf *trap;
+    ReviewFailure *failure;
     unsigned count,actor,channel_serial,channel_parks;
     size_t channel_reserved;
 } TaskRuntime;
 static unsigned long steps;
-static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT};
+static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT,
+                                  .site={"<입력>","-",NULL,1}};
 static TaskRuntime *task_run=&primary_tasks;
-static jmp_buf *task_resource_trap;
-static const char *source_name="<입력>", *current_path="-";
-static const char *located_id,*located_file,*located_path;
-static int current_line=1;
-
-/* A suspended image retains a source site, never an actor's temporary
-   counter or a pointer to a stack-local jump buffer. */
-typedef struct {
-    const char *file,*path,*id,*id_file,*id_path;
-    int line;
-} SavedLocation;
-static SavedLocation current_location(void) {
-    return (SavedLocation){source_name,current_path,located_id,located_file,located_path,current_line};
+static void document_line(const char *file,int line) {
+    task_run->site=(SourceLocation){file,"-",NULL,line};
 }
-static void restore_location(SavedLocation site) {
-    source_name=site.file; current_path=site.path; current_line=site.line;
-    located_id=site.id; located_file=site.id_file; located_path=site.id_path;
+static void tool_document_location(const char *path) {
+    document_line(path,1);
 }
+static void capture_position(ReviewFailure *failure) {
+    SourceLocation site=task_run->site;
+    failure->file=om_copy(site.file,strlen(site.file));
+    failure->path=om_copy(site.path,strlen(site.path));
+    failure->line=site.line;
+    failure->id=site.id?om_copy(site.id,strlen(site.id)):NULL;
+}
+/* A child and an observer borrow their caller's program, but own the
+   counter, recovery target and source location until they return. */
 typedef struct {
     unsigned long *counter;
     jmp_buf *trap;
-    SavedLocation location;
+    SourceLocation site;
 } SavedExecution;
 static SavedExecution enter_execution(unsigned long *counter,jmp_buf *trap) {
-    SavedExecution outer={task_run->budget.ticks,task_resource_trap,current_location()};
+    SavedExecution outer={task_run->budget.ticks,task_run->trap,task_run->site};
     task_run->budget.ticks=counter;
-    task_resource_trap=trap;
+    task_run->trap=trap;
     return outer;
 }
 static void leave_execution(SavedExecution outer) {
     task_run->budget.ticks=outer.counter;
-    task_resource_trap=outer.trap;
-    restore_location(outer.location);
+    task_run->trap=outer.trap;
+    task_run->site=outer.site;
 }
 void om_tick(void) {
     if(++*task_run->budget.ticks>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다.");

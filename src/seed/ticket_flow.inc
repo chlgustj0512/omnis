@@ -850,7 +850,7 @@ static Buffer ticket_review(const char *entry,const char *digest,int reject) {
             if(partial) v.sample[TF_REVIEW]=(TfPoint){fn,pc};
             int status=plan.rules[denied?32:(v.marks&31u)];
             if(reject&&status==TF_DROP) {
-                location(i->source);current_line=i->line;
+                instruction_location(i);
                 om_fail("E_TASK_DROPPED","접수 성공을 가정하면 검사한 종료 경로에서 작업표를 기다리거나 돌려주지 않습니다. (문서 %d, 명령 %d)",i->source->unit,pc);
             }
             ++counts[status];

@@ -22,7 +22,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     const char *driver=argc>=4?argv[3]:"";
     driver_phase="arguments";
     if(setjmp(error.jump)) {
-        review_failure=NULL;
+        task_run->failure=NULL;
         if(!json) fprintf(stderr,"%s:%d [%s] %s: %s\n",error.file,error.line,error.path,error.code,error.message);
         else {
             Buffer out={0};
@@ -38,7 +38,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         }
         return equal(error.code,"E_RESOURCE")?3:2;
     }
-    review_failure=&error;
+    task_run->failure=&error;
     if(argc<4) om_fail("E_ARGUMENT","check-driver 프로그램 명령과 호출할 함수를 지정하세요.");
     DriverKind kind=file_driver(wide[3]);
     if(kind==DRIVER_NONE) om_fail("E_ARGUMENT","파일이나 표 누적, 변환 명령을 지정하세요.");
@@ -97,7 +97,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     driver_phase="arguments";
     for(int k=0;k<count;k++)
         (void)entry_data(argv[arg+2*k+1],functions[entries[0]].inputs[k+first]->declared);
-    review_failure=NULL;
+    task_run->failure=NULL;
     Buffer out={0};
     if(json) {
         append(&out,"{\"format\":\"omnis-driver-contract/1\",\"accepted\":true,\"executed\":false,\"dataOpened\":false,\"phase\":\"ready\"");

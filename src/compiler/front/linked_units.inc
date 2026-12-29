@@ -116,7 +116,7 @@ static int adopt_unit(char *s,Node **root_link) {
         Node *n=u->rows[i];
         require_statement_slot();
         unit_require(!n->unit && n->document_index>=0 && n->document_index<u->count);
-        n->filename=source_name; n->document_index+=first;
+        n->filename=task_run->site.file; n->document_index+=first;
         nodes[node_count++]=n;
     }
     if(u->uses) {

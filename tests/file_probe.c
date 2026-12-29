@@ -126,10 +126,10 @@ static void *probe_calloc(size_t count,size_t size) {
     if(!wcscmp(fault,L"channel-deny-after-open")&&task_run->channel_serial&&task_run->head) {
         ++reservation_step; return NULL;
     }
-    if(!wcscmp(fault,L"channel-space")&&task_resource_trap&&size==sizeof(Allocation)+sizeof(Channel)&&!reservation_step) {
+    if(!wcscmp(fault,L"channel-space")&&task_run->trap&&size==sizeof(Allocation)+sizeof(Channel)&&!reservation_step) {
         ++reservation_step; return NULL;
     }
-    if(!wcsncmp(fault,L"reserve",7)&&task_run->actor==1&&task_resource_trap&&
+    if(!wcsncmp(fault,L"reserve",7)&&task_run->actor==1&&task_run->trap&&
        (reservation_step||size==sizeof(Allocation)+sizeof(CoreMachine))) {
         ++reservation_step;
         if(reservation_step==(unsigned)(fault[7]-L'0')) return NULL;

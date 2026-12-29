@@ -32,7 +32,7 @@ static void read_arguments(Parser *p,Expr *e,int depth) {
 #endif
         arg->value=expression(p,1,depth+1);
 #ifdef OM_LINKED_VALUE
-        if(value_span_source && source_name==value_span_source) {
+        if(value_span_source && task_run->site.file==value_span_source) {
             ValueSpan *span=om_alloc(sizeof(*span));
             *span=(ValueSpan){arg->value,p->t[first].start,p->t[p->pos-1].end,value_spans};
             value_spans=span;

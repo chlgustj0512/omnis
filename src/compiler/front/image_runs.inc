@@ -59,7 +59,6 @@ typedef struct {
     int scheduled;
     unsigned memory_peak;
     union { CallStorage storage; TaskCursor cursor; };
-    SavedLocation location;
     unsigned limit,memory_limit;
     Allocation *heap,*host;
     size_t live,next;
@@ -112,8 +111,8 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     TaskRuntime *outer=task_run;
     r->tasks.budget.ticks=&r->machine.ticks;
     task_run=&r->tasks; /* Channel limits affect verification and frame masks. */
-    reset_image_input();
     tool_document_location(r->slot.path);
+    reset_image_input();
     size_t bytes;
     const char *data=read_file_bytes(r->slot.path,ONS_LIMIT,&bytes);
     load_obc(data,bytes);
@@ -135,11 +134,10 @@ static void admit_image(ImageRun *r,const wchar_t **args) {
     r->scheduled=task_program();
     r->program=freeze_program();
     r->tasks.root=r->tasks.head=&r->machine;
-    r->location=current_location();
-    task_run=outer;
     r->machine.frame_limit=task_frame_count(r->fn);
     if(r->machine.frame_limit>1)
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
+    task_run=outer;
 }
 
 /* Only the top-level argument position can confer authority. The file
@@ -148,10 +146,12 @@ static void open_image_inputs(ImageRun *r) {
     if(!r->grants) return;
     TaskRuntime *outer=task_run;
     task_run=&r->tasks;
+    SourceLocation entry=task_run->site;
     tool_document_location(r->slot.path);
     Function *f=&r->program.decls[r->fn];
     for(int i=0;i<r->argc;++i) if(r->grants[i].path)
         r->grants[i].input=file_grant(f->inputs[i]->declared,i,r->grants[i].path);
+    task_run->site=entry;
     task_run=outer;
 }
 
@@ -160,11 +160,12 @@ static void open_image_inputs(ImageRun *r) {
 static int image_turn(ImageRun *r,unsigned slice) {
     if(setjmp(r->failure.jump)) {
         /* A child fault can skip its local execution boundary. */
-        leave_execution((SavedExecution){&r->machine.ticks,NULL,r->location});
+        r->tasks.budget.ticks=&r->machine.ticks;
+        r->tasks.trap=NULL;
         gc_roots=NULL;
         return 1;
     }
-    review_failure=&r->failure;
+    r->tasks.failure=&r->failure;
     CoreMachine *m=&r->machine;
     if(!r->tasks.budget.instructions) {
         Value args[MAX_PARAMS]={0};
@@ -190,9 +191,7 @@ static int image_turn(ImageRun *r,unsigned slice) {
         if(r->tasks.budget.instructions<r->limit) return 0;
         /* Attribute refusal to the next instruction without executing or
            charging it, even when the slice ended exactly at the limit. */
-        CoreFrame *frame=core_frame(pending,pending->depth);
-        CoreInst *next=&core_functions[frame->fn].code[frame->pc];
-        location(next->source); current_line=next->line;
+        pending_location(pending);
         image_exhausted();
     }
     task_run->head=NULL;
@@ -224,7 +223,6 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     use_program(&r->program);
     TaskRuntime *outer=task_run;
     task_run=&r->tasks;
-    restore_location(r->location);
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
     if(r->memory_limit) {
@@ -239,12 +237,12 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     }
 
     int done=image_turn(r,slice);
+    r->tasks.failure=NULL;
     if(r->memory_limit) {
         r->memory_peak=om_policy->image.peak;
         om_policy->image=(OmImageMemory){0};
     }
-    review_failure=NULL;
-    if(gc_roots||gc_gray||gc_base||task_resource_trap||r->tasks.budget.ticks!=&r->machine.ticks)
+    if(gc_roots||gc_gray||gc_base||task_run->trap||r->tasks.budget.ticks!=&r->machine.ticks)
         om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
     r->gc=gc_stats;
     if(done) {
@@ -263,7 +261,6 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         r->heap=allocations;
         r->live=allocated-gc_base_bytes;
         r->next=gc_next-gc_base_bytes;
-        r->location=current_location();
     }
     task_run=outer;
     allocations=r->host; r->host=NULL;
@@ -377,12 +374,10 @@ static int run_images(int argc,wchar_t **argv) {
     for(unsigned k=0;k<set->count;++k) open_image_inputs(set->rows[k]);
     tool_document_location("<run-images>");
     VerifiedProgram prepared=current_program();
-    SavedLocation outer=current_location();
     begin_task_trace();
     om_memory_begin();
     unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
     use_program(&prepared);
-    restore_location(outer);
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     release_image_heaps();
     return failed;

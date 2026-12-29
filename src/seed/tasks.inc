@@ -23,7 +23,7 @@ static inline int task_io_option(TaskIO *io,const char *key,const char *value) {
 /* Inspect saved frames before publication. A stall is reported only
    after all retryable reads have been ruled out. */
 static void (*task_observer)(CoreMachine *,int,unsigned long,const TurnPoint *);
-static void (*task_stall)(void);
+static void (*task_stall)(CoreMachine *);
 #define TASK_DEFAULT_FUEL 250000u
 static int task_trace,wait_trace;
 /* Sequence numbers belong to this transport, never to program identity.
@@ -141,12 +141,12 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     /* Nothing becomes visible to another task until its first frame,
        completion cell and failure envelope have all been reserved. */
     Allocation *base=allocations; size_t base_bytes=allocated;
-    jmp_buf trap; jmp_buf *outer=task_resource_trap;
+    jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
-        task_resource_trap=outer; release_since(base,base_bytes);
+        task_run->trap=outer; release_since(base,base_bytes);
         return task_refusal(i->type,0);
     }
-    task_resource_trap=&trap;
+    task_run->trap=&trap;
     /* Only a synchronous CALL can push another frame on this machine.
        Keep the whole reservation together so collection and activation
        need no additional allocation for the frame metadata. */
@@ -160,7 +160,7 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     child->wait_type=cleanup?cleanup_wait_type(functions[i->a].result):task_wait_type(ticket); child->fuel=fuel;
     core_enter(child,i->a,args,i->arg_slots);
     task_admit(child);
-    task_resource_trap=outer;
+    task_run->trap=outer;
     if(operand_trace) {
         CoreFrame *caller=core_frame(actor,actor->depth);
         int base=(int)(args-(caller->values+core_functions[caller->fn].slots));
@@ -314,6 +314,24 @@ static int task_turn(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint *o
     leave_execution(outer);
     return status;
 }
+static void pending_location(CoreMachine *m) {
+    CoreFrame *frame=core_frame(m,m->depth);
+    instruction_location(&core_functions[frame->fn].code[frame->pc]);
+}
+/* Both runners blame a live wait, not the last actor to run. Prefer a
+   channel operation to a parent's wait for its child. Closing machines
+   no longer own an instruction to resume. */
+static _Noreturn void task_deadlock(void) {
+    CoreMachine *focus=NULL;
+    for(CoreMachine *m=task_run->head;m;m=m->next) {
+        if(m->closing) continue;
+        if(!focus || m->channel_wait) focus=m;
+        if(m->channel_wait) break;
+    }
+    if(focus) pending_location(focus);
+    if(task_stall) task_stall(focus);
+    om_fail("E_TASK_CYCLE","모든 작업이 완료되지 않은 다른 작업을 기다립니다.");
+}
 /* A zero boundary drains the queue, as in standalone execution. For a
    finite OBC slice, return the actor about to execute the next instruction.
    Cancellation, publication and fuel refusal can finish with zero commands. */
@@ -394,10 +412,7 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
                were already evaluated and it has not issued any host read. */
             CoreMachine *reader=task_run->head;
             while(reader&&reader->chunk_wait!=CHUNK_PARKED) reader=reader->next;
-            if(!reader) {
-                if(task_stall) task_stall();
-                om_fail("E_TASK_CYCLE","모든 작업이 완료되지 않은 다른 작업을 기다립니다.");
-            }
+            if(!reader) task_deadlock();
             reader->chunk_wait=CHUNK_RETRY;
         }
     }
@@ -407,7 +422,8 @@ static void task_schedule(void) {
     /* The host already granted the entry inputs and selected their budgets. */
     /* Starting a new task scope must not replenish the program budget. */
     *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head,
-                            .budget=task_run->budget,.io=task_run->io};
+                            .budget=task_run->budget,.io=task_run->io,.site=task_run->site,
+                            .trap=task_run->trap,.failure=task_run->failure};
     TaskCursor cursor={0};
     (void)task_advance(&cursor,0);
 }

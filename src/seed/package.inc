@@ -485,7 +485,7 @@ static void restore_pattern(Buffer *out,Json *pattern,Json *attrs,int depth) {
 static void restore_node(Decoder *d,StoredNode *n,const char *path,int depth) {
     if(depth>OM_PATH_DEPTH) om_fail("E_RESOURCE","포함 트리 깊이 한도를 넘었습니다.");
     if(n->visited++) bad_package("같은 노드가 두 번 포함되거나 포함 순환이 있습니다.");
-    current_path=path;
+    task_run->site=(SourceLocation){task_run->site.file,path,NULL,task_run->site.line};
     Json *obj=n->object,*attrs=n->attrs; Buffer *out=&d->source;
     const char *kind=string_value(property(obj,"kind",'"'));
     (void)kind_of(kind);
@@ -609,7 +609,7 @@ static void reset_document(void) {
 #else
     memset(functions,0,sizeof(functions));
 #endif
-    current_line=1; current_path="-"; package_id=NULL; package_extensions=NULL; loaded_revision=NULL;
+    tool_document_location(task_run->site.file); package_id=NULL; package_extensions=NULL; loaded_revision=NULL;
 }
 static char *load_package(const char *original) {
 #ifdef OM_REUSE_LIBRARY
@@ -640,18 +640,18 @@ static char *check_text_document(char *source,int *is_package) {
     return source;
 }
 static char *load_checked(const char *path,int *is_package) {
-    source_name=path;
+    tool_document_location(path);
     return check_text_document(read_limited(path,ONS_LIMIT),is_package);
 }
 static void save_checked_package(const char *destination) {
     char *stored=serialize_package();
-    reset_document(); source_name=destination; (void)load_package(stored);
+    reset_document(); tool_document_location(destination); (void)load_package(stored);
     save_new_file(destination,stored,0);
 }
 static int pack_sources(int argc,char **argv) {
     for(int i=3;i<argc;++i) {
-        source_name=argv[i]; current_line=1; current_path="-";
-        char *source=read_source(source_name);
+        tool_document_location(argv[i]);
+        char *source=read_source(task_run->site.file);
         parse_document(source);
     }
     check_document(); save_checked_package(argv[2]); puts("패키지를 저장했습니다."); return 0;

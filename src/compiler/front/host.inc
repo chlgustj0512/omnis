@@ -80,6 +80,19 @@ static size_t room_for(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
+#ifndef OMNIS_GENERATOR_EXPORT
+#define OMNIS_TYPE_ORIGINS
+#endif
+typedef struct {
+    jmp_buf jump;
+    const char *code,*message,*file,*path,*id;
+    int line,keep_contract;
+    const struct Node *contract;
+    const char *type_problem;
+#ifdef OMNIS_TYPE_ORIGINS
+    struct OutputOrigin *outputs;
+#endif
+} ReviewFailure;
 #include "seed/execution.inc"
 #ifdef OMNIS_GENERATOR_EXPORT
 /* Additional input location for a synchronous table callback. Zero
@@ -97,23 +110,12 @@ static void cleanup(void) { release_since(NULL,0); }
 struct Node;
 static const struct Node *checking_contract;
 #ifndef OMNIS_GENERATOR_EXPORT
-#define OMNIS_TYPE_ORIGINS
 typedef struct { const char *text,*json; } TypeDetail;
 static TypeDetail take_type_detail(int explain,int json);
 #endif
 static void print_contract(FILE *stream,const struct Node *n);
-typedef struct {
-    jmp_buf jump;
-    const char *code,*message,*file,*path,*id;
-    int line,keep_contract;
-    const struct Node *contract;
-    const char *type_problem;
-#ifdef OMNIS_TYPE_ORIGINS
-    struct OutputOrigin *outputs;
-#endif
-} ReviewFailure;
-static ReviewFailure *review_failure;
 _Noreturn void om_fail(const char *code, const char *format, ...) {
+    ReviewFailure *failure=task_run->failure;
     /* A diagnostic may unwind the checker and start another document.
        Never leave the previous declaration active on a recovery path. */
     const struct Node *contract=checking_contract;
@@ -122,16 +124,16 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     const char *extra="";
 #ifdef OMNIS_TYPE_ORIGINS
     /* Detach the expression stack before any jump, even for non-type errors. */
-    int keep=review_failure&&review_failure->keep_contract;
-    TypeDetail detail=take_type_detail(!strcmp(code,"E_TYPE")&&(!review_failure||keep),keep);
+    int keep=failure&&failure->keep_contract;
+    TypeDetail detail=take_type_detail(!strcmp(code,"E_TYPE")&&(!failure||keep),keep);
     if(detail.text) extra=detail.text;
-    if(keep) review_failure->type_problem=detail.json;
+    if(keep) failure->type_problem=detail.json;
 #endif
-    if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
-    if(review_failure&&strcmp(code,"E_INTERNAL")) {
+    if(task_run->trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_run->trap,1);
+    if(failure&&strcmp(code,"E_INTERNAL")) {
         /* Failure to capture a diagnostic is fatal, even if the fault
            originated inside a child with a local resource trap. */
-        task_resource_trap=NULL;
+        task_run->trap=NULL;
         /* A terminal diagnostic belongs to the host report. Capturing it
            must not recursively fault on the interrupted image's quota. */
         if(om_policy) om_policy->image.limit=0;
@@ -141,24 +143,20 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         char *message=om_alloc((size_t)length+strlen(extra)+1);
         va_start(args,format); vsnprintf(message,(size_t)length+1,format,args); va_end(args);
         strcpy(message+length,extra);
-        review_failure->code=code; review_failure->message=message;
+        failure->code=code; failure->message=message;
         /* Capture the location before unwinding the failing document check. */
-        review_failure->file=om_copy(source_name,strlen(source_name));
-        review_failure->path=om_copy(current_path,strlen(current_path));
-        review_failure->line=current_line;
-        if(review_failure->keep_contract) review_failure->contract=contract;
-        if(located_id&&located_file==source_name&&located_path==current_path)
-            review_failure->id=om_copy(located_id,strlen(located_id));
-        longjmp(review_failure->jump,1);
+        capture_position(failure);
+        if(failure->keep_contract) failure->contract=contract;
+        longjmp(failure->jump,1);
     }
-    fprintf(stderr,"%s:%d [%s] %s: ",source_name,current_line,current_path,code);
+    fprintf(stderr,"%s:%d [%s] %s: ",task_run->site.file,task_run->site.line,task_run->site.path,code);
     va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
     fputs(extra,stderr);
 #ifdef OMNIS_GENERATOR_EXPORT
     if(executing_record) fprintf(stderr," [표의 %llu번째 기록]",(unsigned long long)executing_record);
 #endif
-    if(located_id&&located_file==source_name&&located_path==current_path)
-        fprintf(stderr," [id=%s]",located_id);
+    if(task_run->site.id)
+        fprintf(stderr," [id=%s]",task_run->site.id);
     fputc('\n',stderr);
     if(contract) print_contract(stderr,contract);
     exit(!strcmp(code,"E_RESOURCE")?3:2);
@@ -166,7 +164,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
 static _Noreturn void allocation_failure(const char *message) {
     /* An admission or child trap can recover and keep running. In that
        case the outer image still needs its diagnostic handler. */
-    if(!task_resource_trap) review_failure=NULL;
+    if(!task_run->trap) task_run->failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
 /* Soft reservations can inspect room_for without raising an error.

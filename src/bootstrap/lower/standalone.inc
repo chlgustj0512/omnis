@@ -55,7 +55,7 @@ static void generation_error(void *context,const char *code,int line) {
     Node *n=((GeneratedSite*)context)->node;
     location(n);
     if(line>INT_MAX-n->line+1) om_fail("E_GENERATOR_PROFILE","생성기가 반환한 줄 번호가 범위를 넘습니다.");
-    current_line+=line-1;
+    task_run->site.line+=line-1;
     om_fail(code,"옴니스 문장 생성기가 이 위치를 거절했습니다.");
 }
 

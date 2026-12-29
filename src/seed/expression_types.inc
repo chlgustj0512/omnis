@@ -269,7 +269,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(e->kind==EX_CANCEL) return e->type=TY_BOOLEAN;
         return e->type=compound_type(F_RESULT,types[argument].first,compound_type(F_TASK_REASON,types[argument].second,0));
     }
-    current_line=e->line;
+    task_run->site.line=e->line;
     if(e->kind==EX_REF||e->kind==EX_CALL) resolve_short_form(e,env);
     contextual_fixed(e,expected);
     if(e->kind==EX_FIXED) {
@@ -448,7 +448,7 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     }
     Type a,b;
     check_operands(e,env,depth+1,&a,&b);
-    current_line=e->line;
+    task_run->site.line=e->line;
 #ifdef OMNIS_BOOTSTRAP_BIND
     if(operator_contracts) return e->type=checked_operator(e,a,b);
 #endif

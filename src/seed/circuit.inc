@@ -219,7 +219,7 @@ static NetWord net_path(Net *n,NetPath p,int depth) {
     NetWord *stack=p.frame+f->slots;
     while(p.pc<f->count) {
         CoreInst *i=f->code+p.pc++;
-        n->at=i; location(i->source); current_line=i->line;
+        n->at=i; instruction_location(i);
         if(++n->work>50000) om_fail("E_NET_LIMIT","펼친 회로가 너무 큽니다.");
         Type t=i->type;
         switch(i->op) {
@@ -300,7 +300,7 @@ static NetWord net_path(Net *n,NetPath p,int depth) {
                 branch.frame=om_alloc(net_frame_size(f));
                 memcpy(branch.frame,p.frame,net_frame_size(f));
                 NetWord a=net_path(n,branch,depth+1),b=net_path(n,p,depth+1);
-                n->at=i; location(i->source); current_line=i->line;
+                n->at=i; instruction_location(i);
                 return net_select_word(n,cond,a,b,f->result);
             }
             default: net_op_error();

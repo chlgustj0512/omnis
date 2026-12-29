@@ -154,7 +154,7 @@ static void parse_fields(Node *n) {
 #ifdef OM_LINKED_VALUE
         /* Linked value queries need only the consumer's value offsets.
            In particular they do not need spans in retained libraries. */
-        if(value_span_source) keep_field=source_name==value_span_source && bit==4;
+        if(value_span_source) keep_field=task_run->site.file==value_span_source && bit==4;
 #endif
         if(keep_field) {
             SourceField *span=om_alloc(sizeof(*span));
@@ -192,7 +192,7 @@ static void parse_fields(Node *n) {
     if(n->scan) apply_declared_name(n);
 #ifdef OM_REUSE_LIBRARY
     if(collecting_units) {
-        if(current_line!=n->line && steps!=before) unit_replayable=0;
+        if(task_run->site.line!=n->line && steps!=before) unit_replayable=0;
         else n->field_steps=(unsigned)(steps-before);
     }
 #endif

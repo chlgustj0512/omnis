@@ -197,7 +197,7 @@ static int entry_by_name(const char *name,int include_imports) {
 }
 static int find_callable(const char *name) {
     int index=-1;
-    current_line=1; current_path="-";
+    tool_document_location(task_run->site.file);
     if(name) {
         index=entry_by_name(name,0);
         check_access(NULL,functions[index].node);

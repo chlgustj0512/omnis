@@ -163,6 +163,27 @@ def scheduled_images(exe, home, files, sources, summaries):
             "const child value:propagate(task.start(slow()))", "return ok([33,45])"])
     live = scheduled("live", "성공([33, 45])", code)
     short = live[0], live[1], live[3]-1, live[3]-1, ("E_RESOURCE", "1-3")
+    # A grandchild's arithmetic fault skips both the child resource handler
+    # and a closing scope. Its peer must still resume the waiting root.
+    param = [("n", "integer")]
+    code = (fn(1, "work", param, "result<integer,text>", ["return ok(7%n)"])
+            + fn(2, "group0", param, "result<integer,task.start_error>", [
+                "const kid value:propagate(task.start(work(n:n)))", "return ok(17)"])
+            + fn(3, "main", param, "result<result<integer,task_reason<task.start_error>>,task.start_error>", [
+                "const h value:propagate(task.scope(group0(n:n)))", "return ok(task.wait(h))"]))
+    resumed = scheduled("nested", "성공(성공(17))", code, options=("--arg", "1"))
+    path, case, _, completed, fault = scheduled("nested", ("E_ZERO_DIVIDE", "1-3"), code, options=("--arg", "0"))
+    # The failing turn never emits its trace. Count through the remainder
+    # instruction in the straight-line worker using the independent decoder.
+    operands = []
+    decode(path.read_bytes(), operands)
+    pc, = [op["pc"] for op in operands if op["data"] == "%"]
+    stop = completed + pc
+    last = resumed[3] - 1
+    nested = [(path, case, resumed[3], stop, fault), resumed,
+              (path, case, stop, stop, fault),
+              (path, case, stop-1, stop-1, ("E_RESOURCE", "1-3")),
+              (path, resumed[1], last, last, ("E_RESOURCE", "3-4"))]
     # Each Packet is the first record in its own program. The slot needs
     # one Value, an allocation and a list header, then one Value per field.
     # Reopen without closing so the collector must release the old charge.
@@ -180,7 +201,7 @@ def scheduled_images(exe, home, files, sources, summaries):
         size = 88 + 48 + 8 + n*88
         for quota, value in ((size, "성공(참)"), (size-1, "실패(no_space)")):
             slots.append(scheduled(f"slots{n}", value, code, options=("--channel-bytes", str(quota))))
-    return live, [
+    return live, nested, [
         *slots,
         live, short, scheduled("저녁준비", "성공(성공(13))"),
         scheduled("정리순서", '성공(있음([정리문제(3, 실행실패("나중에 받은 자원")), '
@@ -388,8 +409,10 @@ def image_turns(exe, home, image, saved):
     run(exe, "--run-memory", "8KiB", *args, "--image", other, "flip", "--arg", xs, error="E_RESOURCE")
     run(exe, *args, "--limit", 0, error="E_ARGUMENT")
     run(exe, *args, "--image", image, "small", "--arg", '"bad"', error="E_TYPE")
-    live, tasks, readers = scheduled_images(exe, home, files, sources, summaries)
+    live, nested, tasks, readers = scheduled_images(exe, home, files, sources, summaries)
     for q in (1, 7, 32, 16000000):
+        exercise([zero, *nested, exact], q)
+        exercise([exact, *reversed(nested), zero], q)
         exercise([items, *tasks, small], q)
         exercise([small, *reversed(tasks), items], q)
     _, rows, _ = exercise([live, items], 7, "32KiB")

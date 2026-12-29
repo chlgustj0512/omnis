@@ -24,7 +24,7 @@ static int state_string(StatePlan *p,const char *s,CoreInst *origin) {
     if(!origin) om_fail("E_RV_TEXT_PLAN","등록되지 않은 글자 상수입니다.");
     size_t length=strlen(s),chars=8+((length+7)&~(size_t)7);
     if(chars>(size_t)(ROM_CAP-p->used)) {
-        location(origin->source); current_line=origin->line;
+        instruction_location(origin);
         om_fail("E_RV_TEXT_LIMIT","글자 저장에 %zu바이트가 필요합니다. 한도 %d바이트, 기존 %d바이트, 이 항목 %zu바이트입니다.",
                 p->used+chars,ROM_CAP,p->used,chars);
     }

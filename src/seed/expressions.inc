@@ -32,7 +32,7 @@ static int starts_constructor(Parser p) {
 #include "text_call.inc"
 static Expr *primary(Parser *p,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식의 중첩 한도를 넘었습니다.");
-    Token t=*peek(p); current_line=t.line;
+    Token t=*peek(p); task_run->site.line=t.line;
     if(t.kind==T_END) om_fail("E_SYNTAX","값이나 식이 필요합니다.");
     if(qualified(p)) {
         Expr *e=new_expr(EX_CALL,t.line);

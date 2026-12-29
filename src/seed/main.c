@@ -56,6 +56,7 @@ static size_t room_for(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
+typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
 #include "execution.inc"
 static void release_since(Allocation *base,size_t base_bytes) {
     while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
@@ -64,34 +65,29 @@ static void release_since(Allocation *base,size_t base_bytes) {
 static void cleanup(void) { release_since(NULL,0); }
 /* Only an offline, read-only upgrade review installs this handler. Global
    allocation and internal failures abort the command rather than certify a row. */
-typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
-static ReviewFailure *review_failure;
 _Noreturn void om_fail(const char *code, const char *format, ...) {
-    if(task_resource_trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_resource_trap,1);
-    if(review_failure&&strcmp(code,"E_INTERNAL")) {
+    ReviewFailure *failure=task_run->failure;
+    if(task_run->trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_run->trap,1);
+    if(failure&&strcmp(code,"E_INTERNAL")) {
         va_list args; va_start(args,format);
         int length=vsnprintf(NULL,0,format,args); va_end(args);
         if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
         char *message=om_alloc((size_t)length+1);
         va_start(args,format); vsnprintf(message,(size_t)length+1,format,args); va_end(args);
-        review_failure->code=code; review_failure->message=message;
+        failure->code=code; failure->message=message;
         /* Capture the location before unwinding the failing document check. */
-        review_failure->file=om_copy(source_name,strlen(source_name));
-        review_failure->path=om_copy(current_path,strlen(current_path));
-        review_failure->line=current_line;
-        if(located_id&&located_file==source_name&&located_path==current_path)
-            review_failure->id=om_copy(located_id,strlen(located_id));
-        longjmp(review_failure->jump,1);
+        capture_position(failure);
+        longjmp(failure->jump,1);
     }
-    fprintf(stderr,"%s:%d [%s] %s: ",source_name,current_line,current_path,code);
+    fprintf(stderr,"%s:%d [%s] %s: ",task_run->site.file,task_run->site.line,task_run->site.path,code);
     va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
-    if(located_id&&located_file==source_name&&located_path==current_path)
-        fprintf(stderr," [id=%s]",located_id);
+    if(task_run->site.id)
+        fprintf(stderr," [id=%s]",task_run->site.id);
     fputc('\n',stderr);
     exit(!strcmp(code,"E_RESOURCE")?3:2);
 }
 static _Noreturn void allocation_failure(const char *message) {
-    review_failure=NULL;
+    task_run->failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
 void *om_alloc(size_t bytes) {
@@ -216,52 +212,10 @@ static int precedence(const char *op) {
     return 0;
 }
 #include "expressions.inc"
-typedef enum { LOOP_EACH, LOOP_TIMES, LOOP_WHILE, LOOP_FOREVER } LoopMode;
-static const char *const loop_modes[]={"each","times","while","forever"};
-typedef struct CaseTree CaseTree;
-struct CaseTree { Node *branch; CaseTree *side[2]; };
-typedef struct Pattern Pattern;
-struct Pattern { Variant tag; Pattern *inner; };
-typedef struct SourceField SourceField;
-struct SourceField { const char *key; size_t start,end; SourceField *next; };
-static int track_edit_fields;
-enum { S_MODULE, S_PACKAGE, S_PUBLIC };
-static const char *const visibility_names[]={"module","package","public"};
-static Node *reading_owner;
-static int same_module(const char *a,const char *b) { return a==b || (a&&b&&equal(a,b)); }
-struct Node {
-#ifdef OMNIS_BOOTSTRAP_NATIVE
-    OmScan *scan;
-    Type *type_steps;
-    InlineType *annotations;
-#endif
-    size_t source_start,source_end;
-    int document_index;
-    unsigned module_construct:1;
-    Parser fields;
-    SourceField *source_fields;
-    Type record_type;
-    int flow_slot,field_offset;
-    int path[OM_PATH_DEPTH],depth,line; const char *path_text; Kind kind;
-    const char *name,*target; Type declared; Expr *expr; int slot;
-    const char *module,*alias;
-    int visibility,unit;
-    Node *parent,*child,*next;
-    const char *id;
-    const char *filename;
-    size_t kind_end;
-    size_t tag_start,tag_end;
-    Reference name_site,target_site;
-    Pattern *pattern; CaseTree *cases; Type binding_type; LoopMode mode;
-    int has_break,has_continue,first_iteration;
-};
+#include "statement_nodes.inc"
 static Node *nodes[MAX_NODES],*roots; static int node_count;
 typedef struct { Node *node; const char *name; int params,slots,flow_slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
 static Function functions[MAX_NODES]; static int function_count;
-static void location(Node *n) {
-    source_name=located_file=n->filename; current_line=n->line; current_path=located_path=n->path_text;
-    located_id=n->id;
-}
 static const char *name_field(Parser *p) {
     if(p->pos>=p->n || (peek(p)->kind!=T_NAME && peek(p)->kind!=T_STRING && peek(p)->kind!=T_QUOTED))
         om_fail("E_NAME","이름 또는 인용한 이름이 필요합니다.");
@@ -285,7 +239,7 @@ static Pattern *read_pattern(Parser *p,Node *n,int depth) {
     return pattern;
 }
 static void parse_statement(Node *n,const char *s,size_t offset) {
-    current_line=n->line; current_path=n->path_text;
+    location(n);
     if(!space(*s)) om_fail("E_PATH","번호 다음에는 공백이 필요합니다.");
     Parser p=lex(s,n->line,offset); n->kind=kind_of(syntax_word(&p));
     n->kind_end=p.t[p.pos-1].end;
@@ -296,9 +250,9 @@ static void parse_statement(Node *n,const char *s,size_t offset) {
 static void parse_line(const char *s,int line,size_t offset) {
     const char *origin=s;
     while(space(*s)) { if(*s=='\n') ++line; ++s; } if(!*s) return;
-    current_line=line; current_path="-";
+    document_line(task_run->site.file,line);
     if(node_count==MAX_NODES) om_fail("E_RESOURCE","문장 수 한도를 넘었습니다.");
-    Node *n=om_alloc(sizeof(*n)); n->line=line; n->filename=source_name; const char *start=s;
+    Node *n=om_alloc(sizeof(*n)); n->line=line; n->filename=task_run->site.file; const char *start=s;
     n->source_start=offset; n->source_end=offset+strlen(origin);
     for(;;) {
         if(n->depth==OM_PATH_DEPTH) om_fail("E_RESOURCE","번호 깊이 한도를 넘었습니다.");
@@ -332,7 +286,7 @@ static char *read_package_header(char *s,int *line);
 static void parse_seed_rows(char *s,char *start,int line) {
     int start_line=line,parens=0; char quote=0; int escape=0;
     for(char *p=start;;++p) {
-        char c=*p; current_line=line;
+        char c=*p; task_run->site.line=line;
         if(!c || (c=='\n'&&!quote&&!parens)) {
             if(!c && (quote||parens)) om_fail("E_SYNTAX","닫히지 않은 인용 또는 괄호가 있습니다.");
             parse_line(om_copy(start,(size_t)(p-start)),start_line,(size_t)(start-s));
@@ -391,7 +345,7 @@ static void parse_document(char *s) {
     }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(use_source_reader && !mapped && !rejected_source) {
-        rejected_source=source_name;
+        rejected_source=task_run->site.file;
         rejected_layout=failure;
     }
 #endif
@@ -612,12 +566,12 @@ static void check_document(void) {
     prepare_record_types();
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(rejected_source) {
-        source_name=rejected_source; current_path="-"; current_line=rejected_layout.line;
+        document_line(rejected_source,rejected_layout.line);
         om_fail(rejected_layout.code,"원문 판독기가 바이트 %d에서 문장 구조를 거부했습니다.",rejected_layout.offset);
     }
     if(rejected_word) {
         location(rejected_word);
-        current_line+=word_failure.error_line-1;
+        task_run->site.line+=word_failure.error_line-1;
         om_fail(word_failure.error,"옴니스가 문장의 낱말, 선언 이름 또는 속성을 거부했습니다.");
     }
 #endif
@@ -691,7 +645,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
             }
             case K_RETURN:
                 *result=eval(n->expr,frame,0);
-                if(!frame->propagating) current_line=n->expr->line;
+                if(!frame->propagating) task_run->site.line=n->expr->line;
                 return 1;
             case K_CALL: (void)eval(n->expr,frame,0); if(frame->propagating) return 1; break;
             case K_BREAK: case K_CONTINUE: frame->jump=n; return 1;
@@ -979,7 +933,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
 }
 static Value eval(Expr *e,Frame *frame,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식 실행 깊이 한도를 넘었습니다.");
-    current_line=e->line; om_tick(); gc_safe();
+    task_run->site.line=e->line; om_tick(); gc_safe();
     if(e->kind==EX_VALUE) return e->value;
     if(e->kind==EX_RECORD||e->kind==EX_COPY) {
         Node *record=record_decls[e->type];
@@ -1042,7 +996,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         args[0]=eval(e->left,frame,depth+1);
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
-        current_line=e->line;
+        task_run->site.line=e->line;
         Value value=frame->propagating?(Value){0}:text_ternary(e->kind)?
             text_ternary_value(e->kind,e->type,args[0],args[1],args[2]):
             replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
@@ -1068,21 +1022,19 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         memset(args,0,(size_t)e->argc*sizeof(Value));
         GcRoot pending;
         gc_push(&pending,args,e->argc);
-        const char *caller_path=current_path;
-        const char *caller_file=source_name,*caller_id=located_id,*caller_id_path=located_path,*caller_id_file=located_file;
+        SourceLocation caller=task_run->site;
         for(int i=0;i<e->argc;++i) {
             args[e->arguments[i].slot]=eval(e->arguments[i].value,frame,depth+1);
             if(frame->propagating) { gc_pop(&pending); return (Value){0}; }
-            current_path=caller_path;
+            task_run->site=caller;
         }
-        current_line=e->line;
+        task_run->site.line=e->line;
         gc_pop(&pending);
         Value result=run_function(e->fn,args,frame->depth+1);
-        current_path=caller_path; current_line=e->line; source_name=caller_file;
-        located_id=caller_id; located_path=caller_id_path; located_file=caller_id_file;
+        task_run->site=caller;
         return result;
     }
-    Value a=eval(e->left,frame,depth+1),result={0}; result.type=e->type; current_line=e->line;
+    Value a=eval(e->left,frame,depth+1),result={0}; result.type=e->type; task_run->site.line=e->line;
     if(frame->propagating) return (Value){0};
     if(e->kind==EX_ARRAY_OP) {
         unsigned offset=e->length;
@@ -1101,7 +1053,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
     if(e->kind==EX_BINARY && equal(e->name,"or")&&a.boolean==LOGIC_TRUE) { result.boolean=1; return result; }
     GcRoot left;
     gc_push(&left,&a,1);
-    Value b=eval(e->right,frame,depth+1); current_line=e->line;
+    Value b=eval(e->right,frame,depth+1); task_run->site.line=e->line;
     gc_pop(&left);
     if(frame->propagating) return (Value){0};
     return binary_value(e->kind,e->name,e->type,a,b);
@@ -1275,7 +1227,7 @@ static void render_value(Buffer *out,Value value,int nested) {
 #include "result_at.inc"
 static int find_callable(const char *name) {
     int index=-1;
-    current_line=1; current_path="-";
+    tool_document_location(task_run->site.file);
     if(name) {
         name=identifier(name);
         const char *sep=strstr(name,"::");

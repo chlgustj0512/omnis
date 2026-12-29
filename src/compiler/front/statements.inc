@@ -1,53 +1,10 @@
-typedef enum { LOOP_EACH, LOOP_TIMES, LOOP_WHILE, LOOP_FOREVER } LoopMode;
-static const char *const loop_modes[]={"each","times","while","forever"};
-typedef struct CaseTree CaseTree;
-struct CaseTree { Node *branch; CaseTree *side[2]; };
-typedef struct Pattern Pattern;
-struct Pattern { Variant tag; Pattern *inner; };
-typedef struct SourceField SourceField;
-struct SourceField { const char *key; size_t start,end; SourceField *next; };
-static int track_edit_fields;
-enum { S_MODULE, S_PACKAGE, S_PUBLIC };
-static const char *const visibility_names[]={"module","package","public"};
-static Node *reading_owner;
-static int same_module(const char *a,const char *b) { return a==b || (a&&b&&equal(a,b)); }
-struct Node {
-#ifdef OMNIS_BOOTSTRAP_NATIVE
-    OmScan *scan;
-    Type *type_steps;
-    InlineType *annotations;
-#endif
-    size_t source_start,source_end;
-    int document_index;
-    unsigned module_construct:1;
-    unsigned site_reported:1,field_steps:20;
-    Parser fields;
-    SourceField *source_fields;
-    Type record_type;
-    int field_offset;
-    int path[OM_PATH_DEPTH],depth,line; const char *path_text; Kind kind;
-    const char *name,*target; Type declared; Expr *expr; int slot;
-    const char *module,*alias;
-    int visibility,unit;
-    Node *parent,*child,*next;
-    const char *id;
-    const char *filename;
-    size_t kind_end;
-    size_t tag_start,tag_end;
-    Reference name_site,target_site;
-    Pattern *pattern; CaseTree *cases; Type binding_type; LoopMode mode;
-    int has_break,has_continue,first_iteration;
-};
+#include "seed/statement_nodes.inc"
 static Node **nodes,*roots;
 static int node_count,node_capacity;
 #include "document.inc"
 typedef struct { Node *node; const char *name; int params,slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
 static Function *functions;
 static int function_count;
-static void location(Node *n) {
-    source_name=located_file=n->filename; current_line=n->line; current_path=located_path=n->path_text;
-    located_id=n->id;
-}
 static const char *name_field(Parser *p) {
     if(p->pos>=p->n || (peek(p)->kind!=T_NAME && peek(p)->kind!=T_STRING && peek(p)->kind!=T_QUOTED))
         om_fail("E_NAME","이름 또는 인용한 이름이 필요합니다.");
@@ -71,7 +28,7 @@ static Pattern *read_pattern(Parser *p,Node *n,int depth) {
     return pattern;
 }
 static void parse_statement(Node *n,const char *s,size_t offset) {
-    current_line=n->line; current_path=n->path_text;
+    location(n);
     if(!space(*s)) om_fail("E_PATH","번호 다음에는 공백이 필요합니다.");
     Parser p=lex(s,n->line,offset); n->kind=kind_of(syntax_word(&p));
     n->kind_end=p.t[p.pos-1].end;
@@ -82,9 +39,9 @@ static void parse_statement(Node *n,const char *s,size_t offset) {
 static void parse_line(const char *s,int line,size_t offset) {
     const char *origin=s;
     while(space(*s)) { if(*s=='\n') ++line; ++s; } if(!*s) return;
-    current_line=line; current_path="-";
+    document_line(task_run->site.file,line);
     require_statement_slot();
-    Node *n=om_alloc(sizeof(*n)); n->line=line; n->filename=source_name; const char *start=s;
+    Node *n=om_alloc(sizeof(*n)); n->line=line; n->filename=task_run->site.file; const char *start=s;
     n->source_start=offset; n->source_end=offset+strlen(origin);
     for(;;) {
         if(n->depth==OM_PATH_DEPTH) om_fail("E_RESOURCE","번호 깊이 한도를 넘었습니다.");
@@ -122,7 +79,7 @@ static char *read_package_header(char *s,int *line);
 static void parse_seed_rows(char *s,char *start,int line) {
     int start_line=line,parens=0; char quote=0; int escape=0;
     for(char *p=start;;++p) {
-        char c=*p; current_line=line;
+        char c=*p; task_run->site.line=line;
         if(!c || (c=='\n'&&!quote&&!parens)) {
             if(!c && (quote||parens)) om_fail("E_SYNTAX","닫히지 않은 인용 또는 괄호가 있습니다.");
             parse_line(om_copy(start,(size_t)(p-start)),start_line,(size_t)(start-s));
@@ -192,7 +149,7 @@ static void parse_document(char *s) {
     }
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(use_source_reader && !mapped && !rejected_source) {
-        rejected_source=source_name;
+        rejected_source=task_run->site.file;
         rejected_layout=failure;
     }
 #endif

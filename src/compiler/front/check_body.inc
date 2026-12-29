@@ -127,12 +127,12 @@ static void check_document(void) {
     prepare_record_types();
 #ifdef OMNIS_BOOTSTRAP_NATIVE
     if(rejected_source) {
-        source_name=rejected_source; current_path="-"; current_line=rejected_layout.line;
+        document_line(rejected_source,rejected_layout.line);
         om_fail(rejected_layout.code,"원문 판독기가 바이트 %d에서 문장 구조를 거부했습니다.",rejected_layout.offset);
     }
     if(rejected_word) {
         location(rejected_word);
-        current_line+=word_failure.error_line-1;
+        task_run->site.line+=word_failure.error_line-1;
         om_fail(word_failure.error,"옴니스가 문장의 낱말, 선언 이름 또는 속성을 거부했습니다.");
     }
 #endif

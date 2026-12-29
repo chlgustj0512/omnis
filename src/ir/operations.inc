@@ -44,6 +44,13 @@ typedef struct {
     const char *primitive; const Value *literal; int *arg_slots;
 } CoreInst;
 
+/* The physical line of an operation can differ from the first line
+   of its statement. Its ID and path still refer to that statement. */
+static void instruction_location(const CoreInst *i) {
+    location(i->source);
+    task_run->site.line=i->line;
+}
+
 /* Values supplied by a file operation's caller. In particular the
    optional maximum is an integer on the stack, not a new wire field. */
 static int file_input_count(CoreOp op) {

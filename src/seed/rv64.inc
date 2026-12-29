@@ -176,7 +176,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     int h=l->depth[pc],top=h-1;
     if(h<0) return;
     CoreInst *i=f->code+pc; Type t=i->type;
-    location(i->source); current_line=i->line;
+    instruction_location(i);
     /* The only representable text is the E_RANGE error in a result.
        Reading or constructing arbitrary strings remains unsupported. */
     if(e->rx&&t) (void)rx_type(t);

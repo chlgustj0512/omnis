@@ -82,7 +82,7 @@ static void read_input_list(const char **path,const char **lock_path,int *count,
     *libs=om_alloc((size_t)capacity*sizeof(**libs));
     const char *first=NULL;
     for(int number=1;line;number++) {
-        current_line=number;
+        task_run->site.line=number;
         char *next=strchr(line,'\n');
         if(next) {
             if(next>line&&next[-1]=='\r') next[-1]=0;
@@ -144,7 +144,7 @@ static void read_input_list(const char **path,const char **lock_path,int *count,
         const char **match=bsearch(&module,app_module_names,app_module_count,sizeof(*app_module_names),compare_app_modules);
         if(!match||(match>app_module_names&&equal(match[-1],module))||
            (match+1<app_module_names+app_module_count&&equal(match[1],module))) {
-            current_line=source_instance(i)->line;
+            task_run->site.line=source_instance(i)->line;
             om_fail("E_INPUT_MODULE","구체화한 모듈 이름이 겹칩니다: %s",module);
         }
     }

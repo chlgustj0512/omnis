@@ -39,7 +39,7 @@ static void row_after(const RowInput *in,FoldPhase event,const char *phase,Value
 }
 static void row_location(uint64_t record) {
     tool_document_location("<표 기록>");
-    current_line=record<=INT_MAX?(int)record:0;
+    task_run->site.line=record<=INT_MAX?(int)record:0;
 }
 /* Both table drivers run the header and each decoded record here. Keep
    the record through frame preparation and nested calls, never through

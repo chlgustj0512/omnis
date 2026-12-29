@@ -34,7 +34,7 @@ static void rv_fault(const char *kind,uint64_t pc,const char *reason) {
         if(!f->source||pc<RV_ROM+l->start||pc>=RV_ROM+l->offset[f->count]) continue;
         location(f->source);
         for(int j=f->count-1;j>=0;j--) if(pc>=RV_ROM+l->offset[j]) {
-            location(f->code[j].source); current_line=f->code[j].line; break;
+            instruction_location(&f->code[j]); break;
         }
         break;
     }

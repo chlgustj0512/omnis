@@ -297,7 +297,7 @@ static Type read_type(Parser *p,int depth) {
     return compound_type(family,first,second);
 }
 static Type stored_type(const char *text) {
-    Parser p=lex(text,current_line,0);
+    Parser p=lex(text,task_run->site.line,0);
     stored_type_only=1;
     Type t=read_type(&p,0);
     stored_type_only=0;

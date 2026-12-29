@@ -49,7 +49,7 @@ static void state_collect(RvEmit *e,CoreFunction *f,RvLayout *l) {
            ((i->op==IR_VARIANT||i->op==IR_MAKE_VARIANT)&&i->a==V_ERR)) {
             if(!e->states) e->states=om_alloc(sizeof(StatePlan));
             if(i->op==IR_CONST&&t==TY_TEXT) {
-                location(i->source); current_line=i->line;
+                instruction_location(i);
 #ifdef OMNIS_RV_ROM
                 state_string(e->states,i->literal->text,i);
 #else

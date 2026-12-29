@@ -3,9 +3,6 @@
 typedef struct UserEdge UserEdge;
 struct UserEdge { Node *user; UserEdge *next; };
 
-static void tool_document_location(const char *path) {
-    source_name=path; current_path="-"; current_line=1; located_id=NULL;
-}
 static int unpack_view(const char *file,const char *destination,Projection view) {
     tool_document_location(file);
     const char *original=read_limited(file,ONS_LIMIT);

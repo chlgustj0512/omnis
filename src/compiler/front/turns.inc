@@ -61,18 +61,12 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
 static void trace_task_turn(CoreMachine *m,int status,unsigned long dispatches,const TurnPoint *observed) {
     trace_turn_position(m,status,dispatches,0,observed);
 }
-static void report_task_stall(void) {
-    /* Report an actual suspended instruction, never the last instruction
-       of an unrelated task that happened to finish in the previous round. */
-    CoreMachine *focus=NULL;
-    for(CoreMachine *m=task_run->head;m;m=m->next) {
+static void report_task_stall(CoreMachine *focus) {
+    if(task_trace) for(CoreMachine *m=task_run->head;m;m=m->next) {
         int wait=m->closing?m->closing:m->waiting?CORE_WAITING:CORE_CHANNEL_WAIT;
-        if(task_trace) trace_turn_position(m,wait,0,1,NULL);
-        if(!m->closing&&(!focus||(!focus->channel_wait&&m->channel_wait))) focus=m;
+        trace_turn_position(m,wait,0,1,NULL);
     }
     if(!focus) return;
-    CoreFrame *frame=core_frame(focus,focus->depth);
-    location(core_functions[frame->fn].code[frame->pc].source);
     if(focus->channel_wait)
         om_fail("E_TASK_CYCLE","작업 %u의 연결 %u에서 %s 대기 중입니다. 더 진행할 작업이 없습니다. trace-tasks로 전체 대기를 확인하세요.",
                 focus->serial,focus->channel_wait->serial,focus->channel_sending?"보내기":"받기");

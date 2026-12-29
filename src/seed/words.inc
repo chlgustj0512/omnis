@@ -86,7 +86,7 @@ static Parser lex(const char *s,int line,size_t offset) {
     size_t capacity=sizeof(small)/sizeof(*small);
     while(*s) {
         if(space(*s)) { if(*s=='\n') ++line; ++s; continue; }
-        current_line=line;
+        task_run->site.line=line;
         if((size_t)n>=capacity-1) {
             if(tokens!=small) om_fail("E_RESOURCE","한 문장의 토큰 수 한도를 넘었습니다.");
             capacity=(size_t)n+strlen(s)+1;
@@ -156,7 +156,7 @@ static Parser lex(const char *s,int line,size_t offset) {
 }
 static Token *peek(Parser *p) { return &p->t[p->pos]; }
 static int take(Parser *p,const char *s) {
-    if(p->pos<p->n && peek(p)->kind==T_PUNCT && equal(peek(p)->s,s)) { current_line=peek(p)->line; ++p->pos; return 1; }
+    if(p->pos<p->n && peek(p)->kind==T_PUNCT && equal(peek(p)->s,s)) { task_run->site.line=peek(p)->line; ++p->pos; return 1; }
     return 0;
 }
 static void expect(Parser *p,const char *s) { if(!take(p,s)) om_fail("E_SYNTAX","'%s'가 필요합니다.",s); }

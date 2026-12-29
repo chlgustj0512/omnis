@@ -195,9 +195,9 @@ static char *review_one(const Library *candidate,const char *id,int count,char *
     /* A malformed lock can unwind before any library or source is
        loaded. Its parse work must never be charged to the next consumer. */
     steps=0;
-    review_failure=&row->error;
+    task_run->failure=&row->error;
     if(!setjmp(row->error.jump)) check_upgrade_row(row,candidate,id,count,args);
-    review_failure=NULL;
+    task_run->failure=NULL;
 #ifdef OMNIS_UPGRADE_CONTRACTS
     /* Reader refusals are sticky across the files of a single check.
        Their pointers must not outlive the consumer owning those files. */

@@ -466,12 +466,12 @@ static int stream_table(DriverKind mode,int *entries,Expr **literals,int *slots,
     Buffer plan={0};
     append(&plan,header); json_string(&plan,summary.text);
     if(failed) {
-        append(&plan,",\"failure\":{\"file\":"); json_string(&plan,obc_basename(source_name));
-        append(&plan,",\"path\":"); json_string(&plan,current_path);
-        if(located_id&&located_file==source_name&&located_path==current_path) {
-            append(&plan,",\"id\":"); json_string(&plan,located_id);
+        append(&plan,",\"failure\":{\"file\":"); json_string(&plan,obc_basename(task_run->site.file));
+        append(&plan,",\"path\":"); json_string(&plan,task_run->site.path);
+        if(task_run->site.id) {
+            append(&plan,",\"id\":"); json_string(&plan,task_run->site.id);
         }
-        snprintf(header,sizeof(header),",\"line\":%d",current_line); append(&plan,header);
+        snprintf(header,sizeof(header),",\"line\":%d",task_run->site.line); append(&plan,header);
         if(!equal(phase,"finish")) {
             snprintf(header,sizeof(header),",\"record\":%llu",(unsigned long long)in.rows); append(&plan,header);
         }

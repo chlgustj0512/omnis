@@ -22,7 +22,7 @@ static int clock_words(ClockLines *lines,const char **words,int capacity) {
     while(*lines->next) {
         char *line=lines->next,*end=strchr(line,'\n');
         if(end) { *end=0; lines->next=end+1; } else lines->next=line+strlen(line);
-        current_line=++lines->line;
+        task_run->site.line=++lines->line;
         int count=0;
         for(char *s=line;*s;) {
             if(*s==' '||*s=='\t'||*s=='\r') { ++s; continue; }
@@ -288,17 +288,17 @@ static void clock_sim(ClockDesign *d,const char *path) {
         }
         ClockEvent *e=&events[used++];
         e->time=clock_uint(words[0]); e->delta=clock_uint(words[1]); e->clk=clock_control(words[2]);
-        e->line=current_line;
+        e->line=task_run->site.line;
         if(controls==4) e->rst=clock_control(words[3]);
         for(int j=1;j<d->step->params;j++) e->data[j-1]=clock_data(words[controls+j-1],net_width(d->step->locals[j]));
     }
     if(!used) om_fail("E_CLOCK_INPUT","파형 표본이 필요합니다.");
     qsort(events,(size_t)used,sizeof(*events),clock_order);
-    current_line=events[0].line;
+    task_run->site.line=events[0].line;
     if(events[0].time||events[0].delta||events[0].clk||events[0].rst)
         om_fail("E_CLOCK_TIME","첫 표본은 시간 0, 델타 0, 클록 0, 초기화 0이어야 합니다.");
     for(int k=1;k<used;k++) {
-        if(clock_order(&events[k-1],&events[k])==0) { current_line=events[k].line; om_fail("E_CLOCK_TIME","같은 시간·델타에는 모든 입력을 한 줄에 적으세요."); }
+        if(clock_order(&events[k-1],&events[k])==0) { task_run->site.line=events[k].line; om_fail("E_CLOCK_TIME","같은 시간·델타에는 모든 입력을 한 줄에 적으세요."); }
     }
     if((uint64_t)used*(unsigned)d->net->count>UINT64_C(50000000))
         om_fail("E_CLOCK_LIMIT","표본 수와 회로 크기의 곱이 시뮬레이션 한도를 넘었습니다.");

@@ -54,19 +54,19 @@ static int diagnostic_command(int argc,wchar_t **argv) {
     }
     SetConsoleOutputCP(CP_UTF8);
     if(!planning) atexit(cleanup);
-    if(review_failure||om_diag) om_fail("E_INTERNAL","중첩 진단은 허용되지 않습니다.");
+    if(task_run->failure||om_diag) om_fail("E_INTERNAL","중첩 진단은 허용되지 않습니다.");
     ReviewFailure *error=om_alloc(sizeof(*error));
     OmDiagStep *step=om_alloc(sizeof(*step));
-    review_failure=error;
+    task_run->failure=error;
     if(setjmp(error->jump)) {
-        review_failure=NULL; om_diag=NULL;
+        task_run->failure=NULL; om_diag=NULL;
         return diag_reject(error,step,planning);
     }
     if(planning) {
         om_diag=step;
         argv[1]=L"plan-value";
         int status=scalar_command(argc,argv);
-        om_diag=NULL; review_failure=NULL;
+        om_diag=NULL; task_run->failure=NULL;
         return status;
     }
     if(argc!=3||!*argv[2]) om_fail("E_ARGUMENT","검사할 원문 또는 정규 패키지 하나를 지정하세요.");
@@ -75,7 +75,7 @@ static int diagnostic_command(int argc,wchar_t **argv) {
     open_standalone_checker(NULL,NULL);
     int packed=0;
     (void)load_checked(file,&packed);
-    review_failure=NULL;
+    task_run->failure=NULL;
     Buffer out={0};
     append(&out,"{\"format\":\"omnis-diagnostic/1\",\"ok\":true,\"operation\":\"check\",\"input\":");
     json_string(&out,packed?"package":"source");

@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -271,7 +272,26 @@ def blocked_scope():
         ], "h")])
 
 
-def check_stalls(exe, home):
+def check_stalls(exe, home, seed=None):
+    # The worker sends on the second physical line of its return. The
+    # parent's wait and the worker's statement header are both wrong sites.
+    send = "channel.send(tx,unsigned<8>.of(7))"
+    code = pin(blocked_scope(), "multiline", 0, True).replace(send, "(\n    " + send + ")")
+    line, = [i for i, text in enumerate(code.splitlines(), 1) if text.lstrip().startswith(send)]
+    source = home / "multiline.omni"
+    image = source.with_suffix(".obc")
+    source.write_bytes(code.encode())
+    run(exe, "build", source, image)
+    for tool in (exe, seed) if seed else (exe,):
+        for path in (source, image):
+            run(tool, "run", path, error=f"{source.name}:{line} [1-3] E_TASK_CYCLE")
+    p = subprocess.run([exe, "run-images", "--slice-instructions", "1", "--image", image, "main"],
+                       capture_output=True, timeout=40)
+    assert p.returncode == 1 and not p.stderr
+    fault, = json.loads(p.stdout)["images"]
+    assert (fault["code"], fault["file"], fault["line"], fault["path"], fault["id"]) == (
+        "E_TASK_CYCLE", source.name, line, "1-3", fixed_id("multiline/0/1-3"))
+
     # The last instruction before quiescence can belong to a worker which
     # already finished. It must never be blamed for the blocked receive.
     path = home / "missing.omni"
@@ -425,7 +445,7 @@ def check_turn_ownership(exe, home):
     print("작업 계산 · 단독·교대, 개별 명령과 계산 한도, 전체 명령 경계와 오류 위치 확인")
 
 
-def suite(exe, home, qemu):
+def suite(exe, home, qemu, seed=None):
     check_turn_ownership(exe, home)
     for direct in (False, True):
         label = "직접" if direct else "한 칸"
@@ -440,7 +460,7 @@ def suite(exe, home, qemu):
         check_trace(rows)
         assert rows[-1]["value"] == "성공(참)"
         assert sum(e["event"] == "channel-accept" for e in rows) == 2
-    check_stalls(exe, home)
+    check_stalls(exe, home, seed)
     check_early_cancel(exe, home)
     size = check_pressure(exe, home)
     chunk = check_readers(exe, home)
@@ -484,7 +504,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with TemporaryDirectory() as directory:
         current = args.exe.resolve(strict=True)
-        suite(current, Path(directory), args.qemu.resolve(strict=True) if args.qemu else None)
+        suite(current, Path(directory), args.qemu.resolve(strict=True) if args.qemu else None, args.seed)
         if args.seed:
             run(args.seed, "result-at", ROOT / "examples/tasks/표전달.omni", "주함수",
                 "--member", "junk", error="[4-4] E_VIEW")

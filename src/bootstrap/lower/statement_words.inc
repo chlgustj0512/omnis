@@ -84,7 +84,7 @@ static void validate_spelling(const OmWord *w,const char *text,const char *actua
     Allocation *base=allocations; size_t before=allocated;
     if((quoted && memchr(raw,'\\',bytes)) ||
        (w->kind==OM_WORD_NUMBER && strspn(actual,"0123456789")!=bytes)) {
-        Parser check=lex(om_copy(raw,bytes),current_line,0);
+        Parser check=lex(om_copy(raw,bytes),task_run->site.line,0);
         require_word(check.n==1 && check.t[0].kind==(TokenKind)w->kind &&
                      check.t[0].end==bytes && equal(actual,check.t[0].s));
     } else {
@@ -149,12 +149,12 @@ static void parse_native_statement(Node *n,const char *s,int bytes,size_t offset
             require_word(space(s[cursor]));
             if(s[cursor++]=='\n') ++line;
         }
-        current_line=n->line+line-1;
+        task_run->site.line=n->line+line-1;
         require_word(line==w->line && w->kind>=OM_WORD_NAME && w->kind<=OM_WORD_BITS);
         const char *v=spelling;
         spelling+=write_word(spelling,w);
         validate_spelling(w,s,v);
-        p.t[i]=(Token){.kind=kinds[w->kind],.s=v,.line=current_line,.start=offset+w->begin,.end=offset+w->end};
+        p.t[i]=(Token){.kind=kinds[w->kind],.s=v,.line=task_run->site.line,.start=offset+w->begin,.end=offset+w->end};
         while(cursor<w->end) if(s[cursor++]=='\n') ++line;
     }
     while(cursor<bytes) { require_word(space(s[cursor])); if(s[cursor++]=='\n') ++line; }

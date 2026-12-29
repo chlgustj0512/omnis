@@ -156,17 +156,17 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     /* Everything capable of raising a resource error precedes DuplicateHandle.
        The new handle and its close record become visible in the same VM step. */
     Allocation *base=allocations; size_t bytes=allocated;
-    jmp_buf trap; jmp_buf *outer=task_resource_trap;
+    jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
-        task_resource_trap=outer; release_since(base,bytes);
+        task_run->trap=outer; release_since(base,bytes);
         return file_error(t,FILE_NO_ROOM,0);
     }
-    task_resource_trap=&trap;
+    task_run->trap=&trap;
     CoreMachine *closer=task_reserve(owner,0);
     closer->is_scope=1; closer->file_slot=slot+1;
     closer->wait_type=file_close_wait_type(types[t].second);
     core_require(closer->wait_type!=TY_NONE);
-    task_resource_trap=outer;
+    task_run->trap=outer;
     HANDLE lease;
     if(!DuplicateHandle(GetCurrentProcess(),table->grants[source.boolean-1],GetCurrentProcess(),&lease,0,FALSE,DUPLICATE_SAME_ACCESS)) {
         DWORD error=GetLastError(); release_since(base,bytes);

@@ -39,7 +39,7 @@ static int parse_source_rows(char *s,int header,OmSourceError *failure) {
     int cursor=header,line=1+!!header;
     for(int k=0;k<count;++k) {
         OmSourceRow *r=&source_rows[k];
-        current_path="-"; current_line=line;
+        document_line(task_run->site.file,line);
         require_row(cursor<=r->begin && r->begin<=r->number_at && r->number_at<r->end &&
                     (r->end==bytes || s[r->end]=='\n') && (!r->begin || s[r->begin-1]=='\n'));
         while(cursor<r->number_at) {
@@ -48,7 +48,7 @@ static int parse_source_rows(char *s,int header,OmSourceError *failure) {
             ++cursor;
         }
         require_row(line==r->line);
-        current_line=line;
+        task_run->site.line=line;
 #ifdef OM_GROW_DOCUMENT
         require_statement_slot();
 #else
@@ -62,7 +62,7 @@ static int parse_source_rows(char *s,int header,OmSourceError *failure) {
         require_row(len<r->end-cursor && !memcmp(s+cursor,path,(size_t)len) && space(s[cursor+len]));
         Node *n=om_alloc(sizeof(*n));
         n->source_start=r->begin-origin; n->source_end=r->end-origin;
-        n->line=r->line; n->filename=source_name;
+        n->line=r->line; n->filename=task_run->site.file;
         n->depth=r->depth; memcpy(n->path,r->path,sizeof(n->path));
         n->path_text=om_copy(path,(size_t)len);
         cursor+=len;

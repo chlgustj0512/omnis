@@ -43,7 +43,7 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
     core_edge(&v,0,NULL);
     while(v.count) {
         int pc=v.work[--v.count]; CoreInst *i=&f->code[pc]; CoreStackType *s=v.entry[pc];
-        Type t=i->type; location(i->source); current_line=i->line;
+        Type t=i->type; instruction_location(i);
         core_require(t>=0&&t<type_count);
         switch(i->op) {
             case IR_TICK: break;

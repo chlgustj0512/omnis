@@ -56,7 +56,7 @@ static LocalUse *local_uses,**local_tail=&local_uses;
 static void report_local_use(Reference *ref,const Binding *binding,int writing) {
     if(!observe_locals) return;
     LocalUse *u=om_alloc(sizeof(*u));
-    *u=(LocalUse){.site=current_path,.site_id=located_id,.line=current_line,.write=writing,
+    *u=(LocalUse){.site=task_run->site.path,.site_id=task_run->site.id,.line=task_run->site.line,.write=writing,
                   .decl=binding->node,.begin=ref->start,.end=ref->suffix_end?ref->suffix_end:ref->end};
     *local_tail=u; local_tail=&u->next;
 }

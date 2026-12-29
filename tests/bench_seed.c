@@ -26,9 +26,9 @@ int wmain(int argc,wchar_t **argv) {
     int saved=argc==4 && wcscmp(argv[3],L"--obc")==0;
     if(argc!=3&&!use_core&&!saved) return 2;
     atexit(cleanup);
-    source_name=utf8(argv[1]); const char *entry=utf8(argv[2]);
+    tool_document_location(utf8(argv[1])); const char *entry=utf8(argv[2]);
     size_t bytes=0;
-    char *source=saved?read_file_bytes(source_name,ONS_LIMIT,&bytes):read_source(source_name);
+    char *source=saved?read_file_bytes(task_run->site.file,ONS_LIMIT,&bytes):read_source(task_run->site.file);
     LARGE_INTEGER frequency,start,tree,checked,compiled,ran;
     if(!QueryPerformanceFrequency(&frequency)) return 4;
     unsigned long long cpu0=process_cpu();

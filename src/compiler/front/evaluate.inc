@@ -14,7 +14,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
             }
             case K_RETURN:
                 *result=eval(n->expr,frame,0);
-                if(!frame->propagating) current_line=n->expr->line;
+                if(!frame->propagating) task_run->site.line=n->expr->line;
                 return 1;
             case K_CALL: (void)eval(n->expr,frame,0); if(frame->propagating) return 1; break;
             case K_BREAK: case K_CONTINUE: frame->jump=n; return 1;
@@ -307,7 +307,7 @@ static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {
 }
 static Value eval(Expr *e,Frame *frame,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식 실행 깊이 한도를 넘었습니다.");
-    current_line=e->line; om_tick(); gc_safe();
+    task_run->site.line=e->line; om_tick(); gc_safe();
     if(e->kind==EX_VALUE) return e->value;
     if(e->kind==EX_RECORD||e->kind==EX_COPY) {
         Node *record=record_decls[e->type];
@@ -372,7 +372,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         args[0]=eval(e->left,frame,depth+1);
         if(!frame->propagating) args[1]=eval(e->right,frame,depth+1);
         if(!frame->propagating) args[2]=eval(e->elements,frame,depth+1);
-        current_line=e->line;
+        task_run->site.line=e->line;
         Value value=frame->propagating?(Value){0}:text_ternary(e->kind)?
             text_ternary_value(e->kind,e->type,args[0],args[1],args[2]):
             replace_list(e->type,args[0],list_position(args[0],args[1]),args[2]);
@@ -396,21 +396,19 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         memset(args,0,(size_t)e->argc*sizeof(Value));
         GcRoot pending;
         gc_push(&pending,args,e->argc);
-        const char *caller_path=current_path;
-        const char *caller_file=source_name,*caller_id=located_id,*caller_id_path=located_path,*caller_id_file=located_file;
+        SourceLocation caller=task_run->site;
         for(int i=0;i<e->argc;++i) {
             args[e->arguments[i].slot]=eval(e->arguments[i].value,frame,depth+1);
             if(frame->propagating) { gc_pop(&pending); return (Value){0}; }
-            current_path=caller_path;
+            task_run->site=caller;
         }
-        current_line=e->line;
+        task_run->site.line=e->line;
         gc_pop(&pending);
         Value result=run_function(e->fn,args,frame->depth+1);
-        current_path=caller_path; current_line=e->line; source_name=caller_file;
-        located_id=caller_id; located_path=caller_id_path; located_file=caller_id_file;
+        task_run->site=caller;
         return result;
     }
-    Value a=eval(e->left,frame,depth+1),result={0}; result.type=e->type; current_line=e->line;
+    Value a=eval(e->left,frame,depth+1),result={0}; result.type=e->type; task_run->site.line=e->line;
     if(frame->propagating) return (Value){0};
     if(e->kind==EX_ARRAY_OP) {
         unsigned offset=e->length;
@@ -429,7 +427,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
     if(e->kind==EX_BINARY && equal(e->name,"or")&&a.boolean==LOGIC_TRUE) { result.boolean=1; return result; }
     GcRoot left;
     gc_push(&left,&a,1);
-    Value b=eval(e->right,frame,depth+1); current_line=e->line;
+    Value b=eval(e->right,frame,depth+1); task_run->site.line=e->line;
     gc_pop(&left);
     if(frame->propagating) return (Value){0};
     return binary_value(e->kind,e->name,e->type,a,b);

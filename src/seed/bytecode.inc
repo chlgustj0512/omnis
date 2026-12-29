@@ -311,7 +311,7 @@ static void obc_types(ObcStream *s) {
             if(s->cursor) {
                 obc_expect(type_count==t&&!find_record(name,NULL,r->module,r->unit));
                 r->kind=K_RECORD; r->name=name; r->slot=fields;
-                if(s->version<3) { r->filename=source_name; r->path_text="-"; r->line=1; }
+                if(s->version<3) { r->filename=task_run->site.file; r->path_text="-"; r->line=1; }
                 attach_import(r);
                 r->next=roots; roots=r;
                 register_record_type(r);
@@ -624,7 +624,7 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
         case IR_MAKE_RECORD: case IR_MAKE_COPY:
             obc_expect(types[t].family==F_RECORD);
             if(!can_construct(f->source,record_decls[t])) {
-                location(i->source);
+                instruction_location(i);
                 require_construct(f->source,record_decls[t]);
             }
             obc_arguments(s,i,core_records[t].count); break;

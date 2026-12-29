@@ -37,7 +37,7 @@ static void add_instance(int i,int capacity,const char *args,int line) {
     Parser p=lex(args,line,0);
     AppInstance *a=om_alloc(sizeof(*a));
     a->arguments=args; a->path=app_sources[i].path;
-    a->manifest=source_name; a->line=line;
+    a->manifest=task_run->site.file; a->line=line;
     do {
         if(a->count==MAX_PARAMS) om_fail("E_RESOURCE","모듈의 빈칸 수 한도를 넘었습니다.");
         InstanceSlot *s=a->slots+a->count;
@@ -112,7 +112,7 @@ static void check_instances(int finish) {
             InstanceSlot *s=a->slots+j;
             if(!finish) { s->type=TY_NONE; s->used=0; }
             else if(!s->used) {
-                tool_document_location(a->manifest); current_line=a->line;
+                tool_document_location(a->manifest); task_run->site.line=a->line;
                 om_fail("E_INPUT_BINDING","사용하지 않은 빈칸입니다: %s",s->name);
             }
         }

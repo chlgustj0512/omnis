@@ -9,14 +9,14 @@ static int rv_job_advance(RunSlot *job,unsigned slice) {
 /* Use the single-board decoder even for malformed results. Only decoding
    may recover here. Host allocation failures and internal errors stay fatal. */
 static const char *rv_try_value(const RvBoard *board,char number[96],ReviewFailure *failure) {
-    ReviewFailure *outer=review_failure;
-    review_failure=failure;
+    ReviewFailure *outer=task_run->failure;
+    task_run->failure=failure;
     if(setjmp(failure->jump)) {
-        review_failure=outer;
+        task_run->failure=outer;
         return NULL;
     }
     const char *value=rv_value(board,number);
-    review_failure=outer;
+    task_run->failure=outer;
     return value;
 }
 

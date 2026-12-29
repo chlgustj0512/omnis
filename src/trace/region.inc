@@ -202,7 +202,7 @@ static void om_region_require(const OmRegionPlan *p) {
         const char *name="";
         if(w->fn>=0) {
             const CoreInst *i=core_functions[w->fn].code+w->pc;
-            location(i->source); current_line=i->line;
+            instruction_location(i);
             name=functions[w->fn].name;
         }
         om_fail("E_REGION","%s [%s] %s",name,om_region_reason[k],om_region_explain[k]);

@@ -368,6 +368,45 @@ def module_sources(exe, home):
     print("원문 모듈 · 두 진입점과 내부 호출, 판본과 오류 위치, 명시한 모듈과 실행 파일 일치")
 
 
+def queue_instances(exe, home):
+    import csv
+
+    image = home / "대기열.obc"
+    run(exe, "build", "--inputs", ROOT / "대기열.omapp", image)
+
+    def invoke(fn, *args):
+        return run(exe, "run", image, fn, *(v for arg in args for v in ("--arg", arg)))
+
+    empty = "수줄::상자(한도:2,자료:[])"
+    full = "수줄::상자(한도:2,자료:[[7,7]])"
+    assert invoke("수줄::만들기", 0) == '실패("E_CAPACITY")'
+    assert invoke("수줄::꺼내기", empty) == "성공(없음)"
+    assert invoke("수줄::넣기", full, 9) == '실패("E_FULL")'
+    assert invoke("수줄::밀기", full, 9) == "성공(수줄::이동(현재: 수줄::상자(한도: 2, 자료: [[7, 9]]), 나간값: 있음(7)))"
+    for cap, data in [(0, "[]"), (1, "[[1],[2]]"), (2, "[[7],[]]")]:
+        bad = f"수줄::상자(한도:{cap},자료:{data})"
+        for fn, args in [("길이", ()), ("꺼내기", ()), ("넣기", (9,)), ("밀기", (9,))]:
+            assert invoke("수줄::" + fn, bad, *args) == '실패("E_STATE")'
+    run(exe, "run", image, "수줄::꺼내기", "--arg", "글줄::상자(한도:2,자료:[])", error="E_TYPE")
+
+    numbers = [n % 11 - 6 for n in range(100)] + [10**30, -10**30]
+    for width in (1, 31, 32, 33, 65, 103):
+        expected = [sum(numbers[i:i+width]) for i in range(len(numbers)-width+1)]
+        assert invoke("구간합", numbers, width) == f"성공({expected})"
+
+    path = home / "기록.csv"
+    texts = [f'{n}, "기록"\n🍵' if n % 7 else "" for n in range(4096)]
+    with path.open("w", encoding="utf8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["번호", "사건"])
+        writer.writerows(enumerate(texts))
+    receipt = json.loads(run(exe, "--run-memory", "64KiB", "fold-rows", image, "시작", "갱신", "완료",
+                             "--read-file", path, "--arg", 2, "--arg", 65))
+    assert receipt["phase"] == "finish" and receipt["rows"] == len(texts) and receipt["root"]["tag"] == "ok"
+    assert [v["value"] for v in receipt["root"]["payload"]["list"]] == texts[-65:]
+    print("대기열 · 구간합과 4,096행의 마지막 65건, 빈 상태·가득 참·손상된 상태와 자료형 구별")
+
+
 def module_instances(exe, home):
     from source_fixture import fixed_id, pin
 
@@ -511,6 +550,7 @@ if __name__ == "__main__":
         locations(runner, home)
         module_sources(runner, home)
         module_instances(runner, home)
+        queue_instances(runner, home)
         applications(runner, home)
         print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")
         print("여러 원문 연결 · 두 앱의 숫자와 실패 위치, 한 앱의 판본 변경, 다른 앱의 실행 파일 재현 통과")

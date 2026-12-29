@@ -86,6 +86,10 @@ def cases(send):
     run([],ok(report(ledger(),[],[])))
     run([plan(1,[query()]),plan(1,[change(1)])],err("TX_ID_DUPLICATE"))
     run([plan(0,[query()])],err("TX_ID"))
+    huge = 10**52+7
+    for numbers,code in [([huge,1,huge,0],"TX_ID_DUPLICATE"),([huge,-1,huge],"TX_ID")]:
+        run([plan(n,[query()]) for n in numbers],err(code),signals=[])
+    run([plan(huge,[]),plan(1,[])],ok(report(ledger(),[],[])),signals=[])
     run([plan(2,[query()])],err("TX_SIGNAL"),signals=[signal("신청",2),signal("취쇼",2)])
     run([plan(1,[change(2)])],err("TX_UNKNOWN"),signals=[signal("취소",2)])
     run([plan(1,[query()])],err("TX_SIGNAL"),signals=[signal("진행",1)])

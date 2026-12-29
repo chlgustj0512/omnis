@@ -87,6 +87,23 @@ def contracts(send):
         send("열기",[literal(name),str(v),"[]"],err("ROW_VERSION"))
 
     huge = 10**52+7
+    # Check the first failing item, even when later numbers repeat.
+    wide = [table(-huge,col(0),col(-huge,True),col(huge)),
+            table(0,col(-huge)),table(huge)]
+    send("열기",[literal("가게"),"1",seq(wide+[table(-huge)])],err("TABLE_DUPLICATE",-huge))
+    send("열기",[literal("가게"),"1",seq([table(1,col(3,lo=2,hi=1)),table(1)])],
+         err("RANGE_SCHEMA",1,c=3))
+    send("열기",[literal("가게"),"1",seq([table(0,col(huge),col(-huge),col(huge,lo=2,hi=1))])],
+         err("COLUMN_DUPLICATE",0,c=huge))
+    filled = row(-huge,1,cell(huge,5),cell(-huge,3))
+    for values,want in [
+        ((cell(-huge,0),),ok("참")),
+        ((cell(huge,1),),err("CELL_REQUIRED",-huge,2,-huge)),
+        ((cell(-huge,1),cell(0,2),cell(-huge)),err("CELL_DUPLICATE",-huge,2,-huge)),
+        ((cell(0),cell(0,2)),err("CELL_TYPE",-huge,2,0)),
+    ]:
+        send("검사",[book(wide,[filled,row(-huge,2,*values)])],want)
+
     tables = [table(1,col(7,True,True,-5,huge),col(9,unique=True)),
               table(2,col(7,True,True,ref=(1,"거부"))),table(3)]
     a = row(1,10,cell(7,0))
@@ -246,6 +263,12 @@ def batch(exe,image,full):
     counts["contracts"] = counts["scenarios"]
     counts.update(graphs(send,full))
     flush()
+    # An odd stride visits distinct residues modulo 1024 before wrapping.
+    wide = book([table(1 + i*367 % 1024) for i in range(512)])
+    assert invoke(exe,"--run-memory","192KiB","run",image,"행관리::검사","--arg",wide)==ok("참")
+    for number in (0,-4,42):
+        found = invoke(exe,"run",image,"행관리::번호찾기","--arg","[7,0,-4]","--arg",number)
+        assert found==opt(number if number in (7,0,-4) else None)
     return dict(counts)
 
 def identity(exe,home,full):

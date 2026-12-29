@@ -14,12 +14,12 @@
     "이체.omni": "b0e1ecc976968d35f84e4c3fa428650e45cc073b5668203bcf4f9bd10b26e124",
     "check_storage.py": "f58209bcf3ebb3b9250e53bd76559700bc72cb9b3bf57c62ac742e2dc682631e"
   },
-  "runner": "21cae82cd6c51f88a18e3182dd43773a6ddbf9581072f10e743f92768d1d9eaf",
+  "runner": "230cfabc7fff25e01e7f2a5d2aedf178e88b6dc4cc9fa7832a81a75b40e6ed6d",
   "binaries": {
     "omnis-store.exe": "1c19f806a2f267bedfc1bb5f15155329f6aa89f90f97bbcc7af2d2503fb9a952",
     "omnis-store-test.exe": "c00eac3c4221a1b1aa39e8dabc1132ea43781e719f64dc6d94ac8c7129cd654d",
-    "이체.obc": "1955a23356a14307d794c1f216a0ceb5a7ebc7f4bb3773234e93e23a2c037bd7",
-    "저장장부.obc": "cdac0daf84f2e0ddfd8317930eee3a0d00dafb5b2c552e82e09edbb2883ac9d3"
+    "이체.obc": "1cc70a866f673155c361eb7873508542346c9f236a1d2cb82ea083860ddb4e38",
+    "저장장부.obc": "885d55cbba8e8a224060b53b97c9feb429152dda29f2f87fda4094ee7bce0fbb"
   },
   "index": {
     "readChecks": [
@@ -29,7 +29,7 @@
         "depth": 1,
         "pages": 8,
         "runs": 7,
-        "readMedianNs": 13684600
+        "readMedianNs": 15589000
       },
       {
         "rows": 240,
@@ -37,7 +37,7 @@
         "depth": 2,
         "pages": 61,
         "runs": 7,
-        "readMedianNs": 12859600
+        "readMedianNs": 19752800
       },
       {
         "rows": 2200,
@@ -45,7 +45,7 @@
         "depth": 3,
         "pages": 351,
         "runs": 7,
-        "readMedianNs": 15822900
+        "readMedianNs": 21982800
       }
     ],
     "updatePages": 1,

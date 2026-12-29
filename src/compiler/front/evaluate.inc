@@ -255,7 +255,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
     if(kind==EX_APPEND) {
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
-           must survive the retry. No other primitive collects mid-step. */
+           must survive the retry. */
         Type t=types[a.type].first;
         int packed=a.storage&&a.storage->packed;
         int fits=packed_scalar(t)||(packed&&packed_fits(b));

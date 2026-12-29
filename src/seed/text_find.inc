@@ -64,6 +64,8 @@ static Value text_ternary_value(ExprKind kind,Type type,Value input,Value middle
     /* Interior pointers are neither independently owned nor NUL terminated. */
     unsigned size=end-start;
     for(unsigned i=0;i<size;i+=64) om_tick();
-    const char *out=size?om_copy(input.text+start,size):"";
-    return some_item(type,(Value){.type=TY_TEXT,.text=out,.length=size});
+    /* Delimiter pages are dead before the result allocation. */
+    char *out=size?text_buffer((size_t)size+1,NULL,NULL):NULL;
+    if(size) memcpy(out,input.text+start,size);
+    return some_item(type,(Value){.type=TY_TEXT,.text=size?out:"",.length=size});
 }

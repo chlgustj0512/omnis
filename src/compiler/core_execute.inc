@@ -300,7 +300,10 @@ resume: ;
         }
         CoreInst *i=&f->code[pc];
         if(!core_dispatch(m,i,pc,scheduled,observed)) return CORE_LIMIT;
-        if(gc_due()) { frame->live=width+sp; gc_collect(); }
+        /* Publish all operands once, before any instruction can request
+           space. Calls update the bound again when handing off arguments. */
+        frame->live=width+sp;
+        if(gc_due()) gc_collect();
         int origin_pc=pc,old_sp=sp;
         ++pc; Type t=i->type;
 #ifndef OMNIS_GENERATOR_EXPORT
@@ -340,7 +343,6 @@ resume: ;
             case IR_LIST_REPLACE: {
                 int base=sp-3;
                 unsigned length=stack[base].length,position=list_position(stack[base],stack[base+1]);
-                frame->live=width+sp;
                 stack[base]=replace_list(t,stack[base],position,stack[base+2]);
                 sp=base+1;
                 if(member_trace) {
@@ -353,7 +355,6 @@ resume: ;
             case IR_BINARY: {
                 Value right=stack[--sp];
                 unsigned length=member_trace&&i->c==EX_AT?stack[sp-1].length:0;
-                if(i->c==EX_APPEND) frame->live=width+sp;
                 if(loaded_obc&&t==TY_INTEGER&&equal(i->primitive,"^")) core_require(right.number.sign>=0);
 #ifdef OMNIS_GENERATOR_EXPORT
                 stack[sp-1]=binary_value((ExprKind)i->c,i->primitive,t,stack[sp-1],right);
@@ -372,7 +373,6 @@ resume: ;
                 if(stack[sp-1].boolean==i->a) { stack[sp-1].type=t; pc=i->b; } break;
             case IR_CLEANUP: case IR_SCOPE: case IR_START: {
                 int base=sp-i->b-i->c;
-                frame->live=width+sp;
                 Value offer=task_start(m,i,stack+base);
                 if(task_audit) audit_offer(m,i,origin_pc,offer);
 #ifdef OMNIS_TASK_REVIEW
@@ -383,11 +383,9 @@ resume: ;
             }
             case IR_CHANNEL: {
                 int args=i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
-                /* Admission may collect dead reservations before refusing. */
-                if(i->c<=CH_DIRECT) frame->live=width+sp;
                 Value channel_result;
                 if(!channel_execute(m,i,stack+sp-args,&channel_result)) {
-                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
+                    frame->pc=pc-1; frame->sp=sp;
                     return CORE_CHANNEL_WAIT;
                 }
 #ifdef OMNIS_TASK_REVIEW
@@ -436,7 +434,7 @@ resume: ;
                 unsigned char byte; Value value;
                 if(i->op!=IR_FILE_BYTE) {
                     /* A parked read must retain the bound as well as the offset. */
-                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
+                    frame->pc=pc-1; frame->sp=sp;
                     value=file_read_chunk(t,stack[base],offset,limit,m);
                 } else value=file_read_at(t,stack[base],offset,&byte,1,NULL);
                 if(operand_trace) printf("{\"event\":\"offset\",\"place\":[%u,%d,%d]}\n",m->serial,m->depth,base+1);
@@ -461,7 +459,7 @@ resume: ;
                 core_require(handle.payload!=NULL); task_wait_event(m,handle,i,pc-1);
                 if(!handle.payload->type) {
                     m->waiting=handle.payload;
-                    frame->pc=pc-1; frame->sp=sp; frame->live=width+sp;
+                    frame->pc=pc-1; frame->sp=sp;
                     return CORE_WAITING;
                 }
                 if(operand_trace)

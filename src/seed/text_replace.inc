@@ -32,7 +32,7 @@ static Value text_replace(Type result,Value input,Value needle,Value replacement
     if(m>n) return answer;
     /* Prefix lengths bound the scan even for a very long repeated prefix.
        Temporary storage belongs to the same managed arena as the result. */
-    unsigned *prefix=m>1?om_alloc(sizeof(unsigned)*(size_t)m):NULL;
+    unsigned *prefix=m>1?text_buffer(sizeof(unsigned)*(size_t)m,NULL,NULL):NULL;
     for(unsigned i=1,j=0;i<m;++i) {
         if(i%64==1) om_tick();
         while(j && needle.text[j]!=needle.text[i]) j=prefix[j-1];
@@ -46,7 +46,7 @@ static Value text_replace(Type result,Value input,Value needle,Value replacement
         om_fail("E_RESOURCE","교체한 글자가 실행기 메모리 한도를 넘습니다.");
     size_t total=keep+(size_t)count*r;
     for(size_t i=0;i<total;i+=64) om_tick();
-    char *out=om_alloc(total+1);
+    char *out=text_buffer(total+1,NULL,prefix);
     text_matches(input,needle,replacement,prefix,out);
     answer.text=out;
     answer.length=(unsigned)total;

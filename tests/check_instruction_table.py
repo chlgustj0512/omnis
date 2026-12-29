@@ -136,6 +136,37 @@ def replace_text(exe, seed, work):
     # Replace only the middle literal "abab" with integer 1234.
     reject_text_image(exe, seed, image, body, bytes([0x21, 4, 4])+b"abab",
                       bytes([0x21, 1, 4])+b"1234", stack=True)
+    # A larger budget can postpone the scheduled collection until after
+    # the second buffer request. Keep the computed inputs and KMP table
+    # live across that request, including the fallback in abababac.
+    half = "abababac" * 80
+    for fn, expr, unit, limits in [
+            ("늘리기", f'글자.교체(글자.합치기(["{half}","{half}"]),글자.합치기(["aba","bac"]),글자.합치기(["!",조각]))',
+             "abababac".replace("ababac", "!" + "y"*220), (40, 64)),
+            ("이어서", '성공(글자.합치기([' + ",".join(["조각"]*160) + ']))', "y"*220, (64, 80))]:
+        source.write_text(f"""1 함수 {fn}
+1-1 입력 조각 종류:글자
+1-2 출력 결과<글자,글자>
+1-3 반환 {expr}
+2 함수 주함수
+2-1 출력 결과<정수,글자>
+2-2 상수 처음 값:글자.바이트길이(전파({fn}(조각:"{'x'*220}")))
+2-3 상수 두번째 값:전파({fn}(조각:"{'y'*220}"))
+2-4 조건 값:전파(글자.교체(두번째,"{unit}",""))!=""
+2-4-1 참일때
+2-4-1-1 반환 실패("E_TEXT")
+2-4-2 거짓일때
+2-5 반환 성공(처음+글자.바이트길이(두번째))
+""", encoding="utf8")
+        built = work / (fn + ".obc")
+        run(exe, "build", source, built)
+        expected = f"성공({len(unit)*320})"
+        assert run(seed, "run", built, "주함수") == expected
+        for doc in (source, built):
+            for limit in limits:
+                assert run(exe, "--run-memory", f"{limit}KiB", "run", doc, "주함수") == expected
+            run(exe, "--run-memory", "32KiB", "run", doc, "주함수", error="[1-3] E_RESOURCE")
+    print("글자 메모리 · 선행 작업 회수, 교체 표와 임시 목록 유지, 실제 부족 위치 대조")
     print("글자 교체 · 한영 원문·패키지·명령 파일, 겹침·빈 찾을글·유니코드·실행 한도")
 
 

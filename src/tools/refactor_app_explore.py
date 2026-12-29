@@ -136,7 +136,7 @@ def listing(project, rows, doc, nodes, external):
     return result
 
 
-def choices(fn, rows, scope, effects, *, files=None, records=(), limit=40):
+def choices(fn, rows, scope, effects, *, files=None, records=(), limit=40, instance=False):
     """Try the actual extraction rule on just the selected tree. No generated
     source, file writes or fabricated stable IDs leave this query."""
     options, omitted = [], {}
@@ -157,6 +157,9 @@ def choices(fn, rows, scope, effects, *, files=None, records=(), limit=40):
             trial = SourceEdit(doc, owner, rows, files) if files else Edit(doc, owner)
             info = trial.extract(selector, "검토용_" + fn["attributes"]["name"], facts)
             require(info["site"] == uid, "E_AMBIGUOUS")
+            if instance:
+                origins, _ = trial.lift_types(uid)
+                require(all("typeRange" in rows[key] for key in origins.values()), "E_TYPE")
         except Refusal as error:
             reason = str(error).split()[0]
             omitted[reason] = omitted.get(reason, 0)+1
@@ -208,8 +211,19 @@ def detail(project, rows, doc, nodes, external):
     data.update(source=source_text(project, rows, scope), effects=app.view["effects"][fn["id"]])
     if a.callers:
         data["incoming"] = callers(rows, doc, nodes, fn["id"])
+    if data["file"] in app.bindings:
+        data["instances"] = []
+        for other in app.instances(rows, fn):
+            entry = signature(other, rows, nodes, app.view)
+            entry["bindings"] = app.bindings[entry["file"]]
+            if a.callers:
+                entry["incoming"] = callers(rows, doc, nodes, other["id"])
+                for site in entry["incoming"]:
+                    site["sourcePath"] = app.paths[site["file"]]
+            data["instances"].append(entry)
     if a.choices:
-        data.update(choices(fn, rows, scope, data["effects"], files=app.labels))
+        data.update(choices(fn, rows, scope, data["effects"], files=app.labels,
+                            instance=data["file"] in app.bindings))
     return data
 
 
@@ -230,6 +244,8 @@ def explore_app(project):
         # path tells a reader where to open it, without leaking a temp root.
         for row in [*data.get("functions", [data]), *data.get("incoming", []), *data.get("choices", [])]:
             row["sourcePath"] = app.paths.get(row["file"], row["file"])
+            if row["file"] in app.bindings:
+                row["bindings"] = app.bindings[row["file"]]
         if app.key:
             data["inputKey"] = app.key
     project.freshness()
@@ -248,6 +264,11 @@ def explore_app(project):
         for match in row.get("matches", []):
             binding = f' ← {match["binding"]} [{match["declaration"]}]' if "binding" in match else ""
             print(f'  [{match["position"]}] {roles[match["role"]]} {match["name"]}{binding}')
+    for entry in data.get("instances", []):
+        print(f'  같은 원문  {entry["target"]} · {entry["file"]} · {entry["bindings"]}')
+        if entry["file"] != data["file"]:
+            for site in entry.get("incoming", []):
+                print(f'    호출자  {site["caller"]}  {site["file"]}:{site["line"]} [{site["position"]}]')
     if data.get("question"):
         print(data["question"])
     if data.get("hasMore"):

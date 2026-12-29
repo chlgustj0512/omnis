@@ -22,6 +22,16 @@ def type_text(kind, records):
     return head + "<" + ",".join(type_text(arg, records) for arg in args) + ">"
 
 
+def declared_type(raw, span):
+    # Even equal concrete types may stand for different parameters.
+    # Keep the compiler's original spelling, including nested constructors.
+    require(span and len(span) == 2,
+            "E_TYPE 공유 원문에서는 새 함수에 쓸 자료형이 명시되어야 합니다. 자료형 위치를 지원하는 실행기를 사용하세요.")
+    start, end = span
+    require(0 <= start < end <= len(raw), "E_RANGE 자료형 위치가 원문을 벗어났습니다.")
+    return raw[start:end].decode()
+
+
 class SourceEdit(Edit):
     """Existing ONS transform, with file-local keys for unpinned source."""
 
@@ -63,7 +73,18 @@ class SourceEdit(Edit):
             return f' module:{quote(self.module)} visibility:{attrs["visibility"]}'
         return ""
 
-    def render(self, raw, site, rows, records, *, inherited_module=None):
+    def lift_types(self, site):
+        helper, args = self.nodes[site]["attributes"]["value"][1:]
+        types = {key: ref[1] for key, ref in args}
+        *_, output, ret = children(self.nodes, self.nodes[helper])
+        if self.nodes[site]["kind"] == "return":
+            origin, = [n["id"] for n in children(self.nodes, self.fn) if n["kind"] == "output"]
+        else:
+            origin = site
+        types[output["id"]] = origin
+        return types, ret["id"]
+
+    def render(self, raw, site, rows, records, *, inherited_module=None, origins=None):
         entry = rows[site]
         uid, args = self.nodes[site]["attributes"]["value"][1:]
         helper = self.nodes[uid]
@@ -92,14 +113,20 @@ class SourceEdit(Edit):
 
         line("", f"함수 {name}{module}", uid)
         params = []
+        def spelling(node):
+            if origins:
+                return declared_type(unmarked, rows[origins[node["id"]]].get("typeRange"))
+            return type_text(node["attributes"]["type"], records)
+
+        unmarked = raw.removeprefix(b"\xef\xbb\xbf")
         *inputs, out, ret = children(self.nodes, helper)
         for i, (node, (key, ref)) in enumerate(zip(inputs, args, strict=True), 1):
             invariant(node["id"] == key)
             label = rows[ref[1]]["display"]
-            kind = type_text(node["attributes"]["type"], records)
+            kind = spelling(node)
             line(f"-{i}", f"입력 {label} 종류:{kind}", key)
             params.append(label + ":" + label + (f'@"{ref[1]}"' if not ref[1].startswith("$") else ""))
-        line(f"-{len(inputs)+1}", "출력 " + type_text(out["attributes"]["type"], records), out["id"])
+        line(f"-{len(inputs)+1}", "출력 " + spelling(out), out["id"])
         line(f"-{len(inputs)+2}", "반환 " + body.decode(), ret["id"])
         # Preserve later line numbers and the file's existing line endings.
         breaks = b"".join(re.findall(rb"\r?\n[ \t]*", original))
@@ -348,12 +375,21 @@ def single_app_view(a, imports):
 
 
 class Application:
-    def __init__(self, name, files, prior):
+    def __init__(self, name, files, prior, members=None):
         previous = prior.linked_apps[name] if prior else None
         self.name = name
         self.files = files
-        self.labels = [Path(file).name for file in files]
+        self.members = members
+        self.labels = [m[0] for m in members] if members else [Path(file).name for file in files]
         self.paths = dict(zip(self.labels, files, strict=True))
+        self.bindings = {label: args for label, _, args in members or () if args}
+        self.groups = {}
+        self.copied_types, self.lifted_values = {}, {}
+        for label, path in self.paths.items():
+            self.groups.setdefault(path, []).append(label)
+        if previous and (members or previous.members):
+            require(previous.members == members and previous.files == files,
+                    "E_STALE 편집 단계 사이에 모듈과 원문의 연결이 바뀌었습니다.")
         self.modules = previous.modules if previous else {}
         self.manifest = previous.manifest if previous else None
         self.info = {}
@@ -402,6 +438,9 @@ class Application:
         key = report.get("inputKey")
         require(key is None if standalone else isinstance(key, str) and key,
                 "E_STALE 편집할 앱의 제작 입력 키를 확인할 수 없습니다.")
+        if self.members:
+            require([(r["file"], r.get("module"), r.get("bindings")) for r in report["sources"]] == self.members,
+                    "E_STALE 입력 목록과 검사한 모듈·자료형·칸의 연결이 다릅니다.")
         if listed:
             modules = {r["file"]: r["module"] for r in report["sources"] if "module" in r}
             if directory == project.after:
@@ -435,11 +474,47 @@ class Application:
                 self.info["afterRevision"] = revision
             else:
                 self.verify(view)
+            if self.bindings:
+                self.verify_parameters(project, view)
             self.info["inputKeys"] = dict(before=self.key, after=key)
         if self.name in project.tasks:
             self.origins = TaskOrigins(view, self.origins, self.inputs, self.labels)
         self.view, self.key = view, key
         return report["sha256"]
+
+    def verify_parameters(self, project, checked):
+        # Concrete nodes alone cannot tell T from U when both happen to be
+        # integers. Compare the original type spans and field selectors too.
+        def slots(view, after):
+            types, fields, texts = {}, {}, {}
+            for row in view["statements"]:
+                file = row["file"]
+                if file not in self.bindings:
+                    continue
+                key = row["node"]["id"]
+                path = self.paths[file]
+                if "typeRange" in row or "inlineTypes" in row:
+                    if path not in texts:
+                        data = (project.after/path).read_bytes() if after else project.snapshots[path]
+                        texts[path] = data.removeprefix(b"\xef\xbb\xbf")
+                    if "typeRange" in row:
+                        types[key] = declared_type(texts[path], row["typeRange"])
+                if "fieldSlots" in row or "inlineTypes" in row:
+                    spelled = [declared_type(texts[path], span) for span in row.get("inlineTypes", ())]
+                    fields[key] = row.get("fieldSlots"), spelled
+            return types, fields
+
+        types, fields = slots(self.view, False)
+        for new, original in self.copied_types.items():
+            types[new] = types[original]
+        for original, new in self.lifted_values.items():
+            if original in fields:
+                fields[new] = fields.pop(original)
+        if self.inputs:
+            types = {self.inputs.ids[k]: v for k, v in types.items()}
+            fields = {self.inputs.ids[k]: v for k, v in fields.items()}
+        require((types, fields) == slots(checked, True),
+                "E_INVERSE 공유 원문의 자료형 표기 또는 칸 선택이 달라졌습니다.")
 
     def build(self, project, directory, image, args):
         source, options = self.command_inputs(project, directory, args)
@@ -511,6 +586,42 @@ class Application:
                 "E_SCOPE 요청한 앱 함수와 검사한 원문의 선언이 다릅니다.")
         return fn
 
+    def instances(self, rows, fn):
+        """Match the same source declaration, never a homonym in a different file."""
+        first = rows[fn["id"]]
+        labels = self.groups[self.paths[first["file"]]]
+        if len(labels) == 1:
+            return [fn]
+        matches = {row["file"]: row["node"] for row in rows.values()
+                   if row["path"] == first["path"] and row["line"] == first["line"]}
+        ordered = [first["file"], *(f for f in labels if f != first["file"])]
+        for file in ordered:
+            node = matches.get(file)
+            require(node and node["kind"] == "function" and
+                    node["attributes"]["name"] == fn["attributes"]["name"] and
+                    node["attributes"].get("module") == self.modules[file],
+                    "E_SCOPE 공유 원문의 함수 선언을 모두 확인할 수 없습니다.")
+        return [matches[file] for file in ordered]
+
+    def changes(self, project, candidates):
+        """A change to a physical source necessarily affects every use."""
+        changes, shared = {}, {}
+        for label, data in candidates.items():
+            path = self.paths[label]
+            if path in changes:
+                continue
+            group = self.groups[path]
+            if len(group) > 1:
+                require(not project.a.app_file,
+                        "E_SCOPE 한 모듈만 바꿀 수 없습니다. --app-file 없이 공유 원문 전체를 확인하세요.")
+                require(all(candidates.get(other) == data for other in group),
+                        f"E_SCOPE 모듈마다 필요한 원문 변경이 다릅니다. {path}")
+                shared[path] = [dict(file=f, module=self.modules[f], bindings=self.bindings[f]) for f in group]
+            changes[path] = data
+        if shared:
+            self.info["sharedSources"] = shared
+        return changes
+
     def package_alias(self, project):
         # The compiler rejects local modules shadowing an import during
         # inspect. Never widen a file-scoped or unqualified selection.
@@ -541,33 +652,47 @@ class Application:
         fn = self.edit_target(a, rows, doc)
         require(not a.item.startswith("$") or a.item not in rows,
                 "E_STALE 임시 문장 위치 대신 이름이나 고정 ID를 지정하세요.")
-        edit = SourceEdit(doc, fn, rows, self.labels)
-        uid = fn["id"]
-        if self.view["effects"][uid]:
-            project.task_checks = TaskChecks(project, uid)
-            project.task_checks.observe_effects(project, uid, edit.nodes, self.view["effects"][uid])
-        info = edit.extract(a.item, a.name, rows)
-        site = info["site"]
-        row = rows[site]
-        invariant(row["file"] == edit.file)
-        file = self.paths[edit.file]
-        raw = project.snapshots[file]
-        edited, call, addition = edit.render(raw, site, rows, self.view["records"],
-                                             inherited_module=self.modules.get(edit.file))
+        self.lifts, self.added = [], {}
+        changes = {}
+        targets = self.instances(rows, fn)
+        for target in targets:
+            uid = target["id"]
+            edit = SourceEdit(doc, index(doc)[uid], rows, self.labels)
+            if self.view["effects"][uid]:
+                require(len(targets) == 1, "E_EFFECT 여러 모듈의 외부 작용을 함께 옮길 수 없습니다.")
+                project.task_checks = TaskChecks(project, uid)
+                project.task_checks.observe_effects(project, uid, edit.nodes, self.view["effects"][uid])
+            info = edit.extract(a.item, a.name, rows)
+            site = info["site"]
+            row = rows[site]
+            invariant(row["file"] == edit.file)
+            file = self.paths[edit.file]
+            origins = None
+            if edit.file in self.bindings:
+                origins, ret = edit.lift_types(site)
+                self.copied_types.update(origins)
+                self.lifted_values[site] = ret
+            edited, call, addition = edit.render(project.snapshots[file], site, rows, self.view["records"],
+                                                 inherited_module=self.modules.get(edit.file), origins=origins)
+            changes[edit.file] = edited
+            helper = edit.nodes[site]["attributes"]["value"][1]
+            self.added.update(dict.fromkeys(edit.new, edit.file))
+            info.update(appFile=edit.file, line=row["line"], path=row["path"], addedIds=int(edit.pinned)*len(edit.new),
+                        preservedIds=sum(not k.startswith("$") for k in rows), helperPath=edit.number)
+            if project.input_list:
+                info["sourcePath"] = file
+            self.lifts.append((helper, info))
         self.expected = index(doc)
-        self.helper = self.expected[site]["attributes"]["value"][1]
-        self.added = edit.new
-        self.info = info
-        info.update(appFile=edit.file, line=row["line"], path=row["path"], addedIds=int(edit.pinned)*len(edit.new),
-                    preservedIds=sum(not k.startswith("$") for k in rows), helperPath=edit.number)
-        if project.input_list:
-            info["sourcePath"] = file
+        self.info = self.lifts[0][1]
+        if len(self.lifts) > 1:
+            self.info["alsoChanged"] = [r for _, r in self.lifts[1:]]
+        (file, edited), = self.changes(project, changes).items()
         (project.after / file).write_bytes(edited)
         project.generated[file] = sha256(edited).hexdigest()
         project.saved.add(file)
         if a.show:
             project.views[file] = dict(removed=[], source=call.decode() + "\n\n" + addition.decode())
-        return info
+        return self.info
 
     def verify(self, checked):
         # Reparse the real candidate with the original dependencies. No
@@ -580,10 +705,10 @@ class Application:
             new = actual[r["node"]["id"]]
             require(all(r.get(field) == new.get(field) for field in ("file", "line", "path", "inferred")),
                     "E_SCOPE 기존 문장의 파일·위치·자료형이 달라졌습니다.")
-        require(all(actual[k]["file"] == self.info["appFile"] for k in self.added) and
-                actual[self.helper]["path"] == self.info["helperPath"],
+        require(all(actual[k]["file"] == file for k, file in self.added.items()) and
+                all(actual[uid]["path"] == info["helperPath"] for uid, info in self.lifts),
                 "E_SCOPE 분리한 함수를 다른 파일이나 위치에서 찾았습니다.")
-        require(checked["effects"] == {**self.view["effects"], self.helper: []},
+        require(checked["effects"] == self.view["effects"] | {uid: [] for uid, _ in self.lifts},
                 "E_EFFECT 함수 분리 후 파일·동시 작업의 효과가 달라졌습니다.")
         # A failure in the lifted expression now names the helper's return.
         # Keep both coordinates, including the real pins when present.
@@ -594,7 +719,7 @@ class Application:
                 data["id"] = uid
             return data
 
-        site = self.info["site"]
-        ret = self.expected[self.helper]["children"][-1]["id"]
-        old = next(r for r in self.view["statements"] if r["node"]["id"] == site)
-        self.info["movedValue"] = dict(before=position(old), after=position(actual[ret]))
+        before = {r["node"]["id"]: r for r in self.view["statements"]}
+        for helper, info in self.lifts:
+            ret = self.expected[helper]["children"][-1]["id"]
+            info["movedValue"] = dict(before=position(before[info["site"]]), after=position(actual[ret]))

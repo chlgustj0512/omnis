@@ -13,13 +13,19 @@ static void app_pinned_read(Expr *e,void *context) {
     append(reads->out,"]");
 }
 
+static void app_source_range(Buffer *out,Node *n,const char *name,size_t start,size_t end) {
+    if(start>=end || start<n->source_start || end>n->source_end)
+        om_fail("E_RANGE","속성 위치가 문장 범위를 벗어났습니다.");
+    char range[96];
+    if(name) { append(out,","); json_string(out,name); append(out,":"); }
+    snprintf(range,sizeof(range),"[%zu,%zu]",start,end);
+    append(out,range);
+}
+
 static void app_value_range(Buffer *out,Node *n) {
     SourceField span=editable_field(n,"value");
-    if(span.start>=span.end || span.start<n->source_start || span.end>n->source_end)
-        om_fail("E_RANGE","값의 위치가 문장 범위를 벗어났습니다.");
-    char bounds[96];
-    snprintf(bounds,sizeof(bounds),",\"valueRange\":[%zu,%zu],\"pinnedReads\":[",span.start,span.end);
-    append(out,bounds);
+    app_source_range(out,n,"valueRange",span.start,span.end);
+    append(out,",\"pinnedReads\":[");
     ReadSites reads={.out=out};
     visit_expressions(n->expr,app_pinned_read,&reads);
     append(out,"]");
@@ -69,6 +75,7 @@ static void app_input_site(Expr *e,void *context) {
     snprintf(s,sizeof(s),"%s{\"name\":[%zu,%zu,%zu,%zu],\"function\":",
              sites->count++?",":"",r.start,r.end,r.suffix_start,r.suffix_end);
     append(out,s); json_string(out,r.declaration->id);
+    if(app_instances && e->qualifier) append(out,",\"qualified\":true");
     append(out,",\"arguments\":[");
     for(int i=0;i<e->argc;i++) {
         Reference a=e->arguments[i].site;
@@ -77,6 +84,16 @@ static void app_input_site(Expr *e,void *context) {
         append(out,s); json_string(out,a.declaration->id); append(out,"]");
     }
     append(out,"]}");
+}
+
+/* A parameter and a literal field name can currently refer to the
+   same declaration. Preserve their distinction at each read. */
+static void app_field_slot(Expr *e,void *context) {
+    if(e->kind!=EX_FIELD) return;
+    ReadSites *slots=context;
+    append(slots->out,slots->count++?",":",\"fieldSlots\":[");
+    if(e->name && e->name[0]=='?') json_string(slots->out,e->name);
+    else append(slots->out,"null");
 }
 
 static const char *application_view(int input_sites) {
@@ -113,6 +130,33 @@ static const char *application_view(int input_sites) {
             append(&out,",\"inferred\":");
             write_type(&out,n->binding_type);
         }
+        /* A resolved type cannot tell an editor whether the author wrote
+           an instance parameter or a concrete type with the same value. */
+        int instance=app_instances && owner_instance(n);
+        if(instance && n->expr) {
+            ReadSites slots={.out=&out};
+            visit_expressions(n->expr,app_field_slot,&slots);
+            if(slots.count) append(&out,"]");
+            if(n->scan && n->scan->annotation_count) {
+                append(&out,",\"inlineTypes\":[");
+                for(int j=0;j<n->scan->annotation_count;++j) {
+                    const OmField *span=n->scan->annotations+j;
+                    require_type_plan(span->first>=0 && span->first<span->after && span->after<=n->fields.n);
+                    if(j) append(&out,",");
+                    app_source_range(&out,n,NULL,n->fields.t[span->first].start,n->fields.t[span->after-1].end);
+                }
+                append(&out,"]");
+            }
+        }
+        if(instance && n->declared &&
+           (n->kind==K_INPUT||n->kind==K_OUTPUT||n->kind==K_FIELD||n->kind==K_CONST||n->kind==K_VAR)) {
+            SourceField type=editable_field(n,"type");
+            app_source_range(&out,n,"typeRange",type.start,type.end);
+        }
+        /* Only explicit structural paths move. A pinned or implicit loop
+           reference must keep its original spelling. */
+        if((n->kind==K_BREAK||n->kind==K_CONTINUE) && n->target)
+            app_source_range(&out,n,"loopTargetRange",n->target_site.start,n->target_site.end);
         if(n->kind==K_CONST||n->kind==K_VAR||n->kind==K_RETURN)
             app_value_range(&out,n);
         if(input_sites && n->expr) {

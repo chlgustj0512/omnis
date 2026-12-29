@@ -365,13 +365,26 @@ class Project:
         self.adapted = set(prior.adapted) if prior else set()
         self.commands = 0
         self.input_list = self.input_root = None
+        self.members = None
+        self.input_identities = set()
         if is_input_list(a.source):
             self.a = a = self.listed_inputs(a, handles)
         self.declarations = {}  # original source rows, scoped to this immutable input snapshot
         suffix = a.source.suffix.lower() if self.input_list else a.source.suffix
         require(suffix in (".omni", ".ons"), "E_INPUT 원문 또는 패키지를 지정하세요.")
         self.app = self.snapshot(a.source)
-        self.sources = [self.app, *(self.snapshot(path) for path in getattr(a, "extra_sources", []))]
+        self.sources = [self.app]
+        for i, path in enumerate(getattr(a, "extra_sources", []), 1):
+            # The compiler assigns a document number per occurrence. Only
+            # exact repetitions of one instance source share a locked copy.
+            if self.members and absolute(path) in self.keys:
+                key = self.input_root.key(path)
+                require(self.keys[absolute(path)] == key and key in self.sources and
+                        self.members[self.sources.index(key)][2] and self.members[i][2],
+                        f"E_PATH 구체화할 원문 경로가 중복되거나 표기가 다릅니다. {key}")
+            else:
+                key = self.snapshot(path)
+            self.sources.append(key)
         self.groups = self.scope.source_groups(getattr(a, "app_sources", [])) if self.scope else {}
         self.linked_apps = {}
         targets = ()
@@ -396,7 +409,7 @@ class Project:
         elif not use_view and suffix == ".omni":
             use_view = refactor_app.single_app_view(a, self.imports)
         if use_view:
-            self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior)
+            self.linked_apps[self.app] = refactor_app.Application(self.app, self.sources, prior, self.members)
         self.linked_app = self.linked_apps.get(self.app)
         if a.lock:
             if prior:
@@ -498,15 +511,24 @@ class Project:
         self.input_handles = handles
         self.input_list = self.snapshot(a.source)
         listing = json.loads(self.run("read-source", "--inputs", absolute(a.source), "--dependencies"))
-        require(listing["format"] == "omnis-source-paths/1" and listing["sources"],
+        require(listing["format"] in ("omnis-source-paths/1", "omnis-source-paths/2") and listing["sources"],
                 "E_SCOPE 입력 목록에서 원문을 확인할 수 없습니다.")
+        if listing["format"] == "omnis-source-paths/2":
+            self.members = [(r.get("file", Path(r["path"]).name), r.get("module"), r.get("bindings"))
+                            for r in listing["sources"]]
+            require(len({label for label, _, _ in self.members}) == len(self.members)
+                    and any(args for _, _, args in self.members)
+                    and all(not args or module for _, module, args in self.members),
+                    "E_SCOPE 구체화한 원문의 소속과 이름을 구별할 수 없습니다.")
         args = copy(a)
         args.source, *args.extra_sources = [Path(item["path"]) for item in listing["sources"]]
         args.lock = Path(listing["lock"]["path"]) if listing["lock"] else None
         args.library = [Path(item["path"]) for item in listing["libraries"]]
         require(bool(args.lock) == bool(args.library), "E_SCOPE 잠금과 패키지 목록이 일치하지 않습니다.")
         if args.app_file is not None:
-            require(args.app_file in [args.source.name, *(p.name for p in args.extra_sources)],
+            labels = ([m[0] for m in self.members] if self.members else
+                      [args.source.name, *(p.name for p in args.extra_sources)])
+            require(args.app_file in labels,
                     "E_SCOPE 입력 목록에 있는 원문 파일 이름을 지정하세요.")
         return args
 
@@ -516,6 +538,12 @@ class Project:
         path = absolute(path)
         self.input_root.key(path)
         stream = self.input_handles.enter_context(refactor_fold.read_only(path))
+        if self.members and path.suffix.lower() == ".omni":
+            stat = os.fstat(stream.fileno())
+            identity = stat.st_dev, stat.st_ino
+            require(stat.st_ino and identity not in self.input_identities,
+                    "E_PATH 한 원문을 여러 경로로 열 수 없습니다. " + path.name)
+            self.input_identities.add(identity)
         limit = (8 if path.suffix.lower() == ".ons" else 1) * 1024**2
         data = stream.read(limit+1)
         require(len(data) <= limit, f"E_RESOURCE 입력 파일이 너무 큽니다. {path.name}")
@@ -1441,6 +1469,14 @@ def report_step(report):
         if info["forwardedSites"]:
             print(f'작업의 정체성과 계산·실패 순서를 보존하기 위해 호출 {len(info["forwardedSites"])}곳은 기존 함수를 거칩니다.')
             print("해당 호출이 있는 함수  " + ", ".join(info["forwardedCallers"]))
+    for path, entries in info.get("sharedSources", {}).items():
+        print(f'공유 원문 {path} · 이 입력 목록에서 함께 바뀌는 모듈 {len(entries)}개')
+        for entry in entries:
+            print(f'  {entry["file"]}  {entry["bindings"]}')
+    for other in info.get("alsoChanged", []):
+        print(f'  {other["function"]} → {other["helper"]} · 호출 변경 {other.get("calls", 0)}곳')
+    if info.get("sharedSources"):
+        print("공유 원문 사본 저장에는 미리보기의 지문을 --expect로 지정하세요.")
     reviews = [("", row) for row in info.get("readerChecks", [])]
     for app, checks in info.get("consumerChecks", {}).items():
         reviews.extend((app+" · ", row) for row in checks.get("readerChecks", []))
@@ -1532,6 +1568,8 @@ def prepare(original):
 
 
 def publish(original, project, report):
+    if original.a.out and any(step["change"].get("sharedSources") for step in report.get("steps", [report])):
+        require(original.a.expect, "E_SCOPE 같은 원문을 쓰는 모든 모듈이 바뀝니다. --out 없이 먼저 검토하고 --expect로 지문을 지정하세요.")
     if original is not project:
         original.freshness()
     project.publish(report["steps"][-1] if original is not project else report)

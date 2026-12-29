@@ -1,5 +1,6 @@
 """Exercise input migration against actual linked apps and independent oracles."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -148,6 +149,109 @@ def listed_apps(suite):
         (f"src/stdlib/json/{name}.omni", path) for name, paths in expected.items() for path in paths)
     assert plan["results"][0]["result"]["plan"]["outputSha256"] == sha256(csv).hexdigest()
     print("목록 입력 변경 · 검색 모듈의 호출 4곳 이전, JSON 내부 함수의 이름 붙인 호출 10곳 보존")
+
+
+def shared_app(suite):
+    home, exe = suite.home, suite.exe
+    sample = TOOLS.parents[1]/"키검색.omapp"
+    detail = json.loads(run(*suite.tool, sample, "explore", "숫자로::찾기", "--callers"))
+    assert [(row["target"], row["inputTypes"]["찾을값"]) for row in detail["instances"]] == [
+        ("숫자로::찾기", "integer"), ("글자로::찾기", "text")]
+    args = [sample, "signature", "글자로::찾기", "키우선", "--order", "찾을값", "자료",
+            "--case", "글자로::찾기", '[글자색인::자리(키:"가",순번:2)]', '"가"',
+            "--case", "숫자로::찾기", "[]", 7]
+    preview = json.loads(run(*suite.tool, *args, "--seen", detail["seen"]))
+    assert preview["changed"] == ["src/stdlib/relations/첫항목.omni"]
+    assert [r["value"] for r in preview["results"]] == ['있음(글자색인::자리(키: "가", 순번: 2))', "없음"]
+    assert all(item["entryContract"]["protectPosition"] for item in
+               [preview["change"], *preview["change"]["alsoChanged"]])
+
+    # The same file is compiled three times. Two modules have identical
+    # concrete types, so an accidental call to the wrong one can still work.
+    folder = home/"shared"
+    folder.mkdir()
+    app, caller, common = folder/"앱.omapp", folder/"사용.omni", folder/"조회.omni"
+    app.write_bytes(("omnis-inputs/1\n원문 사용.omni\n구체화 첫 T=정수 조회.omni\n"
+                     "구체화 둘 T=글자 조회.omni\ninstance 셋 T=정수 조회.omni\n").encode())
+    caller.write_bytes(('1 함수 숫자결과\n1-1 출력 정수\n'
+                        '1-2 반환 첫::고르기(왼쪽:셋::고르기(왼쪽:11,오른쪽:7),오른쪽:20)+첫::경유(왼쪽:4,오른쪽:5)\n'
+                        '2 함수 문구결과\n2-1 출력 글자\n'
+                        '2-2 반환 둘::고르기(왼쪽:"x",오른쪽:둘::경유(왼쪽:"y",오른쪽:"z"))\n').encode())
+    source = """1 함수 고르기
+1-1 입력 왼쪽 종류:`?T`
+1-2 입력 오른쪽 종류:`?T`
+1-3 출력 `?T`
+1-4 loop mode:times count:1
+1-4-1 loop mode:times count:1
+1-4-1-1 if value:true
+1-4-1-1-1 then
+1-4-1-1-1-1 continue target:"1-4"
+1-4-1-1-2 else
+1-4-1-1-2-1 break
+1-5 상수 복사본 값:list<`?T`>.of(왼쪽)
+1-6 반환 왼쪽
+2 함수 경유
+2-1 입력 왼쪽 종류:`?T`
+2-2 입력 오른쪽 종류:`?T`
+2-3 출력 `?T`
+2-4 반환 고르기(왼쪽:왼쪽,오른쪽:오른쪽)
+"""
+    common.write_bytes(source.replace("\n", "\r\n").encode("utf-8-sig"))
+    before = tree(folder)
+    review = json.loads(run(*suite.tool, app, "explore", "첫::고르기", "--callers"))
+    assert [len(i["incoming"]) for i in review["instances"]] == [2, 2, 2]
+    cases = ["--case", "숫자결과", "--case", "문구결과"]
+    request = [app, "signature", "첫::고르기", "선택도우미", "--order", "오른쪽", "왼쪽", *cases]
+    suite.edit("공유 원문 한정", *request, "--app-file", "첫@조회.omni", error="E_SCOPE")
+    suite.edit("공유 원문 미검토", *request, error="E_SCOPE")
+    sequence = [*request, "--then", "extract", "둘::선택도우미", "@return", "값읽기"]
+    planned = json.loads(run(*suite.tool, *sequence))
+    dest, saved = suite.edit("공유 원문 사본", *sequence, "--expect", planned["basis"])
+    assert saved["after"] == planned["after"] and saved["changed"] == [caller.name, common.name]
+    for step in saved["steps"]:
+        assert [item["module"] for item in step["change"]["sharedSources"][common.name]] == ["첫", "둘", "셋"]
+    assert [r["value"] for r in saved["results"]] == ["15", '"x"']
+    raw = (dest/common.name).read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf") and b"\n" not in raw.replace(b"\r\n", b"")
+    assert b'continue target:"3-4"' in raw and raw.count(b"`?T`") == source.count("`?T`")+5
+    for name, value, second in (("첫", "9", "4"), ("둘", '"문구"', '"다름"'), ("셋", "10", "2")):
+        for fn, pair in (("고르기", (value, second)), ("선택도우미", (second, value))):
+            assert run(exe, "run", "--inputs", dest/app.name, name+"::"+fn,
+                       "--arg", pair[0], "--arg", pair[1]) == value.strip('"')
+    assert before == tree(folder)
+    # Inject edits that preserve every current answer and the concrete
+    # types. Neither changing the callee nor freezing T may pass review.
+    app.write_bytes(app.read_bytes().replace("T=글자".encode(), "T=정수".encode()))
+    caller.write_bytes(caller.read_bytes().replace("글자".encode(), "정수".encode())
+                       .replace(b'"x"', b'23').replace(b'"y"', b'24').replace(b'"z"', b'25'))
+    suite.edit("공유 원문 판본", *sequence, "--expect", planned["basis"], error="E_STALE")
+    equal_before = tree(folder)
+    with patch.object(sys, "argv", list(map(str, [CLI, *request, "--exe", exe]))):
+        parsed = refactor.cli()
+    for file, old, wrong in ((caller, "셋::선택도우미", "첫::선택도우미"),
+                             (common, "list<`?T`>.of", "list<integer>.of"),
+                             (common, "3-1 입력 오른쪽 종류:`?T`", "3-1 입력 오른쪽 종류:정수")):
+        class WrongShared(refactor.Project):
+            def execute(self, directory, image):
+                if directory == self.after:
+                    path = directory/file.name
+                    raw = path.read_bytes()
+                    assert raw.count(old.encode()) == 1
+                    path.write_bytes(raw.replace(old.encode(), wrong.encode()))
+                    self.generated[file.name] = digest(path)
+                    for entry, result in (("숫자결과", "15"), ("문구결과", "23")):
+                        assert run(exe, "run", "--inputs", directory/app.name, entry) == result
+                return super().execute(directory, image)
+
+        with TemporaryDirectory(dir=home) as tmp, ExitStack() as handles:
+            try:
+                WrongShared(parsed, Path(tmp), handles=handles).verify()
+            except Refusal as error:
+                assert "E_INVERSE" in str(error), error
+            else:
+                raise AssertionError(wrong)
+    assert tree(folder) == equal_before
+    print("공유 원문 편집 · 자료형 세 조합, 호출 6곳, 두 단계, 중첩 반복과 원본 보존")
 
 
 def private(suite):
@@ -373,6 +477,7 @@ if __name__ == "__main__":
         suite = Suite(Path(tmp), args.exe.absolute())
         real_apps(suite)
         listed_apps(suite)
+        shared_app(suite)
         private(suite)
         lib = package(suite.exe, suite.home, "record", helper(1))
         links = ["--lock", lock(suite.exe, lib), "--library", lib]

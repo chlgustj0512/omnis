@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 import re
 
-from refactor_app import SourceEdit, type_text
+from refactor_app import SourceEdit, declared_type, type_text
 from refactor_inputs import TaskChecks, checked_entry, check_permutation, protect_entry, scope
 from refactor_ops import children, descend, expressions, index, invariant, label, require, serialize
 from refactor_share import quote
@@ -96,11 +96,10 @@ def dropped_spans(args, bindings):
             yield args[first-1][1] if first else args[0][0], args[-1][1]
 
 
-def rewrite_calls(source, row, plan, old, helper, bindings):
+def rewrite_calls(source, row, plan, old, helper, bindings, *, local=False):
     uid = helper["id"]
     name = quote(helper["attributes"]["name"])
-    if "module" in helper["attributes"]:
-        name = quote(helper["attributes"]["module"]) + "::" + name
+    prefix = quote(helper["attributes"]["module"]) + "::" if "module" in helper["attributes"] else ""
     sites = row.get("inputSites", [])
     calls = [s for s in sites if s.get("function") == old]
     moves = list(planned_calls(plan, old, uid))
@@ -110,7 +109,7 @@ def rewrite_calls(source, row, plan, old, helper, bindings):
         if not move:
             continue
         start, end, first, last = site["name"]
-        source.replace(start, end, name)
+        source.replace(start, end, name if local and not site.get("qualified") else prefix + name)
         if first:
             source.replace(first, last, pin(uid))
         args = site["arguments"]
@@ -134,7 +133,7 @@ def rekey(node, ids):
     node["id"] = ids[node["id"]]
     for edge in node["children"]:
         edge["id"] = ids[edge["id"]]
-    if node["kind"] == "set":
+    if node["kind"] in ("set", "break", "continue"):
         a = node["attributes"]
         a["target"] = ids[a["target"]]
 
@@ -160,12 +159,8 @@ class LinkedInputs:
         self.old = index(self.doc)
         fn = self.app.edit_target(project.a, self.rows, self.doc)
         self.uid = fn["id"]
-        self.params = [n for n in children(self.old, fn) if n["kind"] == "input"]
-        self.policy = policy(project, project.base, fn, self.params)
+        self.targets = self.app.instances(self.rows, fn)
         self.direct = project.a.action == "reorder"
-        if self.direct:
-            protect_entry(self.policy)
-        self.file = self.rows[self.uid]["file"]
         self.sources = {}
         self.by_file = {file: [] for file in self.app.labels}
         self.numbers = {file: i for i, file in enumerate(self.app.labels)}
@@ -176,77 +171,102 @@ class LinkedInputs:
     def apply(self, project):
         a = project.a
         doc = deepcopy(self.doc)
-        edit = SourceEdit(doc, index(doc)[self.uid], self.rows, self.app.labels)
 
         def source(file):
             if file not in self.sources:
                 self.sources[file] = Source(project.base/self.app.paths[file], self.by_file[file])
             return self.sources[file]
 
-        primary = source(self.file)
-        if self.direct:
-            info = edit.reorder(a.order)
-            names = [p["attributes"]["name"] for p in self.params]
-            order = check_permutation(deepcopy(self.doc), self.uid, names, a.order, edit, info)
-            spans = [primary.declaration(self.rows[n["id"]]) for n in self.params]
-            for i, j in enumerate(order):
-                if i != j:
-                    start, end = spans[j]
-                    primary.replace(*spans[i], primary.raw[start:end])
-        else:
-            info = edit.signature(a.item, a.order, a.drop)
-            helper = edit.nodes[info["helperId"]]
-            scope(info["functionId"] == self.uid and info["helperId"] in edit.new and
-                  helper["attributes"]["name"] == a.item and info["helper"] == label(helper))
-            inputs = {p["attributes"]["name"]: p["attributes"] for p in self.params}
-            scope(info["inputs"] == list(inputs))
-            scope(info["dropped"] == (a.drop or []) and
-                  info["order"] == (a.order or [n for n in info["inputs"] if n not in info["dropped"]]))
-            scope([n["attributes"] for n in children(edit.nodes, helper) if n["kind"] == "input"]
-                  == [inputs[name] for name in info["order"]])
-            scope(sha256(serialize(doc)).hexdigest() == edit.input_digest)
-            info["canReorder"] = not info["dropped"] and not self.policy["protectPosition"]
         checks = TaskChecks(project, self.uid)
-        if self.direct:
-            checks.layout = order
-        checks.bind(info)
-        for uid in dict.fromkeys([self.uid, *info["callerIds"], *info["launchCallerIds"]]):
-            checks.observe_effects(project, uid, self.old, self.effects[uid])
-        require(not info["launchSites"] or checks.effects, "E_EFFECT 작업을 시작하는 호출자를 확인하지 못했습니다.")
         project.task_checks = checks
-        self.app.info = info
-        self.nodes = edit.nodes
+        self.plans = []
+        additions = {}
+        for fn in self.targets:
+            uid = fn["id"]
+            params = [n for n in children(self.old, fn) if n["kind"] == "input"]
+            entry = policy(project, project.base, fn, params)
+            edit = SourceEdit(doc, index(doc)[uid], self.rows, self.app.labels)
+            if self.direct:
+                protect_entry(entry)
+                info = edit.reorder(a.order)
+                names = [p["attributes"]["name"] for p in params]
+                order = check_permutation(deepcopy(self.doc), uid, names, a.order, edit, info)
+                primary = source(edit.file)
+                spans = [primary.declaration(self.rows[n["id"]]) for n in params]
+                for i, j in enumerate(order):
+                    if i != j:
+                        start, end = spans[j]
+                        primary.replace(*spans[i], primary.raw[start:end])
+                checks.layout = order
+            else:
+                info = edit.signature(a.item, a.order, a.drop)
+                helper = edit.nodes[info["helperId"]]
+                scope(info["functionId"] == uid and info["helperId"] in edit.new and
+                      helper["attributes"]["name"] == a.item and info["helper"] == label(helper))
+                inputs = {p["attributes"]["name"]: p["attributes"] for p in params}
+                scope(info["inputs"] == list(inputs))
+                scope(info["dropped"] == (a.drop or []) and
+                      info["order"] == (a.order or [n for n in info["inputs"] if n not in info["dropped"]]))
+                scope([n["attributes"] for n in children(edit.nodes, helper) if n["kind"] == "input"]
+                      == [inputs[name] for name in info["order"]])
+                scope(sha256(serialize(doc)).hexdigest() == edit.input_digest)
+                info["canReorder"] = not info["dropped"] and not entry["protectPosition"]
+                additions[helper["id"]] = edit.file, edit.number
+                self.effects[helper["id"]] = self.effects[uid]
+            # Task histories track a single forwarded entry. Never treat an
+            # observation of one specialization as evidence for another.
+            if len(self.targets) > 1:
+                require(not info["launchSites"] and not self.effects[uid],
+                        "E_EFFECT 여러 모듈의 작업 시작 또는 외부 작용을 함께 옮길 수 없습니다.")
+            if uid == self.uid:
+                checks.bind(info)
+            for caller in dict.fromkeys([uid, *info["callerIds"], *info["launchCallerIds"]]):
+                if caller in self.old:
+                    checks.observe_effects(project, caller, self.old, self.effects[caller])
+                else:
+                    scope(caller in additions and not self.effects[caller])
+            require(not info["launchSites"] or checks.effects, "E_EFFECT 작업을 시작하는 호출자를 확인하지 못했습니다.")
+            info.update(appFile=edit.file, entryContract=entry, preservedIds=sum(
+                not k.startswith("$") for k in self.rows), addedIds=sum(not k.startswith("$") for k in edit.new))
+            sites = info["namedSites"] if self.direct else info["sites"]
+            info["locations"] = [dict(file=self.rows[k]["file"], path=self.rows[k]["path"],
+                                      line=self.rows[k]["line"]) for k in sites]
+            if project.input_list:
+                info["sourcePath"] = self.app.paths[edit.file]
+                for site in info["locations"]:
+                    site["sourcePath"] = self.app.paths[site["file"]]
+            annotation = "" if self.direct else edit.module_annotation(
+                helper["attributes"], self.app.modules.get(edit.file))
+            self.plans.append((annotation, params, info))
+
+        self.nodes = index(doc)
         self.paths, self.ids = {}, {}
         for root in doc["roots"]:
-            path = self.rows[root]["path"] if root in self.rows else edit.number
-            self.locate(self.nodes[root], self.rows[root]["file"] if root in self.rows else self.file, path)
+            file, path = (self.rows[root]["file"], self.rows[root]["path"]) if root in self.rows else additions[root]
+            self.locate(self.nodes[root], file, path)
         invariant(len(self.paths) == len(self.nodes) == len(set(self.ids.values())))
         if not self.direct:
-            self.transfer(primary, edit, info)
-            core = self.nodes[info["helperId"]]
-            self.effects[self.ids[core["id"]]] = self.effects[self.uid]
-            slots = {n["attributes"]["name"]: n["id"] for n in children(self.nodes, core) if n["kind"] == "input"}
-            bindings = {p["id"]: slots[p["attributes"]["name"]] for p in self.params
-                        if p["attributes"]["name"] in slots}
-            migrated = set(info["sites"])
-            for key, row in self.rows.items():
-                if key in migrated or any(s.get("input") in bindings for s in row.get("inputSites", [])):
-                    rewrite_calls(source(row["file"]), row, self.nodes[key], self.uid, core, bindings)
-        info.update(appFile=self.file, entryContract=self.policy, preservedIds=sum(
-            not uid.startswith("$") for uid in self.rows), addedIds=sum(not uid.startswith("$") for uid in edit.new))
-        sites = info["namedSites"] if self.direct else info["sites"]
-        info["locations"] = [dict(file=self.rows[k]["file"], path=self.rows[k]["path"],
-                                  line=self.rows[k]["line"]) for k in sites]
-        if project.input_list:
-            info["sourcePath"] = self.app.paths[self.file]
-            for site in info["locations"]:
-                site["sourcePath"] = self.app.paths[site["file"]]
-        changes = {self.app.paths[key]: s for key, s in self.sources.items() if s.edits}
+            for annotation, params, info in self.plans:
+                file = info["appFile"]
+                self.transfer(source(file), annotation, params, info)
+                core = self.nodes[info["helperId"]]
+                slots = {n["attributes"]["name"]: n["id"] for n in children(self.nodes, core) if n["kind"] == "input"}
+                bindings = {p["id"]: slots[p["attributes"]["name"]] for p in params
+                            if p["attributes"]["name"] in slots}
+                migrated = set(info["sites"])
+                for key, row in self.rows.items():
+                    if key in migrated or any(s.get("input") in bindings for s in row.get("inputSites", [])):
+                        local = row["file"] == file and file in self.app.bindings
+                        rewrite_calls(source(row["file"]), row, self.nodes[key], info["functionId"], core, bindings,
+                                      local=local)
+        self.app.info = info = self.plans[0][2]
+        if len(self.plans) > 1:
+            info["alsoChanged"] = [plan for _, _, plan in self.plans[1:]]
+        changes = self.app.changes(project, {key: s.render() for key, s in self.sources.items() if s.edits})
         info["changedSources"] = sorted(changes)
         require(not a.app_file or info["changedSources"] == [self.app.paths[a.app_file]],
                 "E_SCOPE 다른 파일의 호출도 바뀝니다. 앱 전체를 조회하고 --app-file 없이 검토하세요.")
-        for file, change in changes.items():
-            updated = change.render()
+        for file, updated in changes.items():
             (project.after/file).write_bytes(updated)
             project.saved.add(file)
             project.generated[file] = sha256(updated).hexdigest()
@@ -262,16 +282,21 @@ class LinkedInputs:
         for edge in node["children"]:
             self.locate(self.nodes[edge["id"]], file, path + "-" + edge["positionKey"])
 
-    def transfer(self, source, edit, info):
+    def transfer(self, source, annotation, original, info):
         # The original function and its inputs stay in place. Insert the
         # forwarding return and the new header immediately before the body.
         helper = self.nodes[info["helperId"]]
         parts = children(self.nodes, helper)
         params = parts[:len(info["order"])]
         out, *body = parts[len(params):]
-        wrapper = children(self.nodes, edit.fn)[-1]
-        names = {n["attributes"]["name"]: n for n in self.params}
-        records = self.app.view["records"]
+        wrapper = children(self.nodes, self.nodes[info["functionId"]])[-1]
+        names = {n["attributes"]["name"]: n for n in original}
+
+        def spelling(node, target):
+            if info["appFile"] in self.app.bindings:
+                self.app.copied_types[target["id"]] = node["id"]
+                return declared_type(source.raw, self.rows[node["id"]].get("typeRange"))
+            return type_text(node["attributes"]["type"], self.app.view["records"])
         lines = []
 
         def emit(n, text):
@@ -285,19 +310,27 @@ class LinkedInputs:
             name = self.rows[ref[1]]["display"]
             args.append(name + pin(key) + ":" + name + pin(ref[1]))
         emit(wrapper, f"반환 {call}{pin(helper['id'])}(" + ", ".join(args) + ")")
-        call += edit.module_annotation(helper["attributes"], self.app.modules.get(self.file))
+        call += annotation
         emit(helper, "함수 " + call)
         for param in params:
             a = param["attributes"]
-            name = self.rows[names[a["name"]]["id"]]["display"]
-            emit(param, f"입력 {name} 종류:" + type_text(a["type"], records))
-        emit(out, "출력 " + type_text(out["attributes"]["type"], records))
+            old = names[a["name"]]
+            name = self.rows[old["id"]]["display"]
+            emit(param, f"입력 {name} 종류:" + spelling(old, param))
+        output = children(self.old, self.old[info["functionId"]])[len(original)]
+        emit(out, "출력 " + spelling(output, out))
         start = source.starts[self.rows[body[0]["id"]]["line"]-1]
         source.replace(start, start, source.nl.join(line.encode() for line in lines)+source.nl)
         for head in body:
             for n in descend(self.nodes, head):
                 key = n["id"]
-                source.replace(*source.number(self.rows[key]), self.paths[key][1])
+                row = self.rows[key]
+                source.replace(*source.number(row), self.paths[key][1])
+                if "loopTargetRange" in row:
+                    target = n["attributes"]["target"]
+                    owner, path = self.paths[target]
+                    invariant(owner == info["appFile"] and self.nodes[target]["kind"] == "loop")
+                    source.replace(*row["loopTargetRange"], '"' + path + '"')
 
     def verify(self, project, checked):
         actual, _ = self.app.document(checked)
@@ -318,15 +351,17 @@ class LinkedInputs:
                 else:
                     shifts.setdefault(row["file"], []).append((before["line"], row["line"]-before["line"]))
         require(checked["effects"] == self.effects, "E_EFFECT 입력 변경 뒤 외부 작용이 다릅니다.")
-        fn = self.nodes[self.uid]
-        params = [n for n in children(self.nodes, fn) if n["kind"] == "input"]
-        entry = policy(project, project.after, fn, params)
-        if self.direct:
-            protect_entry(entry)
-            modes = dict(zip(self.app.info["inputs"], self.policy["modes"], strict=True))
-            scope(entry == dict(self.policy, modes=[modes[n] for n in self.app.info["order"]]))
-        else:
-            scope(entry == self.policy)
+        for _, _, info in self.plans:
+            fn = self.nodes[info["functionId"]]
+            params = [n for n in children(self.nodes, fn) if n["kind"] == "input"]
+            entry = policy(project, project.after, fn, params)
+            before = info["entryContract"]
+            if self.direct:
+                protect_entry(entry)
+                modes = dict(zip(info["inputs"], before["modes"], strict=True))
+                scope(entry == dict(before, modes=[modes[n] for n in info["order"]]))
+            else:
+                scope(entry == before)
         self.app.info["moved"] = moved
         # Encode runs of unchanged structural addresses as line offsets.
         runs = []

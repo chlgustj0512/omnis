@@ -148,19 +148,69 @@ static void fold_file_signature(const int *entries) {
     if(step->params!=2||end->params!=1||step->inputs[0]->declared!=state||end->inputs[0]->declared!=state||
        types[step->inputs[1]->declared].family!=F_FILE_CHUNK||types[step->result].family!=F_RESULT||
        types[step->result].first!=state||types[end->result].family!=F_RESULT||types[end->result].second!=types[step->result].second)
-        om_fail("E_FOLD_TYPE","시작() → 상태, 누적(상태,파일.바이트조각) → 결과<상태,오류>, 완료(상태) → 결과<값,오류>가 필요합니다.");
+        om_fail("E_FOLD_TYPE","시작(입력…) → 상태, 누적(상태,파일.바이트조각) → 결과<상태,오류>, 완료(상태) → 결과<값,오류>가 필요합니다.");
 }
 
-static int fold_file(char **argv,const wchar_t *path,int require_ok) {
+/* Byte and row folds have the same user inputs. In row folds only, the
+   driver owns slot zero and supplies the header after opening the file. */
+typedef struct {
+    int require_ok,count,positions[MAX_PARAMS],slots[MAX_PARAMS];
+    Expr *literals[MAX_PARAMS];
+} FoldInputs;
+
+static int fold_option(FoldInputs *in,char **argv,int argc,int *at) {
+    if(equal(argv[*at],"--require-ok")&&!in->require_ok) in->require_ok=1;
+    else if(equal(argv[*at],"--arg")&&*at+1<argc&&in->count<MAX_PARAMS)
+        in->positions[in->count++]=++*at;
+    else return 0;
+    return 1;
+}
+static void fold_literals(FoldInputs *in,char **argv,int entry,int first) {
+    for(int j=first;j<in->count;++j) {
+        in->slots[j]=j;
+        in->literals[j]=entry_data(argv[in->positions[j]],functions[entry].inputs[j]->declared);
+    }
+}
+static int fold_file_entry(const char *name,int count) {
+    if(!count) return find_entry(name);
+    /* Like run, retain the image debit and charge input evaluation to
+       the start call. Source checking has its own allowance. */
+    if(!loaded_obc) begin_execution_budget(0);
+    int entry=find_callable(name);
+    if(functions[entry].params!=count) {
+        location(functions[entry].node);
+        om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
+    }
+    return entry;
+}
+static Value fold_initial_state(int entry,FoldInputs *in) {
+    if(!in->count) {
+        fold_begin();
+        fold_observe(FOLD_BEGIN,0);
+        return fold_call(entry,NULL);
+    }
+    Value values[MAX_PARAMS]={0};
+    fold_observe(FOLD_BEGIN,0);
+    prepare_entry(entry,1,values,in->literals);
+    GcRoot pending;
+    gc_push(&pending,values,in->count);
+    fold_entry_room(entry,0);
+    Value state=run_core_args(entry,values,in->slots);
+    gc_pop(&pending);
+    return state;
+}
+
+static int fold_file(char **argv,const wchar_t *path,FoldInputs *inputs) {
     int package=0;
     tool_document_location(argv[2]);
     size_t size; char *program=read_file_bytes(argv[2],ONS_LIMIT,&size);
     if(obc_input(argv[2],program,size)) load_obc(program,size);
     else { check_text_document(source_text(program,size),&package); compile_core(-1); }
-    int entries[]={find_entry(argv[3]),find_callable(argv[4]),find_callable(argv[5])};
+    int entries[]={fold_file_entry(argv[3],inputs->count),find_callable(argv[4]),find_callable(argv[5])};
     Function *step=&functions[entries[1]],*end=&functions[entries[2]];
     fold_file_signature(entries);
     fold_require_pure(entries,3);
+    fold_literals(inputs,argv,entries[0],0);
 #ifdef OM_VALUE_INPUTS
     if(fold_usage.unbox) {
         if(!loaded_obc) om_fail("E_ARGUMENT","--unbox-inputs에는 검증할 실행 명령 파일(.obc)이 필요합니다.");
@@ -179,12 +229,10 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
     fold_progress_prepare(total);
     pace_prepare(file,total);
 #endif
-    fold_begin();
     Value args[2]={0},answer={0};
+    args[0]=fold_initial_state(entries[0],inputs);
     GcRoot keep;
     gc_push(&keep,args,2);
-    fold_observe(FOLD_BEGIN,0);
-    args[0]=fold_call(entries[0],NULL);
     fold_observe(FOLD_START,0);
 #ifdef OMNIS_FOLD_PACE
     om_cooperation_begin(&fold_share);
@@ -269,5 +317,5 @@ static int fold_file(char **argv,const wchar_t *path,int require_ok) {
         printf(FOLD_REPORT "}\n",completed?"finish":"step",(unsigned long long)offset,(unsigned long long)chunks,out.data);
     }
 #undef FOLD_REPORT
-    return require_ok&&answer.tag==V_ERR;
+    return inputs->require_ok&&answer.tag==V_ERR;
 }

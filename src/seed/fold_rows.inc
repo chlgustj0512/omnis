@@ -212,16 +212,15 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(argc<8||!equal(argv[6],"--read-file"))
         om_fail("E_ARGUMENT","fold-rows 프로그램 시작 누적 완료 --read-file 표파일 [--arg 값 ...]");
     RowInput in={.separator=','};
-    int require_ok=0,count=1,positions[MAX_PARAMS]={0},slots[MAX_PARAMS]={0};
+    FoldInputs inputs={.count=1};
     for(int at=8;at<argc;++at) {
-        if(equal(argv[at],"--require-ok")&&!require_ok) require_ok=1;
+        if(fold_option(&inputs,argv,argc,&at)) continue;
 #ifdef OMNIS_ROW_REVIEW
         else if(equal(argv[at],"--review-rows")&&!row_review.enabled&&!fold_usage.enabled) row_review.enabled=1;
         else if(equal(argv[at],"--usage")&&!fold_usage.enabled&&!row_review.enabled) fold_measure();
 #endif
         else if(equal(argv[at],"--tsv")&&in.separator==',') in.separator='\t';
         else if(equal(argv[at],"--row-bytes")&&!in.limit&&at+1<argc) in.limit=row_limit(argv[++at]);
-        else if(equal(argv[at],"--arg")&&at+1<argc&&count<MAX_PARAMS) positions[count++]=++at;
         else om_fail("E_ARGUMENT","표 누적 옵션, 값의 수 또는 중복 여부를 확인하세요.");
     }
     if(!in.limit) in.limit=ROW_MAX_BYTES;
@@ -231,14 +230,10 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(obc_input(argv[2],program,bytes)) load_obc(program,bytes);
     else { check_text_document(source_text(program,bytes),&package);compile_core(-1); }
     int entries[]={find_callable(argv[3]),find_callable(argv[4]),find_callable(argv[5])};
-    Function *start=&functions[entries[0]],*end=&functions[entries[2]];
-    Type list=fold_rows_signature(entries,count);
+    Function *end=&functions[entries[2]];
+    Type list=fold_rows_signature(entries,inputs.count);
     fold_require_pure(entries,3);
-    Expr *literals[MAX_PARAMS]={0};
-    for(int j=1;j<count;++j) {
-        slots[j]=j;
-        literals[j]=entry_data(argv[positions[j]],start->inputs[j]->declared);
-    }
+    fold_literals(&inputs,argv,entries[0],1);
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
     in.file=file_open_grant(0,wide_args[7],FILE_SHARE_READ);
     LARGE_INTEGER length;
@@ -250,7 +245,7 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
 #endif
     int handles_cancel=SetConsoleCtrlHandler(row_interrupt,TRUE);
     Value args[MAX_PARAMS]={0};
-    prepare_entry(entries[0],1,args,literals);
+    prepare_entry(entries[0],1,args,inputs.literals);
     GcRoot keep;gc_push(&keep,args,MAX_PARAMS);
 #ifdef OMNIS_ROW_REVIEW
     GcRoot field;gc_push(&field,&in.field,1);
@@ -260,10 +255,10 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     unsigned width=args[0].length;
     const char *phase="start";
 #ifdef OMNIS_ROW_REVIEW
-    if(row_review.enabled) row_review_start(argv,positions,args,count);
-    Value result=row_call(&in,entries[0],args,slots);
+    if(row_review.enabled) row_review_start(argv,inputs.positions,args,inputs.count);
+    Value result=row_call(&in,entries[0],args,inputs.slots);
 #else
-    Value result=fold_call_slots(entries[0],args,slots);
+    Value result=fold_call_slots(entries[0],args,inputs.slots);
 #endif
     row_after(&in,FOLD_START,phase,result);
     memset(args+1,0,(MAX_PARAMS-1)*sizeof(Value));
@@ -314,7 +309,7 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(row_review.enabled||fold_usage.enabled) {
         printf(ROW_REPORT,phase,(unsigned long long)in.consumed,(unsigned long long)in.reads,
                (unsigned long long)(in.rows-1),width,tree.data);
-        if(row_review.enabled) row_review_emit(in.separator,in.limit,count);
+        if(row_review.enabled) row_review_emit(in.separator,in.limit,inputs.count);
         else fold_usage_emit(equal(phase,"finish"));
         if(puts("}")==EOF||fflush(stdout)||ferror(stdout)) om_fail("E_WRITE","표 처리 결과를 쓰지 못했습니다.");
     } else
@@ -322,5 +317,5 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     printf(ROW_REPORT "}\n",phase,(unsigned long long)in.consumed,(unsigned long long)in.reads,
            (unsigned long long)(in.rows-1),width,tree.data);
 #undef ROW_REPORT
-    return require_ok&&result.tag==V_ERR;
+    return inputs.require_ok&&result.tag==V_ERR;
 }

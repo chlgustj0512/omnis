@@ -55,7 +55,7 @@ $src = '.\examples\systems\누적값응답.omni'
 
 | 명령 | 시작 입력 | 처리 함수의 입력 순서 |
 |---|---|---|
-| `fold-file` | 없음 | 상태, 조각 |
+| `fold-file` | 지정한 인자(0~16개) | 상태, 조각 |
 | `fold-files` | 없음 | 상태, 조각, 파일 순번(1부터), 해당 파일의 마지막 여부 |
 | `fold-rows` | 머리글, 지정한 추가 인자 | 상태, 한 행 |
 | `plan-stream`, `save-stream`, `verify-stream` | 지정한 인자 | 상태, 조각, 마지막 여부 |

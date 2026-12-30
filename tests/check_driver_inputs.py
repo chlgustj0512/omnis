@@ -179,6 +179,44 @@ def files(suite, qemu):
     run(exe, "fold-file", src, *GENERIC, "--read-file", home/"missing", error="E_FOLD_EFFECT")
 
 
+def byte_inputs(suite):
+    exe, home = suite.exe, suite.home
+    raw = home/"input.bin"
+    raw.write_bytes(bytes(range(256))*2 + b"x")
+    start = fn(1, "start", [("x", "integer"), ("y", "integer"), ("s", "list<text>")], "list<text>",
+               ["조건 값:x=3 그리고 y=7\n@-1 참일때\n@-1-1 반환 s\n@-2 거짓일때", "return []"])
+    src = package(suite, start + fn(2, "add", [("s", "list<text>"), ("part", "file.chunk")],
+                  "result<list<text>,text>", ["return ok(s)"]) +
+                  fn(3, "done", [("s", "list<text>")], "result<list<text>,text>", ["return ok(s)"]), "typed")
+    args = ["--arg", "3", "--arg", "7", "--arg", '["한글 ok","2"]']
+    for path in (src.with_suffix(".omni"), src, built(exe, src)):
+        info = driver(exe, path, "fold-file", GENERIC, *args)
+        assert providers(info) == [["argument"]*3, ["state", "chunk"], ["state"]]
+        cmd = [exe, "fold-file", path, *GENERIC, "--read-file"]
+        result = json.loads(run(*cmd, raw, *args, "--require-ok"))
+        assert result["chunks"] == 2 and result["root"]["tag"] == "ok"
+        assert [el["value"] for el in result["root"]["payload"]["list"]] == ["한글 ok", "2"]
+        for values, phase, code in ((args[:-2], "selection", "E_ENTRY"), (args + args, "selection", "E_ENTRY"),
+                                    (args[:-1]+["false"], "arguments", "E_TYPE"),
+                                    (args[:-1]+["start()"], "arguments", "E_ENTRY_DATA"),
+                                    (["--arg", "1"]*17, "arguments", "E_ARGUMENT")):
+            driver(exe, path, "fold-file", GENERIC, *values, error=(phase, code))
+            run(*cmd, home/"missing", *values, error=code)
+    image = src.with_suffix(".obc")
+    for flags in ([], ["--unbox-inputs"]):
+        report = json.loads(run(exe, "fold-file", image, *GENERIC, "--read-file", raw,
+                                "--usage", *args, "--gc-growth-bytes", 1, *flags))
+        assert report.pop("usage")["collections"] > 1 and report == result
+
+    last = fn(1, "start", [(f"p{i}", "integer") for i in range(16)], "integer", ["return p0*100+p15"])
+    image = built(exe, package(suite, last + SIMPLE[SIMPLE.index("2 function add"):].replace(
+        "result<text,text>", "result<integer,text>").replace('ok("done")', "ok(prev)"), "sixteen"))
+    args = [part for n in range(1, 17) for part in ("--arg", str(n))]
+    assert providers(driver(exe, image, "fold-file", GENERIC, *args))[0] == ["argument"]*16
+    report = json.loads(run(exe, "fold-file", image, *GENERIC, "--read-file", raw, *args))
+    assert int(report["root"]["payload"]["value"]) == 116 + 513
+
+
 def other_drivers(suite):
     exe, home = suite.exe, suite.home
     # With inputs 513 and 0 bytes the driver delivers (1, false), (1, true),
@@ -250,6 +288,7 @@ if __name__ == "__main__":
         suite = Suite(Path(folder), args.exe.resolve())
         cable(suite, args.qemu)
         files(suite, args.qemu)
+        byte_inputs(suite)
         other_drivers(suite)
         print("기기와 파일 처리 입력 · 위치로 받은 입력 보호, 잘못된 입구 차단, 파일·표·변환 대조,",
               "QEMU 직렬 6건과 파일 2건" if args.qemu else "기기 실행 미검증")

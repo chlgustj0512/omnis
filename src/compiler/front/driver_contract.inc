@@ -57,7 +57,7 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
         arg+=2;
     }
     int count=(argc-arg)/2,first=kind==DRIVER_ROWS||separator;
-    if(count>MAX_PARAMS-first || (count && kind!=DRIVER_ROWS && !stream_driver(kind)))
+    if(count>MAX_PARAMS-first || (count && kind==DRIVER_FILES))
         om_fail("E_ARGUMENT","시작 함수에 직접 전달할 입력 수를 확인하세요.");
     for(int k=0;k<count;k++) if(!equal(argv[arg+2*k],"--arg"))
         om_fail("E_ARGUMENT","직접 전달하는 값마다 --arg를 지정하세요. 데이터 파일은 열지 않습니다.");
@@ -79,8 +79,9 @@ static int driver_contract(int argc,char **argv,wchar_t **wide) {
     }
     driver_phase="selection";
     int entries[3];
-    for(int k=0;k<nentries;k++)
-        entries[k]=!k && (kind==DRIVER_FILE||kind==DRIVER_FILES)?find_entry(argv[names+k]):find_callable(argv[names+k]);
+    entries[0]=kind==DRIVER_FILE?fold_file_entry(argv[names],count):
+               kind==DRIVER_FILES?find_entry(argv[names]):find_callable(argv[names]);
+    for(int k=1;k<nentries;k++) entries[k]=find_callable(argv[names+k]);
     driver_phase="signature";
     Type output=TY_NONE;
     int selective=0;

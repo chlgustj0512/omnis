@@ -136,7 +136,13 @@ static int wire_type(ObcStream *s,Type t) {
 static const char *obc_name(ObcStream *s,const char *name) {
     name=obc_string(s,name);
     obc_expect(name&&*name);
-    if(s->cursor) obc_expect(IsNormalizedString(NormalizationC,wide(name),-1));
+    if(s->cursor) {
+        /* Only the UTF-8 name belongs to the program. */
+        Allocation *base=allocations; size_t before=allocated;
+        int normalized=IsNormalizedString(NormalizationC,wide(name),-1);
+        release_since(base,before);
+        obc_expect(normalized);
+    }
     return name;
 }
 /* Version 1 stays byte-identical for programs without module declarations.
@@ -499,13 +505,18 @@ static int bounded_index(ObcStream *s,int value,int count) {
 static void obc_arguments(ObcStream *s,CoreInst *i,int slots) {
     i->b=obc_uint(s,i->b,slots);
     if(s->cursor) i->arg_slots=om_alloc((size_t)i->b*sizeof(int));
+    /* Reading or emitting slots may grow persistent stream storage. Finish
+       that work before opening the temporary duplicate check. */
+    for(int k=0;k<i->b;++k) i->arg_slots[k]=bounded_index(s,i->arg_slots[k],slots);
+    Allocation *base=allocations; size_t before=allocated;
     unsigned char *seen=om_alloc((size_t)slots);
     for(int k=0;k<i->b;++k) {
-        int p=bounded_index(s,i->arg_slots[k],slots);
-        obc_expect(!seen[p]); seen[p]=1; i->arg_slots[k]=p;
+        int p=i->arg_slots[k];
+        obc_expect(!seen[p]); seen[p]=1;
     }
     if(i->op==IR_MAKE_RECORD) for(int k=0;k<slots;++k)
         obc_expect(seen[k]||types[core_records[i->type].fields[k]].family==F_OPTION);
+    release_since(base,before);
 }
 static int obc_target(ObcStream *s,int to,CoreFunction *f) { return bounded_index(s,to,f->count); }
 static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {

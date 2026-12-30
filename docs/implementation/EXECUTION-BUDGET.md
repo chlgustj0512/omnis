@@ -135,6 +135,19 @@ Windows에서 자식이 50만 번 반복하고 7을 반환하는 프로그램을
 
 ### 10-3-4-35-5-2 · 프로그램마다 읽을 파일을 지정하기
 
+[지연 구간](../../examples/media/지연구간.omni)은 한 프레임당 소요 시간을 0~255밀리초 한 바이트로 기록한 파일에서 연속한 `폭`개 프레임의 합이 가장 큰 첫 구간을 찾는다. 위치는 1부터 센다. 표본이 모자라면 없음, 폭이 0 이하이면 `E_CAPACITY`다. 이미 만든 파일을 바꾸지 않도록 위의 새 `$work`에서 실행한다.
+
+```powershell
+$latency = Join-Path $work latency.obc
+$frames = Join-Path $work frames.bin
+[IO.File]::WriteAllBytes($frames, [byte[]](10,15,80,87,17,10))
+& $runner build examples/media/지연구간.omni $latency
+if ($LASTEXITCODE) { throw '지연 분석기 제작 실패' }
+& $runner run-images --slice-instructions 31 --image $latency 주함수 --read-file $frames --arg 2 --image $latency 주함수 --read-file $frames --arg 3
+```
+
+폭 2의 답은 3번째부터 167밀리초, 폭 3은 3번째부터 184밀리초다. [원본 바이트 합산과 대조](../../tests/check_file_reads.py)할 때는 입력 파일도 다르게 주고 4,096바이트 경계와 동점까지 확인한다.
+
 위의 `$work`에서 [파일 길이](../../examples/files/파일길이.omni)와 [조각 전달](../../examples/files/조각전달.omni)을 함께 실행한다.
 
 ```powershell

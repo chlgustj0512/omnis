@@ -111,6 +111,29 @@ def check(exe, fault, home):
     assert all(row["status"] == "returned" and row["turns"] == row["instructions"] for row in rows)
     assert [row["value"] for row in rows] == [scanned(x) for x in (data, other, b"")]
 
+    # Independent windows over the original bytes, including one whose
+    # maximum straddles a 4096-byte read and one with a tied maximum.
+    frames, peak = home/"frames.bin", home/"peak.obc"
+    payload = bytes([16])*4094 + bytes([255])*6 + bytes([8])*18
+    frames.write_bytes(payload)
+    run(exe, "build", ROOT/"examples/media/지연구간.omni", peak)
+    windows = [(frames, 6), (frames, 1), (raw, 5), (empty, 1), (frames, 0), (raw, 2)]
+    jobs = [arg for path, width in windows for arg in
+            ("--image", peak, "주함수", "--read-file", path, "--arg", width)]
+    rows = json.loads(run(exe, "run-images", "--slice-instructions", 31, *jobs))["images"]
+    for (path, width), row in zip(windows, rows, strict=True):
+        times = path.read_bytes()
+        if not width:
+            want = '성공(실패(실행실패("E_CAPACITY")))'
+        elif width > len(times):
+            want = "성공(성공(없음))"
+        else:
+            totals = [sum(times[i:i+width]) for i in range(len(times)-width+1)]
+            best = max(totals)
+            want = f"성공(성공(있음(분석::지연구간(첫프레임: {totals.index(best)+1}, 소요시간: {best}))))"
+        assert row["value"] == want, row
+    assert frames.read_bytes() == payload and peer.read_bytes() == other
+
     image = build("saved", saved_bytes())
     # No fixed array type in this program. Its first conversion alone
     # requires the array instruction profile.

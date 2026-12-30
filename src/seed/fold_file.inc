@@ -129,8 +129,8 @@ static void fold_usage_emit(int completed) {
     if(fold_usage.worst_chunk) printf("%llu",fold_usage.worst_chunk); else fputs("null",stdout);
     printf(",\"collections\":%zu,\"collectionTicks\":%llu,\"maxCollectionTicks\":%llu,"
            "\"gcPeakBytes\":%zu,\"reclaimedBytes\":%zu,\"instructions\":",
-           gc_stats.cycles,fold_usage.collection,fold_usage.longest_collection,
-           gc_stats.peak,gc_stats.reclaimed);
+           task_run->gc.cycles,fold_usage.collection,fold_usage.longest_collection,
+           task_run->gc.peak,task_run->gc.reclaimed);
     if(loaded_obc) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
 #ifdef OM_VALUE_INPUTS
     if(om_inputs_active) printf(",\"unboxedInputs\":%llu",om_inputs_count);

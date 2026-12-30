@@ -45,8 +45,8 @@ static void batch_end(void) {
 #ifdef OM_VALUE_INPUTS
     row->unboxed=om_inputs_count-row->unboxed;
 #endif
-    row->peak=gc_stats.peak;
-    row->collections=gc_stats.cycles;
+    row->peak=task_run->gc.peak;
+    row->collections=task_run->gc.cycles;
 }
 static void batch_emit_usage(Buffer *out,int count) {
     LARGE_INTEGER freq;

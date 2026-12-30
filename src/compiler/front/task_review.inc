@@ -219,5 +219,5 @@ static uint64_t review_begin_ticks,review_ticks;
 static void review_usage(void) {
     printf(",\"quantum\":%u,\"usage\":{\"ticksPerSecond\":%llu,\"ticks\":%llu,"
            "\"instructions\":%lu,\"gcPeakBytes\":%zu,\"collections\":%zu}",
-           task_quantum,fold_usage.frequency,review_ticks,task_run->budget.instructions,gc_stats.peak,gc_stats.cycles);
+           task_quantum,fold_usage.frequency,review_ticks,task_run->budget.instructions,task_run->gc.peak,task_run->gc.cycles);
 }

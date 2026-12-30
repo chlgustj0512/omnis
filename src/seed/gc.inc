@@ -8,9 +8,10 @@ typedef struct GcRoot {
 } GcRoot;
 static GcRoot *gc_roots;
 static Allocation *gc_base,*gc_gray;
-static size_t gc_base_bytes,gc_next;
-typedef struct { size_t cycles,reclaimed,peak; } GcStats;
-static GcStats gc_stats;
+/* The host charges every heap. Only the bytes above this boundary
+   belong to the currently attached program. */
+static size_t gc_base_bytes;
+static size_t gc_live_bytes(void) { return allocated-gc_base_bytes; }
 /* Bounded index and intrusive work list: collection allocates no memory.
    Even the traversal of deeply nested or shared values uses no recursion. */
 #define GC_BUCKETS 8192u
@@ -69,23 +70,23 @@ static void gc_value(const Value *v) {
     }
 }
 static void gc_threshold(void) {
-    size_t growth=allocated-gc_base_bytes;
+    size_t live=gc_live_bytes(),growth=live;
     if(growth<4u*1024u*1024u) growth=4u*1024u*1024u;
     if(growth>available_bytes()/2) growth=available_bytes()/2;
 #ifdef OMNIS_FOLD_BUDGET
     if(fold_usage.growth_limit&&growth>fold_usage.growth_limit) growth=fold_usage.growth_limit;
 #endif
-    gc_next=allocated+(growth?growth:1);
+    task_run->gc.next_bytes=live+(growth?growth:1);
 }
 static void gc_begin(void) {
     gc_base=allocations; gc_base_bytes=allocated;
     task_run->io.chunks.used=task_run->io.chunks.peak=task_run->io.chunks.parks=task_run->io.chunks.refusals=0;
-    memset(&gc_stats,0,sizeof(gc_stats));
+    task_run->gc=(GcState){0};
     gc_threshold();
 }
 static void gc_peak(void) {
-    size_t current=allocated-gc_base_bytes;
-    if(current>gc_stats.peak) gc_stats.peak=current;
+    size_t current=gc_live_bytes();
+    if(current>task_run->gc.peak) task_run->gc.peak=current;
 }
 static void om_gc_index(Allocation *a) {
     unsigned h=gc_hash(a+1);
@@ -99,7 +100,7 @@ static void gc_collect(void) {
 #ifdef OMNIS_FOLD_BUDGET
     uint64_t fold_begin=fold_usage.enabled?fold_clock():0;
 #endif
-    gc_peak(); gc_stats.cycles++;
+    gc_peak(); task_run->gc.cycles++;
     task_run->channel_reserved=0;
     memset(gc_buckets,0,sizeof(gc_buckets));
     for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
@@ -168,7 +169,7 @@ static void gc_collect(void) {
             cursor=&a->next;
         } else {
             *cursor=a->next;
-            allocated-=a->bytes; gc_stats.reclaimed+=a->bytes;
+            allocated-=a->bytes; task_run->gc.reclaimed+=a->bytes;
 #ifdef OMNIS_GC_STRESS
 #ifdef OM_LIST_BUFFERS
             if(a->cells) memset(a->cells,0xdd,a->bytes-sizeof(*a)-sizeof(ListStorage));
@@ -198,7 +199,7 @@ static void gc_room(size_t need) {
         if(s->used && s->used<s->capacity && resize_list_buffer(s,s->used) &&
            need<=available_bytes()) break;
     }
-    gc_stats.reclaimed+=before-allocated;
+    task_run->gc.reclaimed+=before-allocated;
     gc_threshold();
 }
 #endif
@@ -206,7 +207,8 @@ static int gc_due(void) {
 #ifdef OMNIS_GC_STRESS
     return 1;
 #else
-    return allocated>=gc_next;
+    /* The two terms are bounded by the host memory policy. */
+    return allocated>=gc_base_bytes+task_run->gc.next_bytes;
 #endif
 }
 static void gc_safe(void) { if(gc_due()) gc_collect(); }

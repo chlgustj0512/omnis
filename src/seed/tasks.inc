@@ -419,11 +419,14 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
     return NULL;
 }
 static void task_schedule(void) {
-    /* The host already granted the entry inputs and selected their budgets. */
-    /* Starting a new task scope must not replenish the program budget. */
-    *task_run=(TaskRuntime){.head=task_run->head,.root=task_run->head,
-                            .budget=task_run->budget,.io=task_run->io,.site=task_run->site,
-                            .trap=task_run->trap,.failure=task_run->failure};
+    /* Reset only the schedule. Entry arguments can already have caused
+       collections and consumed part of this program's allowance. */
+    task_run->root=task_run->head;
+    task_run->stats=(TaskStats){0};
+    task_run->dispatches=0;
+    task_run->count=task_run->actor=0;
+    task_run->channel_serial=task_run->channel_parks=0;
+    task_run->channel_reserved=0;
     TaskCursor cursor={0};
     (void)task_advance(&cursor,0);
 }

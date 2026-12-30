@@ -61,8 +61,7 @@ typedef struct {
     union { CallStorage storage; TaskCursor cursor; };
     unsigned limit,memory_limit;
     Allocation *heap,*host;
-    size_t live,next;
-    GcStats gc;
+    size_t live;
     ReviewFailure failure;
     Buffer value;
 } ImageRun;
@@ -225,16 +224,12 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     task_run=&r->tasks;
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
-    if(r->memory_limit) {
-        core_require(r->live<=allocated);
-        om_policy->image=(OmImageMemory){allocated-r->live,r->memory_limit,r->memory_peak};
-    }
+    core_require(r->live<=allocated);
+    size_t outside=allocated-r->live;
+    if(r->memory_limit)
+        om_policy->image=(OmImageMemory){outside,r->memory_limit,r->memory_peak};
     if(!r->tasks.budget.instructions) gc_begin();
-    else {
-        gc_base=NULL; gc_base_bytes=allocated-r->live;
-        gc_next=gc_base_bytes+r->next;
-        gc_stats=r->gc;
-    }
+    else { gc_base=NULL; gc_base_bytes=outside; }
 
     int done=image_turn(r,slice);
     r->tasks.failure=NULL;
@@ -244,7 +239,6 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     }
     if(gc_roots||gc_gray||gc_base||task_run->trap||r->tasks.budget.ticks!=&r->machine.ticks)
         om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
-    r->gc=gc_stats;
     if(done) {
         /* A fatal image fault bypasses deferred cleanups. Revoke while
            the host still owns the table, then retire the interrupted heap. */
@@ -259,8 +253,7 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         retire_image(r);
     } else {
         r->heap=allocations;
-        r->live=allocated-gc_base_bytes;
-        r->next=gc_next-gc_base_bytes;
+        r->live=gc_live_bytes();
     }
     task_run=outer;
     allocations=r->host; r->host=NULL;
@@ -273,7 +266,7 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     int n=snprintf(prefix,sizeof(prefix),
         "%s{\"index\":%u,\"imageSha256\":\"%s\",\"limit\":%u,\"instructions\":%lu,"
         "\"turns\":%u,\"lastTurn\":%u,\"collections\":%zu,\"entry\":",
-        index>1?",":"",index,slot->digest,r->limit,r->tasks.budget.instructions,slot->turns,slot->last,r->gc.cycles);
+        index>1?",":"",index,slot->digest,r->limit,r->tasks.budget.instructions,slot->turns,slot->last,r->tasks.gc.cycles);
     if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","실행 정보를 표시하지 못했습니다.");
     append(out,prefix); json_string(out,r->entry);
     if(r->memory_limit) {

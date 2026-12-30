@@ -61,6 +61,6 @@ int wmain(int argc,wchar_t **argv) {
            "\"gc_cycles\":%zu,\"gc_reclaimed\":%zu,\"gc_eval_peak\":%zu,\"lowered_functions\":%d,\"value\":%s}\n",
            elapsed_ms(start,tree,frequency),elapsed_ms(tree,checked,frequency),elapsed_ms(checked,compiled,frequency),
            elapsed_ms(compiled,ran,frequency),(double)(cpu1-cpu0)/10000.0,(unsigned long long)memory.PeakWorkingSetSize,
-           front_bytes,compiled_bytes-front_bytes,eval_bytes,gc_stats.cycles,gc_stats.reclaimed,gc_stats.peak,core_function_count,escaped.data);
+           front_bytes,compiled_bytes-front_bytes,eval_bytes,task_run->gc.cycles,task_run->gc.reclaimed,task_run->gc.peak,core_function_count,escaped.data);
     return 0;
 }

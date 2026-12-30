@@ -248,7 +248,7 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
         Value *old=next->values;
         int cells=next->capacity;
         FrameSpare *slot=&spares[needed%FRAME_SPARES];
-        if(slot->cycle==gc_stats.cycles && slot->cells==needed) {
+        if(slot->cycle==task_run->gc.cycles && slot->cells==needed) {
             next->values=slot->values; next->capacity=needed;
             slot->cells=0;
         } else if(cells>needed) {
@@ -256,7 +256,7 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
         }
         /* Remove the selected buffer before recording its predecessor.
            core_enter replaces undersized storage and initializes live cells. */
-        if(cells) spares[cells%FRAME_SPARES]=(FrameSpare){old,cells,gc_stats.cycles};
+        if(cells) spares[cells%FRAME_SPARES]=(FrameSpare){old,cells,task_run->gc.cycles};
     }
     if(data_grew && next->loop_capacity>callee->iterators) {
         next->loops=NULL; next->loop_capacity=0;
@@ -264,7 +264,7 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
 }
 /* Count only growth in this heap. A host yield can change the bytes held
    by other programs without allocating anything in this call. */
-static size_t core_allocated_bytes(void) { return allocated-gc_base_bytes+gc_stats.reclaimed; }
+static size_t core_allocated_bytes(void) { return gc_live_bytes()+task_run->gc.reclaimed; }
 typedef struct { FrameSpare spares[FRAME_SPARES]; size_t after_entry; } CallStorage;
 static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int scheduled,CallStorage *storage) {
     unsigned remaining=budget;
@@ -480,7 +480,7 @@ resume: ;
             case IR_CALL: {
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
                 CoreFunction *callee=&core_functions[i->a];
-                if(next && core_limited_run() && gc_stats.cycles)
+                if(next && core_limited_run() && task_run->gc.cycles)
                     fit_inactive_frame(next,callee,storage->spares,core_allocated_bytes()!=storage->after_entry);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;

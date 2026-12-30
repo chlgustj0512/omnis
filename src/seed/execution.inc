@@ -27,6 +27,11 @@ typedef struct {
     unsigned long instructions;
     int precharged;
 } ExecutionBudget;
+/* Measured from this program's own heap boundary. A suspended program's
+   next collection does not move when a neighbour allocates or exits. */
+typedef struct {
+    size_t next_bytes,cycles,reclaimed,peak;
+} GcState;
 /* A statement ID belongs to one source site. Replacing a document or
    path clears the ID; narrowing the line inside that statement keeps it. */
 typedef struct {
@@ -36,6 +41,7 @@ typedef struct {
 typedef struct {
     struct CoreMachine *head,*root;
     ExecutionBudget budget;
+    GcState gc;
     TaskStats stats;
     unsigned long dispatches;
     TaskIO io;

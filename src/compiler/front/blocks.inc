@@ -131,7 +131,7 @@ static void block_execute(BlockRun *b) {
     if(b->state>=0) b->initial=b->args[b->state];
     Value *input=b->args+b->input;
     input->storage=om_region_input;
-    size_t before=allocated,cycles=gc_stats.cycles;
+    size_t before=allocated,cycles=task_run->gc.cycles;
     unsigned head=0,pending=0,next=0,previous=0;
     uint64_t done=0;
     om_cooperation_begin(&b->share);
@@ -192,7 +192,7 @@ static void block_execute(BlockRun *b) {
     block_close(&clock);
     om_blocks_active=0;
     om_cooperation_end(&b->share);
-    if(allocated!=before || gc_stats.cycles!=cycles || om_region_running ||
+    if(allocated!=before || task_run->gc.cycles!=cycles || om_region_running ||
        (unsigned)om_region_pool.completed!=b->count-b->lost)
         om_fail("E_REGION_GUARD","주기 입력 도중 확보한 공간 또는 보호된 호출 수가 다릅니다.");
 }
@@ -208,7 +208,7 @@ static void block_emit(const BlockRun *b,const char *hash,const char *input_hash
            hash,input_hash,b->size,(unsigned)FOLD_CHUNK_BYTES,b->frequency,b->rate,
            b->rate?b->capacity:0,b->high_resolution?"true":"false",b->count,b->count-b->lost,
            b->lost,b->late,b->lost?"false":"true",b->state>=0?"true":"false",b->resets,
-           b->instructions,gc_stats.cycles,scalar_key(types[b->args[b->input].type].first),
+           b->instructions,task_run->gc.cycles,scalar_key(types[b->args[b->input].type].first),
            scalar_key(b->list_result?types[result].first:result),b->list_result?"true":"false",
            region,om_region_pool.completed,b->plan.space.output_bytes);
     for(unsigned i=0;i<b->count;++i) {

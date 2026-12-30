@@ -70,7 +70,7 @@ static int page_tests(void) {
     gc_collect();
     PAGE_CHECK(allocated==gc_base_bytes);
     printf("{\"length\":%u,\"position\":%u,\"changedNodes\":%u,\"sharedNodes\":%u,\"bytes\":%zu,\"collections\":%zu}\n",
-           count,spot+1,copied,shared,delta,gc_stats.cycles);
+           count,spot+1,copied,shared,delta,task_run->gc.cycles);
     return 0;
 }
 #undef PAGE_CHECK

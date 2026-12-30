@@ -108,14 +108,14 @@ static void om_region_enter(const Value *args,int count) {
         gc_pop(&root);
     }
     om_region_pool.before=allocated;
-    om_region_pool.collections=gc_stats.cycles;
+    om_region_pool.collections=task_run->gc.cycles;
     om_region_running=1;
     for(int d=0;d<om_region_pool.depth;++d)
         *core_frame(&main_machine,d+1)=om_region_pool.frames[d];
 }
 static void om_region_leave(void) {
     om_region_running=0;
-    if(allocated!=om_region_pool.before || gc_stats.cycles!=om_region_pool.collections ||
+    if(allocated!=om_region_pool.before || task_run->gc.cycles!=om_region_pool.collections ||
        main_machine.depth) om_fail("E_REGION_GUARD","계산 구간의 메모리 또는 호출 깊이가 달라졌습니다.");
     const OmRegionCase *row=om_region_current();
     if(row && row->input) {

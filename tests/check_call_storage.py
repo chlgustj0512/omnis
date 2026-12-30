@@ -172,6 +172,10 @@ def scheduled_images(exe, home, files, sources, summaries):
             + fn(3, "main", param, "result<result<integer,task_reason<task.start_error>>,task.start_error>", [
                 "const h value:propagate(task.scope(group0(n:n)))", "return ok(task.wait(h))"]))
     resumed = scheduled("nested", "성공(성공(17))", code, options=("--arg", "1"))
+    # Ordinary dispatch starts a fresh task scope after gc_begin. Resetting
+    # the program's threshold to zero here would collect on the first turn.
+    audit = json.loads(run(exe, "audit-tasks", resumed[0], "--usage", *resumed[1]))
+    assert audit["value"] == resumed[4] and audit["usage"]["collections"] == 0
     path, case, _, completed, fault = scheduled("nested", ("E_ZERO_DIVIDE", "1-3"), code, options=("--arg", "0"))
     # The failing turn never emits its trace. Count through the remainder
     # instruction in the straight-line worker using the independent decoder.
@@ -379,6 +383,21 @@ def image_turns(exe, home, image, saved):
             for job, row in zip(jobs, results, strict=True):
                 assert row["memoryLimitBytes"] == (2048 if job == low_job else 4096)
                 assert 0 < row["memoryPeakBytes"] <= row["memoryLimitBytes"] and row["collections"]
+    # The first threshold is half the local allowance, rounded down. Use
+    # the isolated batch peak to put it exactly there or one byte higher.
+    # Stopping before return excludes the final collection in both cases.
+    got, (sample,) = calls(exe, image, [["size0", "1"]], "16KiB")
+    assert got == [512] and sample["collections"] == 1
+    top, last = sample["gcPeakBytes"], grow[3]-1
+    boundary = []
+    for extra in (1, 2):
+        case = (*grow[1], "--image-memory", str(2*top+extra))
+        boundary.append((image, case, None, grow[3], "512"))
+        boundary.append((image, case, last, last, ("E_RESOURCE", "17-3-2-3")))
+    for jobs, counts in ((boundary, [2, 1, 1, 0]), (boundary[::-1], [0, 1, 1, 2])):
+        _, rows, _ = exercise(jobs, 1, "256KiB")
+        assert [r["collections"] for r in rows] == counts, rows
+        assert all(r["memoryPeakBytes"] == top for r in rows)
     # First allocation, exact fit and one byte short. No implicit split.
     args0 = [*cmd, *small[1], "--image-memory"]
     p = subprocess.run([exe, "--memory-stats", *args0, "1GiB"], capture_output=True, timeout=30)

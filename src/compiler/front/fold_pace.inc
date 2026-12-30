@@ -167,7 +167,7 @@ static void pace_take(uint64_t i) {
     }
     PaceSample *row=pace->samples+i;
     row->start=fold_elapsed(pace->origin);
-    row->cycles=gc_stats.cycles;
+    row->cycles=task_run->gc.cycles;
     row->gc_ticks=fold_usage.collection;
 }
 static void pace_copy(uint64_t i,char *data,DWORD length) {
@@ -180,7 +180,7 @@ static void pace_copy(uint64_t i,char *data,DWORD length) {
 static void pace_done(uint64_t i) {
     PaceSample *row=pace->samples+i;
     row->done=fold_elapsed(pace->origin);
-    row->cycles=gc_stats.cycles-row->cycles;
+    row->cycles=task_run->gc.cycles-row->cycles;
     row->gc_ticks=fold_usage.collection-row->gc_ticks;
     if(row->wake<pace_target(pace,i)||row->read<row->wake||row->ready<row->read||
        row->start<row->ready||row->done<row->start||row->gc_ticks>row->done-row->start)

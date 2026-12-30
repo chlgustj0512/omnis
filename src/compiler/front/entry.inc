@@ -101,7 +101,7 @@ static void collect_returned(Value result) {
 #ifdef OM_REGION_CELLS
     if(om_region_reserved) retire=0;
 #endif
-    if(retire || gc_stats.cycles || gc_due()) {
+    if(retire || task_run->gc.cycles || gc_due()) {
         GcRoot returned;
         gc_push(&returned,&result,1); gc_collect(); gc_pop(&returned);
     }

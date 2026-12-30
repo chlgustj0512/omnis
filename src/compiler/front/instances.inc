@@ -1,4 +1,4 @@
-/* Application instances bind names in type and field-read positions only.
+/* Application instances bind types and field names at their use sites.
    The original source is parsed once per module without rewriting tokens.
    Concrete descriptors never cross a document check or enter an OBC. */
 typedef struct {
@@ -33,6 +33,25 @@ static InstanceSlot *instance_slot(AppInstance *a,const char *name) {
     for(int i=0;i<a->count;i++) if(equal(name,a->slots[i].name)) return a->slots+i;
     om_fail("E_INPUT_BINDING","지정하지 않은 빈칸입니다: %s",name);
 }
+/* Split only at top-level commas. Do not resolve names before the
+   declarations are available. Nested placeholders and ID suffixes must
+   never enter the type reader from a manifest. */
+static void instance_argument(Parser *p) {
+    int depth=0;
+    while(p->pos<p->n) {
+        Token *t=peek(p);
+        if(punctuation(t,",")&&!depth) break;
+        if(punctuation(t,"<")) ++depth;
+        else if(punctuation(t,">")) {
+            if(!depth) om_fail("E_INPUT_BINDING","자료형에 여는 꺾쇠가 없습니다.");
+            --depth;
+        } else if(t->kind!=T_NAME&&t->kind!=T_NUMBER&&!punctuation(t,",")&&
+                  !punctuation(t,".")&&!punctuation(t,"::")&&!punctuation(t,"(")&&!punctuation(t,")"))
+            om_fail("E_INPUT_BINDING","빈칸에는 다른 빈칸이나 고정 번호가 없는 자료형을 지정하세요.");
+        ++p->pos;
+    }
+    if(depth) om_fail("E_INPUT_BINDING","자료형의 꺾쇠를 닫아 주세요.");
+}
 static void add_instance(int i,int capacity,const char *args,int line) {
     Parser p=lex(args,line,0);
     AppInstance *a=om_alloc(sizeof(*a));
@@ -48,11 +67,15 @@ static void add_instance(int i,int capacity,const char *args,int line) {
         expect(&p,"=");
         s->actual=peek(&p);
         slot_word(&p);
-        if(!s->receiver && take(&p,"::")) slot_word(&p);
+        if(!s->receiver) instance_argument(&p);
         s->width=(int)(peek(&p)-s->actual);
         ++a->count;
-    } while(take(&p,","));
-    if(p.pos!=p.n) om_fail("E_INPUT_BINDING","빈칸에는 단일 자료형 이름, 모듈::묶음 또는 칸 이름을 지정하세요.");
+        if(p.pos==p.n) break;
+        if(!take(&p,",")) om_fail("E_INPUT_BINDING","칸에는 한 단어 이름을 지정하세요.");
+        /* lex() gave this manifest line its own token array. Reuse the
+           separator as a sentinel for peek(), just like the final T_END. */
+        p.t[p.pos-1]=(Token){.kind=T_END,.s="",.line=line};
+    } while(1);
     for(int j=0;j<a->count;++j) {
         const char *owner=a->slots[j].receiver;
         if(owner && instance_slot(a,owner)->receiver)
@@ -76,16 +99,14 @@ static Type instance_type(Parser *p) {
         om_fail("E_INPUT_BINDING","자료형 빈칸에는 모듈이나 고정 번호를 덧붙이지 마세요.");
     InstanceSlot *s=instance_slot(a,token->s+1);
     if(s->receiver) om_fail("E_INPUT_BINDING","칸을 자료형으로 사용할 수 없습니다: %s",token->s);
-    /* Run the normal type reader with the use site's visibility and
-       position. An argument is a plain name or qualified record only,
-       never another parameter, an expression, a pin or a type fragment. */
-    Token words[4]={0};
-    for(int i=0;i<s->width;i++) {
-        words[i]=s->actual[i];
-        words[i].line=token->line;
-        words[i].start=token->start; words[i].end=token->end;
+    /* Re-read at every use for visibility and reference tracking. Only
+       these private tokens are rebased, never the source or manifest text. */
+    Parser concrete={.t=s->actual,.n=s->width};
+    for(int i=0;i<=concrete.n;i++) {
+        Token *word=concrete.t+i;
+        word->line=token->line;
+        word->start=token->start; word->end=token->end;
     }
-    Parser concrete={.t=words,.n=s->width};
     Type t=read_type(&concrete,0);
     if(concrete.pos!=concrete.n||(s->used&&t!=s->type))
         om_fail("E_INPUT_BINDING","자료형 빈칸이 한 종류로 정해지지 않았습니다: %s",token->s);

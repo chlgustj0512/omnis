@@ -431,7 +431,7 @@ def queue_instances(exe, home):
     assert invoke("수줄::밀기", full, 9) == "성공(수줄::이동(현재: 수줄::상자(한도: 2, 자료: [[7, 9]]), 나간값: 있음(7)))"
     for cap, data in [(0, "[]"), (1, "[[1],[2]]"), (2, "[[7],[]]")]:
         bad = f"수줄::상자(한도:{cap},자료:{data})"
-        for fn, args in [("길이", ()), ("꺼내기", ()), ("넣기", (9,)), ("밀기", (9,))]:
+        for fn, args in [("길이", ()), ("펼치기", ()), ("꺼내기", ()), ("넣기", (9,)), ("밀기", (9,))]:
             assert invoke("수줄::" + fn, bad, *args) == '실패("E_STATE")'
     run(exe, "run", image, "수줄::꺼내기", "--arg", "글줄::상자(한도:2,자료:[])", error="E_TYPE")
 
@@ -446,6 +446,15 @@ def queue_instances(exe, home):
         writer = csv.writer(stream)
         writer.writerow(["번호", "사건"])
         writer.writerows(enumerate(texts))
+    # Whole rows are list<text> values in the very same queue. Quoted
+    # newlines, commas and empty cells must survive eviction and collection.
+    rows = home / "최근행.obc"
+    run(exe, "build", "--inputs", ROOT / "최근행.omapp", rows)
+    receipt = json.loads(run(exe, "--run-memory", "64KiB", "fold-rows", rows, "시작", "갱신", "행줄::펼치기",
+                             "--read-file", path, "--arg", 65))
+    assert receipt["phase"] == "finish" and receipt["rows"] == len(texts) and receipt["root"]["tag"] == "ok"
+    assert [[cell["value"] for cell in row["list"]] for row in receipt["root"]["payload"]["list"]] == [
+        [str(i), texts[i]] for i in range(len(texts)-65, len(texts))]
     # Factory creation and internal copies remain available to both specializations.
     work = home / "보호대기열"
     plan = listed_copy(exe, work, ROOT / "대기열.omapp")
@@ -464,7 +473,7 @@ def queue_instances(exe, home):
     app.write_bytes(app.read_bytes().replace("값:다음.현재".encode(), "값:묶음.복사(다음.현재,한도:0)".encode()))
     run(exe, "go", "--inputs", plan, "구간합", "--arg", "[2,5,1]", "--arg", 2,
         error="[5-7-2] E_CONSTRUCT")
-    print("대기열 · 구간합과 4,096행의 마지막 65건, 빈 상태·가득 참·손상된 상태와 자료형 구별")
+    print("대기열 · 구간합과 4,096행의 마지막 65건과 65행 전체, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 
 def text_maps(exe, home):
@@ -566,6 +575,7 @@ def text_maps(exe, home):
 
 def module_instances(exe, home):
     from source_fixture import fixed_id, pin
+    from test_channels import fn
 
     keys = ["--inputs", ROOT / "키검색.omapp"]
     assert run(exe, "run", *keys, "글자로::찾기", "--arg", '[글자색인::자리(키:"가",순번:2)]',
@@ -640,7 +650,40 @@ def module_instances(exe, home):
     manifest.write_bytes(spec.encode())
     run(exe, "build", *app, bad, error="E_ID")
     assert not bad.exists()
-    print("모듈 구체화 · 첫 일치, 칸의 선언, 정규 명령 파일, 판본·고정 ID와 공개 범위")
+
+    # The same loop consumes all three representations. Only the file
+    # driver owns the authority to turn the bytes on disk into a chunk.
+    numbers = "list<integer>"
+    result = "result<list<integer>,text>"
+    (work / "시작.omni").write_bytes((
+        fn(1, "시작", [], numbers, ["return [42]"]) +
+        fn(2, "완료", [("이전", numbers)], result, ["return ok(이전)"]) +
+        "3 묶음 비밀 모듈:소유\n3-1 칸 번호 종류:정수\n").encode())
+    (work / "모음.omni").write_bytes(fn(1, "누적", [("이전", numbers), ("자료", "`?T`")], "`?R`", [
+        "var xs type:list<integer> value:이전",
+        "loop mode:each items:자료 name:x\n@-1 set target:xs value:list.append(xs,x)",
+        "return ok(xs)"]).encode())
+    spec = ("omnis-inputs/1\n원문 시작.omni\n"
+            f"구체화 목록별 T=list<integer>,R={result} 모음.omni\n"
+            f"구체화 배열별 T=배열<정수,3>,R={result} 모음.omni\n"
+            f"instance 조각별 R={result},T=file.chunk 모음.omni\n")
+    manifest.write_bytes(spec.encode())
+    image, raw = work / "모음.obc", work / "바이트.bin"
+    run(exe, "build", *app, image)
+    payload = bytes([0, 255, 33])
+    raw.write_bytes(payload)
+    for name, value in (("목록별", "[0,255,33]"), ("배열별", "array<integer,3>.of(0,255,33)")):
+        assert run(exe, "run", image, name + "::누적", "--arg", "[42]", "--arg", value) == "성공([42, 0, 255, 33])"
+    report = json.loads(run(exe, "fold-file", image, "시작", "조각별::누적", "완료", "--read-file", raw))
+    assert report["phase"] == "finish" and report["root"]["tag"] == "ok"
+    assert [int(v["value"]) for v in report["root"]["payload"]["list"]] == [42, *payload]
+    assert raw.read_bytes() == payload
+    for actual, error in [("list<integer", "E_INPUT_BINDING"), ("list<`?R`>", "E_INPUT_BINDING"),
+                          ("list<소유::비밀>", "목록별@모음.omni:3 [1-2] E_VISIBILITY")]:
+        manifest.write_bytes(spec.replace("T=list<integer>", "T=" + actual).encode())
+        run(exe, "build", *app, bad, error=error)
+        assert not bad.exists()
+    print("모듈 구체화 · 첫 일치, 칸의 선언, 정규 명령 파일, 판본·고정 ID와 공개 범위, 목록·배열·파일 조각 순회")
 
 
 def compare_runs(exe, work, previous):

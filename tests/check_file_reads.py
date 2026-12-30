@@ -186,6 +186,9 @@ def check(exe, fault, home):
     # interrupted program may consume it. At 32 the lease has already
     # failed to close, but its task result cannot reach the caller.
     first = build("first", (ROOT/"examples/files/첫바이트.omni").read_text(encoding="utf8"))
+    summary, report = home/"summary.obc", home/"images.json"
+    run(exe, "build", "--inputs", ROOT/"실행진단.omapp", summary)
+    read_report = [exe, "fold-file", summary, "진단준비", "JSON::선별조각", "진단완료", "--read-file", report]
     job = ["--image", first, "주함수", "--read-file", raw]
     success = "성공(성공(있음(65)))"
     stopped = "성공(실패(작업중단(하위작업실패)))"
@@ -208,6 +211,21 @@ def check(exe, fault, home):
                     assert (left["code"], left["file"], left["path"]) == ("E_RESOURCE", "first.omni", site)
                 else:
                     assert left["value"] == (stopped if tool == fault else success)
+                if tool == fault and limit in (32, 33):
+                    report.write_bytes(p.stdout)
+                    notes = json.loads(run(*read_report, "--require-ok"))["root"]["payload"]["list"]
+                    if limit == 33:  # A returned task failure is not a host fault.
+                        assert not notes
+                    else:
+                        note, = (entry["fields"] for entry in notes)
+                        location = note["위치"]["payload"]["fields"]
+                        cleanup = note["정리"]["payload"]["fields"]
+                        assert note["순번"]["value"] == "1" and location["식별"]["tag"] == "none"
+                        assert (location["문장"]["value"], location["사유"]["value"]) == ("2-4", "E_RESOURCE")
+                        assert (cleanup["읽기"]["value"], cleanup["허가"]["value"]) == ("31", "0")
+    report.write_bytes(b'{"format":"omnis-image-runs/1","images":[{"index":1,"status":"unknown"}]}')
+    problem = json.loads(run(*read_report))["root"]
+    assert problem["tag"] == "err" and problem["payload"]["fields"]["이유"]["value"] == "E_STATUS"
     # A child running out of image memory keeps the typed stop result.
     # Closing its lease consumes the one injected failure before the peer.
     busy = build("busy", with_reader([

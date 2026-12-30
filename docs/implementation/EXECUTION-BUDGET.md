@@ -83,6 +83,28 @@ if ($LASTEXITCODE) { throw '득점 프로그램 제작 실패' }
 
 음량 계산은 8차례에 122명령으로 `[4, -6, 0, 10]`, 득점은 13차례에 195명령으로 `140`을 반환한다. 122를 121로 낮추면 음량 계산만 `09-주기계산.omni`의 `2-6`에서 멈춘다. 두 번째 계산은 그대로 끝난다.
 
+**큰 출력에서 중단 위치만 찾기**　위 예제를 제작한 뒤 [실행진단](../../실행진단.omapp)을 쓴다. PowerShell 7.5에서 첫 실행의 종료값 1은 예제에서 의도한 중단이다. 원본 보고서는 그대로 둔다.
+
+```powershell
+$report = Join-Path $work images.json
+$reader = Join-Path $work 실행진단.obc
+& $runner build --inputs 실행진단.omapp $reader
+if ($LASTEXITCODE) { throw '진단 프로그램 제작 실패' }
+& $runner run-images --slice-instructions 16 --image $audio 소리블록 --arg '[2,-3,0,5]' --arg 2 --limit 121 --image $score 주함수 > $report
+if ($LASTEXITCODE -ne 1) { throw '첫 프로그램의 121명령 중단을 기대했습니다.' }
+$summary = & $runner --run-memory 256KiB fold-file $reader 진단준비 JSON::선별조각 진단완료 --read-file $report --require-ok | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '보고서 해석 실패' }
+$summary.root.payload.list | ForEach-Object {
+  $f = $_.fields
+  $p = $f.위치.payload.fields
+  [pscustomobject]@{순번=$f.순번.value; 파일=$p.파일.value; 문장=$p.문장.value; 사유=$p.사유.value; 파일정리=$f.정리.tag}
+}
+```
+
+첫 프로그램의 `2-6`과 `E_RESOURCE`가 표시된다. [진단 원문](../../src/tools/실행진단.omni)은 `omnis-image-runs/1`에서 실행기 중단과 파일 정리 오류를 각각 선택값으로 돌려준다. 두 문제가 겹치면 고정 ID가 있는 경우 그 번호와 원래 설명, 읽기·허가 종료 오류 번호를 함께 남긴다. 정상 반환한 프로그램의 값 속 실패는 판정하지 않는다. 빈 목록은 이 두 문제가 없었다는 뜻이다. 보고서의 판본, 순번, 상태와 읽는 칸을 확인하지만 다른 칸의 의미나 보고서의 진위까지 보증하지 않는다.
+
+컴파일러와 표준 원문을 `08ee2c5`로 고정해 이 도구를 만들고, [조각 변환](LANGUAGE-FOUNDATION.md)을 적용한 판본과 대조했다. 1,247,255바이트 보고서 16건 중 2·6·10·14번의 중단 기록이 두 판에서 같았다. 실행 명령은 125,695,034→111,955,733개, 관리 메모리 최고치는 128KiB 한도에서 120,355바이트로 같고 256KiB에서는 184,112→185,204바이트였다.
+
 - `--image 파일 함수`는 1~16개다. 함수의 입력 순서대로 `--arg 값` 또는 `--read-file 경로`를 지정한 다음 그 프로그램의 총 명령 한도 `--limit`을 줄 수 있다. 한도와 한 차례의 최대 명령 수는 각각 1~16,000,000이다. 한도를 생략하면 최댓값을 쓴다. 계산 단계 예산과 파일에 기록된 선차감도 프로그램마다 적용하고, 교대할 때 다시 채우지 않는다.
 - 모든 파일, 함수와 입력 형식을 먼저 검사한다. [자식 작업과 내부 연결](../../src/compiler/front/image_runs.inc)은 허용한다. 파일 관련 자료형이나 명령이 있는 프로그램에는 명시적인 파일 입력이 필요하다. 그 밖에 허용되지 않은 기능은 시작 전에 거절한다. [run-many](../../src/seed/bytecode.inc)는 종전대로 작업·채널도 거절한다. [교대 순서](../../src/compiler/front/run_slots.inc)는 시험 보드와 공유하지만 명령의 단위는 서로 다르다.
 - 표준 출력 `omnis-image-runs/1`의 `images`는 입력 순이다. `instructions`는 실행한 명령 수, `turns`는 해당 프로그램이 받은 차례 수, `lastTurn`은 마지막 차례의 전체 순번이다. 입력값 평가에서 중단되면 첫 차례에 명령 0개일 수 있다. `returned`에는 `실패(...)`도 값으로 담는다. `fault`는 오류 코드, 설명, 파일, 줄, 구조 번호와 확인할 수 있는 고정 ID를 싣는다. 모두 반환하고 호스트 정리까지 마치면 종료 코드 0, 개별 중단이나 호스트 정리 오류가 있으면 1이다.

@@ -435,11 +435,6 @@ def queue_instances(exe, home):
             assert invoke("수줄::" + fn, bad, *args) == '실패("E_STATE")'
     run(exe, "run", image, "수줄::꺼내기", "--arg", "글줄::상자(한도:2,자료:[])", error="E_TYPE")
 
-    numbers = [n % 11 - 6 for n in range(100)] + [10**30, -10**30]
-    for width in (1, 31, 32, 33, 65, 103):
-        expected = [sum(numbers[i:i+width]) for i in range(len(numbers)-width+1)]
-        assert invoke("구간합", numbers, width) == f"성공({expected})"
-
     path = home / "기록.csv"
     texts = [f'{n}, "기록"\n🍵' if n % 7 else "" for n in range(4096)]
     with path.open("w", encoding="utf8", newline="") as stream:
@@ -470,9 +465,36 @@ def queue_instances(exe, home):
     assert run(exe, "run", protected, "구간합", "--arg", "[2,5,1]", "--arg", 2) == "성공([7, 6])"
     run(exe, "run", protected, "수줄::꺼내기", "--arg", empty, error="E_CONSTRUCT")
     app = work / "examples/collections/최근기록.omni"
-    app.write_bytes(app.read_bytes().replace("값:다음.현재".encode(), "값:묶음.복사(다음.현재,한도:0)".encode()))
-    run(exe, "go", "--inputs", plan, "구간합", "--arg", "[2,5,1]", "--arg", 2,
-        error="[5-7-2] E_CONSTRUCT")
+    # Exercise the original integer FIFO on the same large numbers and
+    # page boundaries as the window. Only the temporary consumer is changed.
+    original = app.read_text(encoding="utf8")
+    fifo = original.replace("수창::", "수줄::").replace("줄.개수", "전파(수줄::길이(현재:줄))")
+    assert "수줄::밀기" in fifo
+    app.write_bytes(fifo.encode())
+    control = work / "기존.obc"
+    run(exe, "build", "--inputs", plan, control)
+    numbers = [n % 11 - 6 for n in range(100)] + [10**30, -10**30]
+    for width in (1, 31, 32, 33, 65, 103):
+        expected = [sum(numbers[i:i+width]) for i in range(len(numbers)-width+1)]
+        for program in (image, control):
+            assert run(exe, "run", program, "구간합", "--arg", numbers, "--arg", width) == f"성공({expected})"
+    for variant in (original, fifo):
+        app.write_bytes(variant.replace("값:다음.현재", "값:묶음.복사(다음.현재,한도:0)").encode())
+        run(exe, "go", "--inputs", plan, "구간합", "--arg", "[2,5,1]", "--arg", 2,
+            error="[5-7-2] E_CONSTRUCT")
+    run(exe, "run", image, "수창::밀기", "--arg",
+        "수창::상자(한도:1,개수:0,다음:수창::자리(쪽:1,순번:1),저장쪽:[])", "--arg", 1, error="E_CONSTRUCT")
+    assert invoke("구간합", [], 0) == '실패("E_CAPACITY")'
+    # Both consecutive sums fit. Adding first can overflow for like signs,
+    # and subtracting first can overflow for opposite signs.
+    limit = 10**4096 - 1
+    for values, width in (([limit, 1, limit], 1), ([-2, limit, 1, -3], 3), ([2, -limit, -1, 3], 3)):
+        totals = [sum(values[i:i+width]) for i in range(len(values)-width+1)]
+        assert invoke("구간합", values, width) == f"성공({totals})"
+    run(exe, "run", image, "구간합", "--arg", [limit, 1], "--arg", 2, error="E_RESOURCE")
+    numbers = [(i*7) % 17 for i in range(2047)]
+    expected = [sum(numbers[i:i+128]) for i in range(len(numbers)-127)]
+    assert invoke("구간합", numbers, 128) == f"성공({expected})"
     print("대기열 · 구간합과 4,096행의 마지막 65건과 65행 전체, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 

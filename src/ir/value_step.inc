@@ -42,7 +42,7 @@ static inline int core_value_step(CoreMachine *m,CoreInst *i,int pc,Value *stack
             Value value=array_value((ArrayOp)i->b,t,a,pos);
             if(member_trace) {
                 int slot=-1;
-                if(i->b==ARR_FROM) slot=(int)types[types[t].first].array_length;
+                if(i->b==ARR_FROM) slot=(int)run_types()[run_types()[t].first].array_length;
                 else if((i->b==ARR_AT||i->b==ARR_GET)&&pos<a.length) slot=(int)pos;
                 member_op(m,i,pc,array_trace_words[i->b],base,base,sp-base,i->b==ARR_FROM?0:-1,a.length,slot,NULL,0);
             }
@@ -73,7 +73,7 @@ static int core_iter_next(CoreMachine *m,CoreInst *i,int pc,CoreIterator *it,Val
     if(dest) {
         *dest=each_item(it->collection,it->index);
         if(member_trace&&sequence_type(t))
-            member_op(m,i,pc,"element",-1-i->b,iterator_trace_slot(m,i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
+            member_op(m,i,pc,"element",-1-i->b,iterator_trace_slot(m,i->a),1,run_types()[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
         else if(operand_trace)
             operand_define(i,pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
     }

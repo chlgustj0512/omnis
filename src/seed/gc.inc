@@ -58,10 +58,10 @@ static void gc_value(const Value *v) {
             gc_mark(v->number.num.d,GC_RAW,0);
             gc_mark(v->number.den.d,GC_RAW,0);
         }
-    } else if(types[t].family==F_FILE_CHUNK) gc_mark(v->text,task_run->io.chunks.enabled?GC_CHUNK:GC_RAW,0);
+    } else if(run_types()[t].family==F_FILE_CHUNK) gc_mark(v->text,task_run->io.chunks.enabled?GC_CHUNK:GC_RAW,0);
     else if(t==TY_TEXT) gc_mark(v->text,GC_RAW,0);
     else if(t>=FIRST_COMPOUND) {
-        Family f=types[t].family;
+        Family f=run_types()[t].family;
         if(f==F_LIST||f==F_ARRAY||f==F_RECORD) gc_mark(v->storage,GC_STORAGE,v->length);
         else if(channel_end(f)) gc_mark(v->payload,GC_CHANNEL,1);
         else if(file_family(f)) return; /* Opaque scalar tokens, no host pointers. */

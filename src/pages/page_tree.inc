@@ -17,7 +17,7 @@ static ListStorage *page_branch(unsigned tier) {
     return s;
 }
 static int uses_pages(Value v) {
-    return types[v.type].family==F_LIST&&((v.storage&&v.storage->tier)||v.length>=PAGE_MIN);
+    return run_types()[v.type].family==F_LIST&&((v.storage&&v.storage->tier)||v.length>=PAGE_MIN);
 }
 static Value list_item(Value list,unsigned index) {
 #ifdef OM_INLINE_RECORDS
@@ -49,7 +49,7 @@ static ListStorage *page_make(Value list,unsigned tier,unsigned at,unsigned leng
         node->used=length;
         return node;
     }
-    Type t=types[list.type].first;
+    Type t=run_types()[list.type].first;
     int pack=packed_by_type(t);
     if(t==TY_INTEGER) {
         pack=1;
@@ -97,7 +97,7 @@ static Value page_change(Value list,unsigned index,Value item) {
     ListStorage *s=list.storage;
     if(!s||index>list.length||list.length>s->used)
         om_fail("E_INTERNAL","목록의 위치와 보이는 길이가 맞지 않습니다.");
-    item.type=types[list.type].first;
+    item.type=run_types()[list.type].first;
     unsigned length=list.length+(index==list.length);
     if(!s->tier) {
         unsigned tier=1;
@@ -126,7 +126,7 @@ static size_t page_reserve(Value list) {
         branches=n/(PAGE_FAN-1)+PAGE_HEIGHT;
     }
     const size_t header=sizeof(Allocation)+sizeof(ListStorage);
-    Type t=types[list.type].first;
+    Type t=run_types()[list.type].first;
     size_t cell=packed_by_type(t)?dense_cell_bytes(t):sizeof(Value);
     return n*(header+PAGE_LEAF*cell)+branches*(header+PAGE_FAN*sizeof(ListStorage *));
 }

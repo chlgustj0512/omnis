@@ -2,18 +2,6 @@
    Verify every entry before opening inputs, then grant all before dispatch. */
 #include "run_slots.inc"
 
-typedef struct {
-    Function *decls;
-    CoreFunction *code;
-    CoreRecord *records;
-    int functions,types,capacity,multiple;
-    ImportLock *lock;
-    TypeInfo *info;
-    TypeTraits *properties;
-    Node **names,*records_root;
-    TaskRuntime *tasks;
-} VerifiedProgram;
-
 /* All spelling, record and function references point into the immutable
    preparation heap. Parser scratch arrays are reused by the next load.
    Freeze only their occupied prefixes, once, after checking entry data. */
@@ -23,30 +11,14 @@ static void *save_column(const void *data,size_t width) {
     memcpy(copy,data,size);
     return copy;
 }
-static VerifiedProgram current_program(void) {
+static VerifiedProgram freeze_program(void) {
     return (VerifiedProgram){
         .decls=functions,.code=core_functions,.records=core_records,
-        .functions=function_count,.types=type_count,.capacity=type_capacity,
-        .multiple=multiple_app_files,.lock=active_lock,
-        .info=types,.properties=traits,.names=record_decls,.records_root=roots,
-        .tasks=task_run
+        .functions=function_count,.types=type_count,.multiple=multiple_app_files,
+        .info=save_column(types,sizeof(*types)),
+        .properties=save_column(traits,sizeof(*traits)),
+        .names=save_column(record_decls,sizeof(*record_decls))
     };
-}
-static VerifiedProgram freeze_program(void) {
-    VerifiedProgram p=current_program();
-    p.capacity=p.types;
-    p.info=save_column(types,sizeof(*types));
-    p.properties=save_column(traits,sizeof(*traits));
-    p.names=save_column(record_decls,sizeof(*record_decls));
-    return p;
-}
-static void use_program(const VerifiedProgram *p) {
-    functions=p->decls; function_count=p->functions;
-    core_functions=p->code; core_records=p->records;
-    types=p->info; type_count=p->types; type_capacity=p->capacity;
-    traits=p->properties; record_decls=p->names; roots=p->records_root;
-    task_run=p->tasks;
-    multiple_app_files=p->multiple; active_lock=p->lock;
 }
 
 typedef struct {
@@ -117,24 +89,28 @@ typedef struct {
     size_t bytes;
     unsigned long initial_steps;
     int verified_types;
+    Node *records_root;
+    ImportLock *lock;
 } ImageSource;
 static void reuse_image(const VerifiedProgram *verified,const ImageSource *source) {
-    VerifiedProgram p=*verified;
-    p.tasks=task_run;
-    p.types=source->verified_types;
-    p.capacity=type_capacity;
-    p.info=memcpy(types,p.info,(size_t)p.types*sizeof(*types));
-    p.properties=memcpy(traits,p.properties,(size_t)p.types*sizeof(*traits));
-    p.names=memcpy(record_decls,p.names,(size_t)p.types*sizeof(*record_decls));
+    /* Only the loader writes the document. Never expose a frozen image
+       as a mutable parser buffer, even when rechecking the same input. */
+    type_count=source->verified_types;
+    memcpy(types,verified->info,(size_t)type_count*sizeof(*types));
+    memcpy(traits,verified->properties,(size_t)type_count*sizeof(*traits));
+    memcpy(record_decls,verified->names,(size_t)type_count*sizeof(*record_decls));
+    functions=verified->decls; function_count=verified->functions;
+    roots=source->records_root; active_lock=source->lock;
+    multiple_app_files=verified->multiple;
+    core_records=verified->records;
     /* Instructions and declarations are immutable. Frame bounds and
        chunk liveness are computed privately for each execution. */
-    size_t bytes=(size_t)p.functions*sizeof(*p.code);
-    p.code=memcpy(om_alloc(bytes),p.code,bytes);
-    for(int j=0;j<p.functions;++j) {
-        p.code[j].task_frames=0;
-        p.code[j].needed_slots=NULL;
+    size_t bytes=(size_t)function_count*sizeof(*core_functions);
+    core_functions=memcpy(om_alloc(bytes),verified->code,bytes);
+    for(int j=0;j<function_count;++j) {
+        core_functions[j].task_frames=0;
+        core_functions[j].needed_slots=NULL;
     }
-    use_program(&p);
     loaded_obc=portable_core=1;
     begin_obc_execution(source->initial_steps);
 }
@@ -154,7 +130,7 @@ static void read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources) {
         return;
     }
     load_obc(data,bytes);
-    sources[set->count]=(ImageSource){data,bytes,*task_run->budget.ticks,type_count};
+    sources[set->count]=(ImageSource){data,bytes,*task_run->budget.ticks,type_count,roots,active_lock};
     r->slot.digest=revision_hash(data,bytes);
 }
 static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources) {
@@ -179,11 +155,12 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
     prepare_chunk_inputs();
     if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
-    r->program=freeze_program();
     r->tasks.root=r->tasks.head=&r->machine;
     r->machine.frame_limit=task_frame_count(r->fn);
     if(r->machine.frame_limit>1)
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
+    r->program=freeze_program();
+    r->tasks.program=&r->program;
     task_run=outer;
 }
 
@@ -191,13 +168,15 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
    table is already registered for cleanup if a later grant fails. */
 static void open_image_inputs(ImageRun *r) {
     if(!r->grants) return;
-    use_program(&r->program);
+    TaskRuntime *host=task_run;
+    task_run=&r->tasks;
     SourceLocation entry=task_run->site;
     tool_document_location(r->slot.path);
-    Function *f=&functions[r->fn];
+    Function *f=&r->program.decls[r->fn];
     for(int i=0;i<r->argc;++i) if(r->grants[i].path)
         r->grants[i].input=file_grant(f->inputs[i]->declared,i,r->grants[i].path);
     task_run->site=entry;
+    task_run=host;
 }
 
 /* No borrowed stack root or error handler survives a yield. A terminal
@@ -265,7 +244,8 @@ static void retire_image(ImageRun *r) {
 }
 static int image_advance(RunSlot *slot,unsigned slice) {
     ImageRun *r=(ImageRun *)slot;
-    use_program(&r->program);
+    TaskRuntime *host=task_run;
+    task_run=&r->tasks;
     r->host=allocations;
     allocations=r->heap; r->heap=NULL;
     core_require(r->live<=allocated);
@@ -300,6 +280,7 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         r->live=gc_live_bytes();
     }
     allocations=r->host; r->host=NULL;
+    task_run=host;
     return done;
 }
 static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
@@ -408,14 +389,11 @@ static int run_images(int argc,wchar_t **argv) {
     }
     if(atexit(release_image_heaps)) om_fail("E_RESOURCE","실행 메모리 해제를 준비하지 못했습니다.");
     exit_heaps=set;
-    VerifiedProgram prepared=current_program();
     for(unsigned k=0;k<set->count;++k) open_image_inputs(set->rows[k]);
-    use_program(&prepared);
     tool_document_location("<run-images>");
     begin_task_trace();
     om_memory_begin();
     unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
-    use_program(&prepared);
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     release_image_heaps();
     return failed;

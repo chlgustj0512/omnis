@@ -117,6 +117,14 @@ def check(exe, fault, home):
     payload = bytes([16])*4094 + bytes([255])*6 + bytes([8])*18
     frames.write_bytes(payload)
     run(exe, "build", ROOT/"examples/media/지연구간.omni", peak)
+    # Check A, B, A before granting any files. Reuse A's verified prefix,
+    # but keep room in the loader to type a previously unseen literal.
+    pending = ["--image", peak, "주함수", "--read-file", home/"absent.bin", "--arg"]
+    before_open = ["run-images", "--slice-instructions", 1, *pending, 3,
+                   "--image", image, "main", "--read-file", peer, *pending]
+    run(exe, *before_open, "unsigned<63>.of(2)", error="E_TYPE")
+    run(exe, *before_open, 2, error="E_FILE_GRANT")
+
     windows = [(frames, 6), (frames, 1), (raw, 5), (empty, 1), (frames, 0), (raw, 2)]
     jobs = [arg for path, width in windows for arg in
             ("--image", peak, "주함수", "--read-file", path, "--arg", width)]

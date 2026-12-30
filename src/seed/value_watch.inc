@@ -58,7 +58,7 @@ static void watch_enter(CoreMachine *m,Node *site,int pc,unsigned caller,int cal
     printf("{\"event\":\"enter\",\"actor\":%u,\"depth\":%d,\"site\":%d",m->serial,m->depth,origin);
     if(pc>=0) printf(",\"pc\":%d,\"caller\":%u,\"callerDepth\":%d",pc,caller,caller_depth);
     puts("}");
-    if(watch_slot<core_functions[watch_function].params) ++watch_writes;
+    if(watch_slot<run_code()[watch_function].params) ++watch_writes;
 }
 static void watch_access(CoreMachine *m,CoreInst *inst,int pc,const char *kind) {
     int site=trace_node(inst->source);

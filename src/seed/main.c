@@ -214,8 +214,6 @@ static int precedence(const char *op) {
 #include "expressions.inc"
 #include "statement_nodes.inc"
 static Node *nodes[MAX_NODES],*roots; static int node_count;
-typedef struct { Node *node; const char *name; int params,slots,flow_slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
-static Function functions[MAX_NODES]; static int function_count;
 static const char *name_field(Parser *p) {
     if(p->pos>=p->n || (peek(p)->kind!=T_NAME && peek(p)->kind!=T_STRING && peek(p)->kind!=T_QUOTED))
         om_fail("E_NAME","이름 또는 인용한 이름이 필요합니다.");

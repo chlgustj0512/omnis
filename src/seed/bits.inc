@@ -62,8 +62,8 @@ static Value bit_unary(const char *op,Type dst,Value a) {
 }
 static Value bit_binary(const char *op,Type t,Value a,Value b) {
     uint64_t x=a.number.n,n;
-    if(types[t].family==F_RESULT) {
-        Type dst=types[t].first;
+    if(run_types()[t].family==F_RESULT) {
+        Type dst=run_types()[t].first;
         unsigned maximum=(unsigned)(bit_width(a.type)-(equal(op,"slice")?bit_width(dst):1)),count;
         if(!num_bounded_unsigned(b.number,maximum,&count))
             return (Value){.type=t,.inline_type=TY_TEXT,.tag=V_ERR,.text="E_RANGE"};

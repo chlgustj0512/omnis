@@ -44,6 +44,21 @@ typedef struct {
     const char *primitive; const Value *literal; int *arg_slots;
 } CoreInst;
 
+/* The compiler fills the document tables. Execution only needs to look up
+   a verified instruction body or record layout, never to lower a source. */
+typedef struct CoreFunction CoreFunction;
+typedef struct CoreRecord { int count; Type *fields; } CoreRecord;
+static CoreFunction *core_functions;
+static CoreRecord *core_records;
+static inline CoreFunction *run_code(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->code:core_functions;
+}
+static inline const CoreRecord *run_records(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->records:core_records;
+}
+
 /* The physical line of an operation can differ from the first line
    of its statement. Its ID and path still refer to that statement. */
 static void instruction_location(const CoreInst *i) {

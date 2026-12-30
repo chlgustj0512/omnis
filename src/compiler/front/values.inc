@@ -93,7 +93,7 @@ static Value fill_variant(Value outer,Type payload,Value item) {
     return item;
 }
 static Value some_item(Type option,Value item) {
-    Type payload=types[option].first;
+    Type payload=run_types()[option].first;
     return fill_variant(begin_variant(option,V_SOME,payload),payload,item);
 }
 
@@ -175,7 +175,7 @@ static int record_word(RecordWords *out,unsigned slot,const Value *field) {
 /* Compact only the copy published to the collection. In particular, a late
    big integer leaves the original storage and all its GC edges intact. */
 static void compact_record(Value *item) {
-    if(types[item->type].family!=F_RECORD || !item->storage ||
+    if(run_types()[item->type].family!=F_RECORD || !item->storage ||
        !item->length || item->length>RECORD_WORDS) return;
     RecordWords words={0};
     for(unsigned k=0;k<item->length;++k)
@@ -185,7 +185,7 @@ static void compact_record(Value *item) {
 }
 static Value record_value_at(Value v,unsigned slot) {
     if(v.storage) return v.storage->items[slot];
-    core_require(types[v.type].family==F_RECORD && slot<v.length && v.length<=RECORD_WORDS);
+    core_require(run_types()[v.type].family==F_RECORD && slot<v.length && v.length<=RECORD_WORDS);
     Type t=v.record.kinds[slot];
     uint64_t word=v.record.words[slot];
     if(t==TY_INTEGER) {
@@ -233,7 +233,7 @@ static size_t scalar_cell_size(Type t) {
     return (size_t)(width+7)/8;
 }
 static Value unpack_cell(Value list,unsigned index) {
-    Type t=types[list.type].first;
+    Type t=run_types()[list.type].first;
     core_require(machine_scalar(t) && index<list.length && index<list.storage->used);
     size_t size=scalar_cell_size(t);
     const unsigned char *p=dense_bytes(list.storage)+index*size;

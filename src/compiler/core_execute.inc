@@ -57,7 +57,7 @@ static void trim_chunk_machine(CoreMachine *m) {
     for(int d=1;d<=m->depth;++d) {
         CoreFrame *frame=core_frame(m,d);
         if(m->closing||m->cancel_requested) { frame->active=0; continue; }
-        CoreFunction *f=&core_functions[frame->fn];
+        CoreFunction *f=&run_code()[frame->fn];
         int count=f->slots+f->iterators;
         if(!frame->active||!f->needed_slots) continue;
         const uint32_t *needed=f->needed_slots+(size_t)frame->pc*((count+31)/32);
@@ -133,7 +133,7 @@ static ListStorage *core_storage(CoreFrame *frame,int live,unsigned size) {
 }
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
-    CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
+    CoreFunction *f=&run_code()[fn]; CoreFrame *frame=core_frame(m,++m->depth);
     int needed=core_frame_cells(f);
     if(!frame->values||needed>frame->capacity) { frame->values=om_alloc((size_t)needed*sizeof(Value)); frame->capacity=needed; }
     if(f->iterators>frame->loop_capacity) {
@@ -265,6 +265,9 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
 static size_t core_allocated_bytes(void) { return gc_live_bytes()+task_run->gc.reclaimed; }
 typedef struct { FrameSpare spares[FRAME_SPARES]; size_t after_entry; } CallStorage;
 static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int scheduled,CallStorage *storage) {
+    CoreFunction *entries=run_code();
+    const CoreRecord *layouts=run_records();
+    const TypeInfo *info=run_types();
     unsigned remaining=budget;
     Value returned;
     /* Scheduled tasks, debug observers and statically reserved regions keep
@@ -280,7 +283,7 @@ static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int s
 #endif
 resume: ;
     CoreFrame *frame=core_frame(m,m->depth);
-    CoreFunction *f=&core_functions[frame->fn];
+    CoreFunction *f=&entries[frame->fn];
     int width=frame_width(f);
     Value *locals=frame->values,*stack=locals+width;
     int pc=frame->pc,sp=frame->sp;
@@ -420,7 +423,7 @@ resume: ;
                 stack[sp-1]=task_inspect(i,stack[sp-1]); break;
             case IR_CALL: {
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
-                CoreFunction *callee=&core_functions[i->a];
+                CoreFunction *callee=&entries[i->a];
                 if(next && core_limited_run() && task_run->gc.cycles)
                     fit_inactive_frame(next,callee,storage->spares,core_allocated_bytes()!=storage->after_entry);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
@@ -484,20 +487,20 @@ resume: ;
                     break;
                 }
                 int list=i->op==IR_MAKE_LIST, count=list?i->a:i->b;
-                unsigned size=(unsigned)(list?count:core_records[t].count);
+                unsigned size=(unsigned)(list?count:layouts[t].count);
                 Value v={.type=t,.length=size};
                 if(size) v.storage=core_storage(frame,width+sp,size);
                 sp-=count;
                 if(size) {
                     if(i->op==IR_MAKE_COPY) copy_record_fields(v,stack[sp-1]);
                     else if(!list) for(unsigned k=0;k<size;++k) {
-                        Type field=core_records[t].fields[k];
-                        if(types[field].family==F_OPTION) v.storage->items[k]=(Value){.type=field,.tag=V_NONE};
+                        Type field=layouts[t].fields[k];
+                        if(info[field].family==F_OPTION) v.storage->items[k]=(Value){.type=field,.tag=V_NONE};
                     }
                     for(int k=0;k<count;++k) {
                         int slot=list?k:i->arg_slots[k];
                         v.storage->items[slot]=stack[sp+k];
-                        v.storage->items[slot].type=list?types[t].first:core_records[t].fields[slot];
+                        v.storage->items[slot].type=list?info[t].first:layouts[t].fields[slot];
                         if(list) compact_record(&v.storage->items[slot]);
                     }
                 }
@@ -509,7 +512,7 @@ resume: ;
                 stack[sp-1]=fill_variant(stack[sp-1],t,item); break;
             }
             case IR_LIST: case IR_RECORD: case IR_COPY: {
-                unsigned size=(unsigned)(i->op==IR_LIST?i->a:core_records[t].count);
+                unsigned size=(unsigned)(i->op==IR_LIST?i->a:layouts[t].count);
                 Value v={.type=t,.length=size};
                 if(size) v.storage=core_storage(frame,width+sp,size);
                 Value base={0};
@@ -517,15 +520,15 @@ resume: ;
                 if(size) {
                     if(i->op==IR_COPY) copy_record_fields(v,base);
                     if(i->op==IR_RECORD) for(unsigned p=0;p<size;++p) {
-                        Type field=core_records[t].fields[p];
-                        if(types[field].family==F_OPTION) v.storage->items[p]=(Value){.type=field,.tag=V_NONE};
+                        Type field=layouts[t].fields[p];
+                        if(info[field].family==F_OPTION) v.storage->items[p]=(Value){.type=field,.tag=V_NONE};
                     }
                 }
                 stack[sp++]=v; break;
             }
             case IR_PUT: {
                 Value item=stack[--sp]; item.type=t; core_require((unsigned)i->a<stack[sp-1].length);
-                if(types[stack[sp-1].type].family==F_LIST) compact_record(&item);
+                if(info[stack[sp-1].type].family==F_LIST) compact_record(&item);
                 stack[sp-1].storage->items[i->a]=item; break;
             }
             case IR_FIELD: stack[sp-1]=om_input_field(stack[sp-1],i); break;
@@ -551,11 +554,11 @@ finish_frame:
     if(--m->depth==0) { m->result=returned; return 1; }
     CoreFrame *child=frame;
     frame=core_frame(m,m->depth);
-    int dest=frame_width(&core_functions[frame->fn])+frame->sp++;
+    int dest=frame_width(&entries[frame->fn])+frame->sp++;
     if(!frame->values) {
         /* Keep the logical caller, including its return site, depth and
            instruction charge. No retired local can become a GC root. */
-        core_require(lend && child->capacity>dest && core_functions[frame->fn].code[frame->pc].op==IR_RETURN);
+        core_require(lend && child->capacity>dest && entries[frame->fn].code[frame->pc].op==IR_RETURN);
         frame->values=child->values; frame->capacity=child->capacity;
         child->values=NULL; child->capacity=0;
         memset(frame->values,0,(size_t)dest*sizeof(*frame->values));
@@ -573,7 +576,7 @@ static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
 #define OMNIS_TASK_FRAMES
 _Static_assert(MAX_DEPTH<128,"task frame count");
 static unsigned task_frame_bound(int fn,unsigned remaining) {
-    CoreFunction *f=&core_functions[fn];
+    CoreFunction *f=&run_code()[fn];
     if(!remaining) return 0; /* Unknown, do not cache a truncated subtree. */
     if(!f->calls_function) return 1;
     if(f->task_frames) return f->task_frames;
@@ -582,7 +585,7 @@ static unsigned task_frame_bound(int fn,unsigned remaining) {
     for(int pc=0;pc<f->count;++pc) {
         CoreInst *i=&f->code[pc];
         if(i->op!=IR_CALL) continue;
-        if(i->a<0||i->a>=function_count||!core_functions[i->a].source) return MAX_DEPTH;
+        if(i->a<0||i->a>=run_function_count()||!run_code()[i->a].source) return MAX_DEPTH;
         unsigned below=task_frame_bound(i->a,remaining-1);
         if(!below) { f->task_frames=0; return 0; }
         if(below>=MAX_DEPTH-1) return MAX_DEPTH;
@@ -594,7 +597,7 @@ static unsigned task_frame_bound(int fn,unsigned remaining) {
 static unsigned task_frame_count(int fn) {
     unsigned count=task_frame_bound(fn,MAX_DEPTH);
     if(count) return count;
-    core_functions[fn].task_frames=MAX_DEPTH;
+    run_code()[fn].task_frames=MAX_DEPTH;
     return MAX_DEPTH;
 }
 #include "seed/tasks.inc"

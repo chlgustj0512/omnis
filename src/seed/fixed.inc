@@ -10,7 +10,8 @@ static int fixed_arity(const char *name) {
 }
 static int fixed_math(const char *op) { return equal(op,"+")||equal(op,"-")||equal(op,"*"); }
 static int fixed_result(Type t) {
-    return types[t].family==F_RESULT&&fixed(types[t].first)&&types[t].second==TY_TEXT;
+    const TypeInfo *info=run_types();
+    return info[t].family==F_RESULT&&fixed(info[t].first)&&info[t].second==TY_TEXT;
 }
 static uint64_t fixed_mask(int width) {
     if(width<1||width>64) om_fail("E_WIDTH","비트 마스크의 폭은 1부터 64까지여야 합니다.");
@@ -55,7 +56,7 @@ static void contextual_fixed(Expr *e,Type t) {
 }
 static Value fixed_finish(const char *op,Type result,uint64_t mag,int negative,int wide) {
     int checked=fixed_result(result);
-    Type t=checked?types[result].first:result;
+    Type t=checked?run_types()[result].first:result;
     uint64_t limit=fixed_limit(t,negative);
     if(wide||mag>limit) {
         if(checked) return (Value){.type=result,.inline_type=TY_TEXT,.tag=V_ERR,.text="E_RANGE"};
@@ -65,7 +66,7 @@ static Value fixed_finish(const char *op,Type result,uint64_t mag,int negative,i
             uint64_t mask=fixed_mask(width),r=(negative?0-mag:mag)&mask;
             negative=fixed_signed(t)&&(r>>(width-1))!=0;
             mag=negative?(0-r)&mask:r;
-        } else om_fail("E_RANGE","%s의 범위를 벗어났습니다.",types[t].spelling);
+        } else om_fail("E_RANGE","%s의 범위를 벗어났습니다.",run_types()[t].spelling);
     }
     Number value={.sign=mag?(negative?-1:1):0,.word=1,.n=mag,.d=1};
     return (Value){.type=result,.number=value,.tag=checked?V_OK:V_INVALID,.inline_type=checked?t:0};

@@ -48,3 +48,30 @@ struct Node {
 static void location(const Node *n) {
     task_run->site=(SourceLocation){n->filename,n->path_text,n->id,n->line};
 }
+
+/* The bootstrap stores a bounded set of functions and tracks result slots
+   in each declaration. Both readers agree on parameter order and identity. */
+typedef struct Function {
+    Node *node;
+    const char *name;
+    int params,slots;
+#ifndef OM_GROW_DOCUMENT
+    int flow_slots;
+#endif
+    Node *inputs[MAX_PARAMS];
+    Type result;
+} Function;
+#ifdef OM_GROW_DOCUMENT
+static Function *functions;
+#else
+static Function functions[MAX_NODES];
+#endif
+static int function_count;
+static inline Function *run_decls(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->decls:functions;
+}
+static inline int run_function_count(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->functions:function_count;
+}

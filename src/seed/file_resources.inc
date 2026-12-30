@@ -98,17 +98,17 @@ static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
     return handle;
 }
 static Value file_grant(Type type,int index,const wchar_t *path) {
-    core_require(type>=FIRST_COMPOUND&&type<type_count&&types[type].family==F_FILE_SOURCE);
+    core_require(type>=FIRST_COMPOUND&&type<run_type_count()&&run_types()[type].family==F_FILE_SOURCE);
     file_open_grant(index,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
     return (Value){.type=type,.boolean=index+1};
 }
 static Value file_error(Type type,int code,unsigned os_error) {
-    return (Value){.type=type,.tag=V_ERR,.inline_type=types[type].second,.boolean=code,.length=os_error};
+    return (Value){.type=type,.tag=V_ERR,.inline_type=run_types()[type].second,.boolean=code,.length=os_error};
 }
 static Value file_new_reader(Type type,unsigned slot) {
     FileTable *table=file_table();
     table->leases[slot].generation=++table->generation;
-    return (Value){.type=type,.tag=V_OK,.inline_type=types[type].first,.length=slot+1,.boolean=table->generation};
+    return (Value){.type=type,.tag=V_OK,.inline_type=run_types()[type].first,.length=slot+1,.boolean=table->generation};
 }
 static int file_live(Value reader) {
     FileTable *table=file_table();
@@ -122,7 +122,7 @@ static int file_can_handoff(CoreMachine *scope) {
 static Value file_receiver(CoreMachine *actor,Type type) {
     CoreMachine *owner=task_owner(actor);
     if(!file_can_handoff(owner)) return file_error(type,FILE_NO_SCOPE,0);
-    return (Value){.type=type,.tag=V_OK,.inline_type=types[type].first,.boolean=(int)owner->serial};
+    return (Value){.type=type,.tag=V_OK,.inline_type=run_types()[type].first,.boolean=(int)owner->serial};
 }
 static Value file_move(CoreMachine *actor,Type type,Value reader,Value receiver) {
     if(!file_live(reader)) return file_error(type,FILE_EXPIRED,0);
@@ -165,7 +165,7 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     task_run->trap=&trap;
     CoreMachine *closer=task_reserve(owner,0);
     closer->is_scope=1; closer->file_slot=slot+1;
-    closer->wait_type=file_close_wait_type(types[t].second);
+    closer->wait_type=file_close_wait_type(run_types()[t].second);
     core_require(closer->wait_type!=TY_NONE);
     task_run->trap=outer;
     HANDLE lease;
@@ -251,9 +251,9 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     }
     if(error) return file_error(t,FILE_READ_FAILED,error);
     Value *option=om_alloc(sizeof(Value));
-    *option=(Value){.type=types[t].first,.tag=V_NONE};
+    *option=(Value){.type=run_types()[t].first,.tag=V_NONE};
     if(count) {
-        option->tag=V_SOME; option->inline_type=types[option->type].first;
+        option->tag=V_SOME; option->inline_type=run_types()[option->type].first;
         if(!actor) option->number=(Number){.word=1,.sign=buffer[0]!=0,.n=buffer[0],.d=1};
         else if(managed) { option->text=(const char *)buffer; option->length=count; }
         else {
@@ -363,8 +363,8 @@ static void file_finish(CoreMachine *m) {
         m->result=(Value){.type=m->wait_type,.tag=V_OK,.inline_type=TY_BOOLEAN,.boolean=1};
         task_event("file-close",m->serial,m->serial);
     } else {
-        Type reason=types[m->wait_type].second;
-        m->result=(Value){.type=m->wait_type,.tag=V_ERR,.inline_type=types[reason].first,
+        Type reason=run_types()[m->wait_type].second;
+        m->result=(Value){.type=m->wait_type,.tag=V_ERR,.inline_type=run_types()[reason].first,
                           .boolean=FILE_CLOSE_FAILED,.length=error};
         task_event("file-close-failed",m->serial,m->serial);
     }

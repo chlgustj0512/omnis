@@ -55,7 +55,8 @@ static int trace_node(Node *n) {
         printf("\"event\":\"site\",\"site\":%d,\"unit\":%d,\"path\":\"%s\",\"line\":%d",
                site,n->unit,n->path_text,n->line);
 #if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
-        if(multiple_app_files && !n->unit) {
+        const VerifiedProgram *p=run_program();
+        if((p?p->multiple:multiple_app_files) && !n->unit) {
             fputs(",\"appFile\":",stdout); print_core_string(obc_basename(n->filename));
         }
 #endif
@@ -95,7 +96,7 @@ static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc) {
 }
 static Value task_refusal(Type t,int reason) {
     ++task_run->stats.denied;
-    return (Value){.type=t,.inline_type=types[t].second,.tag=V_ERR,.boolean=reason};
+    return (Value){.type=t,.inline_type=run_types()[t].second,.tag=V_ERR,.boolean=reason};
 }
 static void task_enqueue(CoreMachine *m) {
     CoreMachine **tail=&task_run->head;
@@ -132,7 +133,7 @@ static void task_defer(CoreMachine *actor,CoreMachine *child) {
 static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     int cleanup=i->op==IR_CLEANUP;
     CoreMachine *owner=task_owner(actor);
-    Type ticket=types[i->type].first;
+    Type ticket=run_types()[i->type].first;
     unsigned fuel=TASK_DEFAULT_FUEL;
     if(i->c&&(args[i->b].number.sign<0||!num_bounded_unsigned(args[i->b].number,UINT_MAX,&fuel)))
         return task_refusal(i->type,1);
@@ -153,22 +154,22 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
 #ifdef OMNIS_TASK_FRAMES
     size_t extra=(task_frame_count(i->a)-1)*sizeof(CoreFrame);
 #else
-    size_t extra=core_functions[i->a].calls_function?(MAX_DEPTH-1)*sizeof(CoreFrame):0;
+    size_t extra=run_code()[i->a].calls_function?(MAX_DEPTH-1)*sizeof(CoreFrame):0;
 #endif
     CoreMachine *child=task_reserve(owner,extra);
     child->is_scope=i->op==IR_SCOPE||cleanup;
-    child->wait_type=cleanup?cleanup_wait_type(functions[i->a].result):task_wait_type(ticket); child->fuel=fuel;
+    child->wait_type=cleanup?cleanup_wait_type(run_decls()[i->a].result):task_wait_type(ticket); child->fuel=fuel;
     core_enter(child,i->a,args,i->arg_slots);
     task_admit(child);
     task_run->trap=outer;
     if(operand_trace) {
         CoreFrame *caller=core_frame(actor,actor->depth);
-        int base=(int)(args-(caller->values+core_functions[caller->fn].slots));
+        int base=(int)(args-(caller->values+run_code()[caller->fn].slots));
         operand_arguments(actor,actor->depth,child,i,base);
     }
     if(i->a==watch_function) {
         CoreFrame *caller=core_frame(actor,actor->depth);
-        watch_enter(child,i->source,(int)(i-core_functions[caller->fn].code),actor->serial,actor->depth);
+        watch_enter(child,i->source,(int)(i-run_code()[caller->fn].code),actor->serial,actor->depth);
     }
     if(cleanup) {
         task_defer(actor,child);
@@ -220,12 +221,12 @@ static void task_complete(CoreMachine *m,int status) {
     if(status==CORE_DONE&&m->result.tag==V_OK) {
         *m->ticket=m->result; m->ticket->type=wait; ++task_run->stats.finished; return;
     }
-    Value *reason=m->reason_cell; Type type=types[wait].second;
+    Value *reason=m->reason_cell; Type type=run_types()[wait].second;
     if(status==CORE_DONE) {
         core_require(m->result.tag==V_ERR);
         *reason=m->result; reason->tag=V_EXEC_FAILED; reason->type=type; ++task_run->stats.failed;
     } else {
-        *reason=(Value){.type=type,.inline_type=types[type].second,.tag=V_STOPPED,.boolean=(int)m->stop_reason};
+        *reason=(Value){.type=type,.inline_type=run_types()[type].second,.tag=V_STOPPED,.boolean=(int)m->stop_reason};
         if(m->stop_reason==STOP_CANCELLED) ++task_run->stats.cancelled;
         else if(m->stop_reason==STOP_CHILD) ++task_run->stats.failed;
         else ++task_run->stats.limited;
@@ -233,6 +234,7 @@ static void task_complete(CoreMachine *m,int status) {
     *m->ticket=(Value){.type=wait,.tag=V_ERR,.payload=reason};
 }
 static Value task_inspect(CoreInst *i,Value handle) {
+    const TypeInfo *info=run_types();
     Type t=i->type; TaskReceipt *receipt=(TaskReceipt *)handle.payload;
     core_require(receipt!=NULL);
     if(i->op==IR_IS_CLEANUP) return (Value){.type=TY_BOOLEAN,.boolean=(int)receipt->is_cleanup};
@@ -245,19 +247,19 @@ static Value task_inspect(CoreInst *i,Value handle) {
     if(i->op==IR_REASON) {
         core_require(receipt->result.tag==V_ERR);
         Value *reason=receipt->result.payload;
-        if(reason->type==types[t].first) { out.tag=V_SOME; out.payload=reason; }
+        if(reason->type==info[t].first) { out.tag=V_SOME; out.payload=reason; }
         else if(reason->tag==V_STOPPED) {
             out.tag=V_SOME; out.payload=om_alloc(sizeof(*out.payload));
-            *out.payload=*reason; out.payload->type=types[t].first;
+            *out.payload=*reason; out.payload->type=info[t].first;
         }
         return out;
     }
-    out.tag=V_SOME; out.inline_type=types[t].first; out.length=receipt->count;
+    out.tag=V_SOME; out.inline_type=info[t].first; out.length=receipt->count;
     if(out.length) {
         out.storage=list_storage(out.length,out.length); out.storage->used=out.length;
         unsigned k=0;
         for(TaskIssueLink *link=receipt->first;link;link=link->next) {
-            om_tick(); out.storage->items[k++]=(Value){.type=types[out.inline_type].first,.payload=&link->child->result};
+            om_tick(); out.storage->items[k++]=(Value){.type=info[out.inline_type].first,.payload=&link->child->result};
         }
     }
     return out;
@@ -316,7 +318,7 @@ static int task_turn(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint *o
 }
 static void pending_location(CoreMachine *m) {
     CoreFrame *frame=core_frame(m,m->depth);
-    instruction_location(&core_functions[frame->fn].code[frame->pc]);
+    instruction_location(&run_code()[frame->fn].code[frame->pc]);
 }
 /* Both runners blame a live wait, not the last actor to run. Prefer a
    channel operation to a parent's wait for its child. Closing machines
@@ -389,7 +391,7 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
                 if(m->children) link=&m->next;
                 else {
                     if(m->ticket) { task_publish(m,status); --task_run->count; }
-                    else if(types[m->result.type].family==F_RESULT&&m->result.tag==V_ERR)
+                    else if(run_types()[m->result.type].family==F_RESULT&&m->result.tag==V_ERR)
                         for(CoreMachine *child=m->next;child;child=child->next)
                             if(!child->owner) {
                                 if(child->is_scope) (void)task_request_cancel(child,0,CANCEL_ROOT);

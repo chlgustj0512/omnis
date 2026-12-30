@@ -15,10 +15,10 @@ static void member_layout(Type t) {
     if(t<=0||reported[t]) return;
     reported[t]=1;
     printf("{\"event\":\"layout\",\"type\":%d,\"fields\":[",t);
-    for(Node *field=record_decls[t]->child;field;field=field->next) {
-        if(field!=record_decls[t]->child) putchar(',');
+    for(Node *field=run_names()[t]->child;field;field=field->next) {
+        if(field!=run_names()[t]->child) putchar(',');
         printf("[%d,",field->slot); print_member_name(field->name);
-        printf(",%d]",types[field->declared].family==F_OPTION);
+        printf(",%d]",run_types()[field->declared].family==F_OPTION);
     }
     puts("]}");
 }
@@ -37,7 +37,7 @@ static int iterator_place(int slot) { return -MAX_LOCALS-1-slot; }
 #endif
 static int iterator_trace_slot(CoreMachine *m,int slot) {
 #ifdef OM_WIDE_LOCALS
-    int locals=core_functions[core_frame(m,m->depth)->fn].slots;
+    int locals=run_code()[core_frame(m,m->depth)->fn].slots;
     return -(locals>OM_LEGACY_LOCAL_SLOTS?locals:OM_LEGACY_LOCAL_SLOTS)-1-slot;
 #else
     (void)m;
@@ -53,16 +53,16 @@ static int member_step(CoreMachine *m,CoreInst *i,int pc,int before,int sp,Value
             int copy=i->op==IR_COPY||i->op==IR_MAKE_COPY;
             int named=i->op==IR_MAKE_RECORD||i->op==IR_MAKE_COPY?i->b:0;
             int count=(i->op==IR_MAKE_LIST?i->a:named)+copy;
-            Type layout=list?(types[i->type].family==F_ARRAY?-1:0):i->type;
+            Type layout=list?(run_types()[i->type].family==F_ARRAY?-1:0):i->type;
             member_op(m,i,pc,copy?"copy":"build",dest,before-count,count,layout,
                       stack[dest].length,-1,i->arg_slots,named);
             return 1;
         }
         case IR_PUT:
-            member_op(m,i,pc,"put",dest,before-2,2,types[i->b].family==F_RECORD?i->b:0,
+            member_op(m,i,pc,"put",dest,before-2,2,run_types()[i->b].family==F_RECORD?i->b:0,
                       stack[dest].length,i->a,NULL,0); return 1;
         case IR_FIELD:
-            member_op(m,i,pc,"field",dest,dest,1,i->a,(unsigned)core_records[i->a].count,i->b,NULL,0); return 1;
+            member_op(m,i,pc,"field",dest,dest,1,i->a,(unsigned)run_records()[i->a].count,i->b,NULL,0); return 1;
         case IR_ARRAY_OP: case IR_LIST_REPLACE: return 1; /* Observed in core_value_step. */
         case IR_BINARY:
             if(i->c==EX_AT) return 1; /* The live index was observed in core_value_step. */

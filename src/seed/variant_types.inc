@@ -22,16 +22,35 @@ typedef struct {
        never participates in type identity or the stored program. */
     unsigned channel_bytes;
 } TypeInfo;
-static TypeInfo document_types[MAX_NODES]={
+static TypeInfo types[MAX_NODES]={
     [TY_NONE]={.family=F_PLAIN,.spelling=""}, [TY_INTEGER]={.family=F_PLAIN,.spelling="integer"},
     [TY_RATIONAL]={.family=F_PLAIN,.spelling="rational"}, [TY_BOOLEAN]={.family=F_PLAIN,.spelling="boolean"},
     [TY_TEXT]={.family=F_PLAIN,.spelling="text"}, [TY_LOGIC]={.family=F_PLAIN,.spelling="logic"}
 };
-/* Parsing grows the document tables. A verified, suspended image only
-   needs the occupied prefix. During execution it cannot intern new types. */
-static TypeInfo *types=document_types;
-static int type_count=FIRST_COMPOUND, type_capacity=MAX_NODES;
-static int sequence_type(Type t) { return types[t].family==F_LIST||types[t].family==F_ARRAY; }
+/* The mutable document is never rebound to a suspended program. Readers
+   shared by checking and execution use the selected program, if present.
+   Type and function numbers have meaning only inside that program. */
+typedef struct { int finite,unknown,width; } TypeTraits;
+typedef struct VerifiedProgram {
+    struct Function *decls;
+    struct CoreFunction *code;
+    struct CoreRecord *records;
+    const TypeInfo *info;
+    const TypeTraits *properties;
+    Node *const *names;
+    int functions,types,multiple;
+} VerifiedProgram;
+static int type_count=FIRST_COMPOUND;
+enum { type_capacity=MAX_NODES };
+static inline const TypeInfo *run_types(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->info:types;
+}
+static inline int run_type_count(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->types:type_count;
+}
+static int sequence_type(Type t) { return run_types()[t].family==F_LIST||run_types()[t].family==F_ARRAY; }
 /* Iteration grants no construction, indexing or mutation operations. */
 static Type each_element_type(Type t) {
     if(types[t].family==F_FILE_CHUNK) return TY_INTEGER;
@@ -50,8 +69,8 @@ static Type require_each_element(Type t) {
 }
 /* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
    strings. These are type keys, independent of the data's bit pattern. */
-static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&types[t].family==F_PLAIN; }
-static int scalar_key(Type t) { return machine_scalar(t)?types[t].scalar_key:0; }
+static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&run_types()[t].family==F_PLAIN; }
+static int scalar_key(Type t) { return machine_scalar(t)?run_types()[t].scalar_key:0; }
 static int fixed(Type t) { int k=scalar_key(t); return k!=0&&k<=64; }
 static int fixed_signed(Type t) { return scalar_key(t)<0; }
 static int fixed_unsigned(Type t) { return fixed(t)&&!fixed_signed(t); }
@@ -59,13 +78,19 @@ static int bit_width(Type t) { int k=scalar_key(t); return k>64?k-64:0; }
 static int scalar_width(Type t) { int k=scalar_key(t); return k>64?k-64:abs(k); }
 static inline int fixed_byte(Type t) { return scalar_key(t)==8; }
 static int fixed_head(const char *s) { return equal(s,"signed")||equal(s,"unsigned"); }
-typedef struct { int finite,unknown,width; } TypeTraits;
-static TypeTraits document_traits[MAX_NODES] = {
+static TypeTraits traits[MAX_NODES] = {
     [TY_INTEGER]={1,0,0},[TY_RATIONAL]={1,0,0},[TY_BOOLEAN]={1,0,0},
     [TY_TEXT]={1,0,0},[TY_LOGIC]={1,1,0}
 };
-static TypeTraits *traits=document_traits;
-static Node *document_records[MAX_NODES],**record_decls=document_records;
+static Node *record_decls[MAX_NODES];
+static inline Node *const *run_names(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->names:record_decls;
+}
+static inline const TypeTraits *run_traits(void) {
+    const VerifiedProgram *p=run_program();
+    return p?p->properties:traits;
+}
 typedef struct TypeUse TypeUse;
 struct TypeUse { Reference ref; const char *name; Node *from; const char *qualifier; TypeUse *next; };
 static TypeUse *type_uses;
@@ -77,7 +102,7 @@ static int channel_scalar(Type t) { return t==TY_BOOLEAN||t==TY_LOGIC||machine_s
 /* Classify only the storage required by an endpoint. Keep the full
    item type for matching, ownership, bytecode and nominal identity. */
 #ifdef OMNIS_CHANNEL_CHOICES
-static int channel_choice(Type t) { return types[t].family==F_OPTION; }
+static int channel_choice(Type t) { return run_types()[t].family==F_OPTION; }
 static Type channel_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
@@ -93,7 +118,7 @@ static int channel_shape(Type t) {
 #define channel_shape(t) (channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK)
 #endif
 static int channel_element(Type t);
-static int carries_result(Type type) { return traits[type].width!=0; }
+static int carries_result(Type type) { return run_traits()[type].width!=0; }
 static TypeTraits compound_traits(Family family,Type a,Type b) {
     if(family>=F_CHANNEL_RX||file_family(family)||family==F_TASK||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) return (TypeTraits){1,0,0};
     return (TypeTraits){
@@ -121,9 +146,10 @@ static Variant variant_word(const char *word) {
     return V_INVALID;
 }
 static Type payload_type(Type type,Variant tag) {
-    if(!type||!tag||types[type].family!=variants[tag].family)
-        om_fail("E_TYPE","%s 갈래를 %s 값에서 사용할 수 없습니다.",variants[tag].korean,types[type].spelling);
-    return variants[tag].side ? types[type].second : types[type].first;
+    const TypeInfo *info=run_types();
+    if(!type||!tag||info[type].family!=variants[tag].family)
+        om_fail("E_TYPE","%s 갈래를 %s 값에서 사용할 수 없습니다.",variants[tag].korean,info[type].spelling);
+    return variants[tag].side ? info[type].second : info[type].first;
 }
 static Type compound_type(Family family,Type first,Type second) {
     if(family==F_OBSERVATION) second=TY_TEXT;
@@ -151,12 +177,13 @@ static int task_types_present(void) {
     return 0;
 }
 static int is_wait_type(Type type,Type ticket) {
-    Type reason=types[type].second;
-    return types[ticket].family==F_TASK&&types[type].family==F_RESULT&&types[reason].family==F_TASK_REASON&&
-           types[type].first==types[ticket].first&&types[reason].first==types[ticket].second;
+    const TypeInfo *info=run_types();
+    Type reason=info[type].second;
+    return info[ticket].family==F_TASK&&info[type].family==F_RESULT&&info[reason].family==F_TASK_REASON&&
+           info[type].first==info[ticket].first&&info[reason].first==info[ticket].second;
 }
 static Type task_wait_type(Type ticket) {
-    for(int k=FIRST_COMPOUND;k<type_count;k++) if(is_wait_type(k,ticket)) return k;
+    for(int k=FIRST_COMPOUND;k<run_type_count();k++) if(is_wait_type(k,ticket)) return k;
     return TY_NONE;
 }
 static int is_start_type(Type type,Type output) {
@@ -169,19 +196,21 @@ static int is_start_type(Type type,Type output) {
    The caller receives a registration acknowledgement, never a waitable
    ticket for a callback whose owner has not started closing. */
 static Type cleanup_wait_type(Type output) {
-    if(types[output].family!=F_RESULT || carries_result(types[output].first)) return TY_NONE;
-    for(Type i=FIRST_COMPOUND;i<type_count;++i) {
-        Type reason=types[i].second;
-        if(types[i].family==F_RESULT && types[i].first==types[output].first &&
-           types[reason].family==F_TASK_REASON && types[reason].first==types[output].second) return i;
+    const TypeInfo *info=run_types();
+    if(info[output].family!=F_RESULT || carries_result(info[output].first)) return TY_NONE;
+    for(Type i=FIRST_COMPOUND;i<run_type_count();++i) {
+        Type reason=info[i].second;
+        if(info[i].family==F_RESULT && info[i].first==info[output].first &&
+           info[reason].family==F_TASK_REASON && info[reason].first==info[output].second) return i;
     }
     return TY_NONE;
 }
 static Type file_close_wait_type(Type error) {
-    for(Type i=FIRST_COMPOUND;i<type_count;++i) {
-        Type reason=types[i].second;
-        if(types[i].family==F_RESULT&&types[i].first==TY_BOOLEAN&&
-           types[reason].family==F_TASK_REASON&&types[reason].first==error) return i;
+    const TypeInfo *info=run_types();
+    for(Type i=FIRST_COMPOUND;i<run_type_count();++i) {
+        Type reason=info[i].second;
+        if(info[i].family==F_RESULT&&info[i].first==TY_BOOLEAN&&
+           info[reason].family==F_TASK_REASON&&info[reason].first==error) return i;
     }
     return TY_NONE;
 }
@@ -190,7 +219,7 @@ static int is_cleanup_type(Type type,Type output) {
         types[types[type].second].family==F_START_ERROR && cleanup_wait_type(output);
 }
 static int matchable(Type t) {
-    Family family=types[t].family;
+    Family family=run_types()[t].family;
     return (family>=F_OPTION&&family<=F_RESULT)||family==F_TASK_REASON;
 }
 static Type scalar_type(int bits) {
@@ -230,11 +259,12 @@ static Type array_type(Type item,unsigned length) {
 /* A packed port/register has element zero in the least significant bits.
    Zero means this type has no representation in one nonempty 64-bit word. */
 static int packed_width(Type t) {
+    const TypeInfo *info=run_types();
     if(machine_scalar(t)) return scalar_width(t);
     if(t==TY_BOOLEAN) return 1;
-    if(types[t].family!=F_ARRAY) return 0;
-    int part=packed_width(types[t].first);
-    return part&&types[t].array_length<=64u/(unsigned)part?(int)types[t].array_length*part:0;
+    if(info[t].family!=F_ARRAY) return 0;
+    int part=packed_width(info[t].first);
+    return part&&info[t].array_length<=64u/(unsigned)part?(int)info[t].array_length*part:0;
 }
 static Type read_type(Parser *p,int depth) {
     if(depth>32) om_fail("E_RESOURCE","자료형 중첩 한도를 넘었습니다.");

@@ -81,7 +81,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
 }
 static Value run_function(int index,Value *arguments,int depth) {
     if(depth>MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
-    Function *f=&functions[index];
+    Function *f=&run_decls()[index];
     Frame frame={.slots=om_alloc((size_t)(f->slots?f->slots:1)*sizeof(Value)),.depth=depth,.result_type=f->result};
     for(int i=0;i<f->params;++i) frame.slots[f->inputs[i]->slot]=arguments[i];
     GcRoot locals;
@@ -94,18 +94,19 @@ static Value run_function(int index,Value *arguments,int depth) {
 }
 enum { VALUE_COMPARE_DEPTH=128 };
 static int compare_values(Value a,Value b,int depth) {
+    const TypeInfo *info=run_types();
     if(depth>VALUE_COMPARE_DEPTH) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
-    if(sequence_type(a.type)||types[a.type].family==F_RECORD) {
+    if(sequence_type(a.type)||info[a.type].family==F_RECORD) {
         if(a.length!=b.length) return 1;
         for(unsigned i=0;i<a.length;++i) { om_tick(); if(compare_values(list_item(a,i),list_item(b,i),depth+1)) return 1; }
         return 0;
     }
-    if(types[a.type].family) {
-        if(types[a.type].family==F_FILE_CHUNK) return a.length!=b.length||memcmp(a.text,b.text,a.length)!=0;
-        if(channel_end(types[a.type].family)) return a.payload!=b.payload;
-        if(file_family(types[a.type].family)||types[a.type].family==F_CHANNEL_ERROR) return a.boolean!=b.boolean||a.length!=b.length;
-        if(types[a.type].family==F_TASK||types[a.type].family==F_ISSUE) return a.payload!=b.payload;
-        if(types[a.type].family==F_START_ERROR||types[a.type].family==F_STOP_REASON) return a.boolean-b.boolean;
+    if(info[a.type].family) {
+        if(info[a.type].family==F_FILE_CHUNK) return a.length!=b.length||memcmp(a.text,b.text,a.length)!=0;
+        if(channel_end(info[a.type].family)) return a.payload!=b.payload;
+        if(file_family(info[a.type].family)||info[a.type].family==F_CHANNEL_ERROR) return a.boolean!=b.boolean||a.length!=b.length;
+        if(info[a.type].family==F_TASK||info[a.type].family==F_ISSUE) return a.payload!=b.payload;
+        if(info[a.type].family==F_START_ERROR||info[a.type].family==F_STOP_REASON) return a.boolean-b.boolean;
         if(a.tag!=b.tag) return 1;
         if(a.tag==V_NONE) return 0;
         return compare_values(unwrap(a),unwrap(b),depth+1);
@@ -119,8 +120,9 @@ static int compare_values(Value a,Value b,int depth) {
     return a.boolean-b.boolean;
 }
 static int target_equality(Value a,Value b,int depth) {
+    const TypeInfo *info=run_types();
     if(depth>VALUE_COMPARE_DEPTH) om_fail("E_RESOURCE","값 비교의 중첩 한도를 넘었습니다.");
-    if(sequence_type(a.type)||types[a.type].family==F_RECORD) {
+    if(sequence_type(a.type)||info[a.type].family==F_RECORD) {
         if(a.length!=b.length) return LOGIC_FALSE;
         int result=LOGIC_TRUE;
         for(unsigned i=0;i<a.length;++i) {
@@ -130,10 +132,10 @@ static int target_equality(Value a,Value b,int depth) {
         }
         return result;
     }
-    if(types[a.type].family==F_OBSERVATION && (a.tag==V_UNCONFIRMED||b.tag==V_UNCONFIRMED))
+    if(info[a.type].family==F_OBSERVATION && (a.tag==V_UNCONFIRMED||b.tag==V_UNCONFIRMED))
         return LOGIC_UNKNOWN;
-    if(types[a.type].family) {
-        if(types[a.type].family>=F_CHANNEL_RX||file_family(types[a.type].family)||types[a.type].family==F_TASK||types[a.type].family==F_ISSUE||types[a.type].family==F_START_ERROR||types[a.type].family==F_STOP_REASON)
+    if(info[a.type].family) {
+        if(info[a.type].family>=F_CHANNEL_RX||file_family(info[a.type].family)||info[a.type].family==F_TASK||info[a.type].family==F_ISSUE||info[a.type].family==F_START_ERROR||info[a.type].family==F_STOP_REASON)
             return compare_values(a,b,depth)==0;
         if(a.tag!=b.tag) return LOGIC_FALSE;
         if(a.tag==V_NONE) return LOGIC_TRUE;
@@ -157,7 +159,7 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
         return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,
                        .storage=next.storage,.length=next.length};
     }
-    item.type=types[list.type].first;
+    item.type=run_types()[list.type].first;
     int pack=packed_by_type(item.type)||(list.storage->packed&&packed_fits(item));
     size_t bytes=(size_t)list.length*(pack?dense_cell_bytes(item.type):sizeof(Value));
     bytes+=sizeof(Allocation)+sizeof(ListStorage);
@@ -195,7 +197,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
            must survive the retry. */
-        Type t=types[a.type].first;
+        Type t=run_types()[a.type].first;
         int packed=a.storage&&a.storage->packed;
         int fits=packed_by_type(t)||(packed&&packed_fits(b));
         size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*(fits?dense_cell_bytes(t):sizeof(Value));
@@ -249,7 +251,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
     task_run->site.line=e->line; om_tick(); gc_safe();
     if(e->kind==EX_VALUE) return e->value;
     if(e->kind==EX_RECORD||e->kind==EX_COPY) {
-        Node *record=record_decls[e->type];
+        Node *record=run_names()[e->type];
         Value value={.type=e->type,.length=(unsigned)record->slot};
         Value base={0};
         if(e->kind==EX_COPY) {
@@ -260,7 +262,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
         if(value.length) {
             value.storage=list_storage(value.length,value.length); value.storage->used=value.length;
             if(e->kind==EX_COPY) copy_record_fields(value,base);
-            else for(Node *f=record->child;f;f=f->next) if(types[f->declared].family==F_OPTION)
+            else for(Node *f=record->child;f;f=f->next) if(run_types()[f->declared].family==F_OPTION)
                 value.storage->items[f->slot]=(Value){.type=f->declared,.tag=V_NONE};
             GcRoot building;
             gc_push(&building,&value,1);
@@ -286,7 +288,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
             if(!item) om_fail("E_INTERNAL","목록의 항목 수가 선언과 다릅니다.");
             Value value=eval(item,frame,depth+1);
             if(frame->propagating) { gc_pop(&building); return (Value){0}; }
-            value.type=types[e->type].first;
+            value.type=run_types()[e->type].first;
             compact_record(&value);
             list.storage->items[index]=value;
             item=item->next_element;

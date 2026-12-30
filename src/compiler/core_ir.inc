@@ -1,7 +1,7 @@
 #include "../ir/operations.inc"
 
 typedef struct { int width,cells[]; } FramePlan;
-typedef struct {
+struct CoreFunction {
     CoreInst *code; int count,capacity;
     int *labels,label_count,label_capacity;
     Type *locals,result; int slots,params,iterators,stack_size;
@@ -10,7 +10,7 @@ typedef struct {
     uint32_t *needed_slots;
     Node *source;
     FramePlan *plan;
-} CoreFunction;
+};
 static size_t frame_plan_bytes(const CoreFunction *f) {
     return sizeof(FramePlan)+3*(size_t)f->slots*sizeof(int);
 }

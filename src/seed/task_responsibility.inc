@@ -88,7 +88,7 @@ static void audit_value(AuditPass *p,Value value,int depth) {
     if(responsibility.partial) return;
     if(responsibility.visits>=1048576u||depth>=128) { responsibility.partial=1; return; }
     ++responsibility.visits;
-    Family family=types[value.type].family;
+    Family family=run_types()[value.type].family;
     if(family==F_TASK) {
         TaskReceipt *ticket=(TaskReceipt *)value.payload;
         int site=trace_site(p->inst);

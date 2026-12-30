@@ -8,8 +8,8 @@ static uint16_t *om_input_masks;
 _Static_assert(MAX_PARAMS<=16,"input slot mask");
 
 static int om_input_shape(Type t) {
-    if(types[t].family!=F_RECORD) return 0;
-    const CoreRecord *r=&core_records[t];
+    if(run_types()[t].family!=F_RECORD) return 0;
+    const CoreRecord *r=&run_records()[t];
     if(r->count<1 || r->count>RECORD_WORDS) return 0;
     for(int k=0;k<r->count;++k)
         if(!record_scalar(r->fields[k])) return 0;
@@ -61,14 +61,14 @@ static int om_input_direct(const CoreFunction *f,int pc,Type type) {
         }
         if(i->op!=IR_CALL || above>=i->b) return 0;
         int slot=i->arg_slots[i->b-1-above];
-        return (om_input_masks[i->a]&(1u<<slot)) && core_functions[i->a].locals[slot]==type;
+        return (om_input_masks[i->a]&(1u<<slot)) && run_code()[i->a].locals[slot]==type;
     }
     return 0;
 }
 
 static int om_input_pack(const CoreFunction *f,int pc,const CoreInst *make,Value *v) {
     Type type=make->type;
-    const CoreRecord *r=&core_records[type];
+    const CoreRecord *r=&run_records()[type];
     if(make->b!=r->count || !om_input_shape(type) || !om_input_direct(f,pc,type)) return 0;
     if(r->count==1 && r->fields[0]==TY_INTEGER) {
         if(make->arg_slots[0]!=0 || v->type!=TY_INTEGER || v->inline_type) return 0;
@@ -96,14 +96,15 @@ static int om_input_pack(const CoreFunction *f,int pc,const CoreInst *make,Value
 }
 
 static Value om_input_field(Value v,const CoreInst *i) {
+    const CoreRecord *layouts=run_records();
     if(om_inputs_active && v.inline_type) {
         core_require(v.inline_type==TY_INTEGER && v.type==i->a && i->type==TY_INTEGER &&
-                     i->b==0 && core_records[v.type].count==1);
+                     i->b==0 && layouts[v.type].count==1);
         return unwrap(v);
     }
     if(!v.storage)
-        core_require(v.type==i->a && v.length==(unsigned)core_records[v.type].count &&
-                     (unsigned)i->b<v.length && core_records[v.type].fields[i->b]==i->type);
+        core_require(v.type==i->a && v.length==(unsigned)layouts[v.type].count &&
+                     (unsigned)i->b<v.length && layouts[v.type].fields[i->b]==i->type);
     Value field=record_value_at(v,(unsigned)i->b);
     core_require(field.type==i->type);
     return field;

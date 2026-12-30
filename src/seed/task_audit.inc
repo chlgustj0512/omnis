@@ -40,7 +40,7 @@ static void audit_offer(CoreMachine *actor,CoreInst *inst,int pc,Value offer) {
     if(task_review) review_count();
 #endif
     static const char *const reasons[]={"capacity","budget","no-scope"};
-    int site=trace_site(inst),target=trace_node(functions[inst->a].node);
+    int site=trace_site(inst),target=trace_node(run_decls()[inst->a].node);
     CoreMachine *owner=task_owner(actor);
     audit_row();
     printf("\"event\":\"%s\",\"actor\":%u,\"owner\":%u,\"site\":%d,\"pc\":%d,\"target\":%d,\"operation\":\"%s\"",

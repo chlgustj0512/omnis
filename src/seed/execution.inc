@@ -39,6 +39,10 @@ typedef struct {
     int line;
 } SourceLocation;
 typedef struct {
+#ifdef OMNIS_GENERATOR_EXPORT
+    /* The image driver binds the checked program after admission. */
+    const struct VerifiedProgram *program;
+#endif
     struct CoreMachine *head,*root;
     ExecutionBudget budget;
     GcState gc;
@@ -56,6 +60,15 @@ static unsigned long steps;
 static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT,
                                   .site={"<입력>","-",NULL,1}};
 static TaskRuntime *task_run=&primary_tasks;
+/* Only the image driver can suspend an entire program. Ordinary execution
+   uses the document directly and needs no per-lookup branch. */
+static inline const struct VerifiedProgram *run_program(void) {
+#ifdef OMNIS_GENERATOR_EXPORT
+    return task_run->program;
+#else
+    return NULL;
+#endif
+}
 static void document_line(const char *file,int line) {
     task_run->site=(SourceLocation){file,"-",NULL,line};
 }

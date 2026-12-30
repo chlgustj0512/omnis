@@ -34,7 +34,7 @@ static unsigned iteration_count(Value header) {
     return num_bounded_unsigned(header.number,UINT_MAX,&count)?count:UINT_MAX;
 }
 static Value each_item(Value collection,unsigned index) {
-    if(types[collection.type].family==F_FILE_CHUNK) return byte_item(collection,index);
+    if(run_types()[collection.type].family==F_FILE_CHUNK) return byte_item(collection,index);
     return indexed_item(collection,index,'E');
 }
 /* Array cells can be shared. Chunk bytes have a different layout and
@@ -62,17 +62,18 @@ static Value chunk_list(Type t,Value chunk) {
     return list;
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
+    const TypeInfo *info=run_types();
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
     if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) {
         Value item=indexed_item(a,offset,'A');
         return op==ARR_GET?item:some_item(t,item);
     }
     if(op==ARR_TO) {
-        if(types[a.type].family==F_FILE_CHUNK) return chunk_list(t,a);
+        if(info[a.type].family==F_FILE_CHUNK) return chunk_list(t,a);
         a.type=t; return a;
     }
-    if(op==ARR_FROM&&a.length==types[types[t].first].array_length) {
-        a.type=types[t].first; return some_item(t,a);
+    if(op==ARR_FROM&&a.length==info[info[t].first].array_length) {
+        a.type=info[t].first; return some_item(t,a);
     }
     return (Value){.type=t,.tag=V_NONE};
 }

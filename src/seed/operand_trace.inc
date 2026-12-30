@@ -27,7 +27,7 @@ static void operand_define(CoreInst *i,int pc,const char *kind,OperandPlace dest
 #include "member_trace.inc"
 static void operand_arguments(CoreMachine *caller,int depth,CoreMachine *callee,CoreInst *i,int base) {
     CoreFrame *f=core_frame(caller,depth);
-    int pc=(int)(i-core_functions[f->fn].code);
+    int pc=(int)(i-run_code()[f->fn].code);
     for(int k=0;k<i->b;++k)
         operand_define(i,pc,"argument",operand_place(callee,-1-i->arg_slots[k]),
                        (OperandPlace){caller->serial,depth,base+k},1,NULL);
@@ -39,7 +39,7 @@ static void operand_return(CoreMachine *m,CoreInst *i,int pc,int top) {
         dest.slot=parent->sp;
         if(caller_trace) {
             int caller_pc=parent->pc-1;
-            CoreInst *call=&core_functions[parent->fn].code[caller_pc];
+            CoreInst *call=&run_code()[parent->fn].code[caller_pc];
             core_require(call->op==IR_CALL);
             int site=trace_node(call->source);
             printf("{\"event\":\"caller\",\"returnEvent\":%u,\"site\":%d,\"pc\":%d}\n",operand_count+1,site,caller_pc);

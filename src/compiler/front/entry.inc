@@ -66,10 +66,11 @@ static void evaluate_entry_inputs(int fn,Value *args,Expr **literals) {
     if(literals) {
         Frame frame={0};
         GcRoot pending;
-        gc_push(&pending,args,functions[fn].params);
-        for(int k=0;k<functions[fn].params;++k) if(literals[k]) {
+        const Function *entry=&run_decls()[fn];
+        gc_push(&pending,args,entry->params);
+        for(int k=0;k<entry->params;++k) if(literals[k]) {
             args[k]=eval(literals[k],&frame,0);
-            args[k].type=functions[fn].inputs[k]->declared;
+            args[k].type=entry->inputs[k]->declared;
         }
         gc_pop(&pending);
     }
@@ -122,17 +123,18 @@ static Value execute_entry(int fn,int use_core) {
     return run_prepared_entry(fn,prepare_entry(fn,use_core,NULL,NULL),NULL,NULL);
 }
 static void render_value(Buffer *out,Value value,int nested) {
+    const TypeInfo *info=run_types();
     if(nested>128) om_fail("E_RESOURCE","값 출력의 중첩 한도를 넘었습니다.");
     om_tick();
     if(sequence_type(value.type)) {
-        append(out,types[value.type].family==F_ARRAY?"배열[":"[");
+        append(out,info[value.type].family==F_ARRAY?"배열[":"[");
         for(unsigned i=0;i<value.length;++i) {
             if(i) append(out,", ");
             render_value(out,list_item(value,i),nested+1);
         }
         append(out,"]");
-    } else if(types[value.type].family==F_RECORD) {
-        Node *record=record_decls[value.type];
+    } else if(info[value.type].family==F_RECORD) {
+        Node *record=run_names()[value.type];
         append(out,qualified_spelling(record,record->name)); append(out,"(");
         for(Node *f=record->child;f;f=f->next) {
             if(f!=record->child) append(out,", ");
@@ -140,7 +142,7 @@ static void render_value(Buffer *out,Value value,int nested) {
             render_value(out,record_value_at(value,f->slot),nested+1);
         }
         append(out,")");
-    } else if(types[value.type].family==F_FILE_CHUNK) {
+    } else if(info[value.type].family==F_FILE_CHUNK) {
         static const char hex[]="0123456789abcdef";
         append(out,"0x");
         for(unsigned i=0;i<value.length;++i) {
@@ -148,26 +150,26 @@ static void render_value(Buffer *out,Value value,int nested) {
             char pair[]={hex[byte>>4],hex[byte&15]};
             append_bytes(out,pair,2);
         }
-    } else if(types[value.type].family==F_CHANNEL_RX) append(out,"수신끝");
-    else if(types[value.type].family==F_CHANNEL_TX) append(out,"송신끝");
-    else if(types[value.type].family==F_CHANNEL_ERROR) append(out,channel_errors[value.boolean]);
-    else if(types[value.type].family==F_FILE_SOURCE) append(out,"파일읽기권한");
-    else if(types[value.type].family==F_FILE_READER) append(out,"파일읽기표");
-    else if(types[value.type].family==F_FILE_RECEIVER) append(out,"파일인수권");
-    else if(types[value.type].family==F_FILE_ERROR) {
+    } else if(info[value.type].family==F_CHANNEL_RX) append(out,"수신끝");
+    else if(info[value.type].family==F_CHANNEL_TX) append(out,"송신끝");
+    else if(info[value.type].family==F_CHANNEL_ERROR) append(out,channel_errors[value.boolean]);
+    else if(info[value.type].family==F_FILE_SOURCE) append(out,"파일읽기권한");
+    else if(info[value.type].family==F_FILE_READER) append(out,"파일읽기표");
+    else if(info[value.type].family==F_FILE_RECEIVER) append(out,"파일인수권");
+    else if(info[value.type].family==F_FILE_ERROR) {
         append(out,file_error_text(value.boolean));
         if(value.length) {
             char detail[36]; snprintf(detail,sizeof(detail),"(Win32 %u)",value.length); append(out,detail);
         }
-    } else if(types[value.type].family==F_ISSUE) {
+    } else if(info[value.type].family==F_ISSUE) {
         TaskReceipt *receipt=(TaskReceipt *)value.payload;
         char id[24]; snprintf(id,sizeof(id),"%u",receipt->serial);
         append(out,receipt->is_cleanup?"정리문제(":"작업문제("); append(out,id); append(out,", ");
         render_value(out,unwrap(receipt->result),nested+1); append(out,")");
-    } else if(types[value.type].family==F_TASK) append(out,"작업표");
-    else if(types[value.type].family==F_START_ERROR) append(out,value.boolean==2?"정리구역없음":value.boolean?"잘못된예산":"시작공간부족");
-    else if(types[value.type].family==F_STOP_REASON) append(out,value.boolean==STOP_CHILD?"하위작업실패":value.boolean==STOP_CANCELLED?"취소":"자원중단");
-    else if(types[value.type].family) {
+    } else if(info[value.type].family==F_TASK) append(out,"작업표");
+    else if(info[value.type].family==F_START_ERROR) append(out,value.boolean==2?"정리구역없음":value.boolean?"잘못된예산":"시작공간부족");
+    else if(info[value.type].family==F_STOP_REASON) append(out,value.boolean==STOP_CHILD?"하위작업실패":value.boolean==STOP_CANCELLED?"취소":"자원중단");
+    else if(info[value.type].family) {
         append(out,variants[value.tag].korean);
         if(value.inline_type||value.payload) { append(out,"("); render_value(out,unwrap(value),nested+1); append(out,")"); }
     } else if(bit_width(value.type)) {

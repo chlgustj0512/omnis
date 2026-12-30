@@ -2,9 +2,6 @@
 static Node **nodes,*roots;
 static int node_count,node_capacity;
 #include "document.inc"
-typedef struct { Node *node; const char *name; int params,slots; Node *inputs[MAX_PARAMS]; Type result; } Function;
-static Function *functions;
-static int function_count;
 static const char *name_field(Parser *p) {
     if(p->pos>=p->n || (peek(p)->kind!=T_NAME && peek(p)->kind!=T_STRING && peek(p)->kind!=T_QUOTED))
         om_fail("E_NAME","이름 또는 인용한 이름이 필요합니다.");
@@ -192,7 +189,7 @@ static int equality_may_be_unknown(Type type) {
     return traits[type].unknown;
 }
 static const char *type_name(Type t) {
-    static const char *names[]={"없음","정수","분수","판정","글자","논리"}; return t<FIRST_COMPOUND?names[t]:types[t].spelling;
+    static const char *names[]={"없음","정수","분수","판정","글자","논리"}; return t<FIRST_COMPOUND?names[t]:run_types()[t].spelling;
 }
 static Node *output_declaration(const Function *fn) {
     /* Header validation requires exactly one output, directly after all inputs. */

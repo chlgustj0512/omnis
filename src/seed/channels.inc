@@ -7,7 +7,7 @@ enum { CH_ACTIVE,CH_CLOSED,CH_FAILED,CH_CANCELLED,CH_LIMITED,CH_SPACE,CH_OWNER,
 static const char *const channel_errors[]={"","closed","peer_failed","peer_cancelled","peer_limited",
     "no_space","wrong_owner","slot_full","direct_requires_receive","still_open","empty"};
 static size_t channel_slot_bytes(Type element) {
-    return channel_sum(sizeof(Value),types[element].channel_bytes);
+    return channel_sum(sizeof(Value),run_types()[element].channel_bytes);
 }
 static size_t channel_charge(const void *cell) {
     const Channel *ch=cell;
@@ -15,19 +15,20 @@ static size_t channel_charge(const void *cell) {
 }
 
 static Value channel_error(Type result,int reason) {
-    return (Value){.type=result,.tag=V_ERR,.inline_type=types[result].second,.boolean=reason};
+    return (Value){.type=result,.tag=V_ERR,.inline_type=run_types()[result].second,.boolean=reason};
 }
 static Value channel_ok(Type result,Value value) {
+    const TypeInfo *info=run_types();
 #ifdef OMNIS_CHANNEL_CHOICES
-    if(types[types[result].first].family==F_OPTION) {
+    if(info[info[result].first].family==F_OPTION) {
         /* Wrapping may run on the sender's turn, after the receiver
            has parked. Do not allocate or borrow the mutable cell. */
-        core_require(value.type==types[result].first && (value.tag==V_NONE||value.tag==V_SOME));
+        core_require(value.type==info[result].first && (value.tag==V_NONE||value.tag==V_SOME));
         value.inner_inline=value.inline_type;
         value.inner_tag=value.tag;
     }
 #endif
-    value.inline_type=types[result].first; value.type=result; value.tag=V_OK; return value;
+    value.inline_type=info[result].first; value.type=result; value.tag=V_OK; return value;
 }
 static void channel_event(const char *name,Channel *ch,unsigned actor) {
     if(task_trace) printf("{\"event\":\"channel-%s\",\"channel\":%u,\"actor\":%u}\n",name,ch->serial,actor);
@@ -90,7 +91,8 @@ static Value channel_refuse(Type type,size_t cost) {
     return channel_error(type,CH_SPACE);
 }
 static Value channel_open(Type type,int direct) {
-    Type element=types[types[type].first].first;
+    const TypeInfo *info=run_types();
+    Type element=info[info[type].first].first;
     size_t cost=direct?0:channel_slot_bytes(element);
     if(cost>task_run->io.channel_budget) return channel_refuse(type,cost);
     size_t cell_bytes=sizeof(Allocation)+sizeof(Channel);
@@ -107,7 +109,7 @@ static Value channel_open(Type type,int direct) {
     task_run->trap=outer;
     ch->serial=++task_run->channel_serial; ch->direct=direct; ch->element=element;
     task_run->channel_reserved+=cost;
-    if(task_trace&&(types[element].family==F_RECORD||types[element].family==F_FILE_CHUNK||channel_choice(element)))
+    if(task_trace&&(info[element].family==F_RECORD||info[element].family==F_FILE_CHUNK||channel_choice(element)))
         printf("{\"event\":\"channel-open%s\",\"channel\":%u,\"actor\":%u,\"reservedSlotBytes\":%zu}\n",
                direct?"-direct":"",ch->serial,task_run->actor,cost);
     else channel_event(direct?"open-direct":"open",ch,task_run->actor);
@@ -122,7 +124,7 @@ static int channel_stack_base(const CoreFunction *fn) {
 }
 static void operand_channel(CoreMachine *m,CoreInst *i,Value *item,Channel *ch,int sending) {
     CoreFrame *frame=core_frame(m,m->depth);
-    CoreFunction *fn=&core_functions[frame->fn];
+    CoreFunction *fn=&run_code()[frame->fn];
     OperandPlace stack=operand_place(m,(int)(item-(frame->values+channel_stack_base(fn))));
     OperandPlace cell={ch->serial,0,1};
     operand_define(i,(int)(i-fn->code),sending?"send":"receive",
@@ -135,7 +137,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
     Channel *ch=(Channel *)args[0].payload;
     core_require(ch!=NULL);
     if(op==CH_SENDER) { *out=(Value){.type=type,.payload=&ch->item}; return 1; }
-    int side=types[i->a].family==F_CHANNEL_TX?CH_TX:CH_RX;
+    int side=run_types()[i->a].family==F_CHANNEL_TX?CH_TX:CH_RX;
     m->channel_wait=NULL;
     if(op==CH_RECOVER) {
         if(!ch->end||!ch->item.type) { *out=channel_error(type,ch->end?CH_EMPTY:CH_STILL_OPEN); return 1; }
@@ -169,7 +171,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
         if(ch->direct) {
             CoreMachine *rx=ch->owner[CH_RX];
             CoreFrame *frame=core_frame(rx,rx->depth);
-            CoreFunction *fn=&core_functions[frame->fn];
+            CoreFunction *fn=&run_code()[frame->fn];
             CoreInst *wait=&fn->code[frame->pc];
             core_require(wait->op==IR_CHANNEL&&wait->c==CH_RECEIVE&&frame->sp>0);
             if(operand_trace) operand_channel(rx,wait,frame->values+channel_stack_base(fn)+frame->sp-1,ch,0);

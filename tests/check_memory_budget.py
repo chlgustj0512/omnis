@@ -126,6 +126,58 @@ def boundaries(w, exe):
     run(exe, *large_heap, "--channel-bytes", str(128*MIB+1), error="E_CHANNEL_BUDGET")
 
 
+def arithmetic(w, exe):
+    # The discarded lists used to survive longer under a larger allowance.
+    # 2257 bytes worked, 2258 failed partway through the power.
+    src = w / "power.omni"
+    src.write_bytes(b"""1 function calc
+1-1 input n type:integer
+1-2 input x type:integer
+1-3 output integer
+1-4 var temp type:integer value:0
+1-5 loop mode:times count:n
+1-5-1 set target:temp value:list.length([x,x,x])
+1-6 return x^511%5
+""")
+    image = src.with_suffix(".obc")
+    run(exe, "build", src, image)
+    args = ["calc", "--arg", "3", "--arg", "2"]
+    expected = str(pow(2, 511, 5))
+    for limit in (2257, 2258, 2495, 2496):
+        for path in (src, image):
+            assert run(exe, "--run-memory", limit, "run", path, *args) == expected
+    batch = run(exe, "--run-memory", 2258, "run-many", image, "--case", *args)
+    assert json.loads(batch)["results"][0]["value"] == expected
+    _, failure = trial(w, exe, ["--run-memory", "1280", "run", image.name, *args], fail=True)
+    assert failure["managed"]["runPeakBytes"] <= 1280
+
+    # Both lists are read after the power. A later digit allocation can
+    # still need spare cells from the second list after trimming the first.
+    src = w / "lists.omni"
+    src.write_bytes(b"""1 function main
+1-1 output integer
+1-2 var a type:list<text> value:[]
+1-3 loop mode:times count:9
+1-3-1 set target:a value:list.append(a,"k")
+1-4 var b type:list<text> value:[]
+1-5 loop mode:times count:9
+1-5-1 set target:b value:list.append(b,"k")
+1-6 const z value:2^500
+1-7 return z+list.length(a)+list.length(b)
+""")
+    for limit in (3548, 3887, 3888, 4163):
+        assert run(exe, "--run-memory", limit, "run", src) == str(2**500 + 18)
+
+    # (2**64 - 1) + seven sevenths. Each image owns its recovery point.
+    seven = w / "seven.obc"
+    run(exe, "build", ROOT / "examples/numbers/일곱조각.omni", seven)
+    limits = (1441, 1442, 1536)
+    jobs = [v for n in limits for v in ("--image", seven, "주함수", "--image-memory", n)]
+    rows = json.loads(run(exe, "run-images", "--slice-instructions", 1, *jobs))["images"]
+    for row, limit in zip(rows, limits, strict=True):
+        assert row["value"] == str(2**64) and row["memoryPeakBytes"] <= limit, row
+
+
 def controls(w, exe):
     prefix = ["--build-memory", "1MiB", "--run-memory", "6144KiB"]
     package, target, other = w/"예시.ons", w/"첫.obc", w/"둘.obc"
@@ -333,6 +385,7 @@ if __name__ == "__main__":
         jobs.mkdir()
         file_drivers(jobs, exe)
         boundaries(w, exe)
+        arithmetic(w, exe)
         controls(w, exe)
         results = large_cases(w, exe, args.baseline.resolve(strict=True) if args.baseline else None)
         if args.file_baseline:

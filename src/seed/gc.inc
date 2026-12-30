@@ -93,7 +93,7 @@ static void om_gc_index(Allocation *a) {
     a->bucket=gc_buckets[h]; gc_buckets[h]=a;
     a->mark=a->queued=a->visible=a->scanned=0;
 }
-static void gc_collect(void) {
+static void gc_collect_before(Allocation *boundary) {
 #ifdef OM_REGION_CELLS
     if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
 #endif
@@ -104,6 +104,9 @@ static void gc_collect(void) {
     task_run->channel_reserved=0;
     memset(gc_buckets,0,sizeof(gc_buckets));
     for(Allocation *a=allocations;a!=gc_base;a=a->next) om_gc_index(a);
+    /* An unfinished arithmetic operation owns every new digit buffer.
+       These raw buffers cannot point to older values. */
+    for(Allocation *a=allocations;a!=boundary;a=a->next) a->mark=GC_RAW;
 #ifdef OM_REGION_CELLS
     if(om_region_input) om_gc_index((Allocation *)om_region_input-1);
     if(om_region_result) om_gc_index((Allocation *)om_region_result-1);
@@ -194,24 +197,64 @@ static void gc_collect(void) {
     if(fold_usage.enabled) fold_gc_elapsed(fold_begin);
 #endif
 }
+static void gc_collect(void) { gc_collect_before(allocations); }
 #ifdef OM_LIST_BUFFERS
 /* Call only at a safe point with an outstanding allocation. The mark
    pass includes aliases, iterators and suspended tasks. Resizing never
    runs inside that pass, or for a speculative estimate of a page tree. */
-static void gc_room(size_t need) {
-    gc_collect();
-    if(need<=available_bytes()) return;
+static Allocation *gc_trim(size_t need,Allocation *a) {
+    if(need<=available_bytes()) return a;
     size_t before=allocated;
-    for(Allocation *a=allocations;a!=gc_base;a=a->next) {
+    for(;a!=gc_base;a=a->next) {
         if(!a->cells) continue;
         ListStorage *s=(ListStorage *)(a+1);
         if(s->used && s->used<s->capacity && resize_list_buffer(s,s->used) &&
-           need<=available_bytes()) break;
+           need<=available_bytes()) { a=a->next; break; }
     }
     task_run->gc.reclaimed+=before-allocated;
     gc_threshold();
+    return a;
+}
+static void gc_room(size_t need) {
+    gc_collect();
+    (void)gc_trim(need,allocations);
 }
 #endif
+/* No collection inside the general allocator. The numeric kernel can
+   request one collection at an actual shortage without replaying ticks.
+   Only raw digits are added until it returns, so later shortages can
+   resume the same trim pass. No cursor survives a trap or a yield. */
+typedef struct {
+    NumberRoom room;
+    Allocation *cursor;
+    const Value *left,*right;
+    int collected;
+} ArithmeticRoom;
+static void prepare_digits(NumberRoom *room,size_t bytes) {
+    size_t need=sizeof(Allocation)+bytes; /* bounded by MAX_LIMBS + carry */
+    if(need<=room_for(need)) return;
+    ArithmeticRoom *op=(ArithmeticRoom *)room;
+    if(!op->collected) {
+        GcRoot left,right;
+        gc_push(&left,op->left,1);
+        gc_push(&right,op->right,1);
+        gc_collect_before(op->cursor);
+        gc_pop(&right);
+        gc_pop(&left);
+        op->collected=1;
+        op->cursor=allocations;
+    }
+#ifdef OM_LIST_BUFFERS
+    op->cursor=gc_trim(need,op->cursor);
+    if(op->cursor==gc_base) room->prepare=NULL;
+#else
+    room->prepare=NULL;
+#endif
+}
+static Number gc_arithmetic(const char *op,const Value *a,const Value *b) {
+    ArithmeticRoom scratch={{prepare_digits},allocations,a,b,0};
+    return num_binary_in(&scratch.room,op,a->number,b->number);
+}
 /* Exact allocations for unary conversions may still have a temporary
    operand held only by the source evaluator. A zero count denotes a raw
    table. Collect here, at a known safe boundary, never in om_alloc. */

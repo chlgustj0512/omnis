@@ -15,6 +15,12 @@ typedef struct {
 Number num_literal(const char *text);
 Number num_neg(Number a);
 Number num_binary(const char *op, Number a, Number b);
+/* Only an evaluator that owns both operands can offer a safe point
+   before a digit allocation. Plain arithmetic has no collector. */
+typedef struct NumberRoom {
+    void (*prepare)(struct NumberRoom *,size_t);
+} NumberRoom;
+Number num_binary_in(NumberRoom *room,const char *op,Number a,Number b);
 int num_compare(Number a, Number b);
 int num_is_integer(Number a);
 int num_nonnegative_i64(Number a,uint64_t *out);

@@ -179,7 +179,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
     /* Source and bytecode verification already separate arithmetic from
        comparisons. Use that result without repeating parser precedence. */
     if(kind==EX_BINARY && numeric(type))
-        return (Value){.type=type,.number=num_binary(op,a.number,b.number)};
+        return (Value){.type=type,.number=gc_arithmetic(op,&a,&b)};
     if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
     if(kind==EX_TEXT_AT) return text_byte_at(type,a,b);
     Value result={.type=type};

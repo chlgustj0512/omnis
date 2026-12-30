@@ -879,7 +879,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
             int c=compare_values(a,b,0);
             result.boolean=equal(op,"<")?c<0:equal(op,">")?c>0:equal(op,"<=")?c<=0:c>=0;
         }
-    } else result.number=num_binary(op,a.number,b.number);
+    } else result.number=gc_arithmetic(op,&a,&b);
     return result;
 }
 static Value unary_value(ExprKind kind,const char *op,Type type,Value a) {

@@ -11,22 +11,27 @@ static void magnitude_limit(void) {
     om_fail("E_RESOURCE", "정확한 수의 임시 저장 한도(4096자리)를 넘었습니다.");
 }
 static void check_length(size_t n) { if (n > MAX_LIMBS) magnitude_limit(); }
-static Big fresh(size_t n) {
+static uint32_t *digit_space(NumberRoom *room,size_t n) {
+    size_t bytes=n*sizeof(uint32_t);
+    if(room && room->prepare) room->prepare(room,bytes);
+    return om_alloc(bytes);
+}
+static Big fresh(NumberRoom *room, size_t n) {
     check_length(n);
-    Big x = {n, om_alloc((n ? n : 1) * sizeof(uint32_t))};
+    Big x = {n, digit_space(room,n ? n : 1)};
     return x;
 }
 /* Reserve a guard for a possible carry, not an extra significant digit.
    Trial products never escape. Check each published magnitude after trimming. */
-static Big guarded(size_t n) {
+static Big guarded(NumberRoom *room, size_t n) {
     check_length(n);
-    Big x = {n+1, om_alloc((n+1)*sizeof(uint32_t))};
+    Big x = {n+1, digit_space(room,n+1)};
     return x;
 }
 static Big trim(Big a) { while (a.n && !a.d[a.n-1]) --a.n; return a; }
 static Big finished(Big a) { a=trim(a); check_length(a.n); return a; }
-static Big small(uint32_t x) {
-    Big a = fresh(x >= BASE ? 2 : 1);
+static Big small(NumberRoom *room, uint32_t x) {
+    Big a = fresh(room,x >= BASE ? 2 : 1);
     a.d[0] = x % BASE;
     if (a.n == 2) a.d[1] = x / BASE;
     return trim(a);
@@ -36,17 +41,17 @@ static int cmp(Big a, Big b) {
     for (size_t i = a.n; i--;) if (a.d[i] != b.d[i]) return a.d[i] > b.d[i] ? 1 : -1;
     return 0;
 }
-static Big add(Big a, Big b) {
+static Big add(NumberRoom *room, Big a, Big b) {
     size_t n = a.n > b.n ? a.n : b.n;
-    Big c = guarded(n); uint32_t carry = 0;
+    Big c = guarded(room,n); uint32_t carry = 0;
     for (size_t i = 0; i < n; ++i) {
         uint32_t t = carry + (i < a.n ? a.d[i] : 0) + (i < b.n ? b.d[i] : 0);
         c.d[i] = t % BASE; carry = t / BASE;
     }
     c.d[n] = carry; return finished(c);
 }
-static Big sub(Big a, Big b) {
-    Big c = fresh(a.n); int64_t borrow = 0;
+static Big sub(NumberRoom *room, Big a, Big b) {
+    Big c = fresh(room,a.n); int64_t borrow = 0;
     for (size_t i = 0; i < a.n; ++i) {
         int64_t t = (int64_t)a.d[i] - (i < b.n ? b.d[i] : 0) - borrow;
         borrow = t < 0; if (borrow) t += BASE;
@@ -56,10 +61,10 @@ static Big sub(Big a, Big b) {
 }
 /* Only the magnitude limit is recoverable. Memory and step faults still
    stop the program at the original expression. */
-static int try_mul(Big a, Big b, Big *out) {
-    if (!a.n || !b.n) { *out=small(0); return 1; }
+static int try_mul(NumberRoom *room, Big a, Big b, Big *out) {
+    if (!a.n || !b.n) { *out=small(room,0); return 1; }
     if (a.n + b.n - 1 > MAX_LIMBS) return 0;
-    Big c = guarded(a.n + b.n - 1);
+    Big c = guarded(room,a.n + b.n - 1);
     for (size_t i = 0; i < a.n; ++i) {
         om_tick(); uint64_t carry = 0;
         for (size_t j = 0; j < b.n; ++j) {
@@ -73,18 +78,18 @@ static int try_mul(Big a, Big b, Big *out) {
     *out=c;
     return 1;
 }
-static Big mul(Big a, Big b) {
+static Big mul(NumberRoom *room, Big a, Big b) {
     Big p;
-    if(!try_mul(a,b,&p)) magnitude_limit();
+    if(!try_mul(room,a,b,&p)) magnitude_limit();
     return p;
 }
 /* One division for quotient, remainder and reduction. A row and trial
    product need at most the smaller width plus one carry. Reuse them only
    for non-increasing widths and never alias a live operand. */
-static Big divide(Big a, Big b, Big *qout, Big *row, Big *probe) {
+static Big divide(NumberRoom *room, Big a, Big b, Big *qout, Big *row, Big *probe) {
     if (!b.n) om_fail("E_ZERO_DIVIDE", "0으로 나눌 수 없습니다.");
     size_t width = a.n < b.n ? a.n : b.n;
-    if (!row->d) *row = guarded(width);
+    if (!row->d) *row = guarded(room,width);
     Big r = *row;
     /* The first b.n-1 digits cannot reach b. Charge their bulk copy
        per 16 limbs, then every actual quotient position, including zeros. */
@@ -92,7 +97,7 @@ static Big divide(Big a, Big b, Big *qout, Big *row, Big *probe) {
     for (size_t i = 0; i < prefix; i += 16) om_tick();
     r.n = prefix;
     if (prefix) memcpy(r.d, a.d + (a.n - prefix), prefix * sizeof(*r.d));
-    if (qout) *qout = fresh(a.n - prefix);
+    if (qout) *qout = fresh(room,a.n - prefix);
     for (size_t pos = a.n - prefix; pos--;) {
         om_tick();
         memmove(r.d + 1, r.d, r.n * sizeof(uint32_t));
@@ -101,7 +106,7 @@ static Big divide(Big a, Big b, Big *qout, Big *row, Big *probe) {
             if (qout) qout->d[pos] = 0;
             continue;
         }
-        if (!probe->d) *probe = guarded(width);
+        if (!probe->d) *probe = guarded(room,width);
         Big trial = *probe;
         uint32_t lo = 1, hi = BASE - 1, best = 0;
         while (lo <= hi) {
@@ -127,18 +132,18 @@ static Big divide(Big a, Big b, Big *qout, Big *row, Big *probe) {
     if (qout) *qout = trim(*qout);
     return finished(r);
 }
-static Big divmod(Big a, Big b, Big *q) {
+static Big divmod(NumberRoom *room, Big a, Big b, Big *q) {
     Big row = {0}, probe = {0};
-    return divide(a,b,q,&row,&probe);
+    return divide(room,a,b,q,&row,&probe);
 }
-static Big quotient(Big a, Big b) { Big q; divmod(a,b,&q); return q; }
-static Big gcd(Big a, Big b) {
+static Big quotient(NumberRoom *room, Big a, Big b) { Big q; divmod(room,a,b,&q); return q; }
+static Big gcd(NumberRoom *room, Big a, Big b) {
     /* Two preceding remainders can still be inputs. Only the third
        slot is free for the next remainder. Never write to the originals. */
     Big rows[3] = {0}, probe = {0};
     size_t next = 0;
     while (b.n) {
-        Big r = divide(a,b,NULL,&rows[next],&probe);
+        Big r = divide(room,a,b,NULL,&rows[next],&probe);
         a=b; b=r;
         next=(next+1)%3;
     }
@@ -229,22 +234,22 @@ int num_bounded_unsigned(Number a,unsigned limit,unsigned *out) {
     }
     *out=value; return 1;
 }
-static Number normalized(int sign, Big n, Big d) {
+static Number normalized(NumberRoom *room, int sign, Big n, Big d) {
     if (!d.n) om_fail("E_ZERO_DIVIDE", "0으로 나눌 수 없습니다.");
     if (!n.n) return pair(0,0,1);
     uint64_t x,y;
     if(fits(n,&x) && fits(d,&y)) return reduced(sign,x,y);
     if (!is_one(d)) {
-        Big g = gcd(n,d);
+        Big g = gcd(room,n,d);
         if (!is_one(g)) {
-            n=quotient(n,g); d=quotient(d,g);
+            n=quotient(room,n,g); d=quotient(room,d,g);
             if(fits(n,&x) && fits(d,&y)) return pair(sign,x,y);
         }
     }
     return (Number){.sign=sign,.num=n,.den=d};
 }
 static Big digits(const char *s, size_t n) {
-    Big a=fresh((n+3)/4); size_t pos=n;
+    Big a=fresh(NULL,(n+3)/4); size_t pos=n;
     for (size_t i=0; pos; ++i) {
         size_t begin=pos>4 ? pos-4 : 0; uint32_t v=0;
         for (size_t j=begin;j<pos;++j) v=v*10+(uint32_t)(s[j]-'0');
@@ -253,7 +258,7 @@ static Big digits(const char *s, size_t n) {
     return trim(a);
 }
 static Big power10(size_t n) {
-    Big a=fresh(n/4+1); uint32_t v=1;
+    Big a=fresh(NULL,n/4+1); uint32_t v=1;
     for(size_t i=0;i<n%4;++i) v*=10;
     a.d[n/4]=v; return a;
 }
@@ -287,45 +292,45 @@ Number num_literal(const char *s) {
     if(!count) om_fail("E_NUMBER","수에 숫자가 필요합니다.");
     int scale=(int)decimals-esign*exponent;
     if(scale>4095||scale< -4095) om_fail("E_RESOURCE","소수 자릿수의 자원 한도를 넘었습니다.");
-    Big n=digits(buf,count), d=small(1);
+    Big n=digits(buf,count), d=small(NULL,1);
     if(scale>0) d=power10((size_t)scale);
-    else if(scale<0) n=mul(n,power10((size_t)-scale));
-    return normalized(1,n,d);
+    else if(scale<0) n=mul(NULL,n,power10((size_t)-scale));
+    return normalized(NULL,1,n,d);
 }
 Number num_neg(Number a) { a.sign=-a.sign; return a; }
 int num_is_integer(Number a) { return a.word?a.d==1:is_one(a.den); }
 /* Keep the original cost whenever the direct products fit. Otherwise use
    b.den/g and a.den/g as the scales, with g = gcd(a.den,b.den).
    Comparison needs only aligned numerators, never a new denominator. */
-static void align_fractions(Number a,Number b,Big *x,Big *y,Big *den) {
-    if(try_mul(a.num,b.den,x) && try_mul(b.num,a.den,y) &&
-       (!den || try_mul(a.den,b.den,den))) return;
-    Big g=gcd(a.den,b.den);
+static void align_fractions(NumberRoom *room, Number a,Number b,Big *x,Big *y,Big *den) {
+    if(try_mul(room,a.num,b.den,x) && try_mul(room,b.num,a.den,y) &&
+       (!den || try_mul(room,a.den,b.den,den))) return;
+    Big g=gcd(room,a.den,b.den);
     if(is_one(g)) magnitude_limit();
-    Big left=quotient(b.den,g),right=quotient(a.den,g);
-    *x=mul(a.num,left);
-    *y=mul(b.num,right);
-    if(den) *den=mul(a.den,left);
+    Big left=quotient(room,b.den,g),right=quotient(room,a.den,g);
+    *x=mul(room,a.num,left);
+    *y=mul(room,b.num,right);
+    if(den) *den=mul(room,a.den,left);
 }
-static void cancel_pair(Big *x,Big *y) {
+static void cancel_pair(NumberRoom *room, Big *x,Big *y) {
     if(is_one(*x)||is_one(*y)) return;
-    Big g=gcd(*x,*y);
+    Big g=gcd(room,*x,*y);
     if(!is_one(g)) {
-        *x=quotient(*x,g);
-        *y=quotient(*y,g);
+        *x=quotient(room,*x,g);
+        *y=quotient(room,*y,g);
     }
 }
 /* Inputs are reduced. Only factors across the two fractions can cancel.
    Keep the direct path and its charges when both products fit. */
-static Number multiply_fractions(Number a,Number b) {
+static Number multiply_fractions(NumberRoom *room, Number a,Number b) {
     int sign=a.sign*b.sign;
     Big n,d;
-    if(try_mul(a.num,b.num,&n) && try_mul(a.den,b.den,&d))
-        return normalized(sign,n,d);
-    cancel_pair(&a.num,&b.den);
-    cancel_pair(&b.num,&a.den);
-    n=mul(a.num,b.num);
-    d=mul(a.den,b.den);
+    if(try_mul(room,a.num,b.num,&n) && try_mul(room,a.den,b.den,&d))
+        return normalized(room,sign,n,d);
+    cancel_pair(room,&a.num,&b.den);
+    cancel_pair(room,&b.num,&a.den);
+    n=mul(room,a.num,b.num);
+    d=mul(room,a.den,b.den);
     uint64_t x,y;
     if(fits(n,&x) && fits(d,&y)) return pair(sign,x,y);
     return (Number){.sign=sign,.num=n,.den=d};
@@ -344,10 +349,13 @@ int num_compare(Number a, Number b) {
     a=expanded(a,&left); b=expanded(b,&right);
     if(cmp(a.den,b.den)==0) return a.sign*cmp(a.num,b.num);
     Big x,y;
-    align_fractions(a,b,&x,&y,NULL);
+    align_fractions(NULL,a,b,&x,&y,NULL);
     return a.sign*cmp(x,y);
 }
 Number num_binary(const char *op, Number a, Number b) {
+    return num_binary_in(NULL,op,a,b);
+}
+Number num_binary_in(NumberRoom *room,const char *op,Number a,Number b) {
     if(!strcmp(op,"-")) { b=num_neg(b); op="+"; }
     if(!strcmp(op,"^")) {
         if(!num_is_integer(b)) om_fail("E_TYPE","씨앗 실행기의 지수는 정수여야 합니다.");
@@ -361,7 +369,7 @@ Number num_binary(const char *op, Number a, Number b) {
             if(a.word) a=pair(a.sign,a.d,a.n);
             else { Big t=a.num; a.num=a.den; a.den=t; }
         }
-        while(e) { om_tick(); if(e&1) r=num_binary("*",r,a); e>>=1; if(e) a=num_binary("*",a,a); }
+        while(e) { om_tick(); if(e&1) r=num_binary_in(room,"*",r,a); e>>=1; if(e) a=num_binary_in(room,"*",a,a); }
         return r;
     }
     if(!strcmp(op,"+")) { if(!a.sign) return b; if(!b.sign) return a; }
@@ -372,7 +380,7 @@ Number num_binary(const char *op, Number a, Number b) {
     if(!strcmp(op,"+")) {
         Big an=a.num,bn=b.num,d=a.den;
         if(cmp(a.den,b.den)!=0) {
-            align_fractions(a,b,&an,&bn,&d);
+            align_fractions(room,a,b,&an,&bn,&d);
         } else if(d.d==left.d) {
             /* A shared denominator is the only operand that can escape
                this call. Reuse the arena operand, or make a lasting copy. */
@@ -383,23 +391,23 @@ Number num_binary(const char *op, Number a, Number b) {
                 static uint32_t one=1;
                 d=(Big){1,&one};
             } else if(d.d==right.d) {
-                d=fresh(b.den.n);
+                d=fresh(room,b.den.n);
                 memcpy(d.d,b.den.d,d.n*sizeof(*d.d));
             }
         }
-        if(a.sign==b.sign) return normalized(a.sign,add(an,bn),d);
+        if(a.sign==b.sign) return normalized(room,a.sign,add(room,an,bn),d);
         int c=cmp(an,bn);
-        return c>=0 ? normalized(a.sign,sub(an,bn),d) : normalized(b.sign,sub(bn,an),d);
+        return c>=0 ? normalized(room,a.sign,sub(room,an,bn),d) : normalized(room,b.sign,sub(room,bn,an),d);
     }
     if(!strcmp(op,"/")) {
         if(!b.sign) om_fail("E_ZERO_DIVIDE","0으로 나눌 수 없습니다.");
         Big t=b.num; b.num=b.den; b.den=t;
-        return multiply_fractions(a,b);
+        return multiply_fractions(room,a,b);
     }
-    if(!strcmp(op,"*")) return multiply_fractions(a,b);
+    if(!strcmp(op,"*")) return multiply_fractions(room,a,b);
     if(!strcmp(op,"%")) {
         if(!num_is_integer(a)||!num_is_integer(b)) om_fail("E_TYPE","나머지는 정수끼리 계산합니다.");
-        return normalized(a.sign,divmod(a.num,b.num,NULL),small(1));
+        return normalized(room,a.sign,divmod(room,a.num,b.num,NULL),small(room,1));
     }
     om_fail("E_INTERNAL","알 수 없는 수 연산입니다.");
 }
@@ -435,7 +443,7 @@ char *num_decimal_text(Number a) {
     Big den=parts.den;
     if(den.d[0]%2 && den.d[0]%5) return num_text(a);
     if(!a.word) {
-        den=fresh(den.n);
+        den=fresh(NULL,den.n);
         memcpy(den.d,a.den.d,den.n*sizeof(*den.d));
     }
     /* For each factor 2 or 5 removed, the multiplier is at most the

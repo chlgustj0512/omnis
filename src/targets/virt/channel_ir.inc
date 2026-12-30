@@ -568,6 +568,8 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         instruction_location(i);
         if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
+        if(i->op==IR_ITER_INIT && types[i->type].family==F_FILE_CHUNK)
+            om_fail("E_VIRT_FILE","이 기기에서는 바이트조각의 길이와 위치 조회를 사용하세요. 조각의 각각 반복은 지원하지 않습니다.");
         if(text_read_instruction(i))
             om_fail("E_VIRT_CHANNEL","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
         if(vf_site(i)) {

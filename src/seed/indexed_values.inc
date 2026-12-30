@@ -15,11 +15,27 @@ static unsigned zero_offset(unsigned length,Value index) {
     unsigned offset;
     return length&&num_bounded_unsigned(index.number,length-1,&offset)?offset:length;
 }
-static Value text_byte_at(Type option,Value text,Value index) {
-    unsigned size=text_bytes(text),offset=zero_offset(size,index);
+static Value byte_item(Value input,unsigned offset) {
+    unsigned byte=(unsigned char)input.text[offset];
+    return (Value){.type=TY_INTEGER,.number={.word=1,.sign=byte!=0,.n=byte,.d=1}};
+}
+static Value bytes_at(Type option,Value input,unsigned size,Value index) {
+    unsigned offset=zero_offset(size,index);
     if(offset==size) return (Value){.type=option,.tag=V_NONE};
-    unsigned byte=(unsigned char)text.text[offset];
-    return some_item(option,(Value){.type=TY_INTEGER,.number={.word=1,.sign=byte!=0,.n=byte,.d=1}});
+    return some_item(option,byte_item(input,offset));
+}
+static Value text_byte_at(Type option,Value text,Value index) {
+    return bytes_at(option,text,text_bytes(text),index);
+}
+static unsigned iteration_count(Value header) {
+    if(header.type!=TY_INTEGER) return header.length;
+    if(header.number.sign<0) om_fail("E_DOMAIN","반복 횟수는 0 이상이어야 합니다.");
+    unsigned count;
+    return num_bounded_unsigned(header.number,UINT_MAX,&count)?count:UINT_MAX;
+}
+static Value each_item(Value collection,unsigned index) {
+    if(types[collection.type].family==F_FILE_CHUNK) return byte_item(collection,index);
+    return indexed_item(collection,index,'E');
 }
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};

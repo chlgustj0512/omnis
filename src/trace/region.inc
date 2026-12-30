@@ -34,8 +34,9 @@ static int om_region_operation(const CoreInst *i) {
     switch(i->op) {
         case IR_TICK: case IR_CONST: case IR_LOAD: case IR_STORE: case IR_DROP:
         case IR_SHORT: case IR_CALL: case IR_RETURN: case IR_JUMP: case IR_BRANCH:
-        case IR_TAG_BRANCH: case IR_PROPAGATE: case IR_FIELD: case IR_ITER_INIT:
-        case IR_ITER_NEXT: case IR_END: return RG_OK;
+        case IR_TAG_BRANCH: case IR_PROPAGATE: case IR_FIELD: case IR_END: return RG_OK;
+        case IR_ITER_INIT: case IR_ITER_NEXT:
+            return types[i->type].family==F_FILE_CHUNK?RG_IO:RG_OK;
         case IR_UNARY:
             switch(i->b) {
                 case EX_FIXED: case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: return RG_OK;

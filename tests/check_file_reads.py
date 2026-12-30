@@ -11,7 +11,7 @@ from unittest.mock import patch
 from check_file_range import chunk_request
 from check_refactor import ROOT, run
 from check_virt_file import ERROR, some, with_reader
-from test_channels import match
+from test_channels import fn, match
 from test_file_handoff import OPEN, branches, leaf, outer, root
 
 
@@ -29,6 +29,28 @@ def reread(offset):
     return with_reader([match(f"file.read_chunk(r,{offset},3)", [second], [second], "first", "problem")])
 
 
+def each_chunk():
+    # First visit all bytes, then revisit up to the first 255, skipping zeroes.
+    scan = fn(1, "scan", [("part", "file.chunk")], "integer", [
+        "var total type:integer value:1",
+        "loop mode:each items:part name:octet\n@-1 set target:total value:total*256+octet",
+        "반복 방식:각각 모음:part 이름:값0\n"
+        "@-1 if 값0=0\n@-1-1 then\n@-1-1-1 continue\n@-1-2 else\n"
+        "@-2 if 값0=255\n@-2-1 then\n@-2-1-1 break\n@-2-2 else\n"
+        "@-3 set target:total value:total*256+값0",
+        "return total"])
+    return scan + with_reader([match("file.read_chunk(r,0,4)", ERROR,
+                                     [some("v", "return ok(scan(part:item))")])])
+
+
+def after_break(keep):
+    read = match("file.read_chunk(r,1,3)", ["return ok(0-file.chunk_length(first))"] if keep else ERROR,
+                 [some("v", "return ok(file.chunk_length(item))")])
+    body = branches("got", ("없음", ["return ok(-10)"]), ("있음(first)", [
+        "loop mode:each items:first name:octet\n@-1 break", read]))
+    return with_reader([match("file.read_chunk(r,0,3)", ERROR, [body], "got")])
+
+
 def check(exe, fault, home):
     raw = home/"bytes.bin"
     data = b"A\0\xffZ"
@@ -40,15 +62,49 @@ def check(exe, fault, home):
         run(exe, "build", source, image)
         return image
 
-    def audit(tool, image, budget):
+    def audit(tool, image, budget, *, parks=0):
         lines = run(tool, "audit-tasks", image, "--review-files", "main", "--read-file", raw, "--chunk-bytes", budget)
         events = list(map(json.loads, lines.splitlines()))
         opened, = [e for e in events if e["event"] == "file-open"]
         closed, = [e for e in events if e["event"] == "file-close"]
         assert opened["ticket"] == closed["ticket"] and closed["state"] == "ok"
-        assert events[-1]["fileClosers"] == 1 and not events[-1]["chunkParks"]
+        assert events[-1]["fileClosers"] == 1 and events[-1]["chunkParks"] == parks
         assert raw.read_bytes() == data
         return events, [e for e in events if e["event"] == "file-read"]
+
+    def scanned(payload):
+        if not payload:  # EOF produces none, never an empty chunk.
+            return "성공(성공(-10))"
+        kept = payload.partition(b"\xff")[0].replace(b"\0", b"")
+        number = int.from_bytes(b"\1" + payload + kept, "big")
+        return f"성공(성공({number}))"
+
+    image = build("each", each_chunk())
+    for size in (3, 4):  # A tight budget can shorten a successful read.
+        events, (read,) = audit(exe, image, 48 + size)
+        assert read["state"] == "data" and read["readSha256"] == sha256(data[:size]).hexdigest()
+        assert events[-1]["value"] == scanned(data[:size])
+
+    # Interleave two live iterators one instruction at a time. Skipping the
+    # leading zero in the second file must still visit both following bytes.
+    peer, empty = home/"peer.bin", home/"empty.bin"
+    other = b"\0AZ"
+    peer.write_bytes(other)
+    empty.write_bytes(b"")
+    jobs = [arg for path in (raw, peer, empty) for arg in ("--image", image, "main", "--read-file", path)]
+    rows = json.loads(run(exe, "run-images", "--slice-instructions", 1, *jobs))["images"]
+    assert all(row["status"] == "returned" and row["turns"] == row["instructions"] for row in rows)
+    assert [row["value"] for row in rows] == [scanned(x) for x in (data, other, b"")]
+
+    # break skips the next iteration. Reclaim the abandoned reference only
+    # if the failure branch of the second read no longer needs the first chunk.
+    for keep in (False, True):
+        events, reads = audit(exe, build(f"break-{keep}", after_break(keep)), 51, parks=int(keep))
+        assert [r["state"] for r in reads] == (["data", "park", "error"] if keep else ["data", "data"])
+        assert reads[-1]["heldBytes"] == (51 if keep else 0)
+        if keep:
+            assert reads[-1]["code"] == "chunk_budget"
+        assert events[-1]["value"] == ("성공(성공(-3))" if keep else "성공(성공(3))")
 
     stale = build("moved", revoked())
     events, (read,) = audit(fault, stale, 0)
@@ -129,7 +185,7 @@ def check(exe, fault, home):
                 assert left["value"] == ("성공(실패(작업중단(자원중단)))" if cap == "4KiB" else expected)
                 assert right["value"] == success and "fileCleanup" not in right
     assert raw.read_bytes() == data
-    print("읽기 경계 · 만료·예산·운영체제 실패, 두 파일 끝 경로와 51바이트 회수 후 재사용 확인")
+    print("읽기 경계 · 조각 순회와 중단 후 수명, 만료·예산·운영체제 실패, 두 파일 끝 경로와 51바이트 회수 후 재사용 확인")
 
 
 if __name__ == "__main__":

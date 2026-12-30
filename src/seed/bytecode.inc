@@ -612,10 +612,10 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
             check_access(f->source,record_decls[i->a]);
             i->b=bounded_index(s,i->b,core_records[i->a].count); obc_expect(core_records[i->a].fields[i->b]==t); break;
         case IR_ITER_INIT: case IR_ITER_NEXT:
-            obc_expect(t==TY_INTEGER||sequence_type(t)); i->a=bounded_index(s,i->a,f->iterators);
+            obc_expect(t==TY_INTEGER||each_element_type(t)); i->a=bounded_index(s,i->a,f->iterators);
             if(i->op==IR_ITER_NEXT) {
                 i->b=obc_uint(s,s->cursor?0:i->b+1,f->slots)-1; i->c=obc_target(s,i->c,f);
-                obc_expect(t==TY_INTEGER?i->b==-1:i->b>=0&&f->locals[i->b]==types[t].first);
+                obc_expect(t==TY_INTEGER?i->b==-1:i->b>=0&&f->locals[i->b]==each_element_type(t));
             }
             break;
         case IR_MAKE_LIST:

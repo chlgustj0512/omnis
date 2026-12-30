@@ -6,6 +6,14 @@
 static inline int core_value_step(CoreMachine *m,CoreInst *i,int pc,Value *stack,int sp) {
     Type t=i->type;
     switch(i->op) {
+        case IR_CHUNK_LENGTH: {
+            unsigned length=stack[sp-1].length;
+            stack[sp-1]=(Value){.type=t,.number={.word=1,.sign=length!=0,.n=length,.d=1}};
+            return sp;
+        }
+        case IR_CHUNK_AT:
+            stack[sp-2]=bytes_at(t,stack[sp-2],stack[sp-2].length,stack[sp-1]);
+            return sp-1;
         case IR_UNARY:
             stack[sp-1]=unary_value((ExprKind)i->b,i->primitive,t,stack[sp-1]);
             return sp;
@@ -54,4 +62,21 @@ static inline int core_value_step(CoreMachine *m,CoreInst *i,int pc,Value *stack
         }
         default: om_fail("E_INTERNAL","값 계산 명령이 아닙니다.");
     }
+}
+
+/* The frame owns and marks the original collection across suspensions.
+   The two frame layouts supply their own destination, NULL for times. */
+static int core_iter_next(CoreMachine *m,CoreInst *i,int pc,CoreIterator *it,Value *dest) {
+    Type t=i->type;
+    if(loaded_obc) core_require(it->collection.type==t);
+    if(it->index==it->count) { it->collection=(Value){.type=t}; return 0; }
+    if(dest) {
+        *dest=each_item(it->collection,it->index);
+        if(member_trace&&sequence_type(t))
+            member_op(m,i,pc,"element",-1-i->b,iterator_trace_slot(m,i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
+        else if(operand_trace)
+            operand_define(i,pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
+    }
+    ++it->index;
+    return 1;
 }

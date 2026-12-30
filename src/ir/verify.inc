@@ -175,10 +175,10 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
                     i->b<core_records[i->a].count&&core_records[i->a].fields[i->b]==t);
                 s=core_push_type(&v,s,t); break;
             case IR_ITER_INIT: case IR_ITER_NEXT:
-                core_require(i->a>=0&&i->a<f->iterators&&(t==TY_INTEGER||sequence_type(t)));
+                core_require(i->a>=0&&i->a<f->iterators&&(t==TY_INTEGER||each_element_type(t)));
                 if(i->op==IR_ITER_INIT) s=core_pop_type(s,t);
                 else {
-                    core_require(t==TY_INTEGER?i->b==-1:i->b>=0&&i->b<f->slots&&f->locals[i->b]==types[t].first);
+                    core_require(t==TY_INTEGER?i->b==-1:i->b>=0&&i->b<f->slots&&f->locals[i->b]==each_element_type(t));
                     core_edge(&v,i->c,s);
                 }
                 break;

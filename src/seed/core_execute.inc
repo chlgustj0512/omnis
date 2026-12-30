@@ -193,6 +193,7 @@ resume: ;
             case IR_DROP: --sp; break;
             case IR_UNARY: case IR_BINARY: case IR_ARRAY_OP:
             case IR_LIST_REPLACE: case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
+            case IR_CHUNK_LENGTH: case IR_CHUNK_AT:
                 sp=core_value_step(m,i,origin_pc,stack,sp); break;
             case IR_SHORT:
                 if(stack[sp-1].boolean==i->a) { stack[sp-1].type=t; pc=i->b; } break;
@@ -231,20 +232,6 @@ resume: ;
                 if(task_audit && stack[sp-1].tag==V_OK) audit_file(m,i,origin_pc);
                 if(file_effect_trace) trace_file_cap(m,i,pc-1,grant,0,stack[sp-1]);
                 break;
-            }
-            case IR_CHUNK_LENGTH: {
-                unsigned length=stack[sp-1].length;
-                stack[sp-1]=(Value){.type=t,.number={.word=1,.sign=length!=0,.n=length,.d=1}}; break;
-            }
-            case IR_CHUNK_AT: {
-                Number index=stack[--sp].number; Value chunk=stack[sp-1];
-                uint64_t pos;
-                Value item={.type=t,.tag=V_NONE};
-                if(num_nonnegative_i64(index,&pos)&&pos<chunk.length) {
-                    unsigned byte=(unsigned char)chunk.text[pos];
-                    item=(Value){.type=t,.tag=V_SOME,.inline_type=TY_INTEGER,.number={.word=1,.sign=byte!=0,.n=byte,.d=1}};
-                }
-                stack[sp-1]=item; break;
             }
             case IR_FILE_BYTE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: {
                 int base=sp-file_input_count(i->op);
@@ -372,28 +359,14 @@ resume: ;
             }
             case IR_FIELD: stack[sp-1]=stack[sp-1].storage->items[i->b]; break;
             case IR_ITER_INIT: {
-                CoreIterator *it=&frame->loops[i->a]; Value header=stack[--sp];
-                it->collection=header; it->index=0;
-                if(t!=TY_INTEGER) it->count=header.length;
-                else {
-                    if(header.number.sign<0) om_fail("E_DOMAIN","반복 횟수는 0 이상이어야 합니다.");
-                    if(!num_bounded_unsigned(header.number,UINT_MAX,&it->count)) it->count=UINT_MAX;
-                }
+                Value header=stack[--sp];
+                frame->loops[i->a]=(CoreIterator){.collection=header,.count=iteration_count(header)};
                 break;
             }
             case IR_ITER_NEXT: {
-                CoreIterator *it=&frame->loops[i->a];
-                if(loaded_obc) core_require(it->collection.type==t);
-                if(it->index==it->count) { it->collection=(Value){.type=t}; pc=i->c; }
-                else {
-                    if(i->b>=0) {
-                        locals[i->b]=list_item(it->collection,it->index);
-                        if(member_trace) member_op(m,i,origin_pc,"element",-1-i->b,iterator_place(i->a),1,types[t].family==F_ARRAY?-1:0,it->count,(int)it->index,NULL,0);
-                        else if(operand_trace) operand_define(i,origin_pc,"boundary",operand_place(m,-1-i->b),operand_place(m,0),0,"iter.next");
-                        if(frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,pc-1,"element");
-                    }
-                    ++it->index;
-                }
+                Value *dest=i->b<0?NULL:&locals[i->b];
+                if(!core_iter_next(m,i,origin_pc,&frame->loops[i->a],dest)) pc=i->c;
+                else if(dest&&frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,origin_pc,"element");
                 break;
             }
             case IR_END: om_fail(loaded_obc?"E_OBC":"E_INTERNAL","반환 경로 검사에 실패했습니다.");

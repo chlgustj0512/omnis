@@ -519,9 +519,7 @@ static int check_body(Node *n,Environment *env) {
                 int saved=env->count;
                 n->has_break=n->has_continue=0;
                 if(n->mode==LOOP_EACH) {
-                    Type list=check_expr(n->expr,env,0);
-                    if(!sequence_type(list)) om_fail("E_TYPE","각각 반복에는 목록 또는 배열이 필요합니다.");
-                    bind(env,n,types[list].first,0);
+                    bind(env,n,require_each_element(check_expr(n->expr,env,0)),0);
                 } else if(n->mode!=LOOP_FOREVER) {
                     require_type(n->mode==LOOP_TIMES?TY_INTEGER:TY_BOOLEAN,check_expr(n->expr,env,0));
                 }
@@ -632,6 +630,8 @@ static void check_document(void) {
 #include "gc.inc"
 typedef struct { Value *slots; int depth; Type result_type; int propagating; Value failure; Node *jump; } Frame;
 static Value eval(Expr *e,Frame *frame,int depth);
+static unsigned iteration_count(Value header);
+static Value each_item(Value collection,unsigned index);
 static Value run_function(int index,Value *arguments,int depth);
 static int run_body(Node *n,Frame *frame,Value *result) {
     for(;n;n=n->next) {
@@ -653,11 +653,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
                 Value header={0}; unsigned remaining=0;
                 if(n->mode==LOOP_EACH||n->mode==LOOP_TIMES) {
                     header=eval(n->expr,frame,0); if(frame->propagating) return 1;
-                    if(n->mode==LOOP_EACH) remaining=header.length;
-                    else {
-                        if(header.number.sign<0) om_fail("E_DOMAIN","반복 횟수는 0 이상이어야 합니다.");
-                        if(!num_bounded_unsigned(header.number,UINT_MAX,&remaining)) remaining=UINT_MAX;
-                    }
+                    remaining=iteration_count(header);
                 }
                 GcRoot loop;
                 gc_push(&loop,&header,1);
@@ -665,7 +661,7 @@ static int run_body(Node *n,Frame *frame,Value *result) {
                     location(n); om_tick(); gc_safe();
                     if(n->mode==LOOP_EACH||n->mode==LOOP_TIMES) {
                         if(index==remaining) break;
-                        if(n->mode==LOOP_EACH) frame->slots[n->slot]=SEED_LIST_ITEM(header,index);
+                        if(n->mode==LOOP_EACH) frame->slots[n->slot]=each_item(header,index);
                     } else if(n->mode==LOOP_WHILE) {
                         Value test=eval(n->expr,frame,0);
                         if(frame->propagating) { gc_pop(&loop); return 1; }

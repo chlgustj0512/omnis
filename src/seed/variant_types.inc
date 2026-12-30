@@ -32,6 +32,16 @@ static TypeInfo document_types[MAX_NODES]={
 static TypeInfo *types=document_types;
 static int type_count=FIRST_COMPOUND, type_capacity=MAX_NODES;
 static int sequence_type(Type t) { return types[t].family==F_LIST||types[t].family==F_ARRAY; }
+/* Iteration grants no construction, indexing or mutation operations. */
+static Type each_element_type(Type t) {
+    if(types[t].family==F_FILE_CHUNK) return TY_INTEGER;
+    return sequence_type(t)?types[t].first:TY_NONE;
+}
+static Type require_each_element(Type t) {
+    Type item=each_element_type(t);
+    if(!item) om_fail("E_TYPE","각각 반복에는 목록, 배열 또는 파일의 바이트조각이 필요합니다.");
+    return item;
+}
 /* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
    strings. These are type keys, independent of the data's bit pattern. */
 static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&types[t].family==F_PLAIN; }

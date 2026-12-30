@@ -69,9 +69,7 @@ static int check_body(Node *n,Environment *env) {
                 int saved=env->count;
                 n->has_break=n->has_continue=0;
                 if(n->mode==LOOP_EACH) {
-                    Type list=check_expr(n->expr,env,0);
-                    if(!sequence_type(list)) om_fail("E_TYPE","각각 반복에는 목록 또는 배열이 필요합니다.");
-                    bind(env,n,types[list].first,0);
+                    bind(env,n,require_each_element(check_expr(n->expr,env,0)),0);
                 } else if(n->mode!=LOOP_FOREVER) {
                     require_type(n->mode==LOOP_TIMES?TY_INTEGER:TY_BOOLEAN,check_expr(n->expr,env,0));
                 }

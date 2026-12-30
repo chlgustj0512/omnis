@@ -61,7 +61,7 @@ static void verify_entries(CoreFunction *f,int *depths,CoreStackType ***keep) {
                 s=core_push_type(&v,core_pop_type(s,i->a),t);
                 break;
             case IR_TEXT_TAKE: case IR_TEXT_REPLACE: {
-                const TextTernary *sig=text_instruction_signature(i->op,t);
+                const TextSignature *sig=text_instruction_signature(i->op,t);
                 core_require(sig!=NULL);
                 s=core_pop_type(s,sig->last);
                 s=core_pop_type(s,sig->middle);

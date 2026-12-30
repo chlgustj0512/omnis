@@ -22,8 +22,8 @@ static int operand_mask(const char *name) {
     int arity=fixed_arity(name);
     if(!arity) arity=bit_arity(name);
     if(arity) return arity;
-    const struct TextOperation *text=text_operation(name);
-    if(text) return text->count;
+    const TextSignature *text=text_signature(text_operation(name));
+    if(text) return text_arity(text);
     if(equal(name,"not")||equal(name,"length")) return 1;
     return 2;
 }

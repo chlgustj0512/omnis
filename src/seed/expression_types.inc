@@ -193,29 +193,24 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         if(types[err].family!=F_FILE_ERROR) om_fail("E_FILE_TYPE","파일 오류값이 필요합니다.");
         return e->type=e->kind==EX_FILE_CODE?TY_TEXT:compound_type(F_OPTION,TY_INTEGER,0);
     }
-    const TextTernary *text=text_ternary(e->kind);
+    const TextSignature *text=text_signature(e->kind);
     if(text) {
-        require_value(text->left,check_expr_as(e->left,env,depth+1,text->left),e->left);
-        require_value(text->middle,check_expr_as(e->right,env,depth+1,text->middle),e->right);
-        require_value(text->last,check_expr_as(e->elements,env,depth+1,text->last),e->elements);
-        return e->type=compound_type(text->family,text->first,text->second);
-    }
-    if(e->kind==EX_TEXT_NUMBER) {
-        Type input=check_expr_as(e->left,env,depth+1,0);
-        if(!numeric(input)) om_fail("E_TYPE","글자.%s에는 정수나 분수가 필요합니다.",
-                                   equal(e->name,"exact_decimal")?"정확소수":"수에서");
-        return e->type=TY_TEXT;
-    }
-    if(e->kind==EX_TEXT_JOIN||e->kind==EX_TEXT_DECODE) {
-        Type list=compound_type(F_LIST,e->kind==EX_TEXT_JOIN?TY_TEXT:TY_INTEGER,0);
-        require_type(list,check_expr_as(e->left,env,depth+1,list));
-        return e->type=e->kind==EX_TEXT_JOIN?TY_TEXT:compound_type(F_RESULT,TY_TEXT,TY_TEXT);
-    }
-    if(e->kind==EX_TEXT_LENGTH||text_read_binary(e->kind)) {
-        require_type(TY_TEXT,check_expr_as(e->left,env,depth+1,0));
-        if(e->kind==EX_TEXT_LENGTH) return e->type=TY_INTEGER;
-        require_type(text_right_type(e->kind),check_expr_as(e->right,env,depth+1,0));
-        return e->type=compound_type(F_OPTION,TY_INTEGER,0);
+        if(text->input==TEXT_NUMERIC) {
+            Type input=check_expr_as(e->left,env,depth+1,0);
+            if(!numeric(input)) om_fail("E_TYPE","글자.%s에는 정수나 분수가 필요합니다.",
+                                       equal(e->name,"exact_decimal")?"정확소수":"수에서");
+        } else if(text->input==TEXT_LIST) {
+            Type list=compound_type(F_LIST,text->left,0);
+            require_type(list,check_expr_as(e->left,env,depth+1,list));
+        } else if(text->input==TEXT_EDIT) {
+            require_value(text->left,check_expr_as(e->left,env,depth+1,text->left),e->left);
+            require_value(text->middle,check_expr_as(e->right,env,depth+1,text->middle),e->right);
+            require_value(text->last,check_expr_as(e->elements,env,depth+1,text->last),e->elements);
+        } else {
+            require_type(text->left,check_expr_as(e->left,env,depth+1,0));
+            if(text->middle) require_type(text->middle,check_expr_as(e->right,env,depth+1,0));
+        }
+        return e->type=text->family==F_PLAIN?text->first:compound_type(text->family,text->first,text->second);
     }
     if(e->kind==EX_CHUNK_LENGTH||e->kind==EX_CHUNK_AT) {
         require_type(compound_type(F_FILE_CHUNK,0,0),check_expr_as(e->left,env,depth+1,0));

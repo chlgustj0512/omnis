@@ -115,6 +115,46 @@ def record_construction(exe, seed, work):
                 assert run(runner, "run", image, error=error) == ("" if error else "7")
 
 
+def text_calls(exe, base, work):
+    # Parse the expression in the Omnis generator directly. A failed host
+    # parse can otherwise hide a disagreement by never invoking it.
+    body, src = work / "expression.txt", work / "calls.omni"
+    parser = (exe, "fold-file", base / "first/generator.obc", "글자분석::시작",
+              "글자분석::읽기", "글자분석::식완료", "--read-file", body)
+    for name, result, args, expected in (
+        ("byte_length", "integer", ['"가"'], "3"),
+        ("byte_at", "option<integer>", ['"A"', "0"], "있음(65)"),
+        ("join", "text", ['["A","B"]'], "AB"),
+        ("from_utf8", "result<text,text>", ["[65]"], '성공("A")'),
+        ("replace", "result<text,text>", ['"AB"', '"A"', '"C"'], '성공("CB")'),
+        ("from_number", "text", ["1/2"], "1/2"),
+        ("exact_decimal", "text", ["1/2"], "0.5"),
+        ("find_any", "option<integer>", ['"가B"', '"B"'], "있음(3)"),
+        ("take_until", "option<text>", ['"AB"', "0", '"B"'], '있음("A")'),
+    ):
+        for actual in (args, args[:-1], args + ["1"]):
+            expr = f"글자.{name}({','.join(actual)})"
+            body.write_bytes(expr.encode())
+            src.write_bytes(f"1 function main\n1-1 output {result}\n1-2 return {expr}\n".encode())
+            tree = json.loads(run(*parser))["root"]
+            fields = tree["payload"]["fields"]
+            if actual == args:
+                assert tree["tag"] == "ok", expr
+                nodes = fields["nodes"]["list"]
+                index = int(fields["root"]["value"])
+                assert 1 <= index <= len(nodes), expr
+                node = nodes[index-1]["fields"]
+                assert node["kind"]["value"] == "call" and node["op"]["value"] == name
+                assert len(node["children"]["list"]) == len(args)+1
+                for tool in (base / "seed.exe", exe):
+                    assert run(tool, "run", src) == expected, expr
+            else:
+                assert tree["tag"] == "err" and fields["code"]["value"] == "E_SYNTAX", expr
+                assert int(fields["byteOffset"]["value"]) == len(expr.encode())-1
+                for tool in (base / "seed.exe", exe):
+                    run(tool, "run", src, error="[1-2] E_SYNTAX")
+
+
 def replace_text(exe, seed, work):
     source, image, package = (work / ("교체." + ext) for ext in ("omni", "obc", "ons"))
     source.write_text("""1 함수 바꿔
@@ -458,6 +498,7 @@ def check(exe, base, work, previous=None):
     runners = (exe, previous) if previous else (exe,)
     seed = base / "seed.exe"
     record_construction(exe, seed, work)
+    text_calls(exe, base, work)
     replace_text(exe, seed, work)
     exact_text(exe, seed, work)
     find_any(exe, seed, work, previous)

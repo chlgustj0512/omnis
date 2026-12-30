@@ -412,33 +412,23 @@ static void obc_operator(ObcStream *s,CoreInst *i) {
     p=obc_uint(s,p,OBC_COUNT(obc_primitives)-1);
     const char *op=obc_primitives[p]; Type t=i->type;
     Type a=wire_type(s,i->a); i->a=a; i->primitive=op; obc_expect(t);
-    const struct TextOperation *text=text_operation(op);
-    if(text&&text->kind==EX_TEXT_NUMBER) {
-        obc_expect(s->text_build&&i->op==IR_UNARY&&numeric(a)&&t==TY_TEXT);
-        i->b=EX_TEXT_NUMBER;
-        return;
-    }
-    if(equal(op,"join")||equal(op,"from_utf8")) {
-        obc_expect(s->text_build&&i->op==IR_UNARY&&types[a].family==F_LIST);
-        if(equal(op,"join")) {
-            obc_expect(types[a].first==TY_TEXT&&t==TY_TEXT);
-            i->b=EX_TEXT_JOIN;
+    ExprKind kind=text_operation(op);
+    const TextSignature *text=text_signature(kind);
+    if(text) {
+        /* Three-input edits have dedicated opcodes. Never intern a type
+           while reading an image, even for empty or malformed lists. */
+        obc_expect(!text->last&&(text->input==TEXT_READ?s->text_ops:s->text_build));
+        obc_expect(text_result_matches(text,t));
+        if(text->input==TEXT_NUMERIC) obc_expect(numeric(a));
+        else if(text->input==TEXT_LIST) obc_expect(types[a].family==F_LIST&&types[a].first==text->left);
+        else obc_expect(a==text->left);
+        if(text->middle) {
+            obc_expect(i->op==IR_BINARY);
+            i->b=wire_type(s,i->b); obc_expect(i->b==text->middle);
+            i->c=kind;
         } else {
-            obc_expect(types[a].first==TY_INTEGER&&types[t].family==F_RESULT&&
-                       types[t].first==TY_TEXT&&types[t].second==TY_TEXT);
-            i->b=EX_TEXT_DECODE;
-        }
-        return;
-    }
-    if(text&&(text->kind==EX_TEXT_LENGTH||text_read_binary(text->kind))) {
-        obc_expect(s->text_ops&&a==TY_TEXT);
-        if(equal(op,"byte_length")) {
-            obc_expect(i->op==IR_UNARY&&t==TY_INTEGER);
-            i->b=EX_TEXT_LENGTH;
-        } else {
-            obc_expect(i->op==IR_BINARY&&types[t].family==F_OPTION&&types[t].first==TY_INTEGER);
-            i->b=wire_type(s,i->b); obc_expect(i->b==text_right_type(text->kind));
-            i->c=text->kind;
+            obc_expect(i->op==IR_UNARY);
+            i->b=kind;
         }
         return;
     }

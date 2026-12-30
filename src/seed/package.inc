@@ -331,9 +331,9 @@ static void restore_expression(Decoder *d,Json *expr,int depth,int parent_prec,i
         }
         append(out,")"); return;
     }
-    const struct TextOperation *text_op=!strncmp(kind,"text.",5)?text_operation(kind+5):NULL;
+    const TextSignature *text_op=!strncmp(kind,"text.",5)?text_signature(text_operation(kind+5)):NULL;
     if(text_op) {
-        require_count(expr,'[',1+text_op->count);
+        require_count(expr,'[',1+text_arity(text_op));
         append(out,kind); append(out,"("); restore_expression(d,operand,depth+1,0,0);
         for(Json *item=operand->next;item;item=item->next) {
             append(out,","); restore_expression(d,item,depth+1,0,0);

@@ -11,11 +11,9 @@ static struct { Node *statement; int pc; Expr *read,*call,*launch; } read_locati
 static ExprKind text_instruction(CoreOp op) {
     return op==IR_TEXT_TAKE?EX_TEXT_TAKE:op==IR_TEXT_REPLACE?EX_TEXT_REPLACE:EX_VALUE;
 }
-static const TextTernary *text_instruction_signature(CoreOp op,Type t) {
-    const TextTernary *sig=text_ternary(text_instruction(op));
-    if(!sig||types[t].family!=sig->family||types[t].first!=sig->first||types[t].second!=sig->second)
-        return NULL;
-    return sig;
+static const TextSignature *text_instruction_signature(CoreOp op,Type t) {
+    const TextSignature *sig=text_ternary(text_instruction(op));
+    return sig&&text_result_matches(sig,t)?sig:NULL;
 }
 /* Classify the required text operations, not the result type. Targets
    decide which operations they support and report the offending site. */

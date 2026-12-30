@@ -69,6 +69,34 @@ static Value unwrap(Value v) {
     return *v.payload;
 }
 
+/* A plain value already has room for the enclosing tag. Only a payload
+   with a tag of its own needs a separate cell. Decide before evaluating
+   children so a partially built outer value is safe across collection. */
+static int variant_cell(Type payload) { return payload && matchable(payload); }
+
+static Value begin_variant(Type type,Variant tag,Type payload) {
+    Value v={.type=type,.tag=tag};
+    if(variant_cell(payload)) v.payload=om_alloc(sizeof(Value));
+    return v;
+}
+static Value fill_variant(Value outer,Type payload,Value item) {
+    /* Keep the declared payload type, including integer to rational
+       widening. Copy the value, never an interior pointer to its source. */
+    if(outer.payload) {
+        item.type=payload;
+        *outer.payload=item;
+        return outer;
+    }
+    if(item.tag||item.inline_type)
+        om_fail("E_INTERNAL","갈래에 담을 값의 저장 형식이 올바르지 않습니다.");
+    item.inline_type=payload; item.type=outer.type; item.tag=outer.tag;
+    return item;
+}
+static Value some_item(Type option,Value item) {
+    Type payload=types[option].first;
+    return fill_variant(begin_variant(option,V_SOME,payload),payload,item);
+}
+
 static size_t list_storage_bytes(unsigned required) {
     if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
     return sizeof(Allocation)+sizeof(ListStorage)+(size_t)required*sizeof(Value);
@@ -181,6 +209,18 @@ static void pack_cell(ListStorage *storage,unsigned index,Value item);
 #define OMNIS_CONFIGURED_MEMORY 1
 #include "dense/flat_list.inc"
 #include "page_tree.inc"
+static Value indexed_item(Value a,unsigned offset,char use) {
+    (void)use;
+    Value item=list_item(a,offset);
+    ROW_TOUCH(item,use);
+    return item;
+}
+/* Text has no embedded NUL. Literals, input rows and OBC constants cache
+   their byte size; small host-created messages can omit the cache. */
+static unsigned text_bytes(Value text) {
+    ROW_TOUCH(text,'B');
+    return text.length?text.length:(unsigned)strlen(text.text);
+}
 #include "seed/expression_nodes.inc"
 #include "fixed.inc"
 #include "bits.inc"

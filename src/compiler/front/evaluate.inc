@@ -168,91 +168,32 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
     flat_assign(copy,position-1,item);
     return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,.storage=copy,.length=list.length};
 }
-static unsigned list_position(Value list,Value index) {
-    unsigned position=0;
-    return num_bounded_unsigned(index.number,list.length,&position)?position:0;
-}
-/* A plain value already has room for the enclosing tag. Only a payload
-   with a tag of its own needs a separate cell. Decide before evaluating
-   children so a partially built outer value is safe across collection. */
-static int variant_cell(Type payload) { return payload && matchable(payload); }
-
-static Value begin_variant(Type type,Variant tag,Type payload) {
-    Value v={.type=type,.tag=tag};
-    if(variant_cell(payload)) v.payload=om_alloc(sizeof(Value));
-    return v;
-}
-static Value fill_variant(Value outer,Type payload,Value item) {
-    /* Keep the declared payload type, including integer to rational
-       widening. Copy the value, never an interior pointer to its source. */
-    if(outer.payload) {
-        item.type=payload;
-        *outer.payload=item;
-        return outer;
-    }
-    if(item.tag||item.inline_type)
-        om_fail("E_INTERNAL","갈래에 담을 값의 저장 형식이 올바르지 않습니다.");
-    item.inline_type=payload; item.type=outer.type; item.tag=outer.tag;
-    return item;
-}
-static Value some_item(Type option,Value item) {
-    Type payload=types[option].first;
-    return fill_variant(begin_variant(option,V_SOME,payload),payload,item);
-}
-static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
-    if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
-    if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) {
-        Value item=list_item(a,offset);
-        ROW_TOUCH(item,'A');
-        return op==ARR_GET?item:some_item(t,item);
-    }
-    if(op==ARR_TO) { a.type=t; return a; }
-    if(op==ARR_FROM&&a.length==types[types[t].first].array_length) {
-        a.type=types[t].first; return some_item(t,a);
-    }
-    return (Value){.type=t,.tag=V_NONE};
-}
-static unsigned array_offset(Value source,Value index) {
-    unsigned offset;
-    return source.length&&num_bounded_unsigned(index.number,source.length-1,&offset)?offset:source.length;
-}
-/* Text has no embedded NUL. Literals, input rows and OBC constants cache
-   their byte size; small host-created messages can omit the cache. */
-static unsigned text_bytes(Value text) {
-    ROW_TOUCH(text,'B');
-    return text.length?text.length:(unsigned)strlen(text.text);
-}
+#include "seed/indexed_values.inc"
 #define TEXT_ITEM list_item
 #include "seed/text_build.inc"
 #undef TEXT_ITEM
 #include "seed/text_replace.inc"
 #include "seed/text_find.inc"
+#ifdef OM_REGION_CELLS
+static Value om_region_append(Value list,Value item);
+#endif
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     /* Source and bytecode verification already separate arithmetic from
        comparisons. Use that result without repeating parser precedence. */
     if(kind==EX_BINARY && numeric(type))
         return (Value){.type=type,.number=num_binary(op,a.number,b.number)};
     if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
-    if(kind==EX_TEXT_AT) {
-        unsigned size=text_bytes(a),offset;
-        if(!size||!num_bounded_unsigned(b.number,size-1,&offset))
-            return (Value){.type=type,.tag=V_NONE};
-        unsigned byte=(unsigned char)a.text[offset];
-        return some_item(type,(Value){.type=TY_INTEGER,.number={.word=1,.sign=byte!=0,.n=byte,.d=1}});
-    }
+    if(kind==EX_TEXT_AT) return text_byte_at(type,a,b);
     Value result={.type=type};
     if(kind==EX_FIXED&&bit_width(a.type)) return bit_binary(op,type,a,b);
     if(kind==EX_FIXED||(kind==EX_BINARY&&fixed(a.type)&&fixed_math(op)))
         return fixed_binary(op,type,a.number,b.number);
     if(kind==EX_STRUCTURE_EQUAL) { result.boolean=compare_values(a,b,0)==0; return result; }
-    if(kind==EX_AT) {
-        unsigned index=list_position(a,b);
-        if(!index) return (Value){.type=type,.tag=V_NONE};
-        Value item=list_item(a,index-1);
-        ROW_TOUCH(item,'I');
-        return some_item(type,item);
-    }
+    if(kind==EX_AT) return list_at(type,a,list_position(a,b));
     if(kind==EX_APPEND) {
+#ifdef OM_REGION_CELLS
+        if(om_region_running) return om_region_append(a,b);
+#endif
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
            must survive the retry. */
@@ -416,7 +357,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
             GcRoot root; gc_push(&root,&a,1);
             Value index=eval(e->right,frame,depth+1); gc_pop(&root);
             if(frame->propagating) return (Value){0};
-            if(e->slot==ARR_AT) offset=array_offset(a,index);
+            if(e->slot==ARR_AT) offset=zero_offset(a.length,index);
         }
         return array_value((ArrayOp)e->slot,e->type,a,offset);
     }

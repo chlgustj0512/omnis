@@ -811,10 +811,6 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
 #endif
     return (Value){.type=option,.inline_type=list.type,.tag=V_SOME,.storage=copy,.length=list.length};
 }
-static unsigned list_position(Value list,Value index) {
-    unsigned position=0;
-    return num_bounded_unsigned(index.number,list.length,&position)?position:0;
-}
 static Value some_item(Type option,Value item) {
     /* Never borrow an interior pointer into storage that can later be freed. */
     if(!item.tag) {
@@ -823,25 +819,16 @@ static Value some_item(Type option,Value item) {
     Value result={.type=option,.tag=V_SOME,.payload=om_alloc(sizeof(Value))};
     *result.payload=item; return result;
 }
-static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
-    if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
-    if(op==ARR_GET) return SEED_LIST_ITEM(a,offset);
-    if(op==ARR_TO) { a.type=t; return a; }
-    if(op==ARR_FROM&&a.length==types[types[t].first].array_length) {
-        a.type=types[t].first; return some_item(t,a);
-    }
-    if(op==ARR_AT&&offset<a.length) return some_item(t,SEED_LIST_ITEM(a,offset));
-    return (Value){.type=t,.tag=V_NONE};
-}
-static unsigned array_offset(Value source,Value index) {
-    unsigned offset;
-    return source.length&&num_bounded_unsigned(index.number,source.length-1,&offset)?offset:source.length;
+static Value indexed_item(Value a,unsigned offset,char use) {
+    (void)use;
+    return SEED_LIST_ITEM(a,offset);
 }
 /* Text has no embedded NUL. Literals, input rows and OBC constants cache
    their byte size; small host-created messages can omit the cache. */
 static unsigned text_bytes(Value text) {
     return text.length?text.length:(unsigned)strlen(text.text);
 }
+#include "indexed_values.inc"
 #define TEXT_ITEM SEED_LIST_ITEM
 #include "text_build.inc"
 #undef TEXT_ITEM
@@ -849,22 +836,13 @@ static unsigned text_bytes(Value text) {
 #include "text_find.inc"
 static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b) {
     if(kind==EX_TEXT_FIND) return text_find_any(type,a,b);
-    if(kind==EX_TEXT_AT) {
-        unsigned size=text_bytes(a),offset;
-        if(!size||!num_bounded_unsigned(b.number,size-1,&offset))
-            return (Value){.type=type,.tag=V_NONE};
-        unsigned byte=(unsigned char)a.text[offset];
-        return some_item(type,(Value){.type=TY_INTEGER,.number={.word=1,.sign=byte!=0,.n=byte,.d=1}});
-    }
+    if(kind==EX_TEXT_AT) return text_byte_at(type,a,b);
     Value result={.type=type};
     if(kind==EX_FIXED&&bit_width(a.type)) return bit_binary(op,type,a,b);
     if(kind==EX_FIXED||(kind==EX_BINARY&&fixed(a.type)&&fixed_math(op)))
         return fixed_binary(op,type,a.number,b.number);
     if(kind==EX_STRUCTURE_EQUAL) { result.boolean=compare_values(a,b,0)==0; return result; }
-    if(kind==EX_AT) {
-        unsigned index=list_position(a,b);
-        return index?some_item(type,SEED_LIST_ITEM(a,index-1)):(Value){.type=type,.tag=V_NONE};
-    }
+    if(kind==EX_AT) return list_at(type,a,list_position(a,b));
     if(kind==EX_APPEND) {
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,
@@ -1042,7 +1020,7 @@ static Value eval(Expr *e,Frame *frame,int depth) {
             GcRoot root; gc_push(&root,&a,1);
             Value index=eval(e->right,frame,depth+1); gc_pop(&root);
             if(frame->propagating) return (Value){0};
-            if(e->slot==ARR_AT) offset=array_offset(a,index);
+            if(e->slot==ARR_AT) offset=zero_offset(a.length,index);
         }
         return array_value((ArrayOp)e->slot,e->type,a,offset);
     }

@@ -63,9 +63,9 @@ static int member_step(CoreMachine *m,CoreInst *i,int pc,int before,int sp,Value
                       stack[dest].length,i->a,NULL,0); return 1;
         case IR_FIELD:
             member_op(m,i,pc,"field",dest,dest,1,i->a,(unsigned)core_records[i->a].count,i->b,NULL,0); return 1;
-        case IR_ARRAY_OP: case IR_LIST_REPLACE: return 1; /* Observed in core_turn. */
+        case IR_ARRAY_OP: case IR_LIST_REPLACE: return 1; /* Observed in core_value_step. */
         case IR_BINARY:
-            if(i->c==EX_AT) return 1; /* The live index was observed in core_turn. */
+            if(i->c==EX_AT) return 1; /* The live index was observed in core_value_step. */
             if(i->c!=EX_APPEND) return 0;
             member_op(m,i,pc,"append",dest,before-2,2,0,stack[dest].length,(int)stack[dest].length-1,NULL,0);
             return 1;

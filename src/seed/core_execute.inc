@@ -143,6 +143,7 @@ static void audit_cancel(CoreMachine *actor,CoreInst *inst,int pc,Value handle,i
 static int task_cancel(Value handle);
 static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc);
 static const char *wait_outcome(const Value *result);
+#include "../ir/value_step.inc"
 static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
     unsigned remaining=budget;
     Value returned;
@@ -190,48 +191,9 @@ resume: ;
                 if(frame->fn==watch_function&&i->a==watch_slot) watch_access(m,i,pc-1,"write");
                 break;
             case IR_DROP: --sp; break;
-            case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
-                stack[sp-3]=text_ternary_value(text_instruction(i->op),t,stack[sp-3],stack[sp-2],stack[sp-1]);
-                sp-=2; break;
-            case IR_UNARY: stack[sp-1]=unary_value((ExprKind)i->b,i->primitive,t,stack[sp-1]); break;
-            case IR_ARRAY_OP: {
-                int base=sp-(i->b==ARR_AT?2:1);
-                Value a=stack[base];
-                unsigned pos=i->b==ARR_AT?array_offset(a,stack[base+1]):(unsigned)i->c;
-                Value value=array_value((ArrayOp)i->b,t,a,pos);
-                if(member_trace) {
-                    unsigned length=a.length;
-                    int slot=-1;
-                    if(i->b==ARR_FROM) slot=(int)types[types[t].first].array_length;
-                    else if((i->b==ARR_AT||i->b==ARR_GET)&&pos<length) slot=(int)pos;
-                    member_op(m,i,origin_pc,array_trace_words[i->b],base,base,sp-base,i->b==ARR_FROM?0:-1,length,slot,NULL,0);
-                }
-                stack[base]=value; sp=base+1; break;
-            }
-            case IR_LIST_REPLACE: {
-                int base=sp-3;
-                unsigned length=stack[base].length,position=list_position(stack[base],stack[base+1]);
-                stack[base]=replace_list(t,stack[base],position,stack[base+2]);
-                sp=base+1;
-                if(member_trace) {
-                    int slot=position?(int)position-1:-1;
-                    if(position) member_op(m,i,origin_pc,"replacement-value",base+2,base+1,2,0,length,slot,NULL,0);
-                    member_op(m,i,origin_pc,"replace",base,base,3,0,length,slot,NULL,0);
-                }
-                break;
-            }
-            case IR_BINARY: {
-                Value right=stack[--sp];
-                unsigned length=member_trace&&i->c==EX_AT?stack[sp-1].length:0;
-                if(loaded_obc&&t==TY_INTEGER&&equal(i->primitive,"^")) core_require(right.number.sign>=0);
-                stack[sp-1]=binary_value((ExprKind)i->c,i->primitive,t,stack[sp-1],right);
-                if(member_trace&&i->c==EX_AT) {
-                    unsigned pos=0;
-                    if(stack[sp-1].tag==V_SOME) core_require(num_bounded_unsigned(right.number,length,&pos)&&pos>0);
-                    member_op(m,i,origin_pc,"at",sp-1,sp-1,2,0,length,pos?(int)(pos-1):-1,NULL,0);
-                }
-                break;
-            }
+            case IR_UNARY: case IR_BINARY: case IR_ARRAY_OP:
+            case IR_LIST_REPLACE: case IR_TEXT_TAKE: case IR_TEXT_REPLACE:
+                sp=core_value_step(m,i,origin_pc,stack,sp); break;
             case IR_SHORT:
                 if(stack[sp-1].boolean==i->a) { stack[sp-1].type=t; pc=i->b; } break;
             case IR_CLEANUP: case IR_SCOPE: case IR_START: {

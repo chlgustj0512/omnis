@@ -201,10 +201,6 @@
 954-13-3-1-3-1-3-1-1 바꾸기 대상:bitsAt 값:index
 954-13-3-1-3-1-3-2 거짓일때
 954-13-3-1-3-2 거짓일때
-954-13-3-1-4 조건 값:f.name="array" 그리고 arrayAt=0
-954-13-3-1-4-1 참일때
-954-13-3-1-4-1-1 바꾸기 대상:arrayAt 값:index
-954-13-3-1-4-2 거짓일때
 954-13-3-2 거짓일때
 954-13-3-2-1 바꾸기 대상:level 값:명령단계(name:f.name)
 954-13-3-2-2 조건 값:f.name="list.replace" 그리고 replaceAt=0
@@ -228,6 +224,10 @@
 954-13-5-1-1 바꾸기 대상:scope 값:level
 954-13-5-1-2 바꾸기 대상:scopeAt 값:index
 954-13-5-2 거짓일때
+954-13-6 조건 값:f.name="array" 그리고 arrayAt=0
+954-13-6-1 참일때
+954-13-6-1-1 바꾸기 대상:arrayAt 값:index
+954-13-6-2 거짓일때
 954-14 반환 성공(요구근거(fixedAt:fixedAt,bitsAt:bitsAt,tasksAt:tasksAt,scope:scope,scopeAt:scopeAt,replaceAt:replaceAt,arrayAt:arrayAt,readAt:readAt,buildAt:buildAt))
 
 960 묶음 판독조건 모듈:자료표 범위:공개

@@ -37,6 +37,12 @@ static Type each_element_type(Type t) {
     if(types[t].family==F_FILE_CHUNK) return TY_INTEGER;
     return sequence_type(t)?types[t].first:TY_NONE;
 }
+/* Only zero-based sequences support array.to_list. A chunk contributes
+   unsigned bytes, never a file capability or its backing allocation. */
+static Type to_list_element(Type t) {
+    Family f=types[t].family;
+    return f==F_ARRAY||f==F_FILE_CHUNK?each_element_type(t):TY_NONE;
+}
 static Type require_each_element(Type t) {
     Type item=each_element_type(t);
     if(!item) om_fail("E_TYPE","각각 반복에는 목록, 배열 또는 파일의 바이트조각이 필요합니다.");

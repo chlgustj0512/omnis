@@ -140,9 +140,13 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
             return e->type=compound_type(F_OPTION,e->annotation,TY_NONE);
         }
         Type a=check_expr(e->left,env,depth+1);
+        if(e->slot==ARR_TO) {
+            Type item=to_list_element(a);
+            if(!item) om_fail("E_TYPE","목록으로 바꾸려면 고정 배열 또는 파일의 바이트조각이 필요합니다.");
+            return e->type=compound_type(F_LIST,item,TY_NONE);
+        }
         if(types[a].family!=F_ARRAY) om_fail("E_TYPE","0부터 세는 배열 연산에는 고정 배열이 필요합니다.");
         Type item=types[a].first;
-        if(e->slot==ARR_TO) return e->type=compound_type(F_LIST,item,TY_NONE);
         if(e->slot==ARR_LENGTH) return e->type=TY_INTEGER;
         require_type(TY_INTEGER,check_expr(e->right,env,depth+1));
         if(e->slot==ARR_AT) return e->type=compound_type(F_OPTION,item,TY_NONE);

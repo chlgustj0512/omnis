@@ -59,7 +59,8 @@ static int om_region_operation(const CoreInst *i) {
             }
         case IR_ARRAY_OP:
             switch(i->b) {
-                case ARR_GET: case ARR_TO: case ARR_FROM: case ARR_LENGTH: return RG_OK;
+                case ARR_TO: return types[i->a].family==F_FILE_CHUNK?RG_STORAGE:RG_OK;
+                case ARR_GET: case ARR_FROM: case ARR_LENGTH: return RG_OK;
                 case ARR_AT: return om_region_element(types[i->a].first);
                 default: return RG_UNSUPPORTED;
             }

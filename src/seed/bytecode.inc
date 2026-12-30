@@ -820,33 +820,25 @@ static inline void require_data_image(const char *reason) {
     if(task_types_present()||scope_features_present())
         om_fail("E_BATCH_EFFECT","%s",reason);
 }
-static int uses_list_replace(void) {
-    for(int j=0;j<function_count;++j)
-        for(int pc=0;pc<core_functions[j].count;++pc)
-            if(core_functions[j].code[pc].op==IR_LIST_REPLACE) return 1;
-    return 0;
-}
-static int text_profiles(void) {
-    int mask=0;
-    for(int j=0;j<function_count;++j)
-        for(int pc=0;pc<core_functions[j].count;++pc) {
-            CoreInst *i=core_functions[j].code+pc;
-            if(text_read_instruction(i)) mask|=1;
-            if(text_build_instruction(i)) mask|=2;
-        }
-    return mask;
-}
-static int array_types_present(void) {
-    for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_ARRAY) return 1;
-    return 0;
-}
 typedef struct { int machine,tasks,scope,replace,arrays,text; } ObcFeatures;
 #if defined(OM_WIRE_HOST) || defined(OM_PROFILE_CLIENT)
 #include "../bootstrap/portable/body_profile.inc"
 #endif
 static ObcFeatures obc_features(void) {
-    ObcFeatures reference={machine_types_present(),task_types_present(),scope_features_present(),
-                           uses_list_replace(),array_types_present(),text_profiles()};
+    ObcFeatures reference={.machine=machine_types_present(),.tasks=task_types_present(),
+                           .scope=scope_features_present()};
+    /* A chunk can use array.to_list without declaring a fixed array.
+       Account for both types and instructions, including unused functions. */
+    for(Type t=FIRST_COMPOUND;t<type_count;++t)
+        if(types[t].family==F_ARRAY) reference.arrays=1;
+    for(int j=0;j<function_count;++j)
+        for(int pc=0;pc<core_functions[j].count;++pc) {
+            CoreInst *i=core_functions[j].code+pc;
+            if(i->op==IR_LIST_REPLACE) reference.replace=1;
+            if(i->op==IR_ARRAY_OP) reference.arrays=1;
+            if(text_read_instruction(i)) reference.text|=1;
+            if(text_build_instruction(i)) reference.text|=2;
+        }
 #if defined(OM_WIRE_HOST) || defined(OM_PROFILE_CLIENT)
     if(om_body_ready()) {
         ObcFeatures f=body_features();

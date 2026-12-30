@@ -37,13 +37,40 @@ static Value each_item(Value collection,unsigned index) {
     if(types[collection.type].family==F_FILE_CHUNK) return byte_item(collection,index);
     return indexed_item(collection,index,'E');
 }
+/* Array cells can be shared. Chunk bytes have a different layout and
+   lifetime. Root even a temporary input while reserving the exact result.
+   Charge each block of up to 64 bytes, as for scanning text. */
+static Value chunk_list(Type t,Value chunk) {
+    Value list={.type=t,.length=chunk.length};
+    if(!chunk.length) return list;
+#ifdef OMNIS_PACKED_LISTS
+    gc_room_for_result(sizeof(ListStorage)+chunk.length*sizeof(int32_t),&chunk,1);
+    list.storage=dense_storage(chunk.length,chunk.length,sizeof(int32_t));
+#else
+    gc_room_for_result(sizeof(ListStorage)+chunk.length*sizeof(Value),&chunk,1);
+    list.storage=list_storage(chunk.length,chunk.length);
+#endif
+    for(unsigned j=0;j<chunk.length;++j) {
+        if(!(j%64)) om_tick();
+#ifdef OMNIS_PACKED_LISTS
+        dense_put(list.storage,j,(unsigned char)chunk.text[j]);
+#else
+        list.storage->items[j]=byte_item(chunk,j);
+#endif
+    }
+    list.storage->used=chunk.length;
+    return list;
+}
 static Value array_value(ArrayOp op,Type t,Value a,unsigned offset) {
     if(op==ARR_LENGTH) return (Value){.type=t,.number={.word=1,.sign=a.length!=0,.n=a.length,.d=1}};
     if(op==ARR_GET||(op==ARR_AT&&offset<a.length)) {
         Value item=indexed_item(a,offset,'A');
         return op==ARR_GET?item:some_item(t,item);
     }
-    if(op==ARR_TO) { a.type=t; return a; }
+    if(op==ARR_TO) {
+        if(types[a.type].family==F_FILE_CHUNK) return chunk_list(t,a);
+        a.type=t; return a;
+    }
     if(op==ARR_FROM&&a.length==types[types[t].first].array_length) {
         a.type=types[t].first; return some_item(t,a);
     }

@@ -51,6 +51,21 @@ def after_break(keep):
     return with_reader([match("file.read_chunk(r,0,3)", ERROR, [body], "got")])
 
 
+def saved_bytes():
+    # Only the list survives the first read. Appending must not change
+    # that version or reacquire the original chunk's budget.
+    combine = fn(1, "combine", [("before", "list<integer>"), ("after", "list<integer>")], "integer", [
+        "var total type:integer value:1",
+        *(f"loop mode:each items:{items} name:x\n@-1 set target:total value:total*256+x"
+          for items in ("list.append(before,128)", "after", "before")),
+        "return total"])
+    second = match("file.read_chunk(r,1,3)", ERROR, [
+        some("v", "return ok(combine(before:saved,after:배열.목록으로(item)))")])
+    first = branches("got", ("없음", ["return ok(-10)"]), ("있음(part)", [
+        "const saved value:array.to_list(part)", second]))
+    return combine + with_reader([match("file.read_chunk(r,0,3)", ERROR, [first], "got")])
+
+
 def check(exe, fault, home):
     raw = home/"bytes.bin"
     data = b"A\0\xffZ"
@@ -95,6 +110,30 @@ def check(exe, fault, home):
     rows = json.loads(run(exe, "run-images", "--slice-instructions", 1, *jobs))["images"]
     assert all(row["status"] == "returned" and row["turns"] == row["instructions"] for row in rows)
     assert [row["value"] for row in rows] == [scanned(x) for x in (data, other, b"")]
+
+    image = build("saved", saved_bytes())
+    # No fixed array type in this program. Its first conversion alone
+    # requires the array instruction profile.
+    profile = json.loads(run(exe, "profile", image, "--why"))
+    assert profile["arrays"] and profile["reasons"]["arrays"]["operation"] == "array"
+    events, (first, second) = audit(exe, image, 51)
+    assert first["state"] == second["state"] == "data" and second["heldBytes"] == 0
+    expected = int.from_bytes(b"\1" + data[:3] + b"\x80" + data[1:] + data[:3], "big")
+    assert events[-1]["value"] == f"성공(성공({expected}))"
+
+    # Space for the chunk and one materialized list, not both lists.
+    # The first must be collectible, while the input is still live.
+    full = home/"full.bin"
+    block = bytes(range(256))*16
+    full.write_bytes(block)
+    length = "list.length(array.to_list(item))"
+    twice = build("twice", with_reader([match("file.read_chunk(r,0,4096)", ERROR, [
+        some("v", f"return ok({length}+{length})")])]))
+    jobs = [arg for cap in ("4KiB", "24KiB", "48KiB")
+            for arg in ("--image", twice, "main", "--read-file", full, "--image-memory", cap)]
+    rows = json.loads(run(exe, "run-images", "--slice-instructions", 1, *jobs))["images"]
+    assert [row["value"] for row in rows] == [
+        "성공(실패(작업중단(자원중단)))", *[f"성공(성공({len(block)*2}))"]*2]
 
     # break skips the next iteration. Reclaim the abandoned reference only
     # if the failure branch of the second read no longer needs the first chunk.

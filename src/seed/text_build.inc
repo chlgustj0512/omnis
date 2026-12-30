@@ -1,19 +1,7 @@
 /* The expression evaluator roots ternary operands and both bytecode
-   engines publish the live stack. A unary expression can still hold its
-   freshly built list only in C. Zero cells retain the raw match table
-   without interpreting its bytes as Values. Collect only at a known
-   allocation boundary, never in the general allocator. */
+   engines publish the live stack. Keep a unary list or raw match table. */
 static void *text_buffer(size_t bytes,const Value *list,const void *table) {
-    if(bytes<=SIZE_MAX-sizeof(Allocation) && bytes+sizeof(Allocation)>available_bytes()) {
-        GcRoot keep;
-        gc_push(&keep,list?list:table,list?1:0);
-#ifdef OM_LIST_BUFFERS
-        gc_room(bytes+sizeof(Allocation));
-#else
-        gc_collect();
-#endif
-        gc_pop(&keep);
-    }
+    gc_room_for_result(bytes,list?list:table,list?1:0);
     return om_alloc(bytes);
 }
 /* Join immutable values once. The sum cannot silently wrap or be truncated.

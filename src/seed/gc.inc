@@ -212,6 +212,20 @@ static void gc_room(size_t need) {
     gc_threshold();
 }
 #endif
+/* Exact allocations for unary conversions may still have a temporary
+   operand held only by the source evaluator. A zero count denotes a raw
+   table. Collect here, at a known safe boundary, never in om_alloc. */
+static void gc_room_for_result(size_t bytes,const Value *input,int count) {
+    if(bytes>SIZE_MAX-sizeof(Allocation)||bytes+sizeof(Allocation)<=available_bytes()) return;
+    GcRoot keep;
+    gc_push(&keep,input,count);
+#ifdef OM_LIST_BUFFERS
+    gc_room(bytes+sizeof(Allocation));
+#else
+    gc_collect();
+#endif
+    gc_pop(&keep);
+}
 static int gc_due(void) {
 #ifdef OMNIS_GC_STRESS
     return 1;

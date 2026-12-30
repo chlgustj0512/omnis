@@ -105,11 +105,13 @@ static Value flat_item(Value list,unsigned index) {
 }
 static int dense_prefix(Value list) {
     if(packed_by_type(types[list.type].first)) return 1;
+    /* An exact conversion can start packed even below COMPACT_PREFIX.
+       Keep its layout when the next item fits, as budgeted by append. */
+    if(list.storage&&list.storage->packed) return 1;
     /* Leave room for a later, arbitrarily large integer in the first
        allocation. Check for compact integers when that prefix is copied. */
     if(list.length<COMPACT_PREFIX || types[list.type].family!=F_LIST ||
        types[list.type].first!=TY_INTEGER) return 0;
-    if(list.storage->packed) return 1;
     int32_t n;
     for(unsigned i=0;i<list.length;++i)
         if(!dense_value(flat_items(list.storage)[i],&n)) return 0;

@@ -293,7 +293,7 @@ class TypeQuery:
                     args = [expr(ch,h if target=="list" else 0) for ch,h in zip(c[1:],hints,strict=True)]
                     return self.step(op,args)
                 if family=="array" and op=="to_list":
-                    return self.step(op,map(expr,c[1:]))
+                    return self.step(op,map(expr,c[1:]),self.by_spelling["integer"])
                 if op=="get" and family=="array" and len(c)==3:
                     position = nodes[c[2]-1]
                     while position["kind"]=="group":

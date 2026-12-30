@@ -351,7 +351,11 @@
 11-20-1-1-1 참일때
 11-20-1-1-1-1 반환 감싸기(pool:pool,family:"list",item:left.first)
 11-20-1-1-2 거짓일때
-11-20-1-2 반환 invalid
+11-20-1-2 조건 값:left.family="file.chunk" 그리고 종류칸(pool:pool,key:s.value).family="integer"
+11-20-1-2-1 참일때
+11-20-1-2-1-1 반환 감싸기(pool:pool,family:"list",item:s.value)
+11-20-1-2-2 거짓일때
+11-20-1-3 반환 invalid
 11-20-2 거짓일때
 11-21 조건 값:s.op="unary-number" 또는 s.op="numeric" 또는 s.op="division" 또는 s.op="remainder" 또는 s.op="power"
 11-21-1 참일때

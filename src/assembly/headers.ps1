@@ -30,14 +30,14 @@ function Write-OmnisHeaders($Stage,$Rows,[switch]$Bootstrap) {
     # group before creating any header, including the final LF in each hash.
     $pins=if ($Bootstrap) {
         [ordered]@{
-            'component_ids.h'='6d68332a994e9475bc8c08ac91ae390260fcf57045f71cdadcd384b702e6e143'
+            'component_ids.h'='7441b031ea32d5c81ea0b73d00259c4381333513f06f3f8c1fd0e754b54f6160'
             'address_id.h'='c508317f036fd6c69b482341625ec7bd9422c33fc2bdc469473f098bd0e0571f'
             'gate_words.h'='790d5be19aa81ea852250d057387a87be499d9cb2942fd7fa6ef3d54376d9529'
             'generated_fields.h'='e198e3e8d0fcb041f32938fc0ef5bb551c0dd88e9398c7b6c19a0069a4168696'
         }
     } else {
         [ordered]@{
-            'component_ids.h'='4a40e448394fd2f144ea55de6a7ce9608e2e86a821542c92852e63cec6f8e5b3'
+            'component_ids.h'='7a695cbd3c5c5920472de92dfa61e890bfc4ffcf5eedb8a7c9bb37b0ae58813f'
             'address_id.h'='7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'
             'gate_words.h'='1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'
             'generated_fields.h'='09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab'

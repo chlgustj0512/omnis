@@ -548,12 +548,30 @@ def tables(exe, home, reader):
         ("boolean", "True", [], [], "SHAPE", 7), ("null", "null", [], [], "SHAPE", 7),
         ("array", "", ["x"], [scalar], "SHAPE", 7), ("string", "", [], [scalar], "SHAPE", 7),
         ("object", "", ["x"], [], "SHAPE", 7), ("other", "", [], [], "SHAPE", 7),
+        ("array", "bad", [], [scalar], "SHAPE", 7),
+        ("object", "bad", ["x"], [scalar], "SHAPE", 7),
+        ("object", "", [], [scalar], "SHAPE", 7),
         ("object", "", ["a", "a"], [scalar, scalar], "DUPLICATE", 7),
+        ("object", "", ["a", "x", "a"], [scalar]*3, "DUPLICATE", 7),
     ):
         node = (f'JSON::자료(형태:"{kind}",내용:"{content}",이름들:{json.dumps(keys)},'
                 f'자식들:[{",".join(children)}],위치:7)')
-        assert run(exe, "run", image, "JSON::쓰기", "--arg", node) == (
-            f'실패(JSON::문제(이유: "E_JSON_{error}", 위치: {pos}))')
+        expected = f'실패(JSON::문제(이유: "E_JSON_{error}", 위치: {pos}))'
+        assert run(exe, "run", image, "JSON::쓰기", "--arg", node) == expected
+        if kind == "object":
+            key = json.dumps(keys[0] if keys else "x")
+            assert run(exe, "run", image, "JSON::찾기", "--arg", node, "--arg", key) == expected
+            assert run(exe, "run", image, "JSON::필수", "--arg", node, "--arg", key,
+                       "--arg", '"MISSING"') == expected
+        elif kind == "array":
+            assert run(exe, "run", image, "JSON::항목", "--arg", node, "--arg", "1") == expected
+
+    # An absent key and a present JSON null must still be distinct.
+    valid = f'JSON::자료(형태:"object",내용:"",이름들:["x"],자식들:[{scalar}],위치:7)'
+    lookup = (exe, "run", image, "JSON::찾기", "--arg", valid, "--arg")
+    assert run(*lookup, '"y"') == "성공(없음)"
+    assert run(*lookup, '"x"') == (
+        '성공(있음(JSON::자료(형태: "null", 내용: "", 이름들: [], 자식들: [], 위치: 9)))')
 
     source = home / "input.csv"
 

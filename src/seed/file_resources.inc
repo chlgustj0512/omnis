@@ -98,6 +98,7 @@ static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
     return handle;
 }
 static Value file_grant(Type type,int index,const wchar_t *path) {
+    core_require(type>=FIRST_COMPOUND&&type<type_count&&types[type].family==F_FILE_SOURCE);
     file_open_grant(index,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
     return (Value){.type=type,.boolean=index+1};
 }

@@ -250,6 +250,18 @@ def example(exe,home,full):
     assert invoke(exe,"run",image,"취소시점","--arg","참")==ok(success)
     assert invoke(exe,"run",image,"취소시점","--arg","거짓")==ok(summary(1,[100,30,0],[],["취소"]))
 
+    # Eight separate ledgers fit the preparation cap only when they share
+    # verified code. Vary both outcomes and balances, then reject a bad entry
+    # after the same program has already been accepted.
+    pairs = [(70,95),(91,25),(45,55),(1,1),(100,101),(90,10),(30,71),(10,90)]
+    jobs = ["--build-memory","4MiB","--run-memory","2MiB","run-images","--slice-instructions",32]
+    for a,b in pairs:
+        jobs.extend(["--image",image,"경합","--arg",a,"--arg",b])
+    rows = json.loads(invoke(exe,*jobs))["images"]
+    for (a,b),row in zip(pairs,rows,strict=True):
+        assert row["status"]=="returned" and row["value"]==transfer_oracle(a,b)[0],(a,b,row)
+    invoke(exe,*jobs,"--image",image,"경합","--arg",10,error="E_ENTRY")
+
     def audit(name,*args):
         cmd = ["audit-tasks",image,"--events","--require-read",name]
         for a in args: cmd.extend(["--arg",a])

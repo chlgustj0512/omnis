@@ -1,5 +1,5 @@
 {
-  "compiler": "22dd165933565901aeeb45b91bae8ec2e048cfee21d69381eb83eb5c2ed5e598",
+  "compiler": "bdc1946194fdacfaffc8312df7743aa46bc8c4e30a77f2473083ad2a2ea4ca79",
   "sources": {
     "거래.omni": "50a390178964197565d9344002101ec2e66694f0d64712bf73e81f3a2a3f3ea7",
     "거래연결.omni": "acaf68e469418585b82de19bb2654af4dcc42b590a1bf1df10130b96d4110b1f",
@@ -33,7 +33,7 @@
   },
   "imagesCompared": 2,
   "tests": {
-    "check_transactions.py": "506c5e1b253cf7d730ddae4258b1831bfcf45ee8d991f5ee4c3e0be9ecdde2b7",
+    "check_transactions.py": "929ccdbad2f0f47ee6ab7c386df16b08edeec6dc83c3524bf7d83aaf8c8fe5d7",
     "check_rows.py": "b3decfa458eed8550af92fbf34370224db1152087ae9e10e6c834ed20ae6ce98",
     "check_relations.py": "094d5e92a3d059284a26e58f53c7f90d3a2050f0f3e948c185998996c0f3973b"
   }

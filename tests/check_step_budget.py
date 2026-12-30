@@ -104,7 +104,7 @@ def boundary(exe, qemu, work, n, scalar, passes):
 def image_budgets(exe, work):
     # A scalar loop uses n+5 ticks, including the returned literal, and one
     # more to print it. Only historical OBC1 shares its debit with display.
-    # Six entries together exceed the single-image 16M instruction limit.
+    # Together these entries exceed the single-image 16M instruction limit.
     images = []
     for n, debit, succeeds in ((999995, 0, True), (999994, 1, False),
                                (999996, 0, False), (999993, 1, True)):
@@ -119,7 +119,9 @@ def image_budgets(exe, work):
         # before the final literal and return. Display faults follow both.
         instructions = 3*n + 10 - (2 if n+5+debit > 1000000 else 0)
         images.append((image, succeeds, instructions))
-    images += [images[3], images[0]]
+    # Repeat the display failure too. Dropping the initial debit when
+    # sharing instructions would incorrectly let the second copy succeed.
+    images += [images[3], images[0], images[1]]
     for quantum, jobs in ((1, images), (16000000, images[::-1])):
         args = [part for image, _, _ in jobs for part in ("--image", image, "main")]
         p = subprocess.run([exe, "run-images", "--slice-instructions", str(quantum), *args],

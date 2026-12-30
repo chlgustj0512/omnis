@@ -991,6 +991,8 @@ static int obc_input(const char *path,const char *data,size_t size) {
 /* Reset the verifier's scratch and counters before reading another image.
    Suspended code and declarations remain owned by the preparation heap. */
 static void reset_image_input(void) {
+    if(types!=document_types||traits!=document_traits||record_decls!=document_records)
+        om_fail("E_INTERNAL","실행 중인 자료형표를 초기화할 수 없습니다.");
     loaded_obc=portable_core=packed_constructors=core_function_count=0;
     obc_proof_work=0;
     begin_execution_budget(0);
@@ -998,6 +1000,12 @@ static void reset_image_input(void) {
 }
 #endif
 #endif
+static void begin_obc_execution(unsigned long initial_steps) {
+#ifdef OMNIS_SOURCE_COMPILER
+    task_run->budget.precharged=initial_steps!=0;
+#endif
+    begin_execution_budget(initial_steps);
+}
 static void load_obc(const char *data,size_t size) {
     if(types!=document_types) om_fail("E_INTERNAL","실행 중인 자료형표에 프로그램을 불러올 수 없습니다.");
     size_t magic=sizeof(obc_magic)-1;
@@ -1043,8 +1051,5 @@ static void load_obc(const char *data,size_t size) {
     obc_expect(actual.replace==s.list_replace && actual.arrays==s.arrays);
     obc_expect(s.version==1||s.scoped);
     verify_imports();
-#ifdef OMNIS_SOURCE_COMPILER
-    task_run->budget.precharged=initial_steps!=0;
-#endif
-    begin_execution_budget((unsigned long)initial_steps);
+    begin_obc_execution((unsigned long)initial_steps);
 }

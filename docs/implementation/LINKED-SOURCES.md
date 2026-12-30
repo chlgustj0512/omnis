@@ -122,7 +122,7 @@ if ($LASTEXITCODE -or !$checked.inputKey) { throw '입력 검토 실패' }
 
 ## 10-3-4-56-8 · 먼저 넣은 값부터 꺼내기
 
-[대기열.omapp](../../대기열.omapp)은 [같은 원문](../../src/stdlib/groups/대기열.omni)을 정수와 글자로 구체화한다. [최근기록](../../examples/collections/최근기록.omni)은 연속 세 수의 합을 구하거나 표를 한 행씩 읽고 마지막 몇 건만 남긴다.
+[대기열.omapp](../../대기열.omapp)은 [같은 원문](../../src/stdlib/groups/대기열.omni)을 정수와 글자로 구체화한다. [최근기록](../../examples/collections/최근기록.omni)은 표의 마지막 몇 건을 대기열에 남긴다. 정수 구간합에는 아래의 순환창을 쓴다.
 
 ```powershell
 $exe = '.\build\first\omnis.exe'
@@ -140,6 +140,24 @@ $exe = '.\build\first\omnis.exe'
 - `펼치기`는 `길이`로 상태를 검사하고 오래된 항목부터 한 목록으로 모은다. 빈 대기열은 `성공([])`이다. 항목이 목록이면 그 안의 칸은 합치지 않는다.
 - `꺼내기`의 빈 결과는 `성공(없음)`이다. 값이 있으면 `항목`과 `남은것`을 받는다. 예전 사본은 그대로다. 앞쪽에서 꺼낸 칸은 새 목록에 복사하지 않는다. 나머지 쪽은 공유한다.
 - 통상 32개씩 쪽을 나눈다. 한도는 항목 수이며 메모리를 미리 예약하지 않는다. 길이 검사는 쪽 수에 비례한다. [회귀 시험](../../tests/check_linked_sources.py)은 빈 글자, 줄바꿈과 따옴표가 든 4,096행에서 한 열의 마지막 65개 값과 마지막 65행 전체를 각각 64KiB 실행 예산으로 확인한다. 작업 간 통신이나 실시간 처리 시간은 보장하지 않는다.
+
+### 10-3-4-56-8-1 · 최근 N개를 바꿔 가며 가장 느린 구간 찾기
+
+[순환창](../../src/stdlib/groups/순환창.omni)은 정수 구간합과 [프레임 기록](../../examples/media/지연기록.omni)이 공유한다. `만들기`는 0 이하의 폭을 거절한다. `밀기`는 가득 차면 가장 오래된 칸을 교체하고 나간 값을 돌려준다. 항목이 선택값이면 `없음`과 `있음(없음)`도 구별한다. 32칸씩 나눠 바뀐 쪽과 쪽 목록을 갱신한다. 모듈 안에서만 상태를 만들고, 읽을 때는 `펼치기`로 오래된 순서를 복원한다. 중간에 하나씩 꺼내거나 가득 찬 입력을 거절하려면 앞의 대기열을 쓴다.
+
+[지연기록.omapp](../../지연기록.omapp)은 머리글 다음 행부터 1로 센다. 두 인자는 시간 열 번호와 연속 프레임 수다. 같은 단위로 기록된 음이 아닌 수를 쓴다. 아래 PowerShell 7 예제의 답은 3번째부터 C·D·E, 합은 `739/4`다.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path build "frames-$([guid]::NewGuid())")
+$report = Join-Path $work frames.csv
+$image = Join-Path $work frames.obc
+@('이름,시간','A,10','B,15','C,80.5','D,349/4','E,17','F,10') | Set-Content -Encoding utf8NoBOM -LiteralPath $report
+& $exe build --inputs 지연기록.omapp $image
+if ($LASTEXITCODE) { throw '분석기 제작 실패' }
+& $exe fold-rows $image 시작 갱신 완료 --read-file $report --arg 2 --arg 3 --require-ok
+```
+
+합이 같은 구간이 여럿이면 최초 기록을 보존한다. 이후 행에서 창이 여러 번 돌아도 당시 행의 셀 값과 순서를 돌려준다. 폭보다 짧으면 성공 안에 없음이 담긴다. 빈 시간, 음수, 잘못된 숫자는 오류다. `--require-ok`는 실패값도 종료 코드에 반영한다. 저장한 과거 창과 현재 창, 마지막 결과를 모두 보관할 메모리가 필요하다.
 
 ## 10-3-4-56-9 · 상품 가격과 사용자 기록을 같은 글자표로 관리하기
 

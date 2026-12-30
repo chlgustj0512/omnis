@@ -498,6 +498,55 @@ def queue_instances(exe, home):
     print("대기열 · 구간합과 4,096행의 마지막 65건과 65행 전체, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 
+def frame_windows(exe, home):
+    from fractions import Fraction
+    import csv
+
+    image, source = home / "지연기록.obc", home / "지연기록.csv"
+    run(exe, "build", "--inputs", ROOT / "지연기록.omapp", image)
+
+    def measure(rows, width, column=2):
+        with source.open("w", encoding="utf8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["이름", "시간"])
+            writer.writerows(rows)
+        before = digest(source)
+        report = json.loads(run(exe, "--run-memory", "256KiB", "fold-rows", image, "시작", "갱신", "완료",
+                                "--read-file", source, "--arg", column, "--arg", width))
+        assert digest(source) == before
+        return report["phase"], report["rows"], report["root"]
+
+    # An early maximum straddles two pages. Later writes wrap repeatedly.
+    # Compute from the original rows, independently of eviction and snapshots.
+    rows = [[f'{i}, "화면"\n🍵', "260.5" if 28 <= i < 36 else ["0", "1/3", "1.25"][i%3]]
+            for i in range(4096)]
+    for size, width in ((0, 1), (9, 10), (31, 31), (96, 1), (300, 32), (300, 33), (4096, 65)):
+        data = rows[:size]
+        phase, count, result = measure(data, width)
+        assert (phase, count, result["tag"]) == ("finish", size, "ok")
+        if size < width:
+            assert result["payload"]["tag"] == "none"
+            continue
+        times = [Fraction(row[1]) for row in data]
+        totals = [sum(times[i:i+width]) for i in range(size-width+1)]
+        first = totals.index(max(totals))
+        best = result["payload"]["payload"]["fields"]
+        assert int(best["첫프레임"]["value"]) == first+1
+        assert Fraction(best["소요시간"]["value"]) == totals[first]
+        assert [[x["value"] for x in row["list"]] for row in best["행들"]["list"]] == data[first:first+width]
+    phase, count, result = measure([["A", "9e4095"], ["B", "1"], ["C", "9e4095"]], 2)
+    assert (phase, count, result["tag"]) == ("finish", 3, "ok")
+    best = result["payload"]["payload"]["fields"]
+    assert best["첫프레임"]["value"] == "1" and int(best["소요시간"]["value"]) == 9*10**4095+1
+    for value, width, column, code in [("2", 0, 2, "E_CAPACITY"), ("2", 1, 3, "E_COLUMN"),
+                                       ("", 1, 2, "E_MISSING_DURATION"), ("-1", 1, 2, "E_NEGATIVE_DURATION"),
+                                       ("1/0", 1, 2, "E_ZERO_DIVIDE"), ("?", 1, 2, "E_NUM_SYNTAX")]:
+        phase, count, result = measure([["앞", "1"], ["뒤", value]], width, column)
+        assert (phase, count) == (("start", 0) if width == 0 or column == 3 else ("step", 2))
+        assert result["tag"] == "err" and result["payload"]["value"] == code, result
+    print("순환창 · 정수 구간합과 정확한 프레임 시간, 처음 나온 최대 구간의 행 보존과 잘못된 입력 거절")
+
+
 def text_maps(exe, home):
     import csv
     from fractions import Fraction
@@ -773,6 +822,7 @@ if __name__ == "__main__":
         module_sources(runner, home)
         module_instances(runner, home)
         queue_instances(runner, home)
+        frame_windows(runner, home)
         text_maps(runner, home)
         applications(runner, home)
         print("여러 원문 직접 실행 · 추가 파일의 오류 줄, 작업 반환, 입력 순서와 검토 판본 대조")

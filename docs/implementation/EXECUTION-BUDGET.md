@@ -144,9 +144,13 @@ $frames = Join-Path $work frames.bin
 & $runner build examples/media/지연구간.omni $latency
 if ($LASTEXITCODE) { throw '지연 분석기 제작 실패' }
 & $runner run-images --slice-instructions 31 --image $latency 주함수 --read-file $frames --arg 2 --image $latency 주함수 --read-file $frames --arg 3
+& $runner check-driver $latency fold-file 분석::시작 분석::누적 분석::완료 --arg 2 --json
+& $runner fold-file $latency 분석::시작 분석::누적 분석::완료 --read-file $frames --arg 2 --require-ok
 ```
 
 폭 2의 답은 3번째부터 167밀리초, 폭 3은 3번째부터 184밀리초다. [원본 바이트 합산과 대조](../../tests/check_file_reads.py)할 때는 입력 파일도 다르게 주고 4,096바이트 경계와 동점까지 확인한다.
+
+긴 바이트 기록은 마지막 두 명령으로 같은 [한 프레임 계산](../../examples/media/지연구간.omni)을 512바이트씩 불러 쓴다. 폭은 다시 빌드하지 않고 바꾼다. `run-images`의 작업 한도와 달리 [파일 누적](FOLD-FILE.md)은 조각마다 계산 한도를 새로 주며 상태와 실행 메모리 한도는 이어 쓴다. 폭보다 짧으면 성공 안에 없음, 잘못된 폭은 `E_CAPACITY`다.
 
 위의 `$work`에서 [파일 길이](../../examples/files/파일길이.omni)와 [조각 전달](../../examples/files/조각전달.omni)을 함께 실행한다.
 

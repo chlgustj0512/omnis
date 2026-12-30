@@ -132,6 +132,39 @@ def check(exe, fault, home):
             best = max(totals)
             want = f"성공(성공(있음(분석::지연구간(첫프레임: {totals.index(best)+1}, 소요시간: {best}))))"
         assert row["value"] == want, row
+    # The same reducer can stream past the task limit without changing
+    # its width at build time. Check every candidate on the original bytes.
+    long_frames = home/"long.bin"
+    source = bytes(192 if 4081 <= i < 4119 else i*7 % 17 for i in range(131072))
+    long_frames.write_bytes(source)
+    for path, width in [*windows, (empty, -1), (long_frames, 65)]:
+        data_in = path.read_bytes()
+        p = subprocess.run([exe, "--build-memory", "32MiB", "--run-memory", "4MiB",
+                            "fold-file", peak, "분석::시작", "분석::누적", "분석::완료",
+                            "--read-file", path, "--arg", str(width), "--require-ok"],
+                           capture_output=True, timeout=45)
+        assert p.returncode == int(width <= 0) and not p.stderr, p
+        doc = json.loads(p.stdout)
+        value = doc["root"]
+        failed_step = width <= 0 and bool(data_in)
+        assert doc["phase"] == ("step" if failed_step else "finish")
+        assert doc["bytesRead"] == (min(512, len(data_in)) if failed_step else len(data_in))
+        assert doc["chunks"] == (doc["bytesRead"]+511)//512
+        if width <= 0:
+            assert value["tag"] == "err" and value["payload"]["value"] == "E_CAPACITY"
+            continue
+        assert value["tag"] == "ok"
+        record = value["payload"]
+        if width > len(data_in):
+            assert record["tag"] == "none"
+            continue
+        totals = [sum(data_in[i:i+width]) for i in range(len(data_in)-width+1)]
+        best = max(totals)
+        assert record["tag"] == "some"
+        fields = record["payload"]["fields"]
+        assert int(fields["첫프레임"]["value"]) == totals.index(best)+1
+        assert int(fields["소요시간"]["value"]) == best
+    assert long_frames.read_bytes() == source
     assert frames.read_bytes() == payload and peer.read_bytes() == other
 
     image = build("saved", saved_bytes())

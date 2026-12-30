@@ -334,6 +334,13 @@ foreach ($fault in 'content','duplicate','missing') {
     if (Get-ChildItem -LiteralPath $Stage -Force) { throw "partial write for $fault" }
 }
 $rows=Get-Content -LiteralPath $Data -Raw | ConvertFrom-Json -NoEnumerate
+$pins=if ($Bootstrap) { $omnisTablePins.Bootstrap } else { $omnisTablePins.Current }
+$last=$rows[-1][0]
+$approved=$pins[$last]
+$pins[$last]=$approved.Insert(10,[char]0x200B)
+try { Write-OmnisHeaders $Stage $rows -Bootstrap:$Bootstrap; throw 'accepted invisible character' }
+catch { if ($_.Exception.Message -cne "E_TABLE_POLICY $last") { throw } }
+finally { $pins[$last]=$approved }
 Write-OmnisHeaders $Control $rows -Bootstrap:$Bootstrap
 """, encoding="utf8")
         run("pwsh", "-NoProfile", "-NonInteractive", "-File", script,
@@ -354,14 +361,15 @@ def check_source_rules(dest, meta, inputs, src):
             if file in BOOTSTRAP_FILES:
                 assert identity.lower() == inputs[file]
     rules = meta["renew"]
-    expected = {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
     if "programs" in rules:
+        # The current compiler must not read the bootstrap component list.
+        expected = {"assembly/현재구성.omni"}
         programs = rules["programs"]
         expected_plan = {
             "profile": "bootstrap/lower/실행규격.omni", "spans": "bootstrap/원문구간.omni",
             "quantities": "tools/수량근거.omni", "contrast": "bootstrap/구별입력.omni",
             "logic": "bootstrap/wiring/회로출력.omni", "relocation": "주소.omapp",
-            "doctor": "assembly.omapp", "rules": "bootstrap/gates/회로규칙.omni",
+            "doctor": "assembly/상태판정.omni", "rules": "bootstrap/gates/회로규칙.omni",
             "fields": "targets/rv64/명령배치.omni",
             "모으기": "stdlib/groups/모으기.omni", "scope": "values/관찰범위.omni",
         }
@@ -374,6 +382,8 @@ def check_source_rules(dest, meta, inputs, src):
         assert (src / "주소.omapp").read_text(encoding="utf8").splitlines() == (
             ["omnis-inputs/1"] + ["원문 " + path for path in paths])
         expected.update(paths)
+    else:
+        expected = {"assembly.omapp", "assembly/현재구성.omni", "rom/구성검사.omni"}
     assert set(rules["manifest"]) == expected
     for file, expected in rules["manifest"].items():
         assert digest(src / file) == expected.lower()
@@ -519,9 +529,16 @@ def check(dest, zig=None, prepared=None, compiler_input=None):
         inputs = read(base / "rebuild.json")["verified"]
         check_bootstrap(meta, inputs)
         if not prepared:
-            # Only fresh bootstraps have the table builder. It is never imported.
+            # The manifest and header builder stay in the bootstrap. Older
+            # approved caches need neither of these intermediate programs.
             stage = base / "first"
-            assert (stage / "headers.obc").read_bytes() == (base / "second/headers.obc").read_bytes()
+            for tool in ("components.obc", "headers.obc"):
+                assert (stage / tool).read_bytes() == (base / "second" / tool).read_bytes()
+            rows = json.loads(run(stage / "omnis.exe", "run", stage / "components.obc", "구성목록"))
+            parts = read(stage / "doctor.json")["items"]
+            assert {i["file"] for i in parts} == IMAGES and parts[-1]["file"] == "doctor.obc"
+            assert rows == [[i["file"], i["label"], str(i["actualBytes"]), i["actualSha256"]]
+                            for i in parts[:-1]]
             check_header_write(dest, read_headers(stage), bootstrap=True)
         if "renew" in meta:
             assert "bridge" in meta

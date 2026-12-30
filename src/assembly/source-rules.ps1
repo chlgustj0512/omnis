@@ -78,7 +78,7 @@ function New-OmnisSourceRules($Tool,$Stage,$Parts) {
     New-OmnisProgram $Tool $Stage $manifest 'tables' $programs.tables
     $tables=Join-Path $Stage 'tables.obc'
     $tableId=(Get-FileHash -LiteralPath $tables).Hash.ToLowerInvariant()
-    if ($tableId -cne 'ecf2f518a13bce48874df2842f093730cff0840b27a9f88c704fbb3d0f3c80bd') { throw 'E_BOARD_PROGRAM' }
+    Assert-OmnisTableDigest $omnisTablePins.Current 'tables.obc' $tableId 'E_BOARD_PROGRAM'
     $plan=Invoke-OmnisTables $Tool $tables $tableId @('제작목록','구성입력','표재료')
     foreach ($row in $plan.제작목록) {
         if ($row.Count -ne 2 -or $row[0] -cnotmatch '\A[a-z가-힣]+\z' -or

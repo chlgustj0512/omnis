@@ -1,3 +1,15 @@
+# Load once for both generations. Only fixed names in this script select
+# destinations. The policy supplies expected digests, never paths.
+$omnisTablePins=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'approved-tables.psd1')
+
+# PowerShell string comparisons can ignore invisible characters. Accept
+# only a single canonical digest at the point where the stage needs it.
+function Assert-OmnisTableDigest($Pins,[string]$Name,[string]$Digest,[string]$Failure) {
+    $expected=$Pins[$Name]
+    if ($expected -isnot [string] -or $expected -cnotmatch '\A[0-9a-f]{64}\z') { throw "E_TABLE_POLICY $Name" }
+    if ($Digest -ne $expected) { throw $Failure }
+}
+
 function Invoke-OmnisTableData([string]$Tool,[string[]]$Parameters) {
     # Pass nested lists as individual arguments. Legacy native argument
     # handling can drop the quotes around names and numeric strings.
@@ -28,27 +40,14 @@ function Get-OmnisObservations($Stage,$Names) {
 function Write-OmnisHeaders($Stage,$Rows,[switch]$Bootstrap) {
     # Never let a returned path select a destination. Validate the entire
     # group before creating any header, including the final LF in each hash.
-    $pins=if ($Bootstrap) {
-        [ordered]@{
-            'component_ids.h'='7441b031ea32d5c81ea0b73d00259c4381333513f06f3f8c1fd0e754b54f6160'
-            'address_id.h'='c508317f036fd6c69b482341625ec7bd9422c33fc2bdc469473f098bd0e0571f'
-            'gate_words.h'='790d5be19aa81ea852250d057387a87be499d9cb2942fd7fa6ef3d54376d9529'
-            'generated_fields.h'='e198e3e8d0fcb041f32938fc0ef5bb551c0dd88e9398c7b6c19a0069a4168696'
-        }
-    } else {
-        [ordered]@{
-            'component_ids.h'='7a695cbd3c5c5920472de92dfa61e890bfc4ffcf5eedb8a7c9bb37b0ae58813f'
-            'address_id.h'='7ab3fece3e2122916d52f522c53c747b76ab4c24076b07785915f9625b59e5b4'
-            'gate_words.h'='1ebbca4ebace188eb4b0aaa5e025e823118640dd9d9d37bb141a83de33e530de'
-            'generated_fields.h'='09bf767412071a136626cb86d0549e8a8d84a28c0bb8ba4c9f0ef2f0d86d07ab'
-        }
-    }
+    $pins=if ($Bootstrap) { $omnisTablePins.Bootstrap } else { $omnisTablePins.Current }
+    $names='component_ids.h','address_id.h','gate_words.h','generated_fields.h'
     if ($Rows -isnot [array]) { throw 'E_BOARD_TABLE' }
     if ($Rows.Count -eq 1 -and $Rows[0] -is [array] -and $Rows[0].Count -eq 1 -and
         $Rows[0][0] -is [string] -and $Rows[0][0] -cmatch '\AE_') { throw $Rows[0][0] }
-    if ($Rows.Count -ne $pins.Count) { throw 'E_BOARD_TABLE' }
+    if ($Rows.Count -ne $names.Count) { throw 'E_BOARD_TABLE' }
     $ready=@{}
-    foreach ($name in $pins.Keys) {
+    foreach ($name in $names) {
         $row=$Rows[$ready.Count]
         if ($row -isnot [array] -or $row.Count -ne 2 -or $row[0] -isnot [string] -or
             ![StringComparer]::Ordinal.Equals($row[0],$name) -or $row[1] -isnot [string]) { throw "E_BOARD_TABLE $name" }
@@ -56,17 +55,16 @@ function Write-OmnisHeaders($Stage,$Rows,[switch]$Bootstrap) {
         $stream=[IO.MemoryStream]::new($bytes,$false)
         try { $digest=(Get-FileHash -InputStream $stream).Hash }
         finally { $stream.Dispose() }
-        if ($digest -ne $pins[$name] -or (Test-Path -LiteralPath (Join-Path $Stage $name))) {
-            throw "E_BOARD_TABLE $name"
-        }
+        Assert-OmnisTableDigest $pins $name $digest "E_BOARD_TABLE $name"
+        if (Test-Path -LiteralPath (Join-Path $Stage $name)) { throw "E_BOARD_TABLE $name" }
         $ready[$name]=$bytes
     }
-    foreach ($name in $pins.Keys) {
+    foreach ($name in $names) {
         $file=[IO.File]::Open((Join-Path $Stage $name),'CreateNew','ReadWrite','None')
         try {
             $file.Write($ready[$name],0,$ready[$name].Length)
             $file.Position=0
-            if ((Get-FileHash -InputStream $file).Hash -ne $pins[$name]) { throw "E_BOARD_TABLE $name" }
+            Assert-OmnisTableDigest $pins $name (Get-FileHash -InputStream $file).Hash "E_BOARD_TABLE $name"
         } finally { $file.Dispose() }
     }
 }

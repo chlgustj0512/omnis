@@ -11,7 +11,7 @@
 6 함수 구성입력
 6-1 출력 목록<목록<글자>>
 6-2 반환 목록.추가(현재::구성목록(),[
-    "doctor.obc","구성검사","2570","1b3c7cabdd3fdb00d875ad65c5b84c8686d679d89a611be3a96730f457a64545"
+    "doctor.obc","구성검사","495","57d8c950488201e51219b5c92215bf87262e51cabe1bdae4f7e2954be456607a"
 ])
 
 8 함수 구성표내용
@@ -28,7 +28,7 @@
     ["contrast","bootstrap/구별입력.omni"],
     ["logic","bootstrap/wiring/회로출력.omni"],
     ["relocation","주소.omapp"],
-    ["doctor","assembly.omapp"],
+    ["doctor","assembly/상태판정.omni"],
     ["rules","bootstrap/gates/회로규칙.omni"],
     ["fields","targets/rv64/명령배치.omni"],
     ["모으기","stdlib/groups/모으기.omni"],

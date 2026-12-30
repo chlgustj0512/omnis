@@ -134,6 +134,62 @@ def records(exe, home):
     print("묶음 목록 · 256KiB 행키 합계, 쪽 경계에서 분기·사본·큰 정수와 원본 보존")
 
 
+def nested(exe, home):
+    source, image = home/"nested.omni", home/"nested.obc"
+    # Keep every version. The sum alone would hide swapped or aliased tails.
+    code = fn(1, "versions", [("n", "integer")], "list<list<integer>>", [
+        "var rows type:list<list<integer>> value:[]",
+        "const first type:list<integer> value:[3,4]",
+        "loop mode:times count:n\n@-1 set target:rows value:list.append(rows,first)",
+        "var history type:list<list<list<integer>>> value:[rows]",
+        "loop mode:times count:4\n"
+        "@-1 match value:list.replace(rows,n,[7,8,list.length(history)])\n"
+        "@-1-1 case pattern:none\n@-1-1-1 return []\n"
+        "@-1-2 case pattern:some(next)\n@-1-2-1 set target:rows value:next\n"
+        "@-1-2-2 set target:history value:list.append(history,rows)",
+        "var tails type:list<list<integer>> value:[]",
+        "var total type:integer value:0",
+        "loop mode:each items:history name:snapshot\n"
+        "@-1 match value:list.at(snapshot,n)\n"
+        "@-1-1 case pattern:none\n@-1-1-1 return []\n"
+        "@-1-2 case pattern:some(tail)\n@-1-2-1 set target:tails value:list.append(tails,tail)\n"
+        "@-1-2-2 loop mode:each items:tail name:v\n@-1-2-2-1 set target:total value:total+v",
+        "return list.append(tails,[total])",
+    ])
+    # Only the outer list keeps the shared prefixes and heap-backed tail
+    # alive once the producer returns. At n=1025 the forks span two pages.
+    big = 2**260+3
+    code += fn(2, "makeRows", [("n", "integer")], "list<list<integer>>", [
+        "var rows type:list<list<integer>> value:[[]]",
+        f"const prefix type:list<integer> value:list.append([],{big}+n)",
+        "loop mode:times count:n-3\n@-1 set target:rows value:list.append(rows,prefix)",
+        f"set target:rows value:list.append(rows,list.append(prefix,{big}+2*n))",
+        "return list.append(rows,list.append(prefix,-n))",
+    ]) + fn(3, "forks", [("n", "integer")], "list<option<list<integer>>>", [
+        "const rows value:makeRows(n)",
+        "loop mode:times count:3000\n@-1 const scratch value:[1,2]",
+        "return [list.at(rows,1),list.at(rows,2),list.at(rows,n-1),list.at(rows,n),list.at(rows,n+1)]",
+    ])
+    source.write_bytes(code.encode())
+    run(exe, "build", source, image)
+    tails = [[3, 4]] + [[7, 8, i] for i in range(1, 5)]
+    expected = str(tails + [[sum(map(sum, tails))]])
+    for n in (1023, 1024, 1025):
+        for file in (source, image):
+            got = budget_run(exe, 256*1024, "run", file, "versions", "--arg", n)
+            assert got == expected, (file, n, got)
+    for n in (4, 1025):
+        raw = budget_run(exe, 256*1024, "run-many", image, "--usage", "--case", "forks", "--arg", n)
+        assert raw, n
+        result = json.loads(raw)
+        assert result["usage"]["samples"][0]["collections"] > 1, (n, result)
+        prefix = big+n
+        values = [[], [prefix], [prefix, prefix+n], [prefix, -n]]
+        expected = "[" + ", ".join(f"있음({v})" for v in values) + ", 없음]"
+        assert result["results"][0]["value"] == expected, (n, result)
+    print("중첩 목록 · 256KiB에서 쪽 경계의 판본 5개, 공유 길이와 분기·회수 확인")
+
+
 def headroom(exe, home):
     # Dead scratch changes the timing of collection, never the answer.
     # Keep a prefix, read the new tail, then force reuse after pressure.
@@ -214,6 +270,7 @@ if __name__ == "__main__":
         views(exe, Path(tmp))
         limits(exe, Path(tmp))
         records(exe, Path(tmp))
+        nested(exe, Path(tmp))
         image = headroom(exe, Path(tmp))
         if args.prior_exe:
             compare_limits(exe, args.prior_exe.resolve(strict=True), image)

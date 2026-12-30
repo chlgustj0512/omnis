@@ -1,4 +1,4 @@
-/* Integer list storage. Existing source and OBC types remain unchanged.
+/* Compact list storage. Existing source and OBC types remain unchanged.
    Only the private backing store can change, at a copy boundary. The visible
    prefix of a published value is never changed. */
 #define OMNIS_PACKED_LISTS 1
@@ -15,29 +15,33 @@ static int dense_value(Value v,int32_t *out) {
     return 1;
 }
 /* Bootstrap hosts only pack integer prefixes. The live compiler and
-   its image interpreter also have the checked machine scalar codec. */
-#ifdef OM_SCALAR_CELLS
-static int packed_scalar(Type t) { return machine_scalar(t); }
+   its image interpreter can also pack checked scalars and list views. */
+#ifdef OM_TYPED_CELLS
+/* The parent type supplies the child type. Siblings may share a backing
+   but see different lengths, even after a collection or an array cast. */
+typedef struct { ListStorage *storage; unsigned length; } ListView;
+static int packed_by_type(Type t) { return machine_scalar(t)||types[t].family==F_LIST; }
 static size_t dense_cell_bytes(Type t) {
+    if(types[t].family==F_LIST) return sizeof(ListView);
     return machine_scalar(t)?scalar_cell_size(t):sizeof(int32_t);
 }
 enum { COMPACT_PREFIX=FLAT_INITIAL };
 #else
-static int packed_scalar(Type t) { (void)t; return 0; }
+static int packed_by_type(Type t) { (void)t; return 0; }
 static size_t dense_cell_bytes(Type t) { (void)t; return sizeof(int32_t); }
 enum { COMPACT_PREFIX=DENSE_MIN };
 #endif
 static int packed_fits(Value v) {
     int32_t n;
-    return packed_scalar(v.type)||dense_value(v,&n);
+    return packed_by_type(v.type)||dense_value(v,&n);
 }
 static ListStorage *dense_storage(unsigned required,size_t preferred,size_t width) {
     const size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
-    if(!width||required>MEMORY_LIMIT/width) om_fail("E_RESOURCE","정수 목록 저장 한도를 넘었습니다.");
+    if(!width||required>MEMORY_LIMIT/width) om_fail("E_RESOURCE","목록 저장 한도를 넘었습니다.");
     size_t available=room_for(overhead+(size_t)required*width);
     size_t limit=available>overhead?(available-overhead)/width:0;
 #ifdef OMNIS_CONFIGURED_MEMORY
-    if(required>limit) budget_failure("정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
+    if(required>limit) budget_failure("목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 #else
     if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 #endif
@@ -60,12 +64,24 @@ static Value *flat_items(ListStorage *s) {
 static unsigned char *dense_bytes(ListStorage *s) {
     return (unsigned char *)flat_items(s);
 }
+#ifdef OM_TYPED_CELLS
+static ListView list_view_at(ListStorage *s,unsigned index) {
+    ListView view;
+    memcpy(&view,dense_bytes(s)+(size_t)index*sizeof view,sizeof view);
+    return view;
+}
+#endif
 static void dense_put(ListStorage *s,unsigned index,int32_t n) {
     memcpy(dense_bytes(s)+(size_t)index*sizeof n,&n,sizeof n);
 }
 static void flat_assign(ListStorage *s,unsigned index,Value item) {
     if(!s->packed) { flat_items(s)[index]=item; return; }
-#ifdef OM_SCALAR_CELLS
+#ifdef OM_TYPED_CELLS
+    if(s->views) {
+        ListView view={item.storage,item.length};
+        memcpy(dense_bytes(s)+(size_t)index*sizeof view,&view,sizeof view);
+        return;
+    }
     if(machine_scalar(item.type)) { pack_cell(s,index,item); return; }
 #endif
     int32_t n;
@@ -75,7 +91,11 @@ static void flat_assign(ListStorage *s,unsigned index,Value item) {
 static Value flat_item(Value list,unsigned index) {
     ListStorage *s=list.storage;
     if(!s->packed) return flat_items(s)[index];
-#ifdef OM_SCALAR_CELLS
+#ifdef OM_TYPED_CELLS
+    if(s->views) {
+        ListView view=list_view_at(s,index);
+        return (Value){.type=types[list.type].first,.storage=view.storage,.length=view.length};
+    }
     if(machine_scalar(types[list.type].first)) return unpack_cell(list,index);
 #endif
     int32_t n;
@@ -84,7 +104,7 @@ static Value flat_item(Value list,unsigned index) {
                    .n=(uint64_t)(n<0?-(int64_t)n:n),.d=1}};
 }
 static int dense_prefix(Value list) {
-    if(packed_scalar(types[list.type].first)) return 1;
+    if(packed_by_type(types[list.type].first)) return 1;
     /* Leave room for a later, arbitrarily large integer in the first
        allocation. Check for compact integers when that prefix is copied. */
     if(list.length<COMPACT_PREFIX || types[list.type].family!=F_LIST ||
@@ -98,6 +118,10 @@ static int dense_prefix(Value list) {
 static ListStorage *list_clone(Value list,unsigned required,size_t preferred,int pack) {
     size_t width=dense_cell_bytes(types[list.type].first);
     ListStorage *s=pack?dense_storage(required,preferred,width):list_storage(required,preferred);
+#ifdef OM_TYPED_CELLS
+    /* The collector sees bare storage, without the type of its owner. */
+    s->views=pack&&types[types[list.type].first].family==F_LIST;
+#endif
     if(list.length) {
         if(pack&&list.storage->packed)
             memcpy(dense_bytes(s),dense_bytes(list.storage),(size_t)list.length*width);

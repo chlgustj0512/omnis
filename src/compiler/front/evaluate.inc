@@ -160,7 +160,7 @@ static Value replace_list(Type option,Value list,unsigned position,Value item) {
                        .storage=next.storage,.length=next.length};
     }
     item.type=types[list.type].first;
-    int pack=list.storage->packed&&packed_fits(item);
+    int pack=packed_by_type(item.type)||(list.storage->packed&&packed_fits(item));
     size_t bytes=(size_t)list.length*(pack?dense_cell_bytes(item.type):sizeof(Value));
     bytes+=sizeof(Allocation)+sizeof(ListStorage);
     if(bytes>available_bytes()) gc_room(bytes);
@@ -258,7 +258,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
            must survive the retry. */
         Type t=types[a.type].first;
         int packed=a.storage&&a.storage->packed;
-        int fits=packed_scalar(t)||(packed&&packed_fits(b));
+        int fits=packed_by_type(t)||(packed&&packed_fits(b));
         size_t need=sizeof(Allocation)+sizeof(ListStorage)+((size_t)a.length+1)*(fits?dense_cell_bytes(t):sizeof(Value));
         if(uses_pages(a)?page_reserve(a)>available_bytes():(need>available_bytes()&&(!a.storage||a.storage->used!=a.length||a.storage->capacity==a.length||(packed&&!fits)))) {
             GcRoot list,item;

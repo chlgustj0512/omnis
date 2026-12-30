@@ -50,7 +50,7 @@ static ListStorage *page_make(Value list,unsigned tier,unsigned at,unsigned leng
         return node;
     }
     Type t=types[list.type].first;
-    int pack=packed_scalar(t);
+    int pack=packed_by_type(t);
     if(t==TY_INTEGER) {
         pack=1;
         for(unsigned j=0;pack&&j<length;++j)
@@ -127,7 +127,7 @@ static size_t page_reserve(Value list) {
     }
     const size_t header=sizeof(Allocation)+sizeof(ListStorage);
     Type t=types[list.type].first;
-    size_t cell=packed_scalar(t)?dense_cell_bytes(t):sizeof(Value);
+    size_t cell=packed_by_type(t)?dense_cell_bytes(t):sizeof(Value);
     return n*(header+PAGE_LEAF*cell)+branches*(header+PAGE_FAN*sizeof(ListStorage *));
 }
 static Value append_list(Value list,Value element) {

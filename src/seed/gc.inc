@@ -131,7 +131,7 @@ static void gc_collect(void) {
             ListStorage *storage=(ListStorage *)(a+1);
             if(end>storage->used) om_fail("E_INTERNAL","보관된 목록의 길이가 범위를 넘었습니다.");
             /* Mark each reachable page, but only the visible prefix.
-               Packed leaves have no child values to trace. */
+               Only packed numeric leaves have no child values to trace. */
 #ifdef OMNIS_PAGED_LISTS
             if(storage->tier) {
                 unsigned span=storage->capacity/PAGE_FAN;
@@ -141,6 +141,15 @@ static void gc_collect(void) {
                     if(!child||child->tier+1!=storage->tier)
                         om_fail("E_INTERNAL","목록의 묶음 단계가 맞지 않습니다.");
                     gc_mark(child,GC_STORAGE,live<span?live:span);
+                }
+                continue;
+            }
+#endif
+#ifdef OM_TYPED_CELLS
+            if(storage->views) {
+                for(unsigned i=begin;i<end;++i) {
+                    ListView view=list_view_at(storage,i);
+                    gc_mark(view.storage,GC_STORAGE,view.length);
                 }
                 continue;
             }

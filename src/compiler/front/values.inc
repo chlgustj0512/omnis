@@ -44,7 +44,7 @@ struct Value {
     union { Value *payload; ListStorage *storage; };
     unsigned length;
 };
-struct ListStorage { unsigned used:31,indirect:1,capacity:27,packed:1,tier:4; Value items[]; };
+struct ListStorage { unsigned used:30,indirect:1,views:1,capacity:27,packed:1,tier:4; Value items[]; };
 typedef struct TaskReceipt TaskReceipt;
 typedef struct TaskIssueLink TaskIssueLink;
 struct TaskIssueLink { TaskReceipt *child; TaskIssueLink *next; };
@@ -174,7 +174,7 @@ static void copy_record_fields(Value dest,Value base) {
     if(base.storage) memcpy(fields,base.storage->items,dest.length*sizeof(Value));
     else for(unsigned k=0;k<dest.length;++k) fields[k]=record_value_at(base,k);
 }
-#define OM_SCALAR_CELLS 1
+#define OM_TYPED_CELLS 1
 static size_t scalar_cell_size(Type t);
 static Value unpack_cell(Value list,unsigned index);
 static void pack_cell(ListStorage *storage,unsigned index,Value item);

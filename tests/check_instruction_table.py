@@ -151,8 +151,19 @@ def text_calls(exe, base, work):
             else:
                 assert tree["tag"] == "err" and fields["code"]["value"] == "E_SYNTAX", expr
                 assert int(fields["byteOffset"]["value"]) == len(expr.encode())-1
+                issue = f"[1-2] E_SYNTAX: '글자.{name}'에는 입력 {len(args)}개"
                 for tool in (base / "seed.exe", exe):
-                    run(tool, "run", src, error="[1-2] E_SYNTAX")
+                    run(tool, "run", src, error=issue)
+
+    for expr, issue in (
+        ('text.replace("a",\n , "b")', ":4 [1-2] E_SYNTAX: 'text.replace'에는 입력 3개가 필요합니다. 2번째"),
+        ('글자(text).바이트읽기(byte_at)("a")', "2번째 입력이 비어 있습니다"),
+        ('text.join([text.from_number(1,2)])', "'text.from_number'에는 입력 1개가 필요합니다. 마지막 입력 뒤"),
+        ("- " * 128 + "text.byte_at()", "[1-2] E_RESOURCE"),
+    ):
+        src.write_bytes(f"1 function main\n1-1 output integer\n1-2 return {expr}\n".encode())
+        for tool in (base / "seed.exe", exe):
+            run(tool, "run", src, error=issue)
 
 
 def replace_text(exe, seed, work):

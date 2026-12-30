@@ -29,10 +29,16 @@ static int starts_constructor(Parser p) {
     }
     return !nesting && take(&p,".");
 }
-#include "text_call.inc"
-static Expr *primary(Parser *p,int depth) {
+/* A more specific diagnostic for an empty operand must still respect
+   the recursion limit and use the ordinary operand location. */
+static Token expression_start(Parser *p,int depth) {
     if(depth>128) om_fail("E_RESOURCE","식의 중첩 한도를 넘었습니다.");
     Token t=*peek(p); task_run->site.line=t.line;
+    return t;
+}
+#include "text_call.inc"
+static Expr *primary(Parser *p,int depth) {
+    Token t=expression_start(p,depth);
     if(t.kind==T_END) om_fail("E_SYNTAX","값이나 식이 필요합니다.");
     if(qualified(p)) {
         Expr *e=new_expr(EX_CALL,t.line);

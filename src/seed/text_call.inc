@@ -59,15 +59,31 @@ static int parse_text_call(Parser *p,Expr *e,int depth) {
     ExprKind kind=text_operation(op);
     const TextSignature *spec=text_signature(kind);
     if(!spec) return 0;
+    const char *family=peek(p)->s;
     syntax_word(p); expect(p,".");
     int start=p->pos;
     e->name=read_word(p,1);
     if(p->pos>start+1&&!punctuation(peek(p),"(")) p->pos=start+1;
     mark_word(p,start);
     e->kind=kind;
-    expect(p,"("); e->left=expression(p,1,depth+1);
-    if(spec->middle) { expect(p,","); e->right=expression(p,1,depth+1); }
-    if(spec->last) { expect(p,","); e->elements=expression(p,1,depth+1); }
+    expect(p,"(");
+    int count=text_arity(spec);
+    Expr **args[]={&e->left,&e->right,&e->elements};
+    for(int i=0;i<count;++i) {
+        /* An early close leaves the location on the previous value. An
+           empty slot points at the token where an expression should start. */
+        int closed=i&&punctuation(peek(p),")");
+        if(i&&!closed) expect(p,",");
+        if(punctuation(peek(p),")")||punctuation(peek(p),",")) {
+            if(!closed) (void)expression_start(p,depth+1);
+            om_fail("E_SYNTAX","'%s.%s'에는 입력 %d개가 필요합니다. %d번째 입력이 비어 있습니다.",
+                    family,p->t[start].s,count,i+1);
+        }
+        *args[i]=expression(p,1,depth+1);
+    }
+    if(punctuation(peek(p),","))
+        om_fail("E_SYNTAX","'%s.%s'에는 입력 %d개가 필요합니다. 마지막 입력 뒤의 쉼표를 확인하세요.",
+                family,p->t[start].s,count);
     expect(p,")");
     return 1;
 }

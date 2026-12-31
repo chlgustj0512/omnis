@@ -71,7 +71,13 @@ typedef struct {
 static unsigned long steps;
 static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT,
                                   .site={"<입력>","-",NULL,1}};
-static TaskRuntime *task_run=&primary_tasks;
+/* Only the standalone image driver selects a program on a worker.
+   The default command, its counters and its grants remain host-owned. */
+#if defined(OMNIS_GENERATOR_EXPORT) && defined(OMNIS_SOURCE_COMPILER)
+static _Thread_local TaskRuntime *task_run=&primary_tasks;
+#else
+static TaskRuntime *const task_run=&primary_tasks;
+#endif
 /* Only the image driver can suspend an entire program. Ordinary execution
    uses the document directly and needs no per-lookup branch. */
 static inline const struct VerifiedProgram *run_program(void) {
@@ -83,12 +89,15 @@ static inline const struct VerifiedProgram *run_program(void) {
 }
 /* Only a running program uses its own heap. Preparation and terminal
    diagnostics always use the host list. */
-static inline ImageMemory *image_memory(void) {
+static inline ImageMemory *image_memory_for(TaskRuntime *run) {
 #ifdef OMNIS_GENERATOR_EXPORT
-    if(task_run->private_heap) return &task_run->memory;
+    if(run->private_heap) return &run->memory;
+#else
+    (void)run;
 #endif
     return NULL;
 }
+static inline ImageMemory *image_memory(void) { return image_memory_for(task_run); }
 static inline Allocation **allocation_head(void) {
     ImageMemory *m=image_memory();
     return m?&m->head:&allocations;
@@ -156,6 +165,7 @@ static void leave_execution(SavedExecution outer) {
     task_run->trap=outer.trap;
     task_run->site=outer.site;
 }
-void om_tick(void) {
-    if(++*task_run->budget.ticks>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다.");
+static inline void charge_tick(ExecutionBudget *budget) {
+    if(++*budget->ticks>OM_STEP_LIMIT) om_fail("E_RESOURCE","씨앗 실행기의 계산 예산을 넘었습니다.");
 }
+void om_tick(void) { charge_tick(&task_run->budget); }

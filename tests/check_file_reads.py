@@ -11,6 +11,7 @@ from unittest.mock import patch
 from check_file_range import chunk_request
 from check_refactor import ROOT, run
 from check_virt_file import ERROR, some, with_reader
+from source_fixture import fixed_id, pin
 from test_channels import fn, match
 from test_file_handoff import OPEN, branches, leaf, outer, root
 
@@ -256,6 +257,31 @@ def check(exe, fault, home):
     job = ["--image", first, "주함수", "--read-file", raw]
     success = "성공(성공(있음(65)))"
     stopped = "성공(실패(작업중단(하위작업실패)))"
+    # While the reader retains its result, a second OS thread collects the
+    # suspended program. It still needs the input list and its own fault site.
+    items = list(range(1, 102))
+    body = ["var total type:integer value:0", "loop mode:each items:xs name:x\n@-1 set target:total value:total+x",
+            "return total%n"]
+    other = fn(1, "other", [("xs", "list<integer>"), ("n", "integer")], "integer", body)
+    worker = build("worker", pin(other, "worker", 0, True))
+    for n in (13, 0):
+        cmd = [fault, "run-images", "--slice-instructions", "20", *job, "--image-memory", "128KiB",
+               "--image", worker, "other", "--arg", str(items), "--arg", str(n), "--image-memory", "128KiB"]
+        for overlap in (False, True):
+            with patch.dict(os.environ, OMNIS_TEST_HANDLE_EOF="1", OMNIS_TEST_WORKER_GC="1" if overlap else ""):
+                p = subprocess.run(cmd, capture_output=True, timeout=30)
+            assert p.returncode == int(n == 0) and not p.stderr, p
+            left, right = json.loads(p.stdout)["images"]
+            assert left["value"] == "성공(성공(없음))"
+            if n:
+                assert right["value"] == str(sum(items) % n)
+            else:
+                assert (right["code"], right["file"], right["path"], right["id"]) == (
+                    "E_ZERO_DIVIDE", "worker.omni", "1-6", fixed_id("worker/0/1-6"))
+            if not overlap:
+                control = left, right
+            else:
+                assert left == control[0] and right == dict(control[1], collections=control[1]["collections"] + 1)
     # Only the fault runner adds 16 KiB to the first suspended reader
     # while the second rolls back a failed lease. Both readers must finish.
     with patch.dict(os.environ, OMNIS_TEST_PEER_ALLOCATION="1"):

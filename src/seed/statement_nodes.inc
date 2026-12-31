@@ -45,9 +45,10 @@ struct Node {
     Pattern *pattern; CaseTree *cases; Type binding_type; LoopMode mode;
     int has_break,has_continue,first_iteration;
 };
-static void location(const Node *n) {
-    task_run->site=(SourceLocation){n->filename,n->path_text,n->id,n->line};
+static SourceLocation node_site(const Node *n,int line) {
+    return (SourceLocation){n->filename,n->path_text,n->id,line};
 }
+static void location(const Node *n) { task_run->site=node_site(n,n->line); }
 
 /* The bootstrap stores a bounded set of functions and tracks result slots
    in each declaration. Both readers agree on parameter order and identity. */

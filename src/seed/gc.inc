@@ -1,4 +1,4 @@
-/* Single-threaded non-moving mark/sweep. Only the allocations made during
+/* Non-moving mark/sweep for one exclusively owned heap. Only allocations during
    evaluation are collectible. Syntax, constants and cached code can own
    pointers without a runtime allocation header. Never probe those headers. */
 typedef struct GcRoot {
@@ -11,15 +11,17 @@ typedef struct GcRoot {
 static Allocation *gc_base;
 static size_t gc_base_bytes;
 static Allocation *gc_boundary(void) { return image_memory()?NULL:gc_base; }
-static size_t gc_live_bytes(void) {
-    const ImageMemory *m=image_memory();
+static size_t gc_live_for(TaskRuntime *run) {
+    const ImageMemory *m=image_memory_for(run);
     return m?m->live:allocated-gc_base_bytes;
 }
-/* A pass owns the work list. The single worker lends it a bounded index
-   for this synchronous scan only. No recursion or allocation in the pass. */
+static size_t gc_live_bytes(void) { return gc_live_for(task_run); }
+/* A pass owns both the index and the work list. Suspended programs keep
+   neither. The bounded stack space is independent of heap size and does
+   not require an allocation from the heap being collected. */
 #define GC_BUCKETS 8192u
 typedef struct {
-    Allocation **buckets,*gray;
+    Allocation *buckets[GC_BUCKETS],*gray;
 } GcScan;
 enum { GC_RAW=1, GC_VALUE, GC_STORAGE, GC_RECEIPT, GC_ISSUE_LINK, GC_CHANNEL, GC_CHUNK };
 #ifdef OM_LIST_BUFFERS
@@ -110,9 +112,7 @@ static void gc_collect_before(Allocation *boundary) {
 #endif
     gc_peak(); task_run->gc.cycles++;
     task_run->channel_reserved=0;
-    static Allocation *buckets[GC_BUCKETS];
-    memset(buckets,0,sizeof(buckets));
-    GcScan pass={.buckets=buckets};
+    GcScan pass={0};
     GcScan *scan=&pass;
     Allocation **head=allocation_head(),*base=gc_boundary();
     for(Allocation *a=*head;a!=base;a=a->next) om_gc_index(scan,a);
@@ -281,11 +281,13 @@ static void gc_room_for_result(size_t bytes,const Value *input,int count) {
 #endif
     gc_pop(&keep);
 }
-static int gc_due(void) {
+static int gc_due_for(TaskRuntime *run) {
 #ifdef OMNIS_GC_STRESS
+    (void)run;
     return 1;
 #else
-    return gc_live_bytes()>=task_run->gc.next_bytes;
+    return gc_live_for(run)>=run->gc.next_bytes;
 #endif
 }
+static int gc_due(void) { return gc_due_for(task_run); }
 static void gc_safe(void) { if(gc_due()) gc_collect(); }

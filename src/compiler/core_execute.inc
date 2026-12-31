@@ -204,6 +204,8 @@ static void fit_inactive_frame(CoreFrame *next,CoreFunction *callee,FrameSpare *
 static size_t core_allocated_bytes(void) { return gc_live_bytes()+task_run->gc.reclaimed; }
 typedef struct { FrameSpare spares[FRAME_SPARES]; size_t after_entry; } CallStorage;
 static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int scheduled,CallStorage *storage) {
+    /* The active program cannot change inside this turn. */
+    TaskRuntime *const run=task_run;
     CoreFunction *entries=run_code();
     const CoreRecord *layouts=run_records();
     const TypeInfo *info=run_types();
@@ -239,19 +241,11 @@ resume: ;
             return 0;
         }
         CoreInst *i=&f->code[pc];
-        if(!core_dispatch(m,i,pc,scheduled,observed)) return CORE_LIMIT;
-        /* Publish all operands once, before any instruction can request
-           space. Calls update the bound again when handing off arguments. */
-        frame->live=width+sp;
-        if(gc_due()) gc_collect();
+        if(!core_dispatch(run,m,frame,width+sp,i,pc,scheduled,observed)) return CORE_LIMIT;
         int origin_pc=pc,old_sp=sp;
         ++pc; Type t=i->type;
-#ifndef OMNIS_GENERATOR_EXPORT
-        if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
-#endif
-        charge_image_instruction();
         switch(i->op) {
-            case IR_TICK: om_tick(); break;
+            case IR_TICK: charge_tick(&run->budget); break;
             case IR_CONST: stack[sp++]=*i->literal; break;
             case IR_LOAD:
                 if(loaded_obc) core_require(locals[frame_cell(f,i->a)].type!=TY_NONE);
@@ -363,7 +357,7 @@ resume: ;
             case IR_CALL: {
                 CoreFrame *next=m->depth<m->frame_limit?core_frame(m,m->depth+1):NULL;
                 CoreFunction *callee=&entries[i->a];
-                if(next && core_limited_run() && task_run->gc.cycles)
+                if(next && core_limited_run() && run->gc.cycles)
                     fit_inactive_frame(next,callee,storage->spares,core_allocated_bytes()!=storage->after_entry);
                 int forward=lend && next && !next->values && sp==i->b && width>=i->b && !f->iterators &&
                             pc<f->count && f->code[pc].op==IR_RETURN;

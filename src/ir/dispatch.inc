@@ -13,17 +13,14 @@ static void begin_execution_budget(unsigned long initial_steps) {
 static _Noreturn void image_exhausted(void) {
     om_fail("E_RESOURCE","바이트코드 명령 실행 한도를 넘었습니다.");
 }
-static void charge_image_instruction(void) {
-    if(loaded_obc && ++task_run->budget.instructions>OBC_DISPATCH_LIMIT) image_exhausted();
-}
-
 /* The caller keeps this only until the turn event. A resource jump can
    unwind a call before the live PC has been saved into its frame. */
 typedef struct { CoreInst *at; int pc,depth; } TurnPoint;
-static int core_dispatch(CoreMachine *m,CoreInst *i,int pc,unsigned budget,TurnPoint *observed) {
-    instruction_location(i);
-    if(budget&&++task_run->dispatches>TASK_SCOPE_LIMIT) {
-        task_run->trap=NULL;
+static inline int core_dispatch(TaskRuntime *run,CoreMachine *m,CoreFrame *frame,int live,
+                                CoreInst *i,int pc,unsigned scheduled,TurnPoint *observed) {
+    run->site=instruction_site(i);
+    if(scheduled&&++run->dispatches>TASK_SCOPE_LIMIT) {
+        run->trap=NULL;
         om_fail("E_RESOURCE","전체 작업 구역의 명령 예산을 넘었습니다.");
     }
     if(m->ticket) {
@@ -31,5 +28,13 @@ static int core_dispatch(CoreMachine *m,CoreInst *i,int pc,unsigned budget,TurnP
         if(!m->fuel) return 0;
         --m->fuel;
     }
+    /* Both engines publish the operands before collection. Observers see
+       the same instruction before it is charged to the program. */
+    frame->live=live;
+    if(gc_due_for(run)) gc_collect();
+#ifdef OM_VISIT_CAP
+    if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
+#endif
+    if(loaded_obc && ++run->budget.instructions>OBC_DISPATCH_LIMIT) image_exhausted();
     return 1;
 }

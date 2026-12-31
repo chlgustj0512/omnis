@@ -61,9 +61,11 @@ static inline const CoreRecord *run_records(void) {
 
 /* The physical line of an operation can differ from the first line
    of its statement. Its ID and path still refer to that statement. */
+static inline SourceLocation instruction_site(const CoreInst *i) {
+    return node_site(i->source,i->line);
+}
 static void instruction_location(const CoreInst *i) {
-    location(i->source);
-    task_run->site.line=i->line;
+    task_run->site=instruction_site(i);
 }
 
 /* Values supplied by a file operation's caller. In particular the

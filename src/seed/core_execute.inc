@@ -85,6 +85,8 @@ static void task_wait_event(CoreMachine *m,Value handle,CoreInst *inst,int pc);
 static const char *wait_outcome(const Value *result);
 #include "../ir/value_step.inc"
 static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
+    /* The active program cannot change inside this turn. */
+    TaskRuntime *const run=task_run;
     unsigned remaining=budget;
     Value returned;
 resume: ;
@@ -108,19 +110,11 @@ resume: ;
             return 0;
         }
         CoreInst *i=&f->code[pc];
-        if(!core_dispatch(m,i,pc,budget,observed)) return CORE_LIMIT;
-        /* Publish all operands once, before any instruction can request
-           space. Calls update the bound again when handing off arguments. */
-        frame->live=f->slots+sp;
-        if(gc_due()) gc_collect();
+        if(!core_dispatch(run,m,frame,f->slots+sp,i,pc,budget,observed)) return CORE_LIMIT;
         int origin_pc=pc,old_sp=sp;
         ++pc; Type t=i->type;
-#ifdef OMNIS_VISIT_HOST
-        if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
-#endif
-        charge_image_instruction();
         switch(i->op) {
-            case IR_TICK: om_tick(); break;
+            case IR_TICK: charge_tick(&run->budget); break;
             case IR_CONST: stack[sp++]=*i->literal; break;
             case IR_LOAD:
                 if(loaded_obc) core_require(locals[i->a].type!=TY_NONE);

@@ -17,7 +17,7 @@ static void virt_contract(RvEmit *e,CoreFunction *f) {
     /* Local tag bits use the normal frame. The single-entry output
        protocol only has an E_RANGE failure marker, not an arbitrary
        reason symbol or a nested tag. Never relabel a user error. */
-    if(e->rx || f->result==TY_TEXT || (rv_checked(f->result) && (e->states || !state_legacy(f->result)))) {
+    if(e->rx || f->result==TY_TEXT || (rv_checked(f->result) && (e->states || !state_legacy_in(e->program.info,f->result)))) {
         rv_declaration(rv_output_node(f),f->result);
         om_fail("E_VIRT_TYPE","이 기기에서 시작 함수의 반환 형식을 내보낼 수 없습니다. 함수 안에서 상태를 대조해 지원하는 값으로 반환하세요.");
     }
@@ -88,9 +88,9 @@ static void virt_call(RvEmit *e,int entry) {
     rv_j(e,RA,e->functions[entry].start);
 }
 static void virt_result(RvEmit *e,int entry) {
-    Type t=core_functions[entry].result;
+    Type t=e->program.code[entry].result;
     const char *hex="0123456789abcdef";
-    int tag=rv_type(t);
+    int tag=rv_type_in(e->program.info,t);
     core_require(tag>=0 && tag<=255);
     char kind[]={hex[tag>>4],hex[tag&15],' ',0};
     virt_call(e,entry);

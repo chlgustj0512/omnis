@@ -3,6 +3,7 @@
 typedef struct {
     const char *path,*entry,*digest;
     int exact;
+    RvEmit plan;
     RvDebug debug;
 } RvBinding;
 typedef struct { RunSlot slot; RvBoard board; RvBinding *binding; } RvJob;
@@ -72,7 +73,7 @@ static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
 
 static int rv_run_group(int argc,wchar_t **argv) {
     if(argc<6) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
-    unsigned slice=run_quantity(argv[3],RV_INSTRUCTION_LIMIT),count=0;
+    unsigned slice=run_quantity(argv[3],RV_INSTRUCTION_LIMIT),count=0,pending=0;
     RunSlot *jobs[RUN_IMAGES_MAX];
     for(int i=4;i<argc;) {
         if(wcscmp(argv[i++],L"--image")||i==argc||!*argv[i]||!wcsncmp(argv[i],L"--",2))
@@ -85,6 +86,7 @@ static int rv_run_group(int argc,wchar_t **argv) {
         if(i<argc&&!wcscmp(argv[i],L"--from-obc")) {
             if(++i==argc||!*argv[i]||!wcsncmp(argv[i],L"--",2)) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
             RvBinding *binding=job->binding=om_alloc(sizeof(*binding));
+            ++pending;
             binding->path=utf8(argv[i++]);
             if(i<argc&&wcsncmp(argv[i],L"--",2)) {
                 if(!*argv[i]) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
@@ -97,8 +99,8 @@ static int rv_run_group(int argc,wchar_t **argv) {
             job->board.limit=run_quantity(argv[i++],RV_INSTRUCTION_LIMIT);
         }
     }
-    /* Finish every comparison before allocating RAM or dispatching a guest.
-       Reuse loader scratch only. Each match keeps its own command origins. */
+    /* Complete the per-input proofs before reusing the loader. Only the
+       last bound program can borrow the current type table. */
     int opened=0;
     for(unsigned i=0;i<count;++i) {
         RvJob *job=(RvJob *)jobs[i];
@@ -108,7 +110,15 @@ static int rv_run_group(int argc,wchar_t **argv) {
         if(!opened) { open_standalone_checker(NULL,NULL); opened=1; }
         reset_image_input();
         load_board_obc(binding->path,&binding->digest);
-        RvEmit e=rv_emit_entry(find_entry(binding->entry),0,binding->exact);
+        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL,--pending!=0);
+    }
+    /* No guest RAM or dispatch until every code and ROM comparison passes. */
+    for(unsigned i=0;i<count;++i) {
+        RvJob *job=(RvJob *)jobs[i];
+        RvBinding *binding=job->binding;
+        if(!binding) continue;
+        tool_document_location(binding->path);
+        RvEmit e=rv_emit_prepared(binding->plan,0);
         tool_document_location(binding->path);
         binding->debug=rv_bind_board(&job->board,&e);
     }

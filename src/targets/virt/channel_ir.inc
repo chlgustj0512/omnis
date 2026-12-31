@@ -104,7 +104,7 @@ static void vc_prepare(VirtTasks *v) {
                separate list or record must not be needed to carry a tag.
                Keep the scalar checked-arithmetic path when it suffices. */
             Family kind=types[i->type].family;
-            if(kind==F_OPTION||kind==F_OBSERVATION||(kind==F_RESULT&&!state_legacy(i->type))||
+            if(kind==F_OPTION||kind==F_OBSERVATION||(kind==F_RESULT&&!state_legacy_in(types,i->type))||
                ((i->op==IR_VARIANT||i->op==IR_MAKE_VARIANT)&&i->a==V_ERR)) active=1;
             if(vi_inspect(i)) issues=1;
             if(i->op==IR_CHANNEL && i->c<=CH_DIRECT && types[i->a].family==F_OPTION) choices=1;
@@ -176,10 +176,7 @@ static int vc_failure_type(Type t) {
 /* Local choices travel as a payload word and a distinct tag word.
    The type constructor bounds the nesting depth. Record fields and
    channel payloads have their own layouts. */
-static Type vc_option_leaf(Type t) {
-    while(types[t].family==F_OPTION) t=types[t].first;
-    return t;
-}
+static Type vc_option_leaf(Type t) { return option_leaf(types,t); }
 /* Only local functions have the frame map for records containing lists.
    Check every arm at actual transfer boundaries, even if inactive. */
 static void vc_record_data(VirtIO *io,Type t) {
@@ -378,12 +375,12 @@ static int vc_tag(Type t) {
     if(state) return state;
     if(vl_result(t)) return VL_TAG;
     if(vr_result(t)) return VR_TAG;
-    if(shape==VC_PLAIN) return rv_type(t);
+    if(shape==VC_PLAIN) return rv_type_in(types,t);
     Type inner=types[t].first;
     while(types[inner].family==F_RESULT) inner=types[inner].first;
     if(vf_capability(inner)) return VC_READER_TAG;
     if(inner==TY_TEXT) return ST_TEXT;
-    if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type(inner);
+    if(inner==TY_BOOLEAN||inner==TY_LOGIC) return rv_type_in(types,inner);
     if(bit_width(inner)) return 127+bit_width(inner);
     return fixed_unsigned(inner)?RV_URESULT:RV_RESULT;
 }
@@ -758,7 +755,7 @@ static int vc_instruction(RvEmit *e,CoreInst *i,int h) {
     return 1;
 }
 static void vc_range(RvEmit *e,CoreInst *i,int h) {
-    if(!state_legacy(i->type) || (i->op!=IR_BINARY && i->op!=IR_UNARY)) return;
+    if(!state_legacy_in(types,i->type) || (i->op!=IR_BINARY && i->op!=IR_UNARY)) return;
     int k=h-(i->op==IR_BINARY?2:1);
     rv_ld(e,T0,e->layout->shadow+e->operands+k);
     RV_OVER(RV_SAME,T0,0,rv_set(e,k,0));

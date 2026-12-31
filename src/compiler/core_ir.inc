@@ -46,3 +46,11 @@ static inline VerifiedProgram current_program(void) {
         .info=types,.properties=traits,.names=record_decls
     };
 }
+
+/* Only the occupied prefix of a reusable parser column can be retained. */
+static inline void *save_column(const void *data,size_t width) {
+    size_t size=(size_t)type_count*width;
+    void *copy=om_alloc(size);
+    memcpy(copy,data,size);
+    return copy;
+}

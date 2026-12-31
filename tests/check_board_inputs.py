@@ -153,6 +153,39 @@ def check_origins(tool, home, raw, division):
     run(tool, *group, a, "--from-obc", error="E_ARGUMENT")
 
 
+def check_type_tables(tool, home):
+    # Opposite meanings for the first compound type number. The two 64-bit
+    # operands even have the same bits. Check the source-independent result,
+    # then bind each standalone binary after loading other programs.
+    opt = "option<signed<8>>"
+    table = fn(1, "lookup", [("offset", "integer")], opt,
+               ["return array.at(array<signed<8>,3>.of(1,-128,5),offset)"])
+    cases = [
+        ("unsigned<8>", "unsigned<8>.of(255)", "255"),
+        ("signed<8>", "signed<8>.of(-128)", "-128"),
+        ("boolean", "unsigned<64>.of(18446744073709551615) > unsigned<64>.of(0)", "참"),
+        ("boolean", "signed<64>.of(-1) > signed<64>.of(0)", "거짓"),
+        ("result<bits<4>,text>", "bits.shift_left(0b1101,1)", "성공(0b1010)"),
+        ("result<option<integer>,text>", 'err("빈칸")', '실패("빈칸")'),
+        (opt, "lookup(offset:1)", "있음(-128)"),
+    ]
+    bindings, expected = {}, {}
+    for n, (declared, expr, answer) in enumerate(cases):
+        src = home / f"types{n}.omni"
+        obj, image = src.with_suffix(".obc"), src.with_suffix(".elf")
+        prefix = table if declared == opt else ""
+        src.write_bytes((prefix + fn(2 if prefix else 1, "main", [], declared, ["return " + expr])).encode())
+        run(tool, "build", src, obj)
+        src.rename(src.with_suffix(".saved"))
+        assert run(tool, "run", obj) == answer
+        run(tool, "build", obj, image, "--from-obc", "--rv64")
+        bindings[image], expected[image] = (obj,), answer
+    for order in (list(bindings), list(reversed(bindings))):
+        rows = interleave(tool, 1, *((p, None) for p in order), bindings=bindings)
+        for image, row in zip(order, rows, strict=True):
+            assert row["value"] == expected[image] and row["obcSha256"] == digest(bindings[image][0])
+
+
 def check_interleave(tool, home):
     # Store at the same guest address 0x21fff8, erase x5, then reload into a0.
     # Eight instructions including EBREAK. No compiler or board as the oracle.
@@ -205,6 +238,7 @@ def check_interleave(tool, home):
     assert data["value"] == CASES["끊김"] and fault["code"] == "E_ZERO_DIVIDE" and later["value"] == "83"
 
     check_origins(tool, home, a, zero)
+    check_type_tables(tool, home)
     group = ["run-rv64", "--slice-instructions", "5", "--image", a]
     for options in (["--limit", "0"], ["--limit", "32000001"], ["--limit", "3", "--limit", "4"]):
         run(tool, *group, *options, error="E_ARGUMENT")

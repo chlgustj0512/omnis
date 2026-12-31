@@ -365,6 +365,8 @@ def stored_obc_proofs(exe, work):
     valid = work / "byte.elf"
     run(exe, "build", narrow, valid, "--from-obc", "--rv64")
     assert run(exe, "run-rv64", valid) == "255"
+    good = work / "byte.obc"
+    good.write_bytes(narrow.read_bytes())
     original = narrow.read_bytes()[:-64]
     assert original.count(b"255") == 1
     narrow.write_bytes(seal(original.replace(b"255", b"256")))
@@ -381,6 +383,9 @@ def stored_obc_proofs(exe, work):
         run(exe, "check", path)
         run(exe, "build", path, image, "--from-obc", "--rv64", error="E_RV_PROOF")
         assert not image.exists(), path
+    for first, second in ((good, narrow), (narrow, good)):
+        run(exe, "run-rv64", "--slice-instructions", 1, "--image", valid, "--from-obc", first,
+            "--image", valid, "--from-obc", second, error="narrow.omni:3 [1-2] E_RV_PROOF")
 
 
 def suite(exe, work, qemu, exhaustive=False):

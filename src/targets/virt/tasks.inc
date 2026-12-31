@@ -105,7 +105,7 @@ static void vt_seed(RvEmit *e) {
             rv_addi(e,T0,0,k+1); rv_sd(e,T0,VC_SERIAL);
             rv_li(e,T0,16000000); rv_sd(e,T0,VC_FUEL);
         }
-        vc_load_tag(e,v->io?vc_tag(f->result):rv_type(f->result)); rv_sd(e,T0,VT_TYPE);
+        vc_load_tag(e,v->io?vc_tag(f->result):rv_type_in(e->program.info,f->result)); rv_sd(e,T0,VT_TYPE);
         rv_addi(e,T0,0,v->io?vc_shape(f->result):rv_checked(f->result)); rv_sd(e,T0,VT_CHECKED);
     }
     if(v->io&&v->io->moves) vf_init_leases(e);

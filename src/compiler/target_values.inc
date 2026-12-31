@@ -280,7 +280,7 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
                     if(n.word&&n.d==1&&n.n<=(uint64_t)INT64_MAX+(n.sign<0)) {
                         val.type=TY_INTEGER;
                         val.number=n.n>INT64_MAX?INT64_MIN:n.sign<0?-(int64_t)n.n:(int64_t)n.n;
-                    } else if(n.word&&n.d==1&&n.sign>0&&rv_u64_literal(f,pc))
+                    } else if(n.word&&n.d==1&&n.sign>0&&rv_u64_literal(types,f,pc))
                         val=(TargetValue){.type=TY_INTEGER,.large=n.n,.wide=1};
                 } else if(i->type==TY_BOOLEAN||i->type==TY_LOGIC)
                     val=(TargetValue){.type=i->type,.number=i->literal->boolean};

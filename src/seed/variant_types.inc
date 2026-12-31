@@ -69,13 +69,23 @@ static Type require_each_element(Type t) {
 }
 /* Codes -64..-1 denote signed integers, 1..64 unsigned, 65..128 bit
    strings. These are type keys, independent of the data's bit pattern. */
-static int machine_scalar(Type t) { return t>=FIRST_COMPOUND&&run_types()[t].family==F_PLAIN; }
-static int scalar_key(Type t) { return machine_scalar(t)?run_types()[t].scalar_key:0; }
-static int fixed(Type t) { int k=scalar_key(t); return k!=0&&k<=64; }
-static int fixed_signed(Type t) { return scalar_key(t)<0; }
-static int fixed_unsigned(Type t) { return fixed(t)&&!fixed_signed(t); }
-static int bit_width(Type t) { int k=scalar_key(t); return k>64?k-64:0; }
-static int scalar_width(Type t) { int k=scalar_key(t); return k>64?k-64:abs(k); }
+/* A backend can outlive the document that assigned a type number.
+   Keep the rules shared, but let it name the table it is reading. */
+static inline int machine_scalar_in(const TypeInfo *info,Type t) { return t>=FIRST_COMPOUND&&info[t].family==F_PLAIN; }
+static int machine_scalar(Type t) { return machine_scalar_in(run_types(),t); }
+static inline int scalar_key_in(const TypeInfo *info,Type t) { return machine_scalar_in(info,t)?info[t].scalar_key:0; }
+static int scalar_key(Type t) { return scalar_key_in(run_types(),t); }
+static inline int fixed_in(const TypeInfo *info,Type t) { int k=scalar_key_in(info,t); return k!=0&&k<=64; }
+static int fixed(Type t) { return fixed_in(run_types(),t); }
+static inline int fixed_signed_in(const TypeInfo *info,Type t) { return scalar_key_in(info,t)<0; }
+static int fixed_signed(Type t) { return fixed_signed_in(run_types(),t); }
+static inline int fixed_unsigned_in(const TypeInfo *info,Type t) { return fixed_in(info,t)&&!fixed_signed_in(info,t); }
+static int fixed_unsigned(Type t) { return fixed_unsigned_in(run_types(),t); }
+static inline int bit_width_in(const TypeInfo *info,Type t) { int k=scalar_key_in(info,t); return k>64?k-64:0; }
+static int bit_width(Type t) { return bit_width_in(run_types(),t); }
+static inline int scalar_width_in(const TypeInfo *info,Type t) { int k=scalar_key_in(info,t); return k>64?k-64:abs(k); }
+static int scalar_width(Type t) { return scalar_width_in(run_types(),t); }
+
 static inline int fixed_byte(Type t) { return scalar_key(t)==8; }
 static int fixed_head(const char *s) { return equal(s,"signed")||equal(s,"unsigned"); }
 static TypeTraits traits[MAX_NODES] = {
@@ -98,16 +108,20 @@ static int stored_type_only;
 static Type read_named_type(Parser *p);
 static int file_family(Family family) { return family>=F_FILE_SOURCE&&family<=F_FILE_RECEIVER; }
 static int channel_end(Family family) { return family==F_CHANNEL_RX||family==F_CHANNEL_TX; }
-static int channel_scalar(Type t) { return t==TY_BOOLEAN||t==TY_LOGIC||machine_scalar(t); }
+static inline int channel_scalar_in(const TypeInfo *info,Type t) {
+    return t==TY_BOOLEAN||t==TY_LOGIC||machine_scalar_in(info,t);
+}
+static int channel_scalar(Type t) { return channel_scalar_in(run_types(),t); }
+static inline Type option_leaf(const TypeInfo *info,Type t) {
+    while(info[t].family==F_OPTION) t=info[t].first;
+    return t;
+}
 /* Classify only the storage required by an endpoint. Keep the full
    item type for matching, ownership, bytecode and nominal identity. */
 #ifdef OMNIS_CHANNEL_CHOICES
 static int channel_choice(Type t) { return run_types()[t].family==F_OPTION; }
 static int channel_array(Type t) { return types[t].family==F_ARRAY; }
-static Type channel_leaf(Type t) {
-    while(types[t].family==F_OPTION) t=types[t].first;
-    return t;
-}
+static Type channel_leaf(Type t) { return option_leaf(types,t); }
 /* An endpoint can name an array of a forward-declared record. Check
    every wrapper here, then the actual fields once declarations exist.
    The wire profile still distinguishes an array from a bare record. */
@@ -155,12 +169,12 @@ static Variant variant_word(const char *word) {
     for(int i=V_SOME;i<=V_STOPPED;++i) if(equal(word,variants[i].word)) return (Variant)i;
     return V_INVALID;
 }
-static Type payload_type(Type type,Variant tag) {
-    const TypeInfo *info=run_types();
+static inline Type payload_type_in(const TypeInfo *info,Type type,Variant tag) {
     if(!type||!tag||info[type].family!=variants[tag].family)
         om_fail("E_TYPE","%s 갈래를 %s 값에서 사용할 수 없습니다.",variants[tag].korean,info[type].spelling);
     return variants[tag].side ? info[type].second : info[type].first;
 }
+static Type payload_type(Type type,Variant tag) { return payload_type_in(run_types(),type,tag); }
 static Type compound_type(Family family,Type first,Type second) {
     if(family==F_OBSERVATION) second=TY_TEXT;
     if(family==F_TASK_REASON) second=compound_type(F_STOP_REASON,0,0);
@@ -268,14 +282,14 @@ static Type array_type(Type item,unsigned length) {
 }
 /* A packed port/register has element zero in the least significant bits.
    Zero means this type has no representation in one nonempty 64-bit word. */
-static int packed_width(Type t) {
-    const TypeInfo *info=run_types();
-    if(machine_scalar(t)) return scalar_width(t);
+static inline int packed_width_in(const TypeInfo *info,Type t) {
+    if(machine_scalar_in(info,t)) return scalar_width_in(info,t);
     if(t==TY_BOOLEAN) return 1;
     if(info[t].family!=F_ARRAY) return 0;
-    int part=packed_width(info[t].first);
+    int part=packed_width_in(info,info[t].first);
     return part&&info[t].array_length<=64u/(unsigned)part?(int)info[t].array_length*part:0;
 }
+static int packed_width(Type t) { return packed_width_in(run_types(),t); }
 static Type read_type(Parser *p,int depth) {
     if(depth>32) om_fail("E_RESOURCE","자료형 중첩 한도를 넘었습니다.");
     if(qualified(p)||peek(p)->kind==T_QUOTED||(p->pos+2<p->n&&punctuation(&p->t[p->pos+1],"@")&&p->t[p->pos+2].kind==T_STRING))

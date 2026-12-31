@@ -1,14 +1,15 @@
 /* The board lowers an exact intermediate to a high and low register
    pair. The checked flag is separate: every 64-bit pattern remains data. */
-static int rv_checked(Type t) {
+static inline int rv_checked_in(const TypeInfo *info,Type t) {
 #ifdef OMNIS_RV_STATES
-    Family kind=types[t].family;
+    Family kind=info[t].family;
     return kind==F_OPTION||kind==F_OBSERVATION||kind==F_RESULT;
 #else
-    return types[t].family==F_RESULT&&types[t].second==TY_TEXT&&
-           (machine_scalar(types[t].first)||types[t].first==TY_INTEGER);
+    return info[t].family==F_RESULT&&info[t].second==TY_TEXT&&
+           (machine_scalar_in(info,info[t].first)||info[t].first==TY_INTEGER);
 #endif
 }
+static int rv_checked(Type t) { return rv_checked_in(run_types(),t); }
 #include "conversion.inc"
 /* T0 and T1 are the inputs, T2 the low word and A0 the high word. */
 #include "targets/widths/widths.inc"

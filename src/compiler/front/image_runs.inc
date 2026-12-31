@@ -5,12 +5,6 @@
 /* All spelling, record and function references point into the immutable
    preparation heap. Parser scratch arrays are reused by the next load.
    Freeze only their occupied prefixes, once, after checking entry data. */
-static void *save_column(const void *data,size_t width) {
-    size_t size=(size_t)type_count*width;
-    void *copy=om_alloc(size);
-    memcpy(copy,data,size);
-    return copy;
-}
 static VerifiedProgram freeze_program(void) {
     VerifiedProgram p=current_program();
     p.info=save_column(p.info,sizeof(*p.info));

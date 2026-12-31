@@ -97,16 +97,9 @@ static void rv_set(RvEmit *e,int k,int r) {
 #include "rv_exact.inc"
 #ifdef OMNIS_RV_STATES
 #include "states.inc"
-#endif
+static int rv_type(Type t) { return rv_type_in(types,t); }
+#else
 static int rv_type(Type t) {
-#ifdef OMNIS_RV_STATES
-    if(t==TY_TEXT) return ST_TEXT;
-    if(rv_checked(t)&&!state_legacy(t)) {
-        int count=0;
-        state_type(t,0,&count);
-        return RV_BAD; /* emitted by state_stop */
-    }
-#endif
     if(types[t].family==F_ARRAY&&packed_width(t)) return RV_UINT;
     if(bit_width(t)) return 63+bit_width(t);
     if(rv_checked(t)&&bit_width(types[t].first)) return 127+bit_width(types[t].first);
@@ -117,6 +110,7 @@ static int rv_type(Type t) {
     if(t==TY_LOGIC) return RV_TRUTH;
     om_fail("E_RV_TYPE","이 자료형은 기계어 대상에서 아직 지원하지 않습니다. 일반 실행기를 사용하세요.");
 }
+#endif
 #include "targets/arithmetic/arithmetic.inc"
 static int rv_min_pair(CoreFunction *f,int pc) {
     if(pc<0||pc+1>=f->count) return 0;
@@ -410,7 +404,7 @@ static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) {
     compile_core(entry);
     if(types[core_functions[entry].result].family==F_ARRAY)
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
-    RvEmit e={.program={.code=core_functions,.functions=function_count},
+    RvEmit e={.program={.code=core_functions,.functions=function_count,.info=types},
               .functions=om_alloc((size_t)function_count*sizeof(RvLayout))};
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }

@@ -124,13 +124,13 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
     int n=i->b,flag=e->layout->shadow+e->operands;
     rv_abi_require(dest->source && n==dest->params && n>=0 && n<=RV_PLAN_ARGS && h>=n && h<=253);
     int stride=n>RV_REG_ARGS?RV_PLAN_ARGS:RV_REG_ARGS;
-    Recipe key={.count=n,.scalars={h,e->rx!=NULL,rv_checked(i->type)}};
+    Recipe key={.count=n,.scalars={h,e->rx!=NULL,rv_checked_in(e->program.info,i->type)}};
     unsigned hash=(unsigned)(h+257*n+31*key.scalars[1]+17*key.scalars[2]),seen=0;
     for(int k=0;k<n;k++) {
         int slot=i->arg_slots[k];
         rv_abi_require(slot>=0 && slot<n && !(seen&(1u<<slot)));
         seen|=1u<<slot;
-        key.order[k]=slot+stride*rv_checked(dest->locals[slot]);
+        key.order[k]=slot+stride*rv_checked_in(e->program.info,dest->locals[slot]);
         hash=hash*33u+(unsigned)key.order[k];
     }
     Recipe *item=cache+(hash%64);

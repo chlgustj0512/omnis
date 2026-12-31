@@ -50,7 +50,12 @@ static void rv_binary(RvEmit *e,CoreInst *i) {
     }
     if(equal(s,"%") && !(i->a==TY_INTEGER && i->b==TY_INTEGER && i->type==TY_INTEGER))
         om_fail("E_RV_OP","이 계산은 아직 기계어로 만들 수 없습니다: %s",s);
+#ifdef OMNIS_SOURCE_COMPILER
+    rv_arithmetic(e,s,fixed_unsigned_in(e->program.info,i->a));
+#else
+    /* The original arithmetic bootstrap predates per-program tables. */
     rv_arithmetic(e,s,fixed_unsigned(i->a));
+#endif
     if(i->type==TY_LOGIC && (equal(s,"=")||equal(s,"!="))) {
         /* Preserve unknown as a third value, including unknown == unknown. */
         rv_addi(e,A0,0,2);

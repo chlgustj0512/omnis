@@ -9,10 +9,10 @@ static int fixed_arity(const char *name) {
     return 0;
 }
 static int fixed_math(const char *op) { return equal(op,"+")||equal(op,"-")||equal(op,"*"); }
-static int fixed_result(Type t) {
-    const TypeInfo *info=run_types();
-    return info[t].family==F_RESULT&&fixed(info[t].first)&&info[t].second==TY_TEXT;
+static inline int fixed_result_in(const TypeInfo *info,Type t) {
+    return info[t].family==F_RESULT&&fixed_in(info,info[t].first)&&info[t].second==TY_TEXT;
 }
+static int fixed_result(Type t) { return fixed_result_in(run_types(),t); }
 static uint64_t fixed_mask(int width) {
     if(width<1||width>64) om_fail("E_WIDTH","비트 마스크의 폭은 1부터 64까지여야 합니다.");
     return UINT64_MAX>>(64-width);

@@ -15,7 +15,12 @@ typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 #include "targets/virt/options.inc"
 typedef struct {
-    VerifiedProgram program;
+    /* No parser, declaration lookup or worker state survives preparation. */
+    struct {
+        CoreFunction *code;
+        const TypeInfo *info;
+        int functions,multiple,entry;
+    } program;
     RvLayout *functions,*layout;
     VirtBoot *boot; int resume;
     struct StatePlan *states;
@@ -86,23 +91,6 @@ static void rv_set(RvEmit *e,int k,int r) {
 #include "rv_bits.inc"
 #include "rv_exact.inc"
 #include "states.inc"
-static int rv_type(Type t) {
-    if(t==TY_TEXT) return ST_TEXT;
-    if(rv_checked(t)&&!state_legacy(t)) {
-        int count=0;
-        state_type(t,0,&count);
-        return RV_BAD; /* emitted by state_stop */
-    }
-    if(types[t].family==F_ARRAY&&packed_width(t)) return RV_UINT;
-    if(bit_width(t)) return 63+bit_width(t);
-    if(rv_checked(t)&&bit_width(types[t].first)) return 127+bit_width(types[t].first);
-    if(fixed(t)) return fixed_unsigned(t)?RV_UINT:RV_INT;
-    if(rv_checked(t)) return fixed_unsigned(types[t].first)?RV_URESULT:RV_RESULT;
-    if(t==TY_INTEGER) return RV_INT;
-    if(t==TY_BOOLEAN) return RV_BOOL;
-    if(t==TY_LOGIC) return RV_TRUTH;
-    om_fail("E_RV_TYPE","이 자료형은 기계어 대상에서 아직 지원하지 않습니다. 일반 실행기를 사용하세요.");
-}
 #include "targets/arithmetic/arithmetic.inc"
 static int rv_min_pair(CoreFunction *f,int pc) {
     if(pc<0||pc+1>=f->count) return 0;
@@ -166,16 +154,17 @@ static void rv_ticks(CoreFunction *f,RvLayout *l) {
    interned reason. Thus the lowest set bit across both tags is the
    first layer that can decide ordinary equality. */
 static int rv_compare_observed(RvEmit *e,CoreInst *i,int flag,int base) {
+    const TypeInfo *info=e->program.info;
     Type leaf=i->a;
     uint64_t observations=0;
     unsigned depth=0;
-    while(types[leaf].family==F_OPTION || types[leaf].family==F_OBSERVATION) {
+    while(info[leaf].family==F_OPTION || info[leaf].family==F_OBSERVATION) {
         if(depth>=64) return 0;
-        if(types[leaf].family==F_OBSERVATION) observations|=UINT64_C(1)<<depth;
+        if(info[leaf].family==F_OBSERVATION) observations|=UINT64_C(1)<<depth;
         ++depth;
-        leaf=types[leaf].first;
+        leaf=info[leaf].first;
     }
-    if(!observations || !(leaf==TY_INTEGER||truth_type(leaf)||machine_scalar(leaf)||leaf==TY_TEXT)) return 0;
+    if(!observations || !(leaf==TY_INTEGER||truth_type(leaf)||machine_scalar_in(info,leaf)||leaf==TY_TEXT)) return 0;
     int structural=i->c==EX_STRUCTURE_EQUAL;
     int same=structural||equal(i->primitive,"=");
     if(!same && !equal(i->primitive,"!=")) return 0;
@@ -220,6 +209,7 @@ static int rv_compare_observed(RvEmit *e,CoreInst *i,int flag,int base) {
     return 1;
 }
 static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
+    const TypeInfo *info=e->program.info;
     RvLayout *l=e->layout;
     int h=l->depth[pc],top=h-1;
     if(h<0) return;
@@ -232,7 +222,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
         om_fail("E_VIRT_TYPE","이 기기의 글자 기호는 전달하거나 같은지 비교할 수 있습니다. 길이와 위치 조회는 지원하지 않습니다.");
     if(vc_active(e)) { if(vc_instruction(e,i,h)) return; }
     else if(e->rx&&t) (void)rx_type(t);
-    else if(t&&!(t==TY_TEXT&&i->op==IR_STORE)) (void)rv_type(t);
+    else if(t&&!(t==TY_TEXT&&i->op==IR_STORE)) (void)rv_type_in(info,t);
     int flag=l->shadow+e->operands;
     switch(i->op) {
         case IR_TICK:
@@ -248,28 +238,28 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             if(t==TY_TEXT) bits=(unsigned)state_string(e->states,i->literal->text,0);
             else if(t==TY_INTEGER) {
                 Number n=i->literal->number;
-                if(!n.word||n.d!=1||(n.n>(uint64_t)INT64_MAX+(n.sign<0)&&!rv_min_pair(f,pc)&&!rv_u64_literal(f,pc)))
+                if(!n.word||n.d!=1||(n.n>(uint64_t)INT64_MAX+(n.sign<0)&&!rv_min_pair(f,pc)&&!rv_u64_literal(info,f,pc)))
                     om_fail("E_RV_RANGE","이 정수는 첫 기계어 대상의 부호 있는 64비트 범위를 넘습니다.");
                 bits=n.sign<0?0-n.n:n.n;
-            } else bits=bit_width(t)?i->literal->number.n:(unsigned)i->literal->boolean;
+            } else bits=bit_width_in(info,t)?i->literal->number.n:(unsigned)i->literal->boolean;
             if(!e->rx&&h<4) rv_li(e,VREG+h,bits);
             else { rv_li(e,T0,bits); rv_set(e,h,T0); }
             break;
         }
         case IR_LOAD:
-            if(rv_checked(t)) { rv_ld(e,T0,l->shadow+1+i->a); rv_sd(e,T0,flag+h); }
+            if(rv_checked_in(info,t)) { rv_ld(e,T0,l->shadow+1+i->a); rv_sd(e,T0,flag+h); }
             if(!e->rx&&h<4) rv_ld(e,VREG+h,1+i->a);
             else { rv_ld(e,T0,1+i->a); rv_set(e,h,T0); }
             break;
         case IR_STORE:
-            if(rv_checked(t)) { rv_ld(e,T0,flag+top); rv_sd(e,T0,l->shadow+1+i->a); }
+            if(rv_checked_in(info,t)) { rv_ld(e,T0,flag+top); rv_sd(e,T0,l->shadow+1+i->a); }
             rv_get(e,T0,top); rv_sd(e,T0,1+i->a);
             if(e->rx) rv_set(e,top,0);
             break;
         case IR_DROP: if(e->rx) rv_set(e,top,0); break;
         case IR_MAKE_LIST: {
-            if(types[t].family!=F_ARRAY) om_fail("E_RV_TYPE","지원하지 않는 모음입니다.");
-            int part=packed_width(types[t].first),base=h-i->a;
+            if(info[t].family!=F_ARRAY) om_fail("E_RV_TYPE","지원하지 않는 모음입니다.");
+            int part=packed_width_in(info,info[t].first),base=h-i->a;
             rv_addi(e,T2,0,0);
             for(int k=0;k<i->a;++k) {
                 rv_get(e,T0,base+k);
@@ -285,12 +275,12 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 break;
             }
             if(i->b==ARR_LENGTH) {
-                rv_li(e,T0,types[i->a].array_length);
+                rv_li(e,T0,info[i->a].array_length);
             } else if(i->b==ARR_GET) {
-                int part=packed_width(t);
+                int part=packed_width_in(info,t);
                 rv_get(e,T0,top);
                 if(i->c) rv_i(e,0x13,T0,5,T0,i->c*part);
-                rv_conversion(e,CV_FIELD,part,fixed_signed(t));
+                rv_conversion(e,CV_FIELD,part,fixed_signed_in(info,t));
             } else om_fail("E_RV_OP","이 배열 연산에는 일반 실행기를 사용하세요.");
             rv_set(e,top,T0); break;
         }
@@ -305,7 +295,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 break;
             }
             if(i->b==EX_FIXED&&bit_arity(i->primitive)) { rv_bitop(e,i,top,0); break; }
-            if(i->b==EX_FIXED||fixed(i->a)) { rv_narrow(e,i,top,0); break; }
+            if(i->b==EX_FIXED||fixed_in(info,i->a)) { rv_narrow(e,i,top,0); break; }
             if(rv_min_pair(f,pc-1)) break;
             rv_get(e,T0,top);
             if(equal(i->primitive,"-")) {
@@ -327,12 +317,12 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 om_fail("E_RV_OP","보드 글자는 같음과 다름만 비교할 수 있습니다.");
             if(e->rx&&numeric(i->a)&&numeric(i->b)) { rx_binary(e,i,top-1); break; }
             if(i->c==EX_FIXED&&bit_arity(i->primitive)) { rv_bitop(e,i,top-1,1); break; }
-            if(!e->rx && (types[i->a].family==F_OBSERVATION||types[i->a].family==F_OPTION)
+            if(!e->rx && (info[i->a].family==F_OBSERVATION||info[i->a].family==F_OPTION)
                && rv_compare_observed(e,i,flag,top-1)) break;
-            if(!e->rx && types[i->a].family==F_OPTION) {
-                Type leaf=vc_option_leaf(i->a);
-                int levels=types[i->a].depth-types[leaf].depth;
-                if(leaf==TY_INTEGER || channel_scalar(leaf)) {
+            if(!e->rx && info[i->a].family==F_OPTION) {
+                Type leaf=option_leaf(info,i->a);
+                int levels=info[i->a].depth-info[leaf].depth;
+                if(leaf==TY_INTEGER || channel_scalar_in(info,leaf)) {
                     /* Transient comparison layout only. Presence is distinct
                        from the entire value word, including the sign bit.
                        Three-valued logic also needs its unknown-bit mask. */
@@ -344,8 +334,8 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                     break;
                 }
             }
-            if(rv_checked(i->a)) om_fail("E_RV_OP","결과를 먼저 대조해 숫자를 꺼내세요.");
-            if(i->c==EX_FIXED||(fixed(i->a)&&fixed_math(i->primitive))) {
+            if(rv_checked_in(info,i->a)) om_fail("E_RV_OP","결과를 먼저 대조해 숫자를 꺼내세요.");
+            if(i->c==EX_FIXED||(fixed_in(info,i->a)&&fixed_math(i->primitive))) {
                 rv_narrow(e,i,top-1,1); break;
             }
             rv_get(e,T0,top-1); rv_get(e,T1,top);
@@ -355,20 +345,20 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             RV_OVER(RV_DIFFERENT,T0,T1,rv_goto(e,i->b)); break;
         case IR_CALL: rv_call_rule(e,i,h); break;
         case IR_RETURN:
-            rv_abi_require(l->entry[4]==12*rv_checked(t));
+            rv_abi_require(l->entry[4]==12*rv_checked_in(info,t));
             rv_get(e,l->entry[3],top);
             if(l->entry[4]) rv_ld(e,l->entry[4],flag+top);
             rv_epilogue(e); break;
         case IR_VARIANT:
-            core_require(rv_checked(t));
+            core_require(rv_checked_in(info,t));
             state_flag(e,flag+h,variants[i->a].side);
             rv_set(e,h,0); break;
         case IR_MAKE_VARIANT: {
             /* Lowering chooses packed constructors for the whole program.
                A selected entry need not reach the task that requested them.
                Keep this path common to the board and both virt modes. */
-            core_require(rv_checked(t));
-            Type inner=payload_type(t,i->a);
+            core_require(rv_checked_in(info,t));
+            Type inner=payload_type_in(info,t,i->a);
             int side=variants[i->a].side;
             if(!inner) {
                 state_flag(e,flag+h,side);
@@ -376,7 +366,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 break;
             }
             core_require(h>0);
-            if(rv_checked(inner)) {
+            if(rv_checked_in(info,inner)) {
                 rv_ld(e,T0,flag+top);
                 rv_i(e,19,T0,1,T0,1);
                 if(side) rv_addi(e,T0,T0,1);
@@ -432,7 +422,7 @@ static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
     rv_declaration(declaration,type);
     if(e->rx) (void)rx_type(type);
     else if(vc_active(e)) vc_type(e->boot->tasks->io,type);
-    else (void)rv_type(type);
+    else (void)rv_type_in(e->program.info,type);
     target_view.subject=0;
 }
 #include "targets/virt/boot.inc"
@@ -523,12 +513,19 @@ static void rv_map(RvEmit *e) {
     }
     puts("]}");
 }
-static RvEmit rv_emit_selected(VerifiedProgram program,int entry,unsigned prefix,int exact,VirtBoot *boot) {
+/* Choose roots, validate stack depths and finish literal proofs while the
+   loader still owns the current document and its verification budget. */
+static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
+    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count,NULL);
+    else compile_core_roots(entry,NULL,0,loaded_obc?core_functions:NULL);
+    VerifiedProgram program=current_program();
     if(program.info[program.code[entry].result].family==F_ARRAY) {
         rv_declaration(rv_output_node(program.code+entry),program.code[entry].result);
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
     }
-    RvEmit e={.program=program,.functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
+    RvEmit e={.program={.code=program.code,.info=program.info,.functions=program.functions,
+                        .multiple=program.multiple,.entry=entry},
+              .functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
     e.boot=boot;
     if(target_view.active) target_view.jumps=om_alloc((size_t)program.functions*sizeof(*target_view.jumps));
     if(boot && boot->tasks) vc_prepare(boot->tasks);
@@ -567,6 +564,14 @@ static RvEmit rv_emit_selected(VerifiedProgram program,int entry,unsigned prefix
             for(RomWord *r=e.states->first;r;r=r->next) r->address=++id;
         }
     } else rom_plan(&e);
+    if(retain) e.program.info=save_column(program.info,sizeof(*program.info));
+    return e;
+}
+/* Both passes of a retained OM-RV1 plan can now run after later loads.
+   The virt target and source inspection still use the current document. */
+static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix) {
+    int entry=e.program.entry;
+    VirtBoot *boot=e.boot;
     rv_pass(&e,entry);
     unsigned size=(unsigned)e.pc;
     rom_file(&e,prefix,boot && boot->tasks?vt_end(size):size);
@@ -578,7 +583,7 @@ static RvEmit rv_emit_selected(VerifiedProgram program,int entry,unsigned prefix
     rv_branch_check(!fixups.pending);
     rv_resolve(&e);
     e.fixups=NULL;
-    if(target_view.active&&!exact&&!target_view.fault.expected) {
+    if(target_view.active&&!e.rx&&!target_view.fault.expected) {
         target_view.layouts=e.functions;
         target_view.entry=entry;
         target_view.tasks=boot?boot->tasks:NULL;
@@ -586,9 +591,7 @@ static RvEmit rv_emit_selected(VerifiedProgram program,int entry,unsigned prefix
     return e;
 }
 static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot) {
-    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count,NULL);
-    else compile_core_roots(entry,NULL,0,loaded_obc?core_functions:NULL);
-    return rv_emit_selected(current_program(),entry,prefix,exact,boot);
+    return rv_emit_prepared(rv_prepare_target(entry,exact,boot,0),prefix);
 }
 static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) { return rv_emit_target(entry,prefix,exact,NULL); }
 static RvEmit rv_make(const char *path,const char *name,unsigned prefix,int exact) {

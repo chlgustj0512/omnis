@@ -20,7 +20,7 @@ typedef struct {
     int depth;
     /* Derived during verification. Excludes the slot's own Value and
        never participates in type identity or the stored program. */
-    unsigned channel_bytes;
+    unsigned channel_bytes:31,channel_arrays:1;
 } TypeInfo;
 static TypeInfo types[MAX_NODES]={
     [TY_NONE]={.family=F_PLAIN,.spelling=""}, [TY_INTEGER]={.family=F_PLAIN,.spelling="integer"},
@@ -103,18 +103,28 @@ static int channel_scalar(Type t) { return t==TY_BOOLEAN||t==TY_LOGIC||machine_s
    item type for matching, ownership, bytecode and nominal identity. */
 #ifdef OMNIS_CHANNEL_CHOICES
 static int channel_choice(Type t) { return run_types()[t].family==F_OPTION; }
+static int channel_array(Type t) { return types[t].family==F_ARRAY; }
 static Type channel_leaf(Type t) {
     while(types[t].family==F_OPTION) t=types[t].first;
     return t;
 }
+/* An endpoint can name an array of a forward-declared record. Check
+   every wrapper here, then the actual fields once declarations exist.
+   The wire profile still distinguishes an array from a bare record. */
+static Type channel_content(Type t) {
+    while(types[t].family==F_OPTION||channel_array(t)) t=types[t].first;
+    return t;
+}
 static int channel_shape(Type t) {
-    Type leaf=channel_leaf(t);
+    Type leaf=channel_content(t);
     return channel_scalar(leaf)||types[leaf].family==F_RECORD||types[leaf].family==F_FILE_CHUNK;
 }
 #else
 /* Keep the bootstrap's original membership checks in place. */
 #define channel_choice(t) 0
+#define channel_array(t) 0
 #define channel_leaf(t) (t)
+#define channel_content(t) (t)
 #define channel_shape(t) (channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK)
 #endif
 static int channel_element(Type t);

@@ -31,6 +31,15 @@ static void vr_append(VrWord *w,const VrWord *part,int offset) {
     }
 }
 
+/* The array constructor and both index operations share this one-word
+   layout. No list handle or guest address travels through a channel. */
+static int vr_array_width(Type t) {
+    int bits=packed_width(t);
+    if(!bits)
+        om_fail("E_VIRT_CHANNEL","%s 배열은 기기의 한 단어에 담을 수 없습니다. 고정 폭 정수, 비트열, 판정으로 만든 1~64비트 배열을 사용하세요.",type_name(t));
+    return bits;
+}
+
 static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
     if(!io->words) io->words=om_alloc((size_t)type_count*sizeof(VrWord));
     VrWord *w=io->words+t;
@@ -59,6 +68,7 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         w->chunk=1;
     }
     else if(machine_scalar(t)) w->bits=scalar_width(t);
+    else if(types[t].family==F_ARRAY) w->bits=vr_array_width(t);
     else if(types[t].family==F_OPTION) {
         VrWord *inner=vr_plan(io,types[t].first,depth+1);
         vr_nest(w,inner);
@@ -79,6 +89,10 @@ static VrWord *vr_plan(VirtIO *io,Type t,int depth) {
         else w->offset=om_alloc((size_t)r->count*sizeof(*w->offset));
         for(int j=0;j<r->count;j++) {
             VrWord *part=vr_plan(io,r->fields[j],depth+1);
+            /* The published record schema has no array field descriptor.
+               In particular, never label packed lanes as a signed field. */
+            if(types[part->leaf].family==F_ARRAY)
+                om_fail("E_VIRT_CHANNEL","이 기기의 묶음 칸에는 배열을 넣을 수 없습니다. 배열을 별도로 전달하세요.");
             w->chunk|=part->chunk;
             vr_nest(w,part);
             /* A timer can stop outside a precise stack map. Keep every

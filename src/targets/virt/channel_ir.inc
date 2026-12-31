@@ -207,7 +207,8 @@ static int vc_local_state(Type t) {
     if(vc_report_state(t)) return 1;
     if(types[t].family!=F_OPTION) return 0;
     Type leaf=vc_option_leaf(t);
-    return types[leaf].family==F_RECORD || types[leaf].family==F_FILE_CHUNK || vl_data(leaf);
+    return types[leaf].family==F_RECORD || types[leaf].family==F_FILE_CHUNK ||
+           types[leaf].family==F_ARRAY || vl_data(leaf);
 }
 /* The extra register transports a discriminant, never an access grant.
    Even an inactive arm must not hide a ticket, endpoint, file handle,
@@ -239,6 +240,9 @@ static void vc_type(VirtIO *io,Type t) {
     if(channel_end(kind)||kind==F_TASK)
         vc_record_data(io,types[t].first);
     if(io->files && (kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK)) return;
+    /* Local calls and channels retain the declared shape. A task's
+       external result has no array encoding, so keep vc_word separate. */
+    if(kind==F_ARRAY) { (void)vr_array_width(t); return; }
     if(kind==F_RECORD) (void)vr_plan(io,t,0);
     if(kind==F_TASK && io->tickets && types[types[t].first].family==F_RECORD) {
         int n=vr_extra(io,types[t].first);
@@ -260,6 +264,7 @@ static void vc_type(VirtIO *io,Type t) {
         Type item=types[t].first;
         if(types[channel_leaf(item)].family==F_FILE_CHUNK&&!io->files) vc_reject();
         if(types[item].family==F_OPTION) (void)vr_plan(io,item,0);
+        if(types[item].family==F_ARRAY) (void)vr_array_width(item);
         return;
     }
     if(kind==F_TASK && vc_worker_value(types[t].first) && vc_failure_type(types[t].second)) return;
@@ -566,7 +571,10 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;
         instruction_location(i);
-        if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !vl_type(i)) ||
+        /* IR_MAKE_LIST is also the fixed array constructor. vc_type
+           checked its width above. It needs no list service or roots. */
+        int array=i->op==IR_MAKE_LIST && types[i->type].family==F_ARRAY;
+        if(((i->op==IR_LIST||i->op==IR_MAKE_LIST||i->op==IR_LIST_REPLACE) && !array && !vl_type(i)) ||
            (i->op==IR_BINARY && vi_list(i->a) && i->c!=EX_AT)) vc_reject();
         if(i->op==IR_ITER_INIT && types[i->type].family==F_FILE_CHUNK)
             om_fail("E_VIRT_FILE","이 기기에서는 바이트조각의 길이와 위치 조회를 사용하세요. 조각의 각각 반복은 지원하지 않습니다.");
@@ -605,7 +613,7 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
                 vc_record_data(io,t);
                 if(io->files && (kind==F_FILE_SOURCE||vf_capability(t)||kind==F_FILE_CHUNK)) continue;
                 if(rv_checked(t)&&vc_argument_data(t)) continue;
-                if(!vc_word(t)&&kind!=F_TASK&&!channel_end(kind))
+                if(!vc_word(t)&&kind!=F_ARRAY&&kind!=F_TASK&&!channel_end(kind))
                     om_fail("E_VIRT_CHANNEL","가상 기기의 자식 작업에 %s 형식을 그대로 전달할 수 없습니다. 상태 안의 자원이나 묶음은 먼저 대조해 꺼내세요.",type_name(t));
             }
         } else if(!record && !vl_site(i) && !vf_site(i) && !vi_inspect(i) && i->op!=IR_CALL && i->op!=IR_WAIT && i->op!=IR_CANCEL &&

@@ -100,8 +100,8 @@ static Value channel_open(Type type,int direct) {
         gc_collect();
         if(cost>task_run->io.channel_budget-task_run->channel_reserved) return channel_refuse(type,cost);
     }
-    /* The cell holds the descriptor. The sender already owns immutable
-       backing storage. Acceptance, reading and recovery only move a root. */
+    /* The cell holds the descriptor. Admission reserves the maximum
+       retained size. Reading and recovery only move a root. */
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) { task_run->trap=outer; return channel_error(type,CH_SPACE); }
     task_run->trap=&trap;
@@ -109,7 +109,7 @@ static Value channel_open(Type type,int direct) {
     task_run->trap=outer;
     ch->serial=++task_run->channel_serial; ch->direct=direct; ch->element=element;
     task_run->channel_reserved+=cost;
-    if(task_trace&&(info[element].family==F_RECORD||info[element].family==F_FILE_CHUNK||channel_choice(element)))
+    if(task_trace&&(info[element].family==F_RECORD||info[element].family==F_ARRAY||info[element].family==F_FILE_CHUNK||channel_choice(element)))
         printf("{\"event\":\"channel-open%s\",\"channel\":%u,\"actor\":%u,\"reservedSlotBytes\":%zu}\n",
                direct?"-direct":"",ch->serial,task_run->actor,cost);
     else channel_event(direct?"open-direct":"open",ch,task_run->actor);
@@ -130,6 +130,98 @@ static void operand_channel(CoreMachine *m,CoreInst *i,Value *item,Channel *ch,i
     operand_define(i,(int)(i-fn->code),sending?"send":"receive",
                    sending?cell:stack,sending?stack:cell,1,NULL);
 }
+#ifdef OMNIS_CHANNEL_CHOICES
+/* Array.from_list may still refer to spare capacity, a growing buffer or
+   a page tree. A buffered value must not pin those through a nested record
+   or option. First inspect without modifying the sender. Only if necessary,
+   rebuild the containing path in fresh storage. No collection or suspension
+   inside the copy. Only the final value is published. */
+static int channel_snapshot(Value *item,int copy) {
+    const TypeInfo *info=run_types();
+    typedef struct { Value *next; unsigned left; } Span;
+    Span stack[MAX_NODES];
+    int depth=1;
+    stack[0]=(Span){item,1};
+    unsigned extra=0;
+    while(depth) {
+        Span *span=&stack[depth-1];
+        if(!span->left) { --depth; continue; }
+        Value *v=span->next++;
+        --span->left;
+        Type t=v->inline_type?v->inline_type:v->type;
+        /* The send already pays for one bounded block. Count additional
+           leaves, not wrappers: n children add n-1 branches. Checking a
+           single machine word must not change the program's tick limit. */
+        if(span->left && ++extra==64) { om_tick(); extra=0; }
+        if(!info[t].channel_arrays) continue;
+        core_require(depth<MAX_NODES);
+        if(info[t].family==F_OPTION) {
+            if(v->tag==V_NONE) continue;
+            core_require(v->tag==V_SOME&&v->payload);
+            if(copy) {
+                if(sizeof(Allocation)+sizeof(Value)>available_bytes()) return 0;
+                Value *box=om_alloc(sizeof(Value));
+                *box=*v->payload;
+                v->payload=box;
+            }
+            stack[depth++]=(Span){v->payload,1};
+            continue;
+        }
+        ListStorage *s=v->storage;
+        unsigned n=v->length;
+        if(!n) {
+            if(!copy&&s) return 0;
+            if(copy) v->storage=NULL;
+            continue;
+        }
+        core_require(s&&n<=s->used);
+        int children=info[t].family==F_RECORD||info[info[t].first].channel_arrays;
+        int exact=!s->indirect&&!s->tier&&s->capacity==n;
+        if(!exact && !copy) return 0;
+        if(exact && !children) continue;
+        if(copy) {
+            /* Reuse the list codec, including typed scalar widths. A
+               paged byte array need not expand into full Value cells. */
+            size_t width=children?sizeof(Value):scalar_cell_size(info[t].first);
+            if(sizeof(Allocation)+sizeof(ListStorage)+n*width>available_bytes()) return 0;
+            ListStorage *out=width<sizeof(Value)?dense_storage(n,n,width):list_storage(n,n);
+            Value source=*v; source.type=t; /* An inline option carries the outer type. */
+            for(unsigned k=0;k<n;++k) {
+                if(!(k%64)) om_tick();
+                flat_assign(out,k,list_item(source,k));
+            }
+            out->used=n;
+            v->storage=s=out;
+        }
+        if(children) {
+            core_require(!s->packed);
+            stack[depth++]=(Span){s->items,n};
+        }
+    }
+    return 1;
+}
+static int channel_prepare_item(Value *item) {
+    const TypeInfo *type=run_types()+item->type;
+    if(!type->channel_arrays||channel_snapshot(item,0)) return 1;
+    /* Arguments are still frame roots. If room is tight, collect once
+       before taking the rollback point. Never retry a consumed permit. */
+    if(type->channel_bytes>available_bytes()) gc_room(type->channel_bytes);
+    Allocation *base=*allocation_head();
+    size_t bytes=allocated;
+    jmp_buf trap; jmp_buf *outer=task_run->trap;
+    if(setjmp(trap)) {
+        /* A computation limit is still a task stop, not a slot refusal. */
+        task_run->trap=outer;
+        release_since(base,bytes);
+        longjmp(*outer,1);
+    }
+    if(outer) task_run->trap=&trap;
+    int ready=channel_snapshot(item,1);
+    task_run->trap=outer;
+    if(!ready) release_since(base,bytes);
+    return ready;
+}
+#endif
 static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
     int op=i->c; Type type=i->type;
     if(op<=CH_DIRECT) { *out=channel_open(type,op==CH_DIRECT); return 1; }
@@ -167,6 +259,13 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
         if(ch->end) task_run->channel_reserved-=channel_charge(ch);
         *out=channel_ok(type,ch->item); ch->item=(Value){0}; channel_event("read",ch,m->serial); return 1;
     } else if(op==CH_SEND&&channel_can_send(ch)) {
+        Value item=args[1];
+#ifdef OMNIS_CHANNEL_CHOICES
+        if(!ch->direct && !channel_prepare_item(&item)) {
+            *out=channel_error(type,CH_SPACE);
+            return 1;
+        }
+#endif
         if(operand_trace) operand_channel(m,i,args+1,ch,1);
         if(ch->direct) {
             CoreMachine *rx=ch->owner[CH_RX];
@@ -179,7 +278,7 @@ static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out) {
             ++frame->pc; rx->channel_wait=NULL;
             channel_event("handoff",ch,m->serial); channel_event("read",ch,rx->serial);
         } else {
-            ch->item=args[1]; ch->permit=0; channel_event("accept",ch,m->serial);
+            ch->item=item; ch->permit=0; channel_event("accept",ch,m->serial);
         }
     } else {
         if(op==CH_RECEIVE&&!ch->direct) ch->permit=1;

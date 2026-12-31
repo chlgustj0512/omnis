@@ -345,8 +345,10 @@ static void obc_types(ObcStream *s) {
             int b=obc_uint(s,s->cursor?0:types[t].second,t-1);
             if(channel_end(family)) {
                 Type leaf=channel_leaf(a);
-                obc_expect(!b&&(channel_scalar(leaf)||(s->record_channels&&types[leaf].family==F_RECORD)||
-                                (s->chunks&&types[leaf].family==F_FILE_CHUNK)));
+                obc_expect(!b&&channel_shape(a));
+                if(types[leaf].family==F_RECORD) obc_expect(s->record_channels);
+                if(types[leaf].family==F_FILE_CHUNK) obc_expect(s->chunks);
+                if(types[leaf].family==F_ARRAY) obc_expect(s->arrays);
             }
             else if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) obc_expect(!a&&!b);
             else obc_expect(a&&(family==F_RESULT||family==F_TASK?b!=0:family==F_TASK_REASON?types[b].family==F_STOP_REASON:

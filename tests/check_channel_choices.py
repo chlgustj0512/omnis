@@ -18,6 +18,7 @@ from test_channels import EXAMPLE as PLAIN, call, check_trace, choose
 from test_file_chunks import EXAMPLE as ENVELOPE, checksum
 
 LIGHT = Path(__file__).resolve().parents[1] / "examples/rv64/선택연결.omni"
+SAMPLES = LIGHT.with_name("배열전달.omni")
 BYTE = "option<unsigned<8>>"
 WIDE = "1 record Pair\n1-1 field lo type:unsigned<64>\n1-2 field hi type:unsigned<64>\n"
 OPEN = "const rx value:propagate(channel.open<{}>())"
@@ -50,27 +51,27 @@ def recover():
         some("saved", "return ok(-2)", none=empty.replace("@", "@-1-1"))])
 
 
-def cancel(after):
+def cancel(after, kind=BYTE, message="none", recovered=None):
     # Admission by the receiver's permit orders cancellation after send.
     # In the other case, the sender parks until it is cancelled.
-    rx = f"channel.receive_end<{BYTE}>"
-    tx = f"channel.send_end<{BYTE}>"
+    rx = f"channel.receive_end<{kind}>"
+    tx = f"channel.send_end<{kind}>"
     if after:
         worker = fn(1, "reader", [("rx", rx)], "result<boolean,channel.error>", [
             ARM, "loop mode:times count:500\n@-1 const tick value:0", "return ok(true)"])
         work = ["const h value:propagate(task.start(reader(rx:rx)))",
-                match("channel.send(channel.sender(rx),none)", ["return ok(-2)"], [
+                match(f"channel.send(channel.sender(rx),{message})", ["return ok(-2)"], [
                     "const stop value:task.cancel(h)",
                     match("channel.recover(rx)", ["return ok(-3)"], [
-                        some("v", "return ok(-4)", none="return ok(1)")])], "sent", "refused")]
+                        recovered or some("v", "return ok(-4)", none="return ok(1)")])], "sent", "refused")]
     else:
-        worker = fn(1, "writer", [("tx", tx)], "result<boolean,channel.error>", ["return channel.send(tx,none)"])
+        worker = fn(1, "writer", [("tx", tx)], "result<boolean,channel.error>", [f"return channel.send(tx,{message})"])
         work = ["const h value:propagate(task.start(writer(tx:channel.sender(rx))))",
                 "loop mode:times count:20\n@-1 const tick value:0", "const stop value:task.cancel(h)",
                 match("channel.receive(rx)", [verify('channel.error_code(e) = "peer_cancelled"')], ["return ok(-2)"])]
     return worker + fn(2, "control", [("rx", rx)], "result<integer,task.start_error>", work) + fn(
         3, "main", [], "result<result<integer,task.start_error>,channel.error>", [
-            OPEN.format(BYTE), "return ok(control(rx:rx))"])
+            OPEN.format(kind), "return ok(control(rx:rx))"])
 
 
 def repeat():
@@ -120,6 +121,11 @@ def cases():
     yield "repeat", repeat(), 130, 13
     for after in False, True:
         yield "cancel-" + str(int(after)), cancel(after), 1, 13
+        pair = "array<unsigned<32>,2>"
+        # The top lane must survive cancellation, including its high bit.
+        yield "cancel-array-" + str(int(after)), cancel(
+            after, f"option<{pair}>", f"some({pair}.of(19,4294967295))",
+            some("v", "return ok(integer.widen(array.get(item,1)))")), 4294967295 if after else 1, 17
     for mode in "open", "direct":
         yield "wide-" + mode, wide(mode), 1, 14
 
@@ -142,13 +148,14 @@ def exclusions(exe, work):
     # must have bounded size and never confer an access right.
     path = work / "rejected.omni"
     for leaf in ("integer", "text", "file.reader", "list<boolean>", "channel.send_end<boolean>",
-                 "task<boolean,text>", "result<boolean,text>"):
+                 "task<boolean,text>", "result<boolean,text>", "array<file.reader,0>",
+                 "array<option<text>,4>", "array<channel.send_end<boolean>,2>"):
         kind = f"option<option<{leaf}>>"
         for source in (slot("none", "return ok(1)", kind),
                        fn(1, "bad", [("rx", f"channel.receive_end<{kind}>")], "integer", ["return 0"])):
             path.write_text(source, encoding="utf8")
             run(exe, "run", path, error="E_CHANNEL_TYPE")
-    for leaf in ("option<Hidden>", "file.reader", "text"):
+    for leaf in ("option<Hidden>", "file.reader", "text", "array<Hidden,0>", "array<file.reader,1>"):
         decl = f"1 record Hidden\n1-1 field value0 type:{leaf}\n"
         path.write_text(slot("none", "return ok(1)", "option<Hidden>", decl), encoding="utf8")
         run(exe, "run", path, error="E_CHANNEL_TYPE")
@@ -176,14 +183,82 @@ def trace_rows(exe, code, *args):
     return rows
 
 
-def budget(exe, paths, expected, required):
+def budget(exe, paths, expected, required, refused="실패(no_space)"):
     for path in paths:
         assert run(exe, "run", path, "--channel-bytes", required) == expected
         if required:
             rows = trace_rows(exe, path, "--channel-bytes", str(required - 1))
             assert rows[0] == dict(event="slot-refused", actor=0, slotLimitBytes=required - 1,
                                    accountedSlotBytes=0, requiredSlotBytes=required)
-            assert rows[-1]["value"] == "실패(no_space)"
+            assert rows[-1]["value"] == refused
+
+
+def array_slots(exe, work, stress, qemu):
+    # A converted list can share a growing buffer or tree. Keep only its
+    # visible prefix, even through a record and an inline option.
+    def fill(n):
+        return ["var xs type:list<unsigned<8>> value:[]",
+                f"loop mode:times count:{n}\n@-1 set target:xs value:list.append(xs,unsigned<8>.of(37))"]
+
+    for n in (3, 1025):
+        item = f"array<unsigned<8>,{n}>"
+        program = slot(f"Pad(data:{item}.from_list(xs))",
+                       some("got.data", f"return ok(integer.widen(array.get(item,{n-1})))"), "Pad",
+                       f"1 record Pad\n1-1 field data type:option<{item}>\n", fill(n),
+                       ["set target:xs value:list.append(xs,unsigned<8>.of(99))"])
+        paths = forms(exe, work, f"pad{n}", program)
+        # Slot, one-field record, optional box, flat array. The declared
+        # maximum covers ordinary Value cells even when storage is packed.
+        budget(exe, paths, "성공(37)", 88 + (48+8+88) + (48+88) + (48+8+n*88))
+        assert run(exe, "--run-memory", "8KiB", "run", paths[2]) == "성공(37)"
+        if stress:
+            assert run(stress, "run", paths[2]) == "성공(37)"
+
+    # Fail while preparing the message. The same permit still accepts none.
+    item = "array<unsigned<8>,4097>"
+    retry = match(f"channel.send(channel.sender(rx),{item}.from_list(xs))", [
+        choose('channel.error_code(e) = "no_space"', "const refused value:true", "return ok(-1)"),
+        SEND.format("none"), READ, some("got", "return ok(-2)", none="return ok(7)")], ["return ok(19)"])
+    _, _, code = forms(exe, work, "retry", fn(1, "main", [], RET, [
+        OPEN.format(f"option<{item}>"), ARM, *fill(4097), retry]))
+    assert run(exe, "--run-memory", "12KiB", "run", code) == "성공(7)"
+    assert run(exe, "--run-memory", "16KiB", "run", code) == "성공(19)"
+
+    for name, item, expected in [
+        ("empty", "array<boolean,0>", "성공(1)"),
+        ("overflow", "array<unsigned<8>,9>", "성공(1)"),
+        ("huge", "array<array<unsigned<8>,1048576>,1048576>", "실패(no_space)"),
+    ]:
+        program = slot("none", some("got", "return ok(-1)", none="return ok(1)"), f"option<{item}>")
+        _, doc, code = forms(exe, work, "array-" + name, program)
+        assert run(exe, "run", code) == expected
+        site = preview(exe, doc, *FLAGS, error="E_VIRT_CHANNEL")["error"]
+        assert site["id"] and site["path"] == "1-2"
+        image = doc.with_suffix(".elf")
+        run(exe, "build", doc, image, *FLAGS, error="E_VIRT_CHANNEL")
+        assert not image.exists()
+
+    # Count the statements and expressions, including the last loop
+    # test. The four lanes are already immutable on both targets.
+    array = "array<unsigned<8>,4>"
+    for n in (999966, 999967):
+        program = slot(array + ".of(10,20,30,40)", "return ok(integer.widen(array.get(got,2)))",
+                       array, before=[f"loop mode:times count:{n}"])
+        paths = forms(exe, work, f"array-limit{n}", program)
+        within = n + 34 <= 1_000_000
+        for path in paths:
+            if within:
+                assert run(exe, "run", path) == "성공(30)"
+            else:
+                run(exe, "run", path, error="E_RESOURCE")
+        image, _ = compile_task(exe, paths[1])
+        if qemu:
+            answer, _ = guest(qemu, image, ICOUNT, status=0 if within else 6)
+            if within:
+                assert answer == ok(8, 30)
+            else:
+                assert answer.startswith("ERR 05 ")
+    return 2 if qemu else 0
 
 
 def chunks(exe, work, qemu):
@@ -316,13 +391,14 @@ def suite(exe, work, qemu, previous, stress):
         compare(exe, previous, work)
         compare_envelope(exe, previous, work)
     exclusions(exe, work)
+    boots = array_slots(exe, work, stress, qemu)
     paths = forms(exe, work, "retained", retained())
     for path in paths:
         assert run(exe, "run", path) == "성공(1)"
     if stress:
         assert run(stress, "run", paths[2]) == "성공(1)"
     sizes = {}
-    count = boots = 0
+    count = 0
     for name, program, value, version in cases():
         expected = f"성공(성공({value}))" if name.startswith("cancel-") else f"성공({value})"
         paths = forms(exe, work, name, program)
@@ -384,7 +460,11 @@ def suite(exe, work, qemu, previous, stress):
     logic = fn(1, "main", [], "result<option<logic>,channel.error>", [
         OPEN.format("option<logic>"), ARM, SEND.format("some(logic.unknown_value)"), "return channel.receive(rx)"])
     source = LIGHT.read_text(encoding="utf8")
+    samples = SAMPLES.read_text(encoding="utf8")
+    task = (TARGET, "--task", "주함수", TRACE)
     for name, program, flags, expected, want in [
+        ("samples", samples, task, "성공(100)", ok(8, 100)),
+        ("samples-slot", samples.replace("연결.직접열기<", "연결.열기<"), task, "성공(100)", ok(8, 100)),
         ("unknown", logic, FLAGS, "성공(있음(모름))", state(0, 2)),
         ("light", source, (TARGET, "--task", "주함수", TRACE), "성공(75)", ok(8, 75)),
         ("light-slot", source.replace("연결.직접열기<", "연결.열기<"), (TARGET, "--task", "주함수", TRACE),
@@ -393,14 +473,19 @@ def suite(exe, work, qemu, previous, stress):
         paths = forms(exe, work, name, program)
         for path in paths:
             assert run(exe, "run", path) == expected
-        if name == "light":
+        if name in ("light", "samples"):
             language_views(exe, paths[1])
+        if name.startswith("samples"):
+            # The application converts channel.error to text at its public boundary.
+            budget(exe, paths, expected, 0 if name == "samples" else 88+48+8+4*88, '실패("no_space")')
         image, _ = compile_task(exe, paths[1], flags)
         if qemu:
             actual, trace = guest(qemu, image, ICOUNT)
             assert actual == want, (name, actual)
             if name.startswith("light"):
                 assert counters(trace)[2:5] == ((0, 2, 2) if name == "light" else (2, 0, 2))
+            if name.startswith("samples"):
+                assert counters(trace)[2:5] == ((0, 1, 1) if name == "samples" else (1, 0, 1))
             boots += 1
         count += 1
     boots += sum(editing(exe, work, qemu, mode) for mode in (False, True))

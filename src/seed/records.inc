@@ -45,9 +45,18 @@ enum { LAYOUT_NEW,LAYOUT_VISITING,LAYOUT_SAFE,LAYOUT_UNBOUNDED };
 /* Only the verifier traverses type graphs. A ready image retains the
    bounded size in its own type table, never the traversal state. */
 static unsigned char channel_state[MAX_NODES];
-_Static_assert(MEMORY_LIMIT<UINT_MAX,"channel size including overflow marker");
+_Static_assert(MEMORY_LIMIT<INT_MAX,"channel size including overflow marker");
 static unsigned channel_sum(size_t a,size_t b) {
     return a>MEMORY_LIMIT||b>MEMORY_LIMIT-a?MEMORY_LIMIT+1:(unsigned)(a+b);
+}
+/* One array stores a header, its element descriptors and the backing
+   of each child. Saturate before multiplying, even for nested arrays.
+   The child's admissibility is checked even for a zero-length array. */
+static unsigned channel_array_bytes(unsigned count,unsigned child) {
+    if(!count) return 0;
+    unsigned stride=channel_sum(sizeof(Value),child);
+    if(count>MEMORY_LIMIT/stride) return MEMORY_LIMIT+1;
+    return channel_sum(sizeof(Allocation)+sizeof(ListStorage),(size_t)count*stride);
 }
 static int channel_element(Type root) {
     const unsigned chunk_bytes=channel_sum(sizeof(Allocation),FILE_CHUNK_LIMIT);
@@ -57,7 +66,7 @@ static int channel_element(Type root) {
         return 1;
     }
     /* Include every possible box, even if this send contains none. */
-    if(types[root].family!=F_RECORD && !channel_choice(root)) return 0;
+    if(!channel_shape(root)) return 0;
     if(channel_state[root]) return channel_state[root]==LAYOUT_SAFE;
     /* Explicit frames avoid expanding shared subrecords exponentially or
        consuming the host call stack for chains of forward declarations. */
@@ -73,6 +82,9 @@ static int channel_element(Type root) {
             if(types[t].family==F_OPTION) {
                 f->bytes=channel_sum(sizeof(Allocation),sizeof(Value));
                 f->pending=types[t].first;
+            } else if(channel_array(t)) {
+                f->pending=types[t].first;
+                types[t].channel_arrays=1;
             } else {
                 Node *r=record_decls[t];
                 f->field=r->child;
@@ -84,18 +96,20 @@ static int channel_element(Type root) {
         }
         Type child=f->pending;
         if(!child) {
-            types[t].channel_bytes=f->bytes;
+            types[t].channel_bytes=channel_array(t)?
+                channel_array_bytes(types[t].array_length,f->bytes):f->bytes;
             channel_state[t]=LAYOUT_SAFE; --depth;
         } else if(types[child].family==F_FILE_CHUNK) {
             f->bytes=channel_sum(f->bytes,chunk_bytes);
             f->pending=0;
         } else if(channel_scalar(child)) {
             f->pending=0;
-        } else if(types[child].family!=F_RECORD&&types[child].family!=F_OPTION) {
+        } else if(types[child].family!=F_RECORD&&types[child].family!=F_OPTION&&!channel_array(child)) {
             channel_state[t]=LAYOUT_UNBOUNDED; --depth;
         } else if(channel_state[child]==LAYOUT_NEW) {
             stack[depth++]=(LayoutFrame){.type=child};
         } else if(channel_state[child]==LAYOUT_SAFE) {
+            types[t].channel_arrays|=types[child].channel_arrays;
             f->bytes=channel_sum(f->bytes,types[child].channel_bytes); f->pending=0;
         } else {
             channel_state[t]=LAYOUT_UNBOUNDED; --depth;
@@ -144,7 +158,8 @@ static void prepare_record_types(void) {
     }
     refresh_record_traits();
     for(Type t=FIRST_COMPOUND;t<type_count;++t) if(channel_end(types[t].family)&&!channel_element(types[t].first)) {
-        location(record_decls[channel_leaf(types[t].first)]);
+        Type leaf=channel_content(types[t].first);
+        if(types[leaf].family==F_RECORD) location(record_decls[leaf]);
         om_fail("E_CHANNEL_TYPE","이 묶음 안에 크기가 정해지지 않은 값 또는 실행 권한이 있습니다.");
     }
 }

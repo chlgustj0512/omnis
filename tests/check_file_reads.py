@@ -322,6 +322,24 @@ def check(exe, fault, home):
                 assert p.returncode == 3 and not p.stdout and b"count.obc:1 [-] E_RESOURCE" in p.stderr, p
                 expected = int(tool == fault and slice_size == 20)
                 assert p.stderr.count(b"E_FILE_CLOSE (Win32 31)") == expected, p
+        # Stop a worker before acquisition, with a live lease, and after
+        # a failed close. No partial result or premature host cleanup.
+        with patch.dict(os.environ, OMNIS_TEST_WORKER_STOP="1"):
+            for q in (19, 20, 32):
+                p = subprocess.run([fault, "--run-memory", "32KiB", "run-images", "--slice-instructions",
+                                    str(q), *job, *peer_job], capture_output=True, timeout=30)
+                assert p.returncode == 3 and not p.stdout, p
+                lines = p.stderr.splitlines()
+                assert b"count.obc:1 [-] E_RESOURCE" in lines[0], p
+                assert lines[1] == f"joined worker, live leases={int(q == 20)}".encode(), p
+                assert lines[2:] == ([b"E_FILE_CLOSE (Win32 31)"] if q != 19 else []), p
+        # Both a stopped and a completed reader already revoked their
+        # grants. A fatal exit suppresses the report, not the close error.
+        for limit in (32, 33):
+            p = subprocess.run([fault, "--run-memory", "32KiB", "run-images", "--slice-instructions",
+                                "33", *job, "--limit", str(limit), *peer_job], capture_output=True, timeout=30)
+            assert p.returncode == 3 and not p.stdout and b"count.obc:1 [-] E_RESOURCE" in p.stderr, p
+            assert p.stderr.splitlines()[1:] == [b"E_FILE_CLOSE (Win32 31)"], p
         for limit in (19, 20, 32, 33):
             cmd = ["run-images", "--slice-instructions", "1", *job, "--limit", str(limit), *job]
             for tool in (exe, fault):

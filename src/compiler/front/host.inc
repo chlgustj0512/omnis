@@ -131,6 +131,13 @@ static size_t room_for(size_t required) {
 /* Additional input location for a synchronous table callback. Zero
    outside it. The ordinary instruction still owns the source and ID. */
 static uint64_t executing_record;
+/* The host owns the exit status until all workers have returned. A jump
+   target, unlike the stop request, may never cross a thread boundary. */
+typedef struct {
+    _Atomic int *stop;
+    jmp_buf jump;
+} ImageBoundary;
+static _Thread_local ImageBoundary *image_boundary;
 #endif
 /* A fatal exit may interrupt any program. The command frees only its
    own list here, without consulting a potentially unwound task stack. */
@@ -185,6 +192,16 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         if(failure->keep_contract) failure->contract=contract;
         longjmp(failure->jump,1);
     }
+    int status=!strcmp(code,"E_RESOURCE")?3:2;
+#ifdef OMNIS_GENERATOR_EXPORT
+    /* Only the first fatal error prints. Use the live arguments and site
+       directly, even if allocating the ordinary diagnostic just failed. */
+    if(image_boundary) {
+        int open=0;
+        if(!atomic_compare_exchange_strong(image_boundary->stop,&open,status))
+            longjmp(image_boundary->jump,1);
+    }
+#endif
     fprintf(stderr,"%s:%d [%s] %s: ",task_run->site.file,task_run->site.line,task_run->site.path,code);
     va_list args; va_start(args,format); vfprintf(stderr,format,args); va_end(args);
     fputs(extra,stderr);
@@ -195,7 +212,10 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         fprintf(stderr," [id=%s]",task_run->site.id);
     fputc('\n',stderr);
     if(contract) print_contract(stderr,contract);
-    exit(!strcmp(code,"E_RESOURCE")?3:2);
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(image_boundary) longjmp(image_boundary->jump,1);
+#endif
+    exit(status);
 }
 static _Noreturn void allocation_failure(const char *message) {
     /* An admission or child trap can recover and keep running. In that

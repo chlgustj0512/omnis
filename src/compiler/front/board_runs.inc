@@ -75,6 +75,6 @@ static int rv_run_group(int argc,wchar_t **argv) {
         tool_document_location(jobs[i]->path);
         rv_start_board(b,b->limit);
     }
-    unsigned turns=run_schedule(jobs,count,slice,rv_job_advance);
+    unsigned turns=run_schedule(jobs,count,slice,rv_job_advance,NULL);
     return run_report(jobs,count,slice,turns,"omnis-rv-runs/1",rv_job_result);
 }

@@ -51,7 +51,16 @@ static void release_image_heaps(void) {
     exit_heaps=NULL;
     for(unsigned i=0;i<set->count;++i) {
         ImageRun *r=set->rows[i];
-        if(r->tasks.io.files) file_exit_table(r->tasks.io.files);
+        FileTable *files=r->tasks.io.files;
+        if(files) {
+            FileRelease errors=file_release_all(files);
+            /* No result will be published. Include earlier close errors,
+               even for a completed image. Only live grants and leases
+               were closed above. Quarantined handles are never retried. */
+            errors.lease=files->first_close_error;
+            if(r->release.grant) errors.grant=r->release.grant;
+            file_report_release(errors);
+        }
         release_list(&r->tasks.memory.head,NULL);
     }
 }
@@ -170,12 +179,15 @@ static void open_image_inputs(ImageRun *r) {
 
 /* No borrowed stack root or error handler survives a yield. A terminal
    program owns either a rendered answer or a captured source diagnostic. */
+static void unwind_image(ImageRun *r) {
+    r->tasks.budget.ticks=&r->machine.ticks;
+    r->tasks.trap=NULL;
+    r->tasks.temps=NULL;
+    r->tasks.failure=NULL;
+}
 static int image_turn(ImageRun *r,unsigned slice) {
     if(setjmp(r->failure.jump)) {
-        /* A child fault can skip its local execution boundary. */
-        r->tasks.budget.ticks=&r->machine.ticks;
-        r->tasks.trap=NULL;
-        r->tasks.temps=NULL;
+        unwind_image(r);
         return 1;
     }
     r->tasks.failure=&r->failure;
@@ -220,8 +232,8 @@ static void retire_image(ImageRun *r) {
     size_t freed=0;
     while(m->head) {
         Allocation *a=m->head;
-        m->head=a->next;
         core_require(a->bytes<=m->live);
+        m->head=a->next;
         m->live-=a->bytes;
         if(!r->failure.code && (void *)(a+1)==r->value.data) {
             budget_enter();
@@ -254,10 +266,9 @@ static int image_advance(RunSlot *slot,unsigned slice) {
         if(r->tasks.io.files) {
             FileTable *files=r->tasks.io.files;
             r->release=file_release_all(files);
-            /* An interrupted program cannot return its earlier task
-               failures. A normal return keeps the language result alone. */
+            /* The host keeps the revoked table until publication. On
+               normal return the language value owns earlier task errors. */
             if(r->failure.code) r->release.lease=files->first_close_error;
-            r->tasks.io.files=NULL;
         }
         retire_image(r);
         r->tasks.private_heap=0;
@@ -322,6 +333,30 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     return f->code!=NULL||r->release.lease||r->release.grant;
 }
 
+static unsigned image_worker(RunSlot **jobs,unsigned count,unsigned slice,_Atomic int *stop) {
+    TaskRuntime *host=task_run;
+    ImageBoundary *outer=image_boundary;
+    ImageBoundary boundary;
+    boundary.stop=stop;
+    image_boundary=&boundary;
+    if(setjmp(boundary.jump)) {
+        /* Do not resume or retire any interrupted image here. The host
+           will revoke its files and free its heap after the last worker. */
+        for(unsigned i=0;i<count;++i) {
+            ImageRun *r=(ImageRun *)jobs[i];
+            if(task_run==&r->tasks) unwind_image(r);
+        }
+        task_run=host;
+        image_boundary=outer;
+        return 0;
+    }
+    unsigned turns=run_schedule(jobs,count,slice,image_advance,stop);
+    image_boundary=outer;
+    return turns;
+}
+#ifdef OMNIS_TEST_FILE_READS
+#include "image_worker_probe.inc"
+#endif
 static int run_images(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);
     atexit(cleanup);
@@ -377,10 +412,16 @@ static int run_images(int argc,wchar_t **argv) {
     om_memory_begin();
     remaining_budget=shared_available();
     sharing_budget=set->count>1;
-    unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
+    _Atomic int stop=0;
+    unsigned turns=image_worker(jobs,set->count,slice,&stop);
     sharing_budget=0;
+    int fatal=stop;
+    if(fatal) {
+        release_image_heaps();
+        return fatal;
+    }
     if(set->count>1) core_require(remaining_budget==shared_available());
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
-    release_image_heaps();
+    exit_heaps=NULL; /* Every image retired and the report was delivered. */
     return failed;
 }

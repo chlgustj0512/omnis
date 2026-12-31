@@ -20,13 +20,16 @@ static unsigned run_quantity(const wchar_t *s,unsigned maximum) {
 }
 
 static unsigned run_schedule(RunSlot **jobs,unsigned count,unsigned slice,
-                             int (*advance)(RunSlot *,unsigned)) {
+                             int (*advance)(RunSlot *,unsigned),const _Atomic int *stop) {
     RunSlot *ready[RUN_IMAGES_MAX];
     memcpy(ready,jobs,count*sizeof(*jobs));
     unsigned turns=0,pending=count;
     while(pending) {
         unsigned next=0;
         for(unsigned i=0;i<pending;++i) {
+            /* Finish any in-flight turn. A cancelled assignment must not
+               change counters or interrupt a file operation or collection. */
+            if(stop&&atomic_load_explicit(stop,memory_order_relaxed)) return 0;
             RunSlot *job=ready[i];
             ++job->turns;
             job->last=++turns;

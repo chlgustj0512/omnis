@@ -79,11 +79,11 @@ static FileRelease file_release_all(FileTable *table) {
     result.grant=file_drop_grants(table);
     return result;
 }
-static void file_exit_table(FileTable *table) {
-    FileRelease errors=file_release_all(table);
+static void file_report_release(FileRelease errors) {
     if(errors.lease) fprintf(stderr,"E_FILE_CLOSE (Win32 %u)\n",errors.lease);
     if(errors.grant) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",errors.grant);
 }
+static void file_exit_table(FileTable *table) { file_report_release(file_release_all(table)); }
 static void file_exit_grants(void) { file_exit_table(&host_files); }
 static HANDLE file_open_into(FileTable *table,int index,const wchar_t *path,DWORD sharing) {
     core_require(table && index>=0 && index<MAX_FILE_GRANTS && !table->grants[index]);

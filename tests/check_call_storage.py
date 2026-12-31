@@ -258,10 +258,14 @@ def image_turns(exe, home, image, saved):
     # The remainder fails before the two return instructions.
     zero = image, ("outer", "--arg", "0"), None, normal(image, ["outer", "1"], "0")[3]-2, ("E_ZERO_DIVIDE", "8-3")
 
-    def exercise(jobs, quantum, memory="1MiB"):
+    def exercise(jobs, quantum, memory="1MiB", workers=None):
         args = ["run-images", "--slice-instructions", str(quantum)]
+        if workers:
+            args.extend(("--workers", str(workers)))
         for path, case, limit, _, _ in jobs:
             args.extend(("--image", path, *case))
+            if workers is not None and "--image-memory" not in case:
+                args.extend(("--image-memory", "1MiB"))
             if limit is not None:
                 args.extend(("--limit", str(limit)))
         p = subprocess.run([exe, "--memory-stats", "--run-memory", str(memory), *args],
@@ -473,7 +477,47 @@ def image_turns(exe, home, image, saved):
         _, rows, _ = exercise([items, *readers, small], q)
         assert any(r.get("tasks", {}).get("chunkParks") for r in rows)
         exercise([small, *reversed(readers), items], q)
+    # Compare at the same private limits, including source IDs, last
+    # logical turns, task counters, GC and file leases, in both orders.
+    mixed_jobs = [zero, items, short, failed, flip, exact, *records, *conversions]
+    for batch in (mixed_jobs, [live, *nested, exact], [items, *tasks, small], [*readers, short, items]):
+        for order, q in ((batch, 1), (batch[::-1], 16000000)):
+            control = exercise(order, q, "16MiB", 0)[1]
+            for workers in (1, 2, len(batch)):
+                assert exercise(order, q, "16MiB", workers)[1] == control
+    # The first fault must not spend a byte of the successful neighbour's
+    # allowance. Each case also fits when the caps sum to the exact budget.
+    prefix = ["run-images", "--slice-instructions", "7"]
+    tiny = ["--image", image, *small[1], "--image-memory", "1"]
+    # One missing byte changes the neighbour's first GC threshold.
+    peer = ["--image", image, *boundary[2][1]]
+    total = str(int(peer[-1])+1)
+    for order, step in ((tiny + peer, 1), (peer + tiny, -1)):
+        for workers in (1, 2):
+            p = subprocess.run([exe, "--run-memory", total, *prefix, "--workers", str(workers), *order],
+                               capture_output=True, timeout=30)
+            assert p.returncode == 1 and not p.stderr, p
+            bad, good = json.loads(p.stdout)["images"][::step]
+            assert bad["code"] == "E_RESOURCE" and "--image-memory" in bad["message"]
+            assert bad["instructions"] == bad["memoryPeakBytes"] == 0 and good["value"] == "512"
+            assert good["collections"] == 1
+    assert exercise([low_job], 1, "2KiB", 1)[1][0]["code"] == "E_RESOURCE"
+    # Even preallocated diagnostics cannot waive the final report budget.
+    p = subprocess.run([exe, "--memory-stats", "--run-memory", "2", *prefix, "--workers", "2", *tiny, *tiny],
+                       capture_output=True, timeout=30)
+    assert p.returncode == 3 and not p.stdout and b"--run-memory" in p.stderr, p
+    assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 1
+    for bad in ("0", "-1", "3", "17", "1KiB", "99999999999999999"):
+        run(exe, *prefix, "--workers", bad, *tiny, *peer, error="E_ARGUMENT")
+    run(exe, *prefix, "--workers", 2, *peer, *tiny[:-2], error="E_ARGUMENT")
+    run(exe, *prefix, "--workers", 1, "--workers", 1, *peer, error="E_ARGUMENT")
     grant, data = home / "첫바이트.obc", home / "앞 입력.bin"
+    # Reject overcommit before opening an invalid file or starting any run.
+    missing = ["--image", grant, "주함수", "--read-file", home/"missing", "--image-memory", "1"]
+    p = subprocess.run([exe, "--memory-stats", "--run-memory", peer[-1], *prefix, "--workers", "2",
+                        *peer, *missing], capture_output=True, timeout=30)
+    assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr, p
+    assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 0
     run(exe, *args, "--image", grant, "주함수", error="E_BATCH_EFFECT")
     run(exe, "run-many", grant, "--case", "주함수", error="E_BATCH_EFFECT")
     run(exe, *args, "--image", image, "small", "--read-file", data, error="E_ENTRY")

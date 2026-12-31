@@ -357,15 +357,98 @@ static unsigned image_worker(RunSlot **jobs,unsigned count,unsigned slice,_Atomi
 #ifdef OMNIS_TEST_FILE_READS
 #include "image_worker_probe.inc"
 #endif
+/* Each worker owns entire programs until retirement. No program or
+   borrowed jump target migrates between threads. */
+typedef struct {
+    RunSlot *jobs[RUN_IMAGES_MAX];
+    unsigned count,slice;
+    _Atomic int *stop;
+    SRWLOCK *start;
+    HANDLE thread;
+    _Atomic int finished;
+} ImageWorker;
+static DWORD WINAPI image_thread(void *context) {
+    ImageWorker *w=context;
+    AcquireSRWLockShared(w->start);
+    ReleaseSRWLockShared(w->start);
+    if(!*w->stop) image_worker(w->jobs,w->count,w->slice,w->stop);
+    atomic_store_explicit(&w->finished,1,memory_order_release);
+    return 0;
+}
+static void begin_image_budget(int mode) {
+    om_memory_open_run();
+    remaining_budget=shared_available();
+    sharing_budget=mode;
+}
+static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,unsigned workers,_Atomic int *stop) {
+    ImageWorker group[RUN_IMAGES_MAX]={0};
+    for(unsigned i=0;i<count;++i) {
+        ImageWorker *w=&group[i%workers];
+        w->jobs[w->count++]=jobs[i];
+    }
+    /* No input may run if even one thread could not start. Keep every
+       handle and all borrowed data alive until every worker has left. */
+    SRWLOCK start=SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&start);
+    unsigned created=1;
+    for(;created<workers;++created) {
+        ImageWorker *w=&group[created];
+        w->slice=slice; w->stop=stop; w->start=&start;
+        w->thread=CreateThread(NULL,0,image_thread,w,0,NULL);
+        if(!w->thread) { *stop=3; break; }
+    }
+    if(created==workers) begin_image_budget(BUDGET_PARTITIONED);
+    ReleaseSRWLockExclusive(&start);
+    if(created==workers) image_worker(group[0].jobs,group[0].count,slice,stop);
+    int joined=1;
+    for(unsigned i=1;i<created;++i) {
+        ImageWorker *w=&group[i];
+        if(WaitForSingleObject(w->thread,INFINITE)!=WAIT_OBJECT_0) {
+            /* A failed wait is not evidence of termination. Wait for
+               the worker's last access before unwinding the host. */
+            while(!atomic_load_explicit(&w->finished,memory_order_acquire)) Sleep(1);
+            joined=0;
+        }
+        if(!CloseHandle(w->thread)) joined=0;
+    }
+    if(created!=workers) om_fail("E_RESOURCE","요청한 작업자를 모두 시작하지 못했습니다 (--workers).");
+    if(!joined) om_fail("E_INTERNAL","작업자 종료 확인 또는 핸들 해제에 실패했습니다.");
+    if(*stop) return 0;
+    /* lastTurn is the logical round-robin position, never wall-clock
+       completion order. Later inputs have not run in the final round. */
+    unsigned total=0;
+    for(unsigned i=0;i<count;++i) {
+        RunSlot *slot=jobs[i];
+        core_require(slot->turns>0);
+        total+=slot->turns;
+        slot->last=0;
+        for(unsigned j=0;j<count;++j) {
+            unsigned rounds=slot->turns-(j>i);
+            slot->last+=jobs[j]->turns<rounds?jobs[j]->turns:rounds;
+        }
+    }
+    return total;
+}
+#ifdef OMNIS_TEST_FILE_READS
+#undef CreateThread
+#endif
 static int run_images(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);
     atexit(cleanup);
     if(argc<7||wcscmp(argv[2],L"--slice-instructions")) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
     unsigned slice=run_quantity(argv[3],OBC_DISPATCH_LIMIT);
+    int first=4;
+    unsigned workers=0;
+    if(!wcscmp(argv[first],L"--workers")) {
+        workers=run_count(argv[first+1],RUN_IMAGES_MAX);
+        if(!workers||workers>RUN_IMAGES_MAX)
+            om_fail("E_ARGUMENT","작업자 수는 1부터 %u까지의 정수입니다 (--workers).",(unsigned)RUN_IMAGES_MAX);
+        first+=2;
+    }
     ImageHeaps *set=om_alloc(sizeof(*set));
     RunSlot *jobs[RUN_IMAGES_MAX];
     ImageSource sources[RUN_IMAGES_MAX]={0};
-    for(int i=4;i<argc;) {
+    for(int i=first;i<argc;) {
         tool_document_location("<run-images>");
         if(i+2>=argc||wcscmp(argv[i],L"--image")||!*argv[i+1]||!wcsncmp(argv[i+1],L"--",2)||
            !*argv[i+2]||!wcsncmp(argv[i+2],L"--",2)) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
@@ -404,23 +487,42 @@ static int run_images(int argc,wchar_t **argv) {
         set->rows[set->count]=r;
         jobs[set->count++]=&r->slot;
     }
+    if(workers) {
+        tool_document_location("<run-images>");
+        if(workers>set->count) om_fail("E_ARGUMENT","작업자 수가 프로그램 수보다 많습니다 (--workers).");
+        size_t required=0;
+        for(unsigned k=0;k<set->count;++k) {
+            ImageRun *r=set->rows[k];
+            if(!r->tasks.memory.limit)
+                om_fail("E_ARGUMENT","--workers에는 각 프로그램의 --image-memory가 필요합니다.");
+            required+=r->tasks.memory.limit;
+            r->failure.message=om_alloc(IMAGE_NOTICE_BYTES);
+        }
+        /* Opening grants uses no managed storage. A retained answer is
+           already included in its image's peak, even after retirement. */
+        if(required>(om_policy->split?om_policy->run_limit:shared_available()))
+            om_fail("E_RESOURCE","개별 한도 합이 실행 가능한 메모리를 넘습니다 (--workers, --image-memory, --run-memory).");
+    }
     if(atexit(release_image_heaps)) om_fail("E_RESOURCE","실행 메모리 해제를 준비하지 못했습니다.");
     exit_heaps=set;
     for(unsigned k=0;k<set->count;++k) open_image_inputs(set->rows[k]);
     tool_document_location("<run-images>");
     begin_task_trace();
-    om_memory_begin();
-    remaining_budget=shared_available();
-    sharing_budget=set->count>1;
+    om_memory_check_idle();
     _Atomic int stop=0;
-    unsigned turns=image_worker(jobs,set->count,slice,&stop);
-    sharing_budget=0;
+    unsigned turns;
+    if(workers) turns=parallel_images(jobs,set->count,slice,workers,&stop);
+    else {
+        begin_image_budget(set->count>1?BUDGET_SHARED:BUDGET_SINGLE);
+        turns=image_worker(jobs,set->count,slice,&stop);
+    }
+    sharing_budget=BUDGET_SINGLE;
     int fatal=stop;
     if(fatal) {
         release_image_heaps();
         return fatal;
     }
-    if(set->count>1) core_require(remaining_budget==shared_available());
+    if(workers||set->count>1) core_require(remaining_budget==shared_available());
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     exit_heaps=NULL; /* Every image retired and the report was delivered. */
     return failed;

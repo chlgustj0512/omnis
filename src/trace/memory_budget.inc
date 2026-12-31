@@ -111,13 +111,23 @@ static void commit_storage(size_t bytes,Allocation *block) {
     budget_leave();
     if(!valid) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
 }
-static void om_memory_begin(void) {
+/* Admission can fail between the idle check and the first dispatch.
+   The host alone owns both steps. Opening the run cannot allocate or
+   jump while other workers are waiting at the start gate. */
+static void om_memory_check_idle(void) {
+    if(om_policy && om_policy->executing) om_fail("E_INTERNAL","이전 실행의 메모리 정리가 끝나지 않았습니다.");
+}
+static void om_memory_open_run(void) {
     if(!om_policy) return;
-    if(om_policy->executing) om_fail("E_INTERNAL","이전 실행의 메모리 정리가 끝나지 않았습니다.");
     om_policy->run_base=allocated;
     om_policy->executing=1;
     ++om_policy->runs;
+}
+static void om_memory_begin(void) {
+    om_memory_check_idle();
+    om_memory_open_run();
 #ifndef OMNIS_GENERATOR_EXPORT
+    if(!om_policy) return;
     /* Reused frames live across samples. Charge the reservation once to
        the shared heap and include it in each separate run allowance. */
     if(om_region_reserved) {

@@ -51,6 +51,7 @@ static void release_allocation(Allocation *p) {
 #define OM_LIST_BUFFERS 1
 static Allocation *allocations;
 static size_t allocated;
+enum { BUDGET_SINGLE, BUDGET_SHARED, BUDGET_PARTITIONED };
 /* During the image schedule this is the unclaimed part of the command
    allowance. Its atomic updates transfer bytes, never object ownership. */
 static _Atomic size_t remaining_budget;
@@ -92,7 +93,9 @@ static void discard_idle_code(void);
 #endif
 typedef struct {
     jmp_buf jump;
-    const char *code,*message,*file,*path,*id;
+    const char *code;
+    char *message;
+    const char *file,*path,*id;
     int line,keep_contract;
     const struct Node *contract;
     const char *type_problem;
@@ -138,6 +141,8 @@ typedef struct {
     jmp_buf jump;
 } ImageBoundary;
 static _Thread_local ImageBoundary *image_boundary;
+/* Space prepared per image, not taken from another worker on failure. */
+enum { IMAGE_NOTICE_BYTES=512 };
 #endif
 /* A fatal exit may interrupt any program. The command frees only its
    own list here, without consulting a potentially unwound task stack. */
@@ -171,6 +176,24 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     if(keep) failure->type_problem=detail.json;
 #endif
     if(task_run->trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_run->trap,1);
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(sharing_budget==BUDGET_PARTITIONED && failure && strcmp(code,"E_INTERNAL")) {
+        /* The verified source and entry path live through publication.
+           Format before unwinding, without copying a potentially long
+           source path or allocating out of a neighbour's allowance. */
+        va_list args; va_start(args,format);
+        int n=vsnprintf(failure->message,IMAGE_NOTICE_BYTES,format,args); va_end(args);
+        if(n>=0 && n<IMAGE_NOTICE_BYTES) {
+            SourceLocation site=task_run->site;
+            failure->code=code;
+            failure->file=site.file; failure->path=site.path;
+            failure->line=site.line; failure->id=site.id;
+            longjmp(failure->jump,1);
+        }
+        /* Never publish a truncated error. Print the original below. */
+        failure=NULL;
+    }
+#endif
     if(failure&&strcmp(code,"E_INTERNAL")) {
         /* Failure to capture a diagnostic is fatal, even if the fault
            originated inside a child with a local resource trap. */
@@ -224,8 +247,9 @@ static _Noreturn void allocation_failure(const char *message) {
     om_fail("E_RESOURCE","%s",message);
 }
 /* Claim a minimum plus as many optional whole cells as fit. The refusal
-   owner is decided from the same snapshot as the amount. A tie remains
-   a host failure. A null reason requests a recoverable refusal. */
+   owner is decided from the same snapshot as the amount. A tie belongs
+   to the host unless each image was guaranteed its entire limit before
+   starting. A null reason requests a recoverable refusal. */
 static size_t reserve_storage(size_t minimum,size_t extra,size_t width,const char *reason) {
     if(!sharing_budget && reason) make_room(minimum);
     size_t local=om_image_remaining(),shared=shared_available();
@@ -233,7 +257,7 @@ static size_t reserve_storage(size_t minimum,size_t extra,size_t width,const cha
         size_t room=local<shared?local:shared;
         if(minimum>room) {
             if(!reason) return 0;
-            if(local<shared)
+            if(local<shared || (sharing_budget==BUDGET_PARTITIONED && local==shared))
                 om_fail("E_RESOURCE","개별 프로그램의 실행 메모리 한도를 넘었습니다 (--image-memory).");
             allocation_failure(om_memory_reason(reason));
         }

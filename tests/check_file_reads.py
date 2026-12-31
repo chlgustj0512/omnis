@@ -282,6 +282,20 @@ def check(exe, fault, home):
                 control = left, right
             else:
                 assert left == control[0] and right == dict(control[1], collections=control[1]["collections"] + 1)
+        # Both OS workers must enter before either is allowed to continue.
+        with patch.dict(os.environ, OMNIS_TEST_HANDLE_EOF="1", OMNIS_TEST_WORKER_PAIR="1"):
+            p = subprocess.run([*cmd[:4], "--workers", "2", *cmd[4:]], capture_output=True, timeout=30)
+        assert p.returncode == int(n == 0) and not p.stderr, p
+        assert json.loads(p.stdout)["images"] == list(control)
+    # Refuse the second CreateThread. The waiting worker may not begin,
+    # and the host must finish joining it before reporting the refusal.
+    with patch.dict(os.environ, OMNIS_TEST_PARTIAL_START="1"):
+        p = subprocess.run([fault, "--memory-stats", *cmd[1:4], "--workers", "3", *cmd[4:],
+                            *job, "--image-memory", "128KiB"],
+                           capture_output=True, timeout=30)
+    assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr and b"--workers" in p.stderr, p
+    stats = json.loads(p.stderr.splitlines()[-1])
+    assert stats["runsStarted"] == stats["runPeakBytes"] == 0
     # The second program pauses within calloc/realloc. A separate worker
     # tries to spend the same shared bytes for the still-live first one.
     budget_job = ["--image", worker, "other", "--arg", str(items), "--arg", "13", "--image-memory", "64KiB"]

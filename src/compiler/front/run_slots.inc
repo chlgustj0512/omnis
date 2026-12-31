@@ -1,4 +1,4 @@
-#define IMAGE_RUNS_USAGE "omnis run-images --slice-instructions 명령수 --image 파일.obc 함수 [--arg 값 | --read-file 파일]... [--channel-bytes 수] [--chunk-bytes 수] [--image-memory 크기] [--limit 명령수] [--image 파일.obc 함수 ...]"
+#define IMAGE_RUNS_USAGE "omnis run-images --slice-instructions 명령수 [--workers 작업자수] --image 파일.obc 함수 [--arg 값 | --read-file 파일]... [--channel-bytes 수] [--chunk-bytes 수] [--image-memory 크기] [--limit 명령수] [--image 파일.obc 함수 ...] (--workers 사용 시 모든 프로그램에 --image-memory 필요)"
 
 /* The host schedules verified programs in input order. The two targets
    own their states, instruction units and result decoders. */
@@ -8,13 +8,18 @@ typedef struct {
     unsigned turns,last;
 } RunSlot;
 
-static unsigned run_quantity(const wchar_t *s,unsigned maximum) {
+static unsigned run_count(const wchar_t *s,unsigned maximum) {
     unsigned n=0;
     for(;*s;++s) {
         if(*s<L'0'||*s>L'9'||n>(maximum-(unsigned)(*s-L'0'))/10)
-            om_fail("E_ARGUMENT","명령 수는 1부터 %u까지의 정수입니다.",maximum);
+            return maximum+1;
         n=10*n+(unsigned)(*s-L'0');
     }
+    return n;
+}
+static unsigned run_quantity(const wchar_t *s,unsigned maximum) {
+    unsigned n=run_count(s,maximum);
+    if(n>maximum) om_fail("E_ARGUMENT","명령 수는 1부터 %u까지의 정수입니다.",maximum);
     if(!n) om_fail("E_ARGUMENT","명령 수는 1 이상이어야 합니다.");
     return n;
 }

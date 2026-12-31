@@ -37,6 +37,7 @@ typedef struct Allocation {
 static void release_allocation(Allocation *p) { free(p); }
 static Allocation *allocations;
 static size_t allocated;
+static inline void return_shared(size_t bytes) { allocated-=bytes; }
 #ifdef OMNIS_HOST_REPLAY
 static size_t retained_code_bytes,readback_reserved;
 static void readback_drop(void);

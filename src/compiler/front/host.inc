@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <ctype.h>
 #include <setjmp.h>
 #include <limits.h>
@@ -50,6 +51,30 @@ static void release_allocation(Allocation *p) {
 #define OM_LIST_BUFFERS 1
 static Allocation *allocations;
 static size_t allocated;
+/* During the image schedule this is the unclaimed part of the command
+   allowance. Its atomic updates transfer bytes, never object ownership. */
+static _Atomic size_t remaining_budget;
+/* The driver sets this once before scheduling and clears it after all
+   workers stop. No allocator, collector or jump runs under this lock. */
+#ifdef OMNIS_GENERATOR_EXPORT
+static int sharing_budget;
+static SRWLOCK budget_lock=SRWLOCK_INIT;
+static inline void budget_enter(void) { if(sharing_budget) AcquireSRWLockExclusive(&budget_lock); }
+static inline void budget_leave(void) { if(sharing_budget) ReleaseSRWLockExclusive(&budget_lock); }
+#else
+enum { sharing_budget=0 };
+static inline void budget_enter(void) {}
+static inline void budget_leave(void) {}
+#endif
+static inline void cancel_storage(size_t bytes) {
+    if(sharing_budget) atomic_fetch_add_explicit(&remaining_budget,bytes,memory_order_relaxed);
+}
+static inline void return_shared(size_t bytes) {
+    budget_enter();
+    allocated-=bytes;
+    budget_leave();
+    cancel_storage(bytes);
+}
 #ifdef OMNIS_GENERATOR_EXPORT
 static size_t retained_code_bytes;
 #else
@@ -77,21 +102,29 @@ typedef struct {
 } ReviewFailure;
 #include "seed/execution.inc"
 #include "memory_budget.inc"
+/* Idle compiler caches can only be evicted during serial use. A soft
+   query is a snapshot, never an entitlement to the space it saw. */
+static size_t shared_available(void) {
+    if(sharing_budget) return atomic_load_explicit(&remaining_budget,memory_order_relaxed);
 #ifdef OMNIS_GENERATOR_EXPORT
-static size_t shared_available(void) { return om_available(retained_code_bytes); }
+    return om_available(retained_code_bytes);
 #else
-static size_t shared_available(void) { return om_available(retained_code_bytes+readback_reserved+unit_reserved); }
+    return om_available(retained_code_bytes+readback_reserved+unit_reserved);
 #endif
+}
 static size_t available_bytes(void) {
     size_t shared=shared_available(),local=om_image_remaining();
     return local<shared?local:shared;
 }
-static size_t room_for(size_t required) {
+static void make_room(size_t required) {
 #ifndef OMNIS_GENERATOR_EXPORT
     if(unit_reserved && required>available_bytes()) drop_idle_units();
     if(readback_reserved && required>available_bytes()) readback_drop();
 #endif
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
+}
+static size_t room_for(size_t required) {
+    if(!sharing_budget) make_room(required);
     return available_bytes();
 }
 #ifdef OMNIS_GENERATOR_EXPORT
@@ -116,8 +149,11 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     ReviewFailure *failure=task_run->failure;
     /* A diagnostic may unwind the checker and start another document.
        Never leave the previous declaration active on a recovery path. */
-    const struct Node *contract=checking_contract;
-    checking_contract=NULL;
+    const struct Node *contract=NULL;
+    if(!run_program()) {
+        contract=checking_contract;
+        checking_contract=NULL;
+    }
     if(contract && strcmp(code,"E_TYPE") && strcmp(code,"E_RANGE")) contract=NULL;
     const char *extra="";
 #ifdef OMNIS_TYPE_ORIGINS
@@ -167,28 +203,61 @@ static _Noreturn void allocation_failure(const char *message) {
     if(!task_run->trap) task_run->failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
-/* Soft reservations can inspect room_for without raising an error.
-   Mandatory allocations fail at the tighter boundary. A tie, arithmetic
-   overflow or actual allocator failure keeps the host failure policy. */
-static _Noreturn void budget_failure(const char *legacy) {
-    if(om_image_remaining()<shared_available())
-        om_fail("E_RESOURCE","개별 프로그램의 실행 메모리 한도를 넘었습니다 (--image-memory).");
-    allocation_failure(om_memory_reason(legacy));
+/* Claim a minimum plus as many optional whole cells as fit. The refusal
+   owner is decided from the same snapshot as the amount. A tie remains
+   a host failure. A null reason requests a recoverable refusal. */
+static size_t reserve_storage(size_t minimum,size_t extra,size_t width,const char *reason) {
+    if(!sharing_budget && reason) make_room(minimum);
+    size_t local=om_image_remaining(),shared=shared_available();
+    for(;;) {
+        size_t room=local<shared?local:shared;
+        if(minimum>room) {
+            if(!reason) return 0;
+            if(local<shared)
+                om_fail("E_RESOURCE","개별 프로그램의 실행 메모리 한도를 넘었습니다 (--image-memory).");
+            allocation_failure(om_memory_reason(reason));
+        }
+        size_t bytes=minimum;
+        if(extra) {
+            size_t fit=(room-minimum)/width;
+            bytes+=(extra<fit?extra:fit)*width;
+        }
+        if(!sharing_budget||atomic_compare_exchange_weak_explicit(&remaining_budget,&shared,shared-bytes,
+                                                                memory_order_relaxed,memory_order_relaxed))
+            return bytes;
+        /* A peer won. Recompute both the optional capacity and the
+           refusal owner using the newly observed balance. */
+    }
 }
-void *om_alloc(size_t bytes) {
+/* A reservation cannot outlive this call, even on a failed second
+   allocation. No incomplete header is visible to the collector. */
+static void *new_storage(size_t minimum,size_t extra,size_t width,size_t separate_at,const char *reason) {
 #ifndef OMNIS_GENERATOR_EXPORT
     if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
 #endif
-    if(bytes>SIZE_MAX-sizeof(Allocation))
-        allocation_failure(om_memory_reason("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다."));
-    if(bytes+sizeof(Allocation)>room_for(bytes+sizeof(Allocation)))
-        budget_failure("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다.");
-    Allocation *p=calloc(1,sizeof(*p)+bytes);
-    if(!p) allocation_failure("메모리를 확보할 수 없습니다.");
-    Allocation **head=allocation_head();
-    p->next=*head; p->bytes=sizeof(*p)+bytes;
-    *head=p; charge_bytes(p->bytes);
+    size_t bytes=reserve_storage(minimum,extra,width,reason);
+    if(!bytes) return NULL;
+    Allocation *p=calloc(1,separate_at?separate_at:bytes);
+    if(!p) {
+        cancel_storage(bytes);
+        allocation_failure("메모리를 확보할 수 없습니다.");
+    }
+    if(separate_at) {
+        p->cells=calloc(1,bytes-separate_at);
+        if(!p->cells) {
+            free(p);
+            cancel_storage(bytes);
+            allocation_failure("목록을 저장할 메모리가 부족합니다.");
+        }
+    }
+    p->bytes=bytes;
+    commit_storage(bytes,p);
     return p+1;
+}
+void *om_alloc(size_t bytes) {
+    const char *reason="씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다.";
+    if(bytes>SIZE_MAX-sizeof(Allocation)) allocation_failure(om_memory_reason(reason));
+    return new_storage(sizeof(Allocation)+bytes,0,1,0,reason);
 }
 char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }
 static int equal(const char *a,const char *b) { return !strcmp(a,b); }

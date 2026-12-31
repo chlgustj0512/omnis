@@ -101,20 +101,18 @@ static size_t list_storage_bytes(unsigned required) {
     if(required>MEMORY_LIMIT/sizeof(Value)) om_fail("E_RESOURCE","목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
     return sizeof(Allocation)+sizeof(ListStorage)+(size_t)required*sizeof(Value);
 }
-/* The caller has already checked the header and every requested cell
-   against room_for(). The header owns the buffer even on error unwinding.
-   Exact-size values, pages and reserved regions keep their inline layout. */
-static ListStorage *list_buffer(int growing,size_t capacity,size_t width) {
-    size_t bytes=capacity*width;
-    if(!growing || !om_limited_run() || !om_charge_run())
-        return om_alloc(sizeof(ListStorage)+bytes);
-    ListStorage *s=om_alloc(sizeof(*s));
-    Allocation *owner=(Allocation *)s-1;
-    owner->cells=calloc(capacity,width);
-    if(!owner->cells) allocation_failure("목록을 저장할 메모리가 부족합니다.");
-    owner->bytes+=bytes;
-    charge_bytes(bytes);
-    s->indirect=1;
+/* Dense and full-width lists share the same admission rule. The caller
+   has bounded required*width. A separately resizable buffer is only used
+   in limited runs with a growing list. */
+static ListStorage *list_buffer(unsigned required,size_t preferred,size_t width,const char *reason) {
+    size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
+    size_t extra=preferred>required?preferred-required:0;
+    int separate=extra && om_limited_run() && om_charge_run();
+    ListStorage *s=new_storage(overhead+(size_t)required*width,extra,width,separate?overhead:0,reason);
+    if(!s) return NULL;
+    s->indirect=separate;
+    const Allocation *owner=(Allocation *)s-1;
+    s->capacity=(unsigned)((owner->bytes-overhead)/width);
     return s;
 }
 /* Only logical values cross a collection or append, never an interior
@@ -123,17 +121,22 @@ static ListStorage *list_buffer(int growing,size_t capacity,size_t width) {
 static int resize_list_buffer(ListStorage *s,size_t target) {
     Allocation *a=(Allocation *)s-1;
     size_t width=(a->bytes-sizeof(*a)-sizeof(*s))/s->capacity;
+    size_t added=0;
     if(target>s->capacity) {
-        size_t extra=room_for(width)/width;
-        if(!extra) return 0;
-        if(target-s->capacity>extra) target=s->capacity+extra;
+        if(!sharing_budget) make_room(width);
+        added=reserve_storage(width,target-s->capacity-1,width,NULL);
+        if(!added) return 0;
+        target=s->capacity+added/width;
     }
     void *cells=realloc(a->cells,target*width);
-    if(!cells) return 0;
+    if(!cells) {
+        if(added) cancel_storage(added);
+        return 0;
+    }
     a->cells=cells;
-    if(target>s->capacity) {
-        size_t added=(target-s->capacity)*width;
-        a->bytes+=added; charge_bytes(added);
+    if(added) {
+        a->bytes+=added;
+        commit_storage(added,NULL);
     } else {
         size_t returned=(s->capacity-target)*width;
         a->bytes-=returned; return_bytes(returned);
@@ -142,14 +145,8 @@ static int resize_list_buffer(ListStorage *s,size_t target) {
     return 1;
 }
 static ListStorage *list_storage(unsigned required,size_t preferred) {
-    size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
-    size_t available=room_for(list_storage_bytes(required));
-    size_t limit=available>overhead?(available-overhead)/sizeof(Value):0;
-    if(required>limit) budget_failure("목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
-    size_t capacity=preferred<limit?preferred:limit;
-    ListStorage *storage=list_buffer(preferred>required,capacity,sizeof(Value));
-    storage->capacity=(unsigned)capacity;
-    return storage;
+    (void)list_storage_bytes(required);
+    return list_buffer(required,preferred,sizeof(Value),"목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
 }
 #ifndef OMNIS_GENERATOR_EXPORT
 #define OM_REGION_CELLS 1
@@ -205,7 +202,6 @@ static void copy_record_fields(Value dest,Value base) {
 static size_t scalar_cell_size(Type t);
 static Value unpack_cell(Value list,unsigned index);
 static void pack_cell(ListStorage *storage,unsigned index,Value item);
-#define OMNIS_CONFIGURED_MEMORY 1
 #include "dense/flat_list.inc"
 #include "page_tree.inc"
 static Value indexed_item(Value a,unsigned offset,char use) {

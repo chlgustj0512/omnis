@@ -193,8 +193,8 @@ static int channel_snapshot(Value *item,int copy) {
             if(v->tag==V_NONE) continue;
             core_require(v->tag==V_SOME&&v->payload);
             if(copy) {
-                if(sizeof(Allocation)+sizeof(Value)>available_bytes()) return 0;
-                Value *box=om_alloc(sizeof(Value));
+                Value *box=new_storage(sizeof(Allocation)+sizeof(Value),0,1,0,NULL);
+                if(!box) return 0;
                 *box=*v->payload;
                 v->payload=box;
             }
@@ -217,8 +217,10 @@ static int channel_snapshot(Value *item,int copy) {
             /* Reuse the list codec, including typed scalar widths. A
                paged byte array need not expand into full Value cells. */
             size_t width=children?sizeof(Value):scalar_cell_size(info[t].first);
-            if(sizeof(Allocation)+sizeof(ListStorage)+n*width>available_bytes()) return 0;
-            ListStorage *out=width<sizeof(Value)?dense_storage(n,n,width):list_storage(n,n);
+            if(n>MEMORY_LIMIT/width) return 0;
+            ListStorage *out=list_buffer(n,n,width,NULL);
+            if(!out) return 0;
+            out->packed=width<sizeof(Value);
             Value source=*v; source.type=t; /* An inline option carries the outer type. */
             for(unsigned k=0;k<n;++k) {
                 if(!(k%64)) om_tick();

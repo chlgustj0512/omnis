@@ -36,22 +36,18 @@ static int packed_fits(Value v) {
     return packed_by_type(v.type)||dense_value(v,&n);
 }
 static ListStorage *dense_storage(unsigned required,size_t preferred,size_t width) {
-    const size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
     if(!width||required>MEMORY_LIMIT/width) om_fail("E_RESOURCE","목록 저장 한도를 넘었습니다.");
+#ifdef OM_LIST_BUFFERS
+    ListStorage *s=list_buffer(required,preferred,width,"목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
+#else
+    const size_t overhead=sizeof(Allocation)+sizeof(ListStorage);
     size_t available=room_for(overhead+(size_t)required*width);
     size_t limit=available>overhead?(available-overhead)/width:0;
-#ifdef OMNIS_CONFIGURED_MEMORY
-    if(required>limit) budget_failure("목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
-#else
     if(required>limit) om_fail("E_RESOURCE","정수 목록을 저장할 메모리가 부족합니다(128 MiB 예산).");
-#endif
     size_t capacity=preferred<limit?preferred:limit;
-#ifdef OM_LIST_BUFFERS
-    ListStorage *s=list_buffer(preferred>required,capacity,width);
-#else
     ListStorage *s=om_alloc(sizeof(*s)+capacity*width);
-#endif
     s->capacity=(unsigned)capacity;
+#endif
     s->packed=1;
     return s;
 }

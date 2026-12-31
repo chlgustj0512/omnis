@@ -217,19 +217,23 @@ static int image_turn(ImageRun *r,unsigned slice) {
    charged to the command until the report has been emitted. */
 static void retire_image(ImageRun *r) {
     ImageMemory *m=&r->tasks.memory;
+    size_t freed=0;
     while(m->head) {
         Allocation *a=m->head;
         m->head=a->next;
         core_require(a->bytes<=m->live);
         m->live-=a->bytes;
         if(!r->failure.code && (void *)(a+1)==r->value.data) {
+            budget_enter();
             a->next=allocations;
             allocations=a;
+            budget_leave();
         } else {
-            allocated-=a->bytes;
+            freed+=a->bytes;
             release_allocation(a);
         }
     }
+    if(freed) return_shared(freed);
     core_require(!m->live);
 }
 static int image_advance(RunSlot *slot,unsigned slice) {
@@ -371,7 +375,11 @@ static int run_images(int argc,wchar_t **argv) {
     tool_document_location("<run-images>");
     begin_task_trace();
     om_memory_begin();
+    remaining_budget=shared_available();
+    sharing_budget=set->count>1;
     unsigned turns=run_schedule(jobs,set->count,slice,image_advance);
+    sharing_budget=0;
+    if(set->count>1) core_require(remaining_budget==shared_available());
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     release_image_heaps();
     return failed;

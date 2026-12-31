@@ -79,7 +79,8 @@ static void gc_value(GcScan *scan,const Value *v) {
 static void gc_threshold(void) {
     size_t live=gc_live_bytes(),growth=live;
     if(growth<4u*1024u*1024u) growth=4u*1024u*1024u;
-    if(growth>available_bytes()/2) growth=available_bytes()/2;
+    size_t half=available_bytes()/2;
+    if(growth>half) growth=half;
 #ifdef OMNIS_FOLD_BUDGET
     if(fold_usage.growth_limit&&growth>fold_usage.growth_limit) growth=fold_usage.growth_limit;
 #endif
@@ -182,6 +183,7 @@ static void gc_collect_before(Allocation *boundary) {
     }
     gc_prune_channels();
     task_run->io.chunks.used=0;
+    size_t freed=0;
     Allocation **cursor=head;
     while(*cursor!=base) {
         Allocation *a=*cursor;
@@ -193,7 +195,7 @@ static void gc_collect_before(Allocation *boundary) {
             cursor=&a->next;
         } else {
             *cursor=a->next;
-            return_bytes(a->bytes); task_run->gc.reclaimed+=a->bytes;
+            freed+=a->bytes;
 #ifdef OMNIS_GC_STRESS
 #ifdef OM_LIST_BUFFERS
             if(a->cells) memset(a->cells,0xdd,a->bytes-sizeof(*a)-sizeof(ListStorage));
@@ -204,6 +206,8 @@ static void gc_collect_before(Allocation *boundary) {
             release_allocation(a);
         }
     }
+    if(freed) return_bytes(freed);
+    task_run->gc.reclaimed+=freed;
     gc_threshold();
 #ifdef OMNIS_FOLD_BUDGET
     if(fold_usage.enabled) fold_gc_elapsed(fold_begin);

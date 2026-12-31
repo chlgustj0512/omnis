@@ -69,8 +69,8 @@ static size_t om_available(size_t reserved) {
     if(used>=limit || reserved>=limit-used) return 0;
     return limit-used-reserved;
 }
-static void om_memory_sample(size_t request) {
-    if(!om_policy) return;
+static int om_memory_sample(size_t request) {
+    if(!om_policy) return 1;
     if(request && om_policy->report) {
         ++om_policy->allocations;
         om_policy->allocated_bytes+=request;
@@ -81,15 +81,16 @@ static void om_memory_sample(size_t request) {
 #endif
     size_t *peak=&om_policy->build_peak;
     if(om_charge_run()) {
-        if(current<om_policy->run_base) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
+        if(current<om_policy->run_base) return 0;
         current-=om_policy->run_base;
         peak=&om_policy->run_peak;
     }
     if(current>*peak) *peak=current;
+    return 1;
 }
-/* Commit only successful allocations and buffer growth. The shared
-   count includes suspended images. No dispatch-time rebasing is needed. */
-static void charge_bytes(size_t bytes) {
+/* The header owns any separate cells. Publish both at once while
+   retaining the two successful host allocations in the statistics. */
+static void commit_storage(size_t bytes,Allocation *block) {
     ImageMemory *m=image_memory();
     if(m) {
         m->live+=bytes;
@@ -98,8 +99,17 @@ static void charge_bytes(size_t bytes) {
             if(m->live>m->peak) m->peak=(unsigned)m->live;
         }
     }
+    budget_enter();
+    if(block) {
+        Allocation **head=allocation_head();
+        block->next=*head;
+        *head=block;
+        if(block->cells && om_policy && om_policy->report) ++om_policy->allocations;
+    }
     allocated+=bytes;
-    om_memory_sample(bytes);
+    int valid=om_memory_sample(bytes);
+    budget_leave();
+    if(!valid) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
 }
 static void om_memory_begin(void) {
     if(!om_policy) return;
@@ -115,7 +125,7 @@ static void om_memory_begin(void) {
         if(om_policy->split && om_region_reserved>om_policy->run_limit)
             om_fail("E_RESOURCE","계산 구간의 예약 공간이 실행 메모리 예산을 넘었습니다 (--run-memory).");
         om_policy->run_base-=om_region_reserved;
-        om_memory_sample(0);
+        if(!om_memory_sample(0)) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
     }
 #endif
 }
@@ -135,6 +145,6 @@ static void om_memory_finish_case(void) {
     if(om_policy->split && (allocated>om_policy->build_limit ||
        retained_code_bytes+readback_reserved>om_policy->build_limit-allocated))
         om_fail("E_RESOURCE","검산 결과가 빌드·준비 메모리 예산을 넘었습니다 (--build-memory).");
-    om_memory_sample(0);
+    if(!om_memory_sample(0)) om_fail("E_INTERNAL","실행 메모리 기준점이 달라졌습니다.");
 }
 #endif

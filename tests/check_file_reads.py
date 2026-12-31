@@ -282,6 +282,18 @@ def check(exe, fault, home):
                 control = left, right
             else:
                 assert left == control[0] and right == dict(control[1], collections=control[1]["collections"] + 1)
+    # The second program pauses within calloc/realloc. A separate worker
+    # tries to spend the same shared bytes for the still-live first one.
+    budget_job = ["--image", worker, "other", "--arg", str(items), "--arg", "13", "--image-memory", "64KiB"]
+    with patch.dict(os.environ, OMNIS_TEST_RESERVATION="1"):
+        for q in (1, 20):
+            p = subprocess.run([fault, "--memory-stats", "--run-memory", "32KiB", "run-images",
+                                "--slice-instructions", str(q), *budget_job, *budget_job],
+                               capture_output=True, timeout=30)
+            assert p.returncode == 0 and json.loads(p.stderr)["runPeakBytes"] == 32768, p
+            left, right = json.loads(p.stdout)["images"]
+            assert left["value"] == right["value"] == str(sum(items) % 13)
+            assert left["memoryPeakBytes"] > right["memoryPeakBytes"] > 16384
     # Only the fault runner adds 16 KiB to the first suspended reader
     # while the second rolls back a failed lease. Both readers must finish.
     with patch.dict(os.environ, OMNIS_TEST_PEER_ALLOCATION="1"):

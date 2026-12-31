@@ -108,7 +108,7 @@ static inline void return_bytes(size_t bytes) {
         if(bytes>m->live) om_fail("E_INTERNAL","프로그램의 메모리 반환량이 사용량을 넘었습니다.");
         m->live-=bytes;
     }
-    allocated-=bytes;
+    return_shared(bytes);
 }
 /* Walk only the supplied list. At fatal exit it need not belong to the
    active program. A header already counts any separately grown cells. */

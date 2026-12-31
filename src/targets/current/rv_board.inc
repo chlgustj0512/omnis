@@ -26,19 +26,25 @@ static uint64_t rv_mulh(uint64_t a,uint64_t b) {
     uint64_t x=a1*b0+((a0*b0)>>32), y=a0*b1+(uint32_t)x;
     return a1*b1+(x>>32)+(y>>32)-((a>>63)?b:0)-((b>>63)?a:0);
 }
-/* A source map is only valid in the invocation that rebuilt and
-   compared this image. Unverified files report the machine address. */
-static void rv_locate(const RvLayout *debug,uint64_t pc) {
-    if(debug) for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
-        const RvLayout *l=debug+k;
+/* Retain only the immutable function bodies and layout of a matched
+   image. Parser columns and the emitter itself can expire before a turn. */
+typedef struct {
+    const CoreFunction *code;
+    const RvLayout *layout;
+    int count;
+    uint64_t kernel;
+} RvDebug;
+
+static SourceLocation rv_locate(const RvDebug *debug,uint64_t pc) {
+    for(int k=0;k<debug->count;++k) {
+        const CoreFunction *f=debug->code+k;
+        const RvLayout *l=debug->layout+k;
         if(!f->source||pc<RV_ROM+l->start||pc>=RV_ROM+l->offset[f->count]) continue;
-        location(f->source);
-        for(int j=f->count-1;j>=0;j--) if(pc>=RV_ROM+l->offset[j]) {
-            instruction_location(&f->code[j]); break;
-        }
-        break;
+        for(int j=f->count-1;j>=0;j--)
+            if(pc>=RV_ROM+l->offset[j]) return instruction_site(f->code+j);
+        return node_site(f->source,f->source->line);
     }
+    return (SourceLocation){0};
 }
 static void rv_fault(const char *kind,uint64_t pc,const char *reason) {
     om_fail(kind,"기계어 주소 0x%llx: %s",(unsigned long long)pc,reason);
@@ -277,37 +283,45 @@ invalid:
     return board->halted || board->fault || count==board->limit;
 }
 
+/* A matching code segment alone does not bind a program with ROM data. */
+static RvDebug rv_bind_board(const RvBoard *board,const RvEmit *e) {
+    if((size_t)e->pc!=board->bytes||memcmp(e->code,board->rom,board->bytes)
+#ifdef OMNIS_RV_ROM
+       ||e->data_size!=board->view.bytes||(board->view.bytes&&memcmp(e->data,board->view.data,board->view.bytes))
+#endif
+    )
+        om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
+    return (RvDebug){e->program.code,e->functions,e->program.functions,e->rx?RV_ROM+e->rx[RX_copy]:0};
+}
+static uint64_t rv_diagnostic_pc(const RvBoard *board,const RvDebug *debug) {
+    if(!board->halted&&!board->fault&&debug->kernel&&board->pc>=debug->kernel&&
+       board->x[RX_LINK]>=RV_ROM&&board->x[RX_LINK]<debug->kernel) return board->x[RX_LINK];
+    return board->pc;
+}
 static int rv_run_checked(const char *path,int stats,const char *source,const char *entry,const RvEmit *prepared,int exact) {
     RvBoard board={0};
     rv_open_board(&board,path,NULL);
-    RvLayout *debug=NULL;
-    uint64_t kernel=0;
+    RvDebug debug={0};
+    RvTrace trace={0};
     if(source) {
         RvEmit e=prepared?*prepared:rv_make(source,entry,0,exact);
         tool_document_location(source);
-        if((size_t)e.pc!=board.bytes||memcmp(e.code,board.rom,board.bytes)
-#ifdef OMNIS_RV_ROM
-           ||e.data_size!=board.view.bytes||(board.view.bytes&&memcmp(e.data,board.view.data,board.view.bytes))
-#endif
-        )
-            om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
-        if(rv_profile) rv_profile_begin(&e);
-        debug=e.functions;
-        if(e.rx) kernel=RV_ROM+e.rx[RX_copy];
+        debug=rv_bind_board(&board,&e);
+        if(rv_profile) trace=rv_profile_begin(&e);
     }
 #ifdef OMNIS_SOURCE_COMPILER
     om_memory_begin();
 #endif
     rv_start_board(&board,RV_INSTRUCTION_LIMIT);
-    board.visits=rv_record.visits;
+    board.visits=trace.visits;
     rv_advance(&board,RV_INSTRUCTION_LIMIT);
-    if(!board.halted&&!board.fault&&kernel&&board.pc>=kernel&&
-       board.x[RX_LINK]>=RV_ROM&&board.x[RX_LINK]<kernel) board.pc=board.x[RX_LINK];
-    rv_locate(debug,board.pc);
+    board.pc=rv_diagnostic_pc(&board,&debug);
+    SourceLocation site=rv_locate(&debug,board.pc);
+    if(site.line) task_run->site=site;
     char number[96];
     const char *value=rv_value(&board,number);
     unsigned count=board.count,stack=board.stack,switches=board.switches;
-    if(rv_record.visits) rv_profile_end(value,count,stack,switches);
+    if(trace.visits) rv_profile_end(&trace,value,count,stack,switches);
     else if(stats) {
         /* Finish all fallible allocations before publishing any JSON. */
         char local[256];

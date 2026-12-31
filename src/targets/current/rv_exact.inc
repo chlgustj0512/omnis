@@ -556,8 +556,8 @@ static void rx_binary(RvEmit *e,CoreInst *i,int slot) {
 static void rx_pool(RvEmit *e) {
     int index[1024]={0};
     e->pool=om_alloc(sizeof(RxSmall)*RX_POOL);
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        const CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->functions+k;
         l->constants=om_alloc((size_t)f->count*sizeof(int));

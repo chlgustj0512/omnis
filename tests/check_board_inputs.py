@@ -78,10 +78,12 @@ def check_image(tool, home, src, entry, expected, legacy, bootstrap=False):
     return board_hash(image, debit), board_hash(raw, debit)
 
 
-def interleave(tool, quantum, *jobs, expected_turns=None):
+def interleave(tool, quantum, *jobs, expected_turns=None, bindings=None):
     args = [tool, "run-rv64", "--slice-instructions", str(quantum)]
     for image, limit in jobs:
         args.extend(("--image", image))
+        if bindings and image in bindings:
+            args.extend(("--from-obc", *bindings[image]))
         if limit is not None:
             args.extend(("--limit", str(limit)))
     p = subprocess.run(args, capture_output=True, timeout=90)
@@ -103,6 +105,52 @@ def interleave(tool, quantum, *jobs, expected_turns=None):
         else:
             assert r["status"] == "returned" and "code" not in r and "value" in r
     return rows
+
+
+def check_origins(tool, home, raw, division):
+    from source_fixture import pin, fixed_id
+
+    # Both programs trap at the same machine address. The site, including
+    # the statement ID, must come from the matching program, in either order.
+    bindings, sites = {}, {}
+    for n, name in enumerate(("alpha", "bravo")):
+        src = home / (name + ".omni")
+        obj, image = src.with_suffix(".obc"), src.with_suffix(".elf")
+        text = fn(1, name, [], "integer", [f"return {2**63-1} + {n+1}"])
+        text += fn(2, "main", [], "integer", [f"return {name}()"])
+        src.write_bytes(pin("\n\n"*n + text, name, 0, False).encode())
+        run(tool, "build", src, obj)
+        run(tool, "build", obj, image, "--from-obc", "--rv64")
+        src.rename(src.with_suffix(".saved"))
+        bindings[image] = (obj,)
+        sites[image] = dict(line=3+2*n, path="1-2", file=src.name, id=fixed_id(name + "/0/1-2"))
+    a, b = bindings
+    zero = ROOT / "examples/05-오류-위치.omni"
+    obj = home / "division.obc"
+    run(tool, "build", zero, obj)
+    bindings[division] = (obj, "주함수", "--exact")
+    sites[division] = dict(line=3, path="1-2", file=zero.name)
+    for order in ((a, b, raw, division), (division, raw, b, a)):
+        rows = interleave(tool, 1, *((image, None) for image in order), bindings=bindings)
+        results = dict(zip(order, rows, strict=True))
+        assert results[a]["pc"] == results[b]["pc"]
+        assert results[raw]["value"] == "17" and "origin" not in results[raw]
+        for image, site in sites.items():
+            fault = results[image]
+            assert fault["code"] == ("E_ZERO_DIVIDE" if image == division else "E_RV_RANGE")
+            assert fault["origin"] == site and fault["obcSha256"] == digest(bindings[image][0])
+    assert "origin" not in interleave(tool, 1, (a, 1), bindings=bindings)[0]  # startup
+    assert "origin" not in interleave(tool, 1, (a, None))[0]  # no binding
+
+    sensor = home / "sensor.obc"
+    run(tool, "build", SENSOR, sensor)
+    group = ("run-rv64", "--slice-instructions", "1", "--image", raw, "--image")
+    for image, args in [(a, bindings[b]), (home / "다른이유.elf", (sensor, "대기중"))]:
+        p = subprocess.run([tool, "--memory-stats", *group, image, "--from-obc", *args],
+                           capture_output=True, timeout=90)
+        assert p.returncode == 2 and not p.stdout and b"E_RV_MISMATCH" in p.stderr
+        assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 0
+    run(tool, *group, a, "--from-obc", error="E_ARGUMENT")
 
 
 def check_interleave(tool, home):
@@ -156,6 +204,7 @@ def check_interleave(tool, home):
     data, fault, later = interleave(tool, 3, (home / "끊김.elf", None), (zero, None), (b, None))
     assert data["value"] == CASES["끊김"] and fault["code"] == "E_ZERO_DIVIDE" and later["value"] == "83"
 
+    check_origins(tool, home, a, zero)
     group = ["run-rv64", "--slice-instructions", "5", "--image", a]
     for options in (["--limit", "0"], ["--limit", "32000001"], ["--limit", "3", "--limit", "4"]):
         run(tool, *group, *options, error="E_ARGUMENT")

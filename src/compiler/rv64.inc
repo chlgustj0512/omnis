@@ -507,7 +507,7 @@ static void rv_map(RvEmit *e) {
         fputs("{\"name\":",stdout); print_core_string(f->source->name);
         if(f->source->module) { fputs(",\"module\":",stdout); print_core_string(f->source->module); }
         printf(",\"start\":%u,\"end\":%u,\"frame\":%d,",RV_ROM+l->start,RV_ROM+l->offset[f->count],l->frame);
-        print_origin(f->source,f->source->line);
+        print_origin_for(f->source,f->source->line,trace.multiple);
         fputs(",\"sites\":[",stdout);
         int comma=0;
         while(at<trace.length && trace.rows[at].first<l->offset[f->count]) {
@@ -516,7 +516,7 @@ static void rv_map(RvEmit *e) {
             rv_origin_require(row->fn==k);
             if(comma++) putchar(',');
             printf("{\"pc\":%u,",RV_ROM+row->first);
-            print_origin(row->instruction->source,row->instruction->line);
+            print_origin_for(row->instruction->source,row->instruction->line,trace.multiple);
             putchar('}');
         }
         fputs("]}",stdout);

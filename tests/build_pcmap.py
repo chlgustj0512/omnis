@@ -54,12 +54,12 @@ def stage(dest=DEST,source=SOURCE):
         }
 ''')
     write("rv64.inc",rv)
-    board=read("rv_board.inc")
-    board=splice(board,'        rv_debug=e.functions;',"""        if(rv_profile) rv_profile_begin(&e);
+    board="static RvTrace rv_record;\n"+read("rv_board.inc")
+    board=splice(board,'        rv_debug=e.functions;',"""        if(rv_profile) rv_record=rv_profile_begin(&e);
         rv_debug=e.functions;""")
     board=splice(board,'        uint32_t w=(uint32_t)rv_read(rom+(pc-RV_ROM),4);',"""        if(rv_record.visits) rv_record.visits[(pc-RV_ROM)/4]++;
         uint32_t w=(uint32_t)rv_read(rom+(pc-RV_ROM),4);""")
-    board=splice(board,'    if(stats) {',"""    if(rv_record.visits) rv_profile_end(value,count,stack,switches);
+    board=splice(board,'    if(stats) {',"""    if(rv_record.visits) rv_profile_end(&rv_record,value,count,stack,switches);
     else if(stats) {""")
     write("rv_board.inc",board)
     entry="stage/bootstrap/lower/expr_link.c"

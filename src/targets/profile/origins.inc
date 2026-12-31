@@ -5,6 +5,8 @@ typedef struct {
     const CoreInst *instruction;
 } RvRange;
 typedef struct {
+    const CoreFunction *code;
+    int multiple;
     RvRange *rows;
     int length,bytes;
     unsigned *visits;
@@ -16,7 +18,6 @@ typedef struct {
 } RvTrace;
 
 static int rv_profile;
-static RvTrace rv_record;
 
 static void rv_origin_require(int ok) {
     if(!ok) om_fail("E_RV_ORIGIN","원문 구간이 기계어 경계와 일치하지 않습니다.");
@@ -64,12 +65,19 @@ static void rv_site_batch(RvTrace *t,int fn,const CoreInst *inst,const int *offs
     rv_origin_require(offset[consumed]==offset[n]);
 }
 static RvTrace rv_trace_plan(const RvEmit *e) {
-    RvTrace t={.bytes=e->pc};
+#if defined(OMNIS_SOURCE_COMPILER) || defined(OMNIS_ASSEMBLY_HOST)
+    int count=e->program.functions;
+    RvTrace t={.code=e->program.code,.multiple=e->program.multiple,.bytes=e->pc};
+#else
+    /* The historical 0.23 assembly script predates per-image layouts. */
+    int count=function_count;
+    RvTrace t={.code=core_functions,.bytes=e->pc};
+#endif
     rv_origin_require(t.bytes>0 && !(t.bytes&3) && (unsigned)t.bytes<=RV_MAX_CODE);
     t.rows=om_alloc((size_t)(t.bytes/4)*sizeof(RvRange));
     int end=0;
-    for(int k=0;k<function_count;k++) {
-        const CoreFunction *f=core_functions+k;
+    for(int k=0;k<count;k++) {
+        const CoreFunction *f=t.code+k;
         if(!f->source) continue;
         const RvLayout *l=e->functions+k;
         if(!end) rv_range(&t,0,l->start,RV_STARTUP,-1,NULL);
@@ -86,21 +94,21 @@ static RvTrace rv_trace_plan(const RvEmit *e) {
     return t;
 }
 
-static void rv_profile_begin(const RvEmit *e) {
-    rv_record=rv_trace_plan(e);
-    rv_record.hash=revision_hash((const char *)e->code,(size_t)e->pc);
+static RvTrace rv_profile_begin(const RvEmit *e) {
+    RvTrace trace=rv_trace_plan(e);
+    trace.hash=revision_hash((const char *)e->code,(size_t)e->pc);
 #ifdef OMNIS_RV_ROM
     if(e->data_size) {
-        rv_record.text_hash=revision_hash((const char *)e->data,e->data_size);
-        rv_record.text_bytes=e->data_size;
+        trace.text_hash=revision_hash((const char *)e->data,e->data_size);
+        trace.text_bytes=e->data_size;
     }
 #endif
-    rv_record.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));
-    memset(rv_record.visits,0,(size_t)(e->pc/4)*sizeof(unsigned));
+    trace.visits=om_alloc((size_t)(e->pc/4)*sizeof(unsigned));
+    memset(trace.visits,0,(size_t)(e->pc/4)*sizeof(unsigned));
+    return trace;
 }
-static void rv_profile_end(const char *result,unsigned count,unsigned stack,unsigned switches) {
+static void rv_profile_end(const RvTrace *t,const char *result,unsigned count,unsigned stack,unsigned switches) {
     static const char *const kinds[]={"startup","frame","statement","arithmetic"};
-    const RvTrace *t=&rv_record;
     unsigned total=0;
     for(int j=0;j<t->bytes/4;j++) total+=t->visits[j];
     rv_origin_require(total==count);
@@ -120,7 +128,7 @@ static void rv_profile_end(const char *result,unsigned count,unsigned stack,unsi
         printf("%s{\"kind\":\"%s\",\"start\":%u,\"end\":%u,\"instructions\":%u",
                j?",":"",kinds[r->kind],RV_ROM+r->first,RV_ROM+r->end,steps_here);
         if(r->fn>=0) {
-            const CoreFunction *f=core_functions+r->fn;
+            const CoreFunction *f=t->code+r->fn;
             fputs(",\"function\":",stdout);
             print_core_string(f->source->name);
             if(f->source->module) { fputs(",\"module\":",stdout); print_core_string(f->source->module); }
@@ -128,7 +136,7 @@ static void rv_profile_end(const char *result,unsigned count,unsigned stack,unsi
         }
         if(r->instruction) {
             fputs(",\"origin\":{",stdout);
-            print_origin(r->instruction->source,r->instruction->line);
+            print_origin_for(r->instruction->source,r->instruction->line,t->multiple);
             putchar('}');
         }
         putchar('}');

@@ -10,14 +10,23 @@ static void print_core_string(const char *value) {
     fputs(escaped.data,stdout);
     if(escaped.data!=local) release_scratch(base);
 }
-static void print_origin(Node *n,int line) {
+static void print_origin_for(Node *n,int line,int multiple) {
     printf("\"line\":%d,\"path\":",line); print_core_string(n->path_text);
 #if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
-    if(multiple_app_files && !n->unit) {
+    if(multiple && !n->unit) {
         fputs(",\"appFile\":",stdout); print_core_string(obc_basename(n->filename));
     }
+#else
+    (void)multiple;
 #endif
     if(n->id) { fputs(",\"id\":",stdout); print_core_string(n->id); }
+}
+static void print_origin(Node *n,int line) {
+#if defined(OM_GROW_DOCUMENT) && defined(OMNIS_SOURCE_COMPILER)
+    print_origin_for(n,line,multiple_app_files);
+#else
+    print_origin_for(n,line,0);
+#endif
 }
 static void print_numbers(const int *values,int count) {
     putchar('[');

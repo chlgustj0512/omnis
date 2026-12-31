@@ -1,6 +1,11 @@
 #include "run_slots.inc"
-#define RV_RUNS_USAGE "omnis run-rv64 --slice-instructions 명령수 --image 파일.elf|파일.bin [--limit 명령수] [--image 파일 ...]"
-typedef struct { RunSlot slot; RvBoard board; } RvJob;
+#define RV_RUNS_USAGE "omnis run-rv64 --slice-instructions 명령수 --image 파일.elf|파일.bin [--from-obc 파일.obc [함수] [--exact | --exact-small | --exact-opt]] [--limit 명령수] [--image 파일 ...]"
+typedef struct {
+    const char *path,*entry,*digest;
+    int exact;
+    RvDebug debug;
+} RvBinding;
+typedef struct { RunSlot slot; RvBoard board; RvBinding *binding; } RvJob;
 
 static int rv_job_advance(RunSlot *job,unsigned slice) {
     return rv_advance(&((RvJob *)job)->board,slice);
@@ -21,7 +26,8 @@ static const char *rv_try_value(const RvBoard *board,char number[96],ReviewFailu
 }
 
 static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
-    const RvBoard *b=&((const RvJob *)job)->board;
+    const RvJob *image=(const RvJob *)job;
+    const RvBoard *b=&image->board;
     tool_document_location(job->path);
     char prefix[384];
     int n=snprintf(prefix,sizeof(prefix),
@@ -31,6 +37,9 @@ static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
         (unsigned long long)b->pc,job->turns,job->last);
     if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","보드 실행 정보를 표시하지 못했습니다.");
     append(out,prefix);
+    if(image->binding) {
+        append(out,"\"obcSha256\":"); json_string(out,image->binding->digest); append(out,",");
+    }
     Allocation *base=allocations; size_t bytes=allocated;
     ReviewFailure failure={0};
     char number[96];
@@ -44,6 +53,17 @@ static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
         json_string(out,failure.code);
         append(out,",\"message\":");
         json_string(out,failure.message);
+        if(image->binding) {
+            const RvDebug *debug=&image->binding->debug;
+            SourceLocation site=rv_locate(debug,rv_diagnostic_pc(b,debug));
+            if(site.line) {
+                append(out,",\"origin\":{\"line\":"); integer_text(out,site.line);
+                if(site.file) { append(out,",\"file\":"); json_string(out,site.file); }
+                if(site.path) { append(out,",\"path\":"); json_string(out,site.path); }
+                if(site.id) { append(out,",\"id\":"); json_string(out,site.id); }
+                append(out,"}");
+            }
+        }
     }
     append(out,"}");
     discard_between(base,bytes,end,used);
@@ -62,13 +82,36 @@ static int rv_run_group(int argc,wchar_t **argv) {
         jobs[count++]=&job->slot;
         job->slot.path=utf8(argv[i++]);
         job->board.limit=RV_INSTRUCTION_LIMIT;
+        if(i<argc&&!wcscmp(argv[i],L"--from-obc")) {
+            if(++i==argc||!*argv[i]||!wcsncmp(argv[i],L"--",2)) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
+            RvBinding *binding=job->binding=om_alloc(sizeof(*binding));
+            binding->path=utf8(argv[i++]);
+            if(i<argc&&wcsncmp(argv[i],L"--",2)) {
+                if(!*argv[i]) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
+                binding->entry=utf8(argv[i++]);
+            }
+            if(i<argc&&(binding->exact=rv_exact_option(argv[i]))) ++i;
+        }
         if(i<argc&&!wcscmp(argv[i],L"--limit")) {
             if(++i==argc) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
             job->board.limit=run_quantity(argv[i++],RV_INSTRUCTION_LIMIT);
         }
     }
-    for(unsigned i=0;i<count;++i)
-        rv_open_board(&((RvJob *)jobs[i])->board,jobs[i]->path,&jobs[i]->digest);
+    /* Finish every comparison before allocating RAM or dispatching a guest.
+       Reuse loader scratch only. Each match keeps its own command origins. */
+    int opened=0;
+    for(unsigned i=0;i<count;++i) {
+        RvJob *job=(RvJob *)jobs[i];
+        rv_open_board(&job->board,jobs[i]->path,&jobs[i]->digest);
+        RvBinding *binding=job->binding;
+        if(!binding) continue;
+        if(!opened) { open_standalone_checker(NULL,NULL); opened=1; }
+        reset_image_input();
+        load_board_obc(binding->path,&binding->digest);
+        RvEmit e=rv_emit_entry(find_entry(binding->entry),0,binding->exact);
+        tool_document_location(binding->path);
+        binding->debug=rv_bind_board(&job->board,&e);
+    }
     om_memory_begin();
     for(unsigned i=0;i<count;++i) {
         RvBoard *b=&((RvJob *)jobs[i])->board;

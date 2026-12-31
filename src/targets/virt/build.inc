@@ -16,13 +16,13 @@ static void virt_ranges(const RvTrace *trace,unsigned extent) {
                VIRT_BASE+r->first,VIRT_BASE+r->end,
                r->instruction?"statement":r->fn>=0?"frame":"startup");
         if(r->fn>=0) {
-            const Node *n=core_functions[r->fn].source;
+            Node *n=trace->code[r->fn].source;
             fputs(",\"function\":",stdout);
             print_core_string(n->name);
             if(n->module) { fputs(",\"module\":",stdout); print_core_string(n->module); }
             printf(",\"unit\":%d,",n->unit);
-            if(r->instruction) print_origin(r->instruction->source,r->instruction->line);
-            else print_origin(core_functions[r->fn].source,n->line);
+            if(r->instruction) print_origin_for(r->instruction->source,r->instruction->line,trace->multiple);
+            else print_origin_for(n,n->line,trace->multiple);
         }
         putchar('}');
     }

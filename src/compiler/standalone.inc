@@ -282,6 +282,23 @@ static int om_linked_value(int argc,wchar_t **argv) {
     return 0;
 }
 
+static int rv_exact_option(const wchar_t *arg) {
+    if(!wcscmp(arg,L"--exact")) return 1;
+    if(!wcscmp(arg,L"--exact-small")) return 2;
+    if(!wcscmp(arg,L"--exact-opt")) return 3;
+    return 0;
+}
+static void load_board_obc(const char *path,const char **digest) {
+    size_t bytes;
+    tool_document_location(path);
+    char *data=read_file_bytes(path,ONS_LIMIT,&bytes);
+    load_obc(data,bytes);
+    tool_document_location(path);
+    /* A legacy charge also reaches result display on the VM. */
+    if(task_run->budget.precharged)
+        om_fail("E_RV_BUDGET","기존 계산 비용이 포함된 실행 파일은 일반 실행기를 사용하세요.");
+    if(digest) *digest=revision_hash(data,bytes);
+}
 static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
     int region_count=0; char **regions=NULL;
@@ -357,9 +374,10 @@ static int standalone_build(int argc,wchar_t **argv) {
         if(!flow&&!wcscmp(arg,L"--reject-dropped")) { flow=2; continue; }
         if(!map&&!verify&&!wcscmp(arg,L"--explain-results") && !explain_results) { explain_results=1; continue; }
         if(!map&&!wcscmp(arg,L"--stats") && !stats) { stats=1; continue; }
-        if(rv64==1&&!wcscmp(arg,L"--exact")) { rv64=2; continue; }
-        if(rv64==1&&!wcscmp(arg,L"--exact-small")) { rv64=3; continue; }
-        if(rv64==1&&!wcscmp(arg,L"--exact-opt")) { rv64=4; continue; }
+        if(rv64==1) {
+            int exact=rv_exact_option(arg);
+            if(exact) { rv64+=exact; continue; }
+        }
         if(rv64==5 && !wcscmp(arg,L"--trace-switches") && !virt_tasks.trace) { virt_tasks.trace=1; continue; }
         if(!wcscmp(arg,L"--rv64-virt") && (inspect||!wcscmp(argv[1],L"build")) && !circuit && !rv64) {
             rv64=5;
@@ -431,14 +449,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     int packed=0,sites=0,generated=0;
     char *source=NULL;
     if(from_obc) {
-        size_t bytes;
-        tool_document_location(source_path);
-        char *data=read_file_bytes(source_path,ONS_LIMIT,&bytes);
-        load_obc(data,bytes);
-        tool_document_location(source_path);
-        /* A legacy charge also reaches result display on the VM. */
-        if(task_run->budget.precharged)
-            om_fail("E_RV_BUDGET","기존 계산 비용이 포함된 실행 파일은 일반 실행기를 사용하세요.");
+        load_board_obc(source_path,NULL);
     } else {
         /* A user-supplied generator may impose extra checks in its statement
            entry. Always invoke that entry for every expression in that mode. */

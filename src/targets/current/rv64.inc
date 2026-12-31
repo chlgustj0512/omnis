@@ -24,6 +24,7 @@ typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int en
 typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 typedef struct {
+    VerifiedProgram program;
     RvLayout *functions,*layout;
 #ifdef OMNIS_RV_STATES
     struct StatePlan *states;
@@ -335,14 +336,14 @@ static void rv_pass(RvEmit *e,int entry) {
     state_init(e);
 #endif
     rv_j(e,RA,e->functions[entry].start);
-    Type result=core_functions[entry].result;
+    Type result=e->program.code[entry].result;
 #ifdef OMNIS_RV_STATES
     state_stop(e,result);
 #else
     rv_stop(e,e->rx?rx_type(result):rv_type(result));
 #endif
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->layout=e->functions+k;
         rv_boundary(e,&l->start); e->operands=l->entry[0];
@@ -381,15 +382,15 @@ static void rv_map(RvEmit *e) {
                        e->pc-e->rx[RX_copy],e->link->full-(e->pc-e->rx[RX_copy]));
     fputs(",\"functions\":[",stdout);
     int printed=0;
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->functions+k;
         if(printed++) putchar(',');
         fputs("{\"name\":",stdout); print_core_string(f->source->name);
         if(f->source->module) { fputs(",\"module\":",stdout); print_core_string(f->source->module); }
         printf(",\"start\":%u,\"end\":%u,\"frame\":%d,",RV_ROM+l->start,RV_ROM+l->offset[f->count],l->frame);
-        print_origin(f->source,f->source->line);
+        print_origin_for(f->source,f->source->line,trace.multiple);
         fputs(",\"sites\":[",stdout);
         int comma=0;
         while(at<trace.length && trace.rows[at].first<l->offset[f->count]) {
@@ -398,7 +399,7 @@ static void rv_map(RvEmit *e) {
             rv_origin_require(row->fn==k);
             if(comma++) putchar(',');
             printf("{\"pc\":%u,",RV_ROM+row->first);
-            print_origin(row->instruction->source,row->instruction->line);
+            print_origin_for(row->instruction->source,row->instruction->line,trace.multiple);
             putchar('}');
         }
         fputs("]}",stdout);
@@ -409,7 +410,8 @@ static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) {
     compile_core(entry);
     if(types[core_functions[entry].result].family==F_ARRAY)
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
-    RvEmit e={.functions=om_alloc((size_t)function_count*sizeof(RvLayout))};
+    RvEmit e={.program={.code=core_functions,.functions=function_count},
+              .functions=om_alloc((size_t)function_count*sizeof(RvLayout))};
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
     for(int k=0;k<function_count;++k) {

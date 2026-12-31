@@ -24,8 +24,8 @@ static void rv_label(RvPositions *p,int *address) {
 }
 static void rv_positions(RvEmit *e) {
     RvPositions p={0};
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        const CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->functions+k;
         rv_label(&p,&l->start);

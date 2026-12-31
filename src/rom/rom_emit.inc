@@ -88,7 +88,7 @@ static void rom_map(const RvEmit *e) {
         CoreInst *i=r->origin;
         printf("%s{\"address\":%d,\"length\":%d,\"bytes\":%d,\"references\":%d,\"unit\":%d,",
                r==p->first?"":",",r->address,r->length,r->bytes,r->references,i->source->unit);
-        print_origin(i->source,i->line);
+        print_origin_for(i->source,i->line,e->program.multiple);
         putchar('}');
     }
     fputs("]}",stdout);

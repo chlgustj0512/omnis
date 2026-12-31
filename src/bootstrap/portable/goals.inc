@@ -87,7 +87,7 @@ static void goal_eval(GoalCase *c,int original,Buffer *results,int index,Goals *
     gc_push(&roots,args,c->argc);
     Value answer=run_core_args(f,c->argc?args:NULL,c->argc?slots:NULL);
     gc_pop(&roots);
-    if(gc_roots) om_fail("E_INTERNAL","검사 후 임시 참조가 남았습니다.");
+    if(task_run->temps) om_fail("E_INTERNAL","검사 후 임시 참조가 남았습니다.");
     Buffer text={0},state={0};
     render_value(&text,answer,1);
     probe_state(&state,answer,0);

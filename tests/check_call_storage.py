@@ -398,6 +398,30 @@ def image_turns(exe, home, image, saved):
         _, rows, _ = exercise(jobs, 1, "256KiB")
         assert [r["collections"] for r in rows] == counts, rows
         assert all(r["memoryPeakBytes"] == top for r in rows)
+    # One list lives across collections. Trap once while evaluating the
+    # input and once while rendering the return. Neither may invalidate
+    # another program's stack, returned text or diagnostic.
+    numbers = str(list(range(100)))
+    value = f"성공(있음({numbers}))"
+    count = normal(other, ["flip", numbers], value)[3]
+    job = ["--image", other, "flip", "--arg", numbers, "--image-memory"]
+    baseline = ["run-images", "--slice-instructions", "1", *job, "16KiB"]
+    top = json.loads(run(exe, *baseline))["images"][0]["memoryPeakBytes"]
+    for quantum, caps in ((1, [top, 9216, top-1, top]), (16000000, [top, top-1, 9216, top])):
+        args0 = [arg for cap in caps for arg in (*job, str(cap))]
+        p = subprocess.run([exe, "--run-memory", "64KiB", "run-images", "--slice-instructions",
+                            str(quantum), *args0], capture_output=True, timeout=30)
+        assert p.returncode == 1 and not p.stderr, p
+        for cap, row in zip(caps, json.loads(p.stdout)["images"], strict=True):
+            assert row["collections"] and row["memoryPeakBytes"] <= cap
+            if cap == top:
+                assert row["value"] == value and row["instructions"] == count
+                continue
+            assert row["code"] == "E_RESOURCE" and "value" not in row
+            site = (0, other.name, 1, "-") if cap == 9216 else (count, source.name, 6, "1-4")
+            assert (row["instructions"], Path(row["file"]).name, row["line"], row["path"]) == site
+            if cap == 9216:
+                assert row["turns"] == 1
     # First allocation, exact fit and one byte short. No implicit split.
     args0 = [*cmd, *small[1], "--image-memory"]
     p = subprocess.run([exe, "--memory-stats", *args0, "1GiB"], capture_output=True, timeout=30)

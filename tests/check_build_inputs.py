@@ -200,7 +200,8 @@ def include_map(zig, stage, meta):
     # should compile an additional copy of this user-facing operation.
     for unit in ("compiler/compiler.c", ADDRESS_UNIT, "bootstrap/portable/checker.c"):
         names = {key for _, key in result[unit]}
-        for shared in (*SHARED_FRONTEND, "seed/ons_json.inc", "ir/operations.inc", "ir/lower.inc", "ir/verify.inc"):
+        for shared in (*SHARED_FRONTEND, "seed/ons_json.inc", "ir/operations.inc", "ir/lower.inc",
+                       "ir/verify.inc", "ir/frame_roots.inc"):
             assert sum(key == shared for _, key in result[unit]) == 1, (unit, shared)
         assert "ir/instructions.inc" in names, unit
         assert ("targets/virt/entry_inputs.inc" in names) == (unit == "compiler/compiler.c"), unit

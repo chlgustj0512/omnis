@@ -5,7 +5,7 @@ static void print_core_string(const char *value) {
        fit on the stack. Release any overflow storage before returning. */
     char local[256];
     Buffer escaped={local,0,sizeof(local)};
-    Allocation *base=allocations;
+    Allocation *base=*allocation_head();
     size_t used=allocated;
     json_string(&escaped,value);
     fputs(escaped.data,stdout);

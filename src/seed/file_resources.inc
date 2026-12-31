@@ -156,7 +156,7 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
 
     /* Everything capable of raising a resource error precedes DuplicateHandle.
        The new handle and its close record become visible in the same VM step. */
-    Allocation *base=allocations; size_t bytes=allocated;
+    Allocation *base=*allocation_head(); size_t bytes=allocated;
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
         task_run->trap=outer; release_since(base,bytes);
@@ -224,7 +224,7 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
             size_t usable=free_bytes-sizeof(Allocation);
             if(usable<capacity) capacity=(unsigned)usable;
             buffer=om_alloc(capacity);
-            reservation=allocations; task_run->io.chunks.used+=reservation->bytes;
+            reservation=*allocation_head(); task_run->io.chunks.used+=reservation->bytes;
 #ifdef OMNIS_TASK_REVIEW
             if(task_review) review_chunk_reserved=reservation->bytes;
 #endif
@@ -322,12 +322,12 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     uint64_t offset;
     if(num_nonnegative_i64(index,&offset)) printf(",\"offset\":%llu",(unsigned long long)offset);
     else if(file_effect_trace) {
-        Allocation *base=allocations; size_t used=allocated;
+        Allocation *base=*allocation_head(); size_t used=allocated;
         printf(",\"invalidOffset\":\"%s\"",num_text(index));
         release_since(base,used);
     }
     if(limit) {
-        Allocation *base=allocations; size_t used=allocated;
+        Allocation *base=*allocation_head(); size_t used=allocated;
         printf(",\"maximum\":\"%s\"",num_text(*limit));
         release_since(base,used);
     }

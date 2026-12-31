@@ -12,7 +12,7 @@ static Value number_table;
 
 void om_wiring_open(int highest) {
     table_limit=highest<64?64:highest;
-    require_generator(logic_fn<0 && !gc_roots);
+    require_generator(logic_fn<0 && !task_run->temps);
     reset_document();
     active_lock=NULL;
     obc_proof_work=0;

@@ -2,15 +2,7 @@
    Private compiler helpers never attach their heaps to the command policy.
    MEMORY_LIMIT remains the legacy shared limit and an independent bound on
    channels, individual data structures and verifier internals. */
-/* The active image owns the live bytes above base, not other suspended
-   heaps. Rebase at every dispatch without resetting its high-water mark. */
 typedef struct {
-    size_t base;
-    unsigned limit,peak; /* Sizes accepted by the CLI are at most 1 GiB. */
-} OmImageMemory;
-
-typedef struct {
-    OmImageMemory image;
     size_t build_limit, run_limit, build_peak, run_peak, run_base;
     size_t allocations, allocated_bytes;
     unsigned runs;
@@ -51,14 +43,13 @@ static int om_charge_run(void) {
     return om_policy->executing && !om_policy->observing;
 }
 static int om_limited_run(void) {
-    return om_policy && om_policy->executing && (om_policy->split || om_policy->image.limit);
+    ImageMemory *m=image_memory();
+    return om_policy && om_policy->executing && (om_policy->split || (m&&m->limit));
 }
 static size_t om_image_remaining(void) {
-    if(!om_policy || !om_policy->image.limit) return SIZE_MAX;
-    const OmImageMemory *m=&om_policy->image;
-    if(allocated<m->base || allocated-m->base>m->limit)
-        om_fail("E_INTERNAL","프로그램별 메모리 집계가 맞지 않습니다.");
-    return m->limit-(allocated-m->base);
+    const ImageMemory *m=image_memory();
+    if(!m || !m->limit) return SIZE_MAX;
+    return m->limit-m->live;
 }
 static size_t om_available(size_t reserved) {
     size_t limit=MEMORY_LIMIT, used=allocated;
@@ -80,11 +71,6 @@ static size_t om_available(size_t reserved) {
 }
 static void om_memory_sample(size_t request) {
     if(!om_policy) return;
-    if(om_policy->image.limit) {
-        OmImageMemory *m=&om_policy->image;
-        size_t used=m->limit-om_image_remaining();
-        if(used>m->peak) m->peak=(unsigned)used;
-    }
     if(request && om_policy->report) {
         ++om_policy->allocations;
         om_policy->allocated_bytes+=request;
@@ -100,6 +86,20 @@ static void om_memory_sample(size_t request) {
         peak=&om_policy->run_peak;
     }
     if(current>*peak) *peak=current;
+}
+/* Commit only successful allocations and buffer growth. The shared
+   count includes suspended images. No dispatch-time rebasing is needed. */
+static void charge_bytes(size_t bytes) {
+    ImageMemory *m=image_memory();
+    if(m) {
+        m->live+=bytes;
+        if(m->limit) {
+            if(m->live>m->limit) om_fail("E_INTERNAL","프로그램별 메모리 집계가 맞지 않습니다.");
+            if(m->live>m->peak) m->peak=(unsigned)m->live;
+        }
+    }
+    allocated+=bytes;
+    om_memory_sample(bytes);
 }
 static void om_memory_begin(void) {
     if(!om_policy) return;

@@ -8,7 +8,7 @@ static int logic_fn=-1;
 static Type logic_rows,logic_pins;
 
 void om_logic_start(void) {
-    require_generator(logic_fn<0 && !gc_roots);
+    require_generator(logic_fn<0 && !task_run->temps);
     reset_document();
     active_lock=NULL;
     obc_proof_work=0;

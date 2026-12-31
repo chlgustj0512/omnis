@@ -92,13 +92,13 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     return use_core;
 }
 static void collect_returned(Value result) {
-    if(gc_roots) om_fail("E_INTERNAL","계산이 끝난 뒤 임시 값의 참조가 남았습니다.");
+    if(task_run->temps) om_fail("E_INTERNAL","계산이 끝난 뒤 임시 값의 참조가 남았습니다.");
     gc_peak();
     /* Rendering and recording the answer share the run allowance. Under
        separate budgets, a larger limit can defer the last collection and
        leave too little room even though all call frames have returned.
        Retain the answer, including any reachable shared storage. */
-    int retire=core_limited_run() && allocated>gc_base_bytes;
+    int retire=core_limited_run() && gc_live_bytes()>0;
 #ifdef OM_REGION_CELLS
     if(om_region_reserved) retire=0;
 #endif

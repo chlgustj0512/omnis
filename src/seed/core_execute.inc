@@ -75,29 +75,8 @@ static void collect_chunk_space(void) {
     }
     gc_collect();
 }
-static void gc_machine_roots(CoreMachine *m) {
-    gc_mark(m->channel_wait,GC_CHANNEL,1);
-    gc_mark(m,GC_RAW,0);
-    gc_value(&m->result);
-    gc_mark(m->issue_link,GC_ISSUE_LINK,1);
-    gc_mark(m->ticket,GC_RECEIPT,1); gc_mark(m->reason_cell,GC_VALUE,1);
-    int capacity=m->deeper?MAX_DEPTH:1;
-    for(int d=1;d<=capacity;++d) {
-        CoreFrame *frame=core_frame(m,d);
-        if(!frame->active) { *frame=(CoreFrame){0}; continue; }
-        gc_mark(frame->values,GC_RAW,0); gc_mark(frame->loops,GC_RAW,0);
-        for(int k=0;k<frame->live;++k) gc_value(frame->values+k);
-        for(int k=0;k<frame->iterators;++k) gc_value(&frame->loops[k].collection);
-    }
-}
-static void gc_core_roots(void) {
-    /* A root may return a heap value while its children still run. */
-    if(task_run->head&&!task_run->root->depth) gc_value(&task_run->root->result);
-    for(CoreMachine *m=task_run->head;m;m=m->next) {
-        gc_machine_roots(m);
-        for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) gc_machine_roots(pending);
-    }
-}
+static int core_frame_capacity(CoreMachine *m) { return m->deeper?MAX_DEPTH:1; }
+#include "../ir/frame_roots.inc"
 #include "../ir/dispatch.inc"
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");

@@ -32,18 +32,14 @@ typedef struct {
     CoreMachine machine;
     TaskRuntime tasks;
     int scheduled;
-    unsigned memory_peak;
+    unsigned limit;
     union { CallStorage storage; TaskCursor cursor; };
-    unsigned limit,memory_limit;
-    Allocation *heap,*host;
-    size_t live;
-    ReviewFailure failure;
     Buffer value;
+    ReviewFailure failure;
 } ImageRun;
 
-/* The allocator counts the sum of all heaps. Only the active list is
-   collectible. Between turns, the host owns every disconnected list, even
-   on a fatal allocation failure where the CLI exits via atexit. */
+/* All programs remain reachable at exit, even if a fatal allocation
+   failure interrupts a turn. Only the host may free preparation data. */
 typedef struct {
     ImageRun *rows[RUN_IMAGES_MAX];
     unsigned count;
@@ -56,12 +52,7 @@ static void release_image_heaps(void) {
     for(unsigned i=0;i<set->count;++i) {
         ImageRun *r=set->rows[i];
         if(r->tasks.io.files) file_exit_table(r->tasks.io.files);
-        if(r->host) { /* Fatal error in the active heap. */
-            release_since(NULL,0);
-            allocations=r->host;
-        }
-        Allocation *a=r->heap;
-        while(a) { Allocation *next=a->next; release_allocation(a); a=next; }
+        release_list(&r->tasks.memory.head,NULL);
     }
 }
 /* OBC feature levels overlap: a channel can raise the level of an image
@@ -186,7 +177,7 @@ static int image_turn(ImageRun *r,unsigned slice) {
         /* A child fault can skip its local execution boundary. */
         r->tasks.budget.ticks=&r->machine.ticks;
         r->tasks.trap=NULL;
-        gc_roots=NULL;
+        r->tasks.temps=NULL;
         return 1;
     }
     r->tasks.failure=&r->failure;
@@ -223,45 +214,37 @@ static int image_turn(ImageRun *r,unsigned slice) {
     render_value(&r->value,m->result,0);
     return 1;
 }
-/* Transfer only the owned strings required by the final report.
-   A trapped call may still own its entire stack. Do not trace that
-   interrupted stack or allocate a second copy at the memory limit. */
+/* Diagnostics go directly to the host. Transfer the rendered answer
+   without copying it or walking an interrupted stack. Its bytes remain
+   charged to the command until the report has been emitted. */
 static void retire_image(ImageRun *r) {
-    const ReviewFailure *f=&r->failure;
-    while(allocations) {
-        Allocation *a=allocations;
-        allocations=a->next;
-        const void *data=a+1;
-        if(f->code ? data==f->message||data==f->file||data==f->path||data==f->id
-                   : data==r->value.data) {
-            a->next=r->host;
-            r->host=a;
+    ImageMemory *m=&r->tasks.memory;
+    while(m->head) {
+        Allocation *a=m->head;
+        m->head=a->next;
+        core_require(a->bytes<=m->live);
+        m->live-=a->bytes;
+        if(!r->failure.code && (void *)(a+1)==r->value.data) {
+            a->next=allocations;
+            allocations=a;
         } else {
             allocated-=a->bytes;
             release_allocation(a);
         }
     }
+    core_require(!m->live);
 }
 static int image_advance(RunSlot *slot,unsigned slice) {
     ImageRun *r=(ImageRun *)slot;
     TaskRuntime *host=task_run;
     task_run=&r->tasks;
-    r->host=allocations;
-    allocations=r->heap; r->heap=NULL;
-    core_require(r->live<=allocated);
-    size_t outside=allocated-r->live;
-    if(r->memory_limit)
-        om_policy->image=(OmImageMemory){outside,r->memory_limit,r->memory_peak};
-    if(!r->tasks.budget.instructions) gc_begin();
-    else { gc_base=NULL; gc_base_bytes=outside; }
-
+    if(!r->tasks.private_heap) {
+        r->tasks.private_heap=1;
+        gc_begin();
+    }
     int done=image_turn(r,slice);
     r->tasks.failure=NULL;
-    if(r->memory_limit) {
-        r->memory_peak=om_policy->image.peak;
-        om_policy->image=(OmImageMemory){0};
-    }
-    if(gc_roots||gc_gray||gc_base||task_run->trap||r->tasks.budget.ticks!=&r->machine.ticks)
+    if(task_run->temps||task_run->trap||r->tasks.budget.ticks!=&r->machine.ticks)
         om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
     if(done) {
         /* A fatal image fault bypasses deferred cleanups. Revoke while
@@ -275,11 +258,8 @@ static int image_advance(RunSlot *slot,unsigned slice) {
             r->tasks.io.files=NULL;
         }
         retire_image(r);
-    } else {
-        r->heap=allocations;
-        r->live=gc_live_bytes();
+        r->tasks.private_heap=0;
     }
-    allocations=r->host; r->host=NULL;
     task_run=host;
     return done;
 }
@@ -293,9 +273,9 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
         index>1?",":"",index,slot->digest,r->limit,r->tasks.budget.instructions,slot->turns,slot->last,r->tasks.gc.cycles);
     if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","실행 정보를 표시하지 못했습니다.");
     append(out,prefix); json_string(out,r->entry);
-    if(r->memory_limit) {
+    if(r->tasks.memory.limit) {
         n=snprintf(prefix,sizeof(prefix),",\"memoryLimitBytes\":%u,\"memoryPeakBytes\":%u",
-                   r->memory_limit,r->memory_peak);
+                   r->tasks.memory.limit,r->tasks.memory.peak);
         if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","프로그램별 메모리를 표시하지 못했습니다.");
         append(out,prefix);
     }
@@ -371,7 +351,7 @@ static int run_images(int argc,wchar_t **argv) {
                 } else args[r->argc]=value;
                 ++r->argc;
             } else if(!wcscmp(key,L"--image-memory")) {
-                if(r->memory_limit || !(r->memory_limit=(unsigned)om_memory_size(value)))
+                if(r->tasks.memory.limit || !(r->tasks.memory.limit=(unsigned)om_memory_size(value)))
                     om_fail("E_ARGUMENT","--image-memory는 --limit 앞에 한 번만 지정하세요. 크기는 1바이트부터 1GiB까지이며 단위는 KiB, MiB, GiB입니다.");
                 /* Opting into a private cap must not split the default
                    shared preparation and execution allowance. */

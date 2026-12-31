@@ -113,7 +113,7 @@ static ListStorage *list_buffer(int growing,size_t capacity,size_t width) {
     owner->cells=calloc(capacity,width);
     if(!owner->cells) allocation_failure("목록을 저장할 메모리가 부족합니다.");
     owner->bytes+=bytes;
-    allocated+=bytes; om_memory_sample(bytes);
+    charge_bytes(bytes);
     s->indirect=1;
     return s;
 }
@@ -133,11 +133,10 @@ static int resize_list_buffer(ListStorage *s,size_t target) {
     a->cells=cells;
     if(target>s->capacity) {
         size_t added=(target-s->capacity)*width;
-        a->bytes+=added; allocated+=added;
-        om_memory_sample(added);
+        a->bytes+=added; charge_bytes(added);
     } else {
         size_t returned=(s->capacity-target)*width;
-        a->bytes-=returned; allocated-=returned;
+        a->bytes-=returned; return_bytes(returned);
     }
     s->capacity=(unsigned)target;
     return 1;

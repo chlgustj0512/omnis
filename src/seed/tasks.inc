@@ -141,7 +141,7 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     if(task_run->count==TASK_SLOTS) return task_refusal(i->type,0);
     /* Nothing becomes visible to another task until its first frame,
        completion cell and failure envelope have all been reserved. */
-    Allocation *base=allocations; size_t base_bytes=allocated;
+    Allocation *base=*allocation_head(); size_t base_bytes=allocated;
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
         task_run->trap=outer; release_since(base,base_bytes);
@@ -304,13 +304,13 @@ static int task_compute(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint
 static int task_turn(TaskCursor *c,CoreMachine *m,unsigned commands,TurnPoint *observed) {
     if(m->file_slot) { file_finish(m); return CORE_DONE; }
     if(m->cancel_requested) return CORE_LIMIT;
-    jmp_buf trap; GcRoot *roots=gc_roots;
+    jmp_buf trap; GcRoot *roots=task_run->temps;
     /* Keep the saved state unchanged across setjmp. Both the charged
        counter and any observed instruction live in the caller. */
     SavedExecution outer=enter_execution(&m->ticks,&trap);
     int status;
     if(setjmp(trap)) {
-        gc_roots=roots;
+        task_run->temps=roots;
         status=CORE_LIMIT;
     } else status=task_compute(c,m,commands,observed);
     leave_execution(outer);

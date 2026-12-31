@@ -313,12 +313,12 @@ const char *om_word_label(int kind) {
 int om_read_words(const char *text,int bytes,OmScan *out,void *(*allocate)(size_t)) {
     /* Only an isolated, pure lexer invocation can recover here. The host's
        allocator and all internal/profile errors still fail the entire request. */
-    require_generator(!task_run->head && !gc_roots && !task_run->trap && allocations==gc_base);
+    require_generator(!task_run->head && !task_run->temps && !task_run->trap && allocations==gc_base);
     jmp_buf trap;
     if(setjmp(trap)) {
         task_run->trap=NULL;
         task_run->head=NULL;
-        gc_roots=NULL;
+        task_run->temps=NULL;
         release_since(gc_base,gc_base_bytes);
         gc_begin();
         return -1;

@@ -23,7 +23,7 @@ static int address_fn[]={
 };
 
 static void address_load(void) {
-    require_generator(!gc_roots && logic_fn<0);
+    require_generator(!task_run->temps && logic_fn<0);
     reset_document();
     active_lock=NULL;
     obc_proof_work=0;

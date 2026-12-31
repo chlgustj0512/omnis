@@ -256,7 +256,18 @@ def check(exe, fault, home):
     job = ["--image", first, "주함수", "--read-file", raw]
     success = "성공(성공(있음(65)))"
     stopped = "성공(실패(작업중단(하위작업실패)))"
+    # A peer exhausts the shared budget just before/after the suspended
+    # reader opens its lease. Even fatal host exit must close it once.
+    size = build("count", fn(1, "count", [("xs", "list<integer>")], "integer", ["return list.length(xs)"]))
+    peer_job = ["--image", size, "count", "--arg", str([1]*1000)]
     with patch.dict(os.environ, OMNIS_TEST_FAIL_LEASE_CLOSE="1"):
+        for slice_size in (19, 20):
+            for tool in (exe, fault):
+                p = subprocess.run([tool, "--run-memory", "32KiB", "run-images", "--slice-instructions",
+                                    str(slice_size), *job, *peer_job], capture_output=True, timeout=30)
+                assert p.returncode == 3 and not p.stdout and b"count.obc:1 [-] E_RESOURCE" in p.stderr, p
+                expected = int(tool == fault and slice_size == 20)
+                assert p.stderr.count(b"E_FILE_CLOSE (Win32 31)") == expected, p
         for limit in (19, 20, 32, 33):
             cmd = ["run-images", "--slice-instructions", "1", *job, "--limit", str(limit), *job]
             for tool in (exe, fault):

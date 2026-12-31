@@ -62,6 +62,20 @@ static CheckedUnit *pending_unit;
 static void readback_drop(void);
 #endif
 static void discard_idle_code(void);
+#ifndef OMNIS_GENERATOR_EXPORT
+#define OMNIS_TYPE_ORIGINS
+#endif
+typedef struct {
+    jmp_buf jump;
+    const char *code,*message,*file,*path,*id;
+    int line,keep_contract;
+    const struct Node *contract;
+    const char *type_problem;
+#ifdef OMNIS_TYPE_ORIGINS
+    struct OutputOrigin *outputs;
+#endif
+} ReviewFailure;
+#include "seed/execution.inc"
 #include "memory_budget.inc"
 #ifdef OMNIS_GENERATOR_EXPORT
 static size_t shared_available(void) { return om_available(retained_code_bytes); }
@@ -80,30 +94,25 @@ static size_t room_for(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
     return available_bytes();
 }
-#ifndef OMNIS_GENERATOR_EXPORT
-#define OMNIS_TYPE_ORIGINS
-#endif
-typedef struct {
-    jmp_buf jump;
-    const char *code,*message,*file,*path,*id;
-    int line,keep_contract;
-    const struct Node *contract;
-    const char *type_problem;
-#ifdef OMNIS_TYPE_ORIGINS
-    struct OutputOrigin *outputs;
-#endif
-} ReviewFailure;
-#include "seed/execution.inc"
 #ifdef OMNIS_GENERATOR_EXPORT
 /* Additional input location for a synchronous table callback. Zero
    outside it. The ordinary instruction still owns the source and ID. */
 static uint64_t executing_record;
 #endif
-static void release_since(Allocation *base,size_t base_bytes) {
-    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
-    allocated=base_bytes;
+static void release_list(Allocation **head,Allocation *base) {
+    while(*head!=base) {
+        Allocation *p=*head;
+        *head=p->next;
+        release_allocation(p);
+    }
 }
-static void cleanup(void) { release_since(NULL,0); }
+static void release_since(Allocation *base,size_t base_bytes) {
+    release_list(allocation_head(),base);
+    return_bytes(allocated-base_bytes);
+}
+/* A fatal exit may interrupt any program. The command frees only its
+   own list here, without consulting a potentially unwound task stack. */
+static void cleanup(void) { release_list(&allocations,NULL); allocated=0; }
 /* Read-only checks may trap a refusal. Only a handler reporting before
    document teardown can borrow a declaration. Allocation and internal
    failures still abort the command. */
@@ -136,7 +145,9 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
         task_run->trap=NULL;
         /* A terminal diagnostic belongs to the host report. Capturing it
            must not recursively fault on the interrupted image's quota. */
-        if(om_policy) om_policy->image.limit=0;
+#ifdef OMNIS_GENERATOR_EXPORT
+        task_run->private_heap=0;
+#endif
         va_list args; va_start(args,format);
         int length=vsnprintf(NULL,0,format,args); va_end(args);
         if(length<0) om_fail("E_INTERNAL","검사 오류 메시지를 구성할 수 없습니다.");
@@ -185,8 +196,9 @@ void *om_alloc(size_t bytes) {
         budget_failure("씨앗 실행기의 메모리 예산(128 MiB)을 넘었습니다.");
     Allocation *p=calloc(1,sizeof(*p)+bytes);
     if(!p) allocation_failure("메모리를 확보할 수 없습니다.");
-    p->next=allocations; p->bytes=sizeof(*p)+bytes;
-    allocations=p; allocated+=p->bytes; om_memory_sample(p->bytes);
+    Allocation **head=allocation_head();
+    p->next=*head; p->bytes=sizeof(*p)+bytes;
+    *head=p; charge_bytes(p->bytes);
     return p+1;
 }
 char *om_copy(const char *s,size_t n) { char *p=om_alloc(n+1); memcpy(p,s,n); return p; }

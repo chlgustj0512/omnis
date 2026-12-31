@@ -71,29 +71,8 @@ static void collect_chunk_space(void) {
     }
     gc_collect();
 }
-static void gc_machine_roots(CoreMachine *m) {
-    gc_mark(m->channel_wait,GC_CHANNEL,1);
-    gc_mark(m,GC_RAW,0);
-    gc_value(&m->result);
-    gc_mark(m->issue_link,GC_ISSUE_LINK,1);
-    gc_mark(m->ticket,GC_RECEIPT,1); gc_mark(m->reason_cell,GC_VALUE,1);
-    int capacity=m->frame_limit;
-    for(int d=1;d<=capacity;++d) {
-        CoreFrame *frame=core_frame(m,d);
-        if(!frame->active) { *frame=(CoreFrame){0}; continue; }
-        gc_mark(frame->values,GC_RAW,0); gc_mark(frame->loops,GC_RAW,0);
-        for(int k=0;k<frame->live;++k) gc_value(frame->values+k);
-        for(int k=0;k<frame->iterators;++k) gc_value(&frame->loops[k].collection);
-    }
-}
-static void gc_core_roots(void) {
-    /* A root may return a heap value while its children still run. */
-    if(task_run->head&&!task_run->root->depth) gc_value(&task_run->root->result);
-    for(CoreMachine *m=task_run->head;m;m=m->next) {
-        gc_machine_roots(m);
-        for(CoreMachine *pending=m->cleanups;pending;pending=pending->next) gc_machine_roots(pending);
-    }
-}
+static int core_frame_capacity(CoreMachine *m) { return m->frame_limit; }
+#include "../ir/frame_roots.inc"
 #include "../ir/dispatch.inc"
 static int core_frame_cells(CoreFunction *f) {
     return frame_width(f)+f->stack_size+1;
@@ -183,7 +162,7 @@ typedef struct {
     SavedExecution outer;
 } ReviewScratch;
 static void review_begin(ReviewScratch *scratch) {
-    *scratch=(ReviewScratch){.base=allocations,.bytes=allocated};
+    *scratch=(ReviewScratch){.base=*allocation_head(),.bytes=allocated};
     scratch->outer=enter_execution(&scratch->ticks,NULL);
     if(om_policy && om_policy->split) {
         core_require(om_charge_run() && allocated>=om_policy->run_base);

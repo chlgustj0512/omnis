@@ -32,6 +32,13 @@ typedef struct {
 typedef struct {
     size_t next_bytes,cycles,reclaimed,peak;
 } GcState;
+/* The host retains the checked document. A dispatched image owns only
+   its runtime allocations, including any separately grown list buffers. */
+typedef struct {
+    Allocation *head;
+    size_t live;
+    unsigned limit,peak;
+} ImageMemory;
 /* A statement ID belongs to one source site. Replacing a document or
    path clears the ID; narrowing the line inside that statement keeps it. */
 typedef struct {
@@ -42,11 +49,16 @@ typedef struct {
 #ifdef OMNIS_GENERATOR_EXPORT
     /* The image driver binds the checked program after admission. */
     const struct VerifiedProgram *program;
+    ImageMemory memory;
 #endif
     struct CoreMachine *head,*root;
     ExecutionBudget budget;
     GcState gc;
+    struct GcRoot *temps;
     TaskStats stats;
+#ifdef OMNIS_GENERATOR_EXPORT
+    int private_heap;
+#endif
     unsigned long dispatches;
     TaskIO io;
     SourceLocation site;
@@ -68,6 +80,26 @@ static inline const struct VerifiedProgram *run_program(void) {
 #else
     return NULL;
 #endif
+}
+/* Checking and granting files also select a program. Only execution
+   has a private heap. Compiler checkpoints always use the host list. */
+static inline ImageMemory *image_memory(void) {
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(task_run->private_heap) return &task_run->memory;
+#endif
+    return NULL;
+}
+static inline Allocation **allocation_head(void) {
+    ImageMemory *m=image_memory();
+    return m?&m->head:&allocations;
+}
+static inline void return_bytes(size_t bytes) {
+    ImageMemory *m=image_memory();
+    if(m) {
+        if(bytes>m->live) om_fail("E_INTERNAL","프로그램의 메모리 반환량이 사용량을 넘었습니다.");
+        m->live-=bytes;
+    }
+    allocated-=bytes;
 }
 static void document_line(const char *file,int line) {
     task_run->site=(SourceLocation){file,"-",NULL,line};

@@ -18,7 +18,7 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
     if(m->closing) state=stalled?"children":"finalize";
     else if(status==CORE_READY) state="yield";
     else if(status==CORE_WAITING) state="wait";
-    else if(status==CORE_CHANNEL_WAIT) state=m->channel_sending?"send":"receive";
+    else if(status==CORE_CHANNEL_WAIT) state=channel_sending(m)?"send":"receive";
     else if(status==CORE_CHUNK_WAIT) state="chunk";
     else if(status==CORE_DONE) state="return";
     else state=m->cancel_requested?"cancelled":"resource";
@@ -49,8 +49,8 @@ static void trace_turn_position(CoreMachine *m,int status,unsigned long dispatch
     } else if(status==CORE_WAITING) {
         printf(",\"ticket\":%u",((TaskReceipt *)m->waiting)->serial);
     } else if(status==CORE_CHANNEL_WAIT) {
-        Channel *ch=m->channel_wait;
-        CoreMachine *peer=ch->owner[m->channel_sending?CH_RX:CH_TX];
+        Channel *ch=channel_waiting(m);
+        CoreMachine *peer=ch->owner[channel_sending(m)?CH_RX:CH_TX];
         printf(",\"channel\":%u,\"direct\":%s,\"buffered\":%s",ch->serial,
                ch->direct?"true":"false",ch->item.type?"true":"false");
         /* A handle can be in transit. Never infer a peer from its creator. */
@@ -67,9 +67,10 @@ static void report_task_stall(CoreMachine *focus) {
         trace_turn_position(m,wait,0,1,NULL);
     }
     if(!focus) return;
-    if(focus->channel_wait)
+    Channel *ch=channel_waiting(focus);
+    if(ch)
         om_fail("E_TASK_CYCLE","작업 %u의 연결 %u에서 %s 대기 중입니다. 더 진행할 작업이 없습니다. trace-tasks로 전체 대기를 확인하세요.",
-                focus->serial,focus->channel_wait->serial,focus->channel_sending?"보내기":"받기");
+                focus->serial,ch->serial,channel_sending(focus)?"보내기":"받기");
     om_fail("E_TASK_CYCLE","작업 %u가 작업표 %u의 완료를 기다립니다. 더 진행할 작업이 없습니다. trace-tasks로 전체 대기를 확인하세요.",
             focus->serial,((TaskReceipt *)focus->waiting)->serial);
 }

@@ -193,6 +193,27 @@ def budget(exe, paths, expected, required, refused="실패(no_space)"):
             assert rows[-1]["value"] == refused
 
 
+def in_flight():
+    # The sender creates the only copy inside send, closes the channel
+    # and forces collection before the receiving task gets another turn.
+    kind = "array<unsigned<8>,4>"
+    sender = fn(1, "publish", [("tx", f"channel.send_end<{kind}>")], "result<boolean,channel.error>", [
+        f"const sent value:propagate(channel.send(tx,{kind}.of(21,34,55,89)))",
+        "const closed value:propagate(channel.close(tx))",
+        "loop mode:times count:500\n@-1 const unused value:[57,43]", "return ok(closed)"])
+    rx = [("rx", f"channel.receive_end<{kind}>")]
+    read = fn(2, "drain", rx, RET, [
+        READ, match("channel.recover(rx)", [
+            choose('channel.error_code(e) = "empty"', "return ok(integer.widen(array.get(got,2)))",
+                   "return ok(-1)")], ["return ok(-2)"])])
+    drive = fn(3, "drive", rx, f"result<{RET},task.start_error>", [
+        "const h value:propagate(task.start(publish(tx:channel.sender(rx))))",
+        "return ok(drain(rx:rx))"])
+    return sender + read + drive + fn(4, "main", [],
+        f"result<result<{RET},task.start_error>,channel.error>", [
+            f"const rx value:propagate(channel.direct<{kind}>())", "return ok(drive(rx:rx))"])
+
+
 def array_slots(exe, work, stress, qemu):
     # A converted list can share a growing buffer or tree. Keep only its
     # visible prefix, even through a record and an inline option.
@@ -213,6 +234,17 @@ def array_slots(exe, work, stress, qemu):
         assert run(exe, "--run-memory", "8KiB", "run", paths[2]) == "성공(37)"
         if stress:
             assert run(stress, "run", paths[2]) == "성공(37)"
+
+    _, _, code = forms(exe, work, "in-flight", in_flight())
+    opts = ("--channel-bytes", "0", "--task-quantum", "16000000")
+    rows = trace_rows(exe, code, *opts)
+    assert [r["event"] for r in rows if r["event"].startswith("channel-")] == [
+        "channel-open-direct", "channel-wait-receive", "channel-handoff", "channel-read", "channel-close"]
+    assert rows[-1]["turns"] == 3 and rows[-1]["value"] == "성공(성공(성공(55)))"
+    for tool in (exe, stress) if stress else (exe,):
+        audit = json.loads(run(tool, "--run-memory", "8KiB", "audit-tasks", code, "--usage", "main", *opts))
+        assert audit["turns"] == 3 and audit["value"] == rows[-1]["value"]
+        assert audit["outcomes"]["done"] == 1 and audit["usage"]["collections"] > 0
 
     # Fail while preparing the message. The same permit still accepts none.
     item = "array<unsigned<8>,4097>"

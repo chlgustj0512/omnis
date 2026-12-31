@@ -4,44 +4,7 @@
 #include "../ir/verify.inc"
 #include "frame_plan.inc"
 static void verify_core(CoreFunction *f) { verify_depths(f,NULL); plan_frame(f); }
-typedef struct { Value collection; unsigned index,count; } CoreIterator;
-typedef struct {
-    Value *values; int capacity; CoreIterator *loops; int loop_capacity;
-    int active,live,iterators,fn,pc,sp;
-} CoreFrame;
-typedef struct CoreMachine CoreMachine;
-typedef struct Channel Channel;
-struct Channel {
-    Value item; /* First field: the GC traces exactly the buffered value. */
-    CoreMachine *owner[2];
-    Channel *next[2];
-    Channel **previous[2];
-    unsigned bound[2],serial;
-    int direct,permit,end; Type element;
-};
-struct CoreMachine {
-    CoreFrame first,*deeper;
-    int depth,frame_limit; Value result;
-    Value *ticket,*reason_cell,*waiting;
-    Type wait_type;
-    unsigned long ticks;
-    unsigned fuel, cancel_requested,serial;
-    CoreMachine *next,*owner,*cleanups;
-    TaskIssueLink *issue_link;
-    unsigned is_scope,children,unobserved,stop_reason,file_slot;
-    int closing;
-    Channel *channels[2],*channel_wait;
-    int channel_sending;
-    int chunk_wait;
-};
-enum { CHUNK_RUNNING,CHUNK_PARKED,CHUNK_RETRY };
-static CoreMachine main_machine;
-static CoreFrame main_deeper[MAX_DEPTH-1];
-static CoreFrame *core_frame(CoreMachine *m,int depth) {
-    if(depth==1) return &m->first;
-    core_require(m->deeper!=NULL&&depth>1&&depth<=m->frame_limit);
-    return &m->deeper[depth-2];
-}
+#include "../ir/frame_roots.inc"
 #include "value_watch.inc"
 #include "operand_trace.inc"
 /* Only invoked with all PCs and live operand-stack prefixes published.
@@ -60,7 +23,7 @@ static void trim_chunk_machine(CoreMachine *m) {
         CoreFunction *f=&run_code()[frame->fn];
         int count=f->slots+f->iterators;
         if(!frame->active||!f->needed_slots) continue;
-        const uint32_t *needed=f->needed_slots+(size_t)frame->pc*((count+31)/32);
+        const uint32_t *needed=f->needed_slots+(size_t)suspended_pc(m,d,frame)*((count+31)/32);
         trim_frame(frame,f,needed);
     }
 }
@@ -71,8 +34,6 @@ static void collect_chunk_space(void) {
     }
     gc_collect();
 }
-static int core_frame_capacity(CoreMachine *m) { return m->frame_limit; }
-#include "../ir/frame_roots.inc"
 #include "../ir/dispatch.inc"
 static int core_frame_cells(CoreFunction *f) {
     return frame_width(f)+f->stack_size+1;
@@ -133,7 +94,7 @@ static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_sl
    evaluating a named argument or a callee. The live prefix of each frame
    is visible to the collector while other machines run. */
 enum { CORE_READY,CORE_DONE,CORE_WAITING,CORE_LIMIT,CORE_CHANNEL_WAIT,CORE_CHUNK_WAIT };
-static int channel_execute(CoreMachine *m,CoreInst *i,Value *args,Value *out);
+static int channel_execute(CoreMachine *m,CoreInst *i,int pc,int slot,Value *args,Value *out);
 static Value task_start(CoreMachine *actor,CoreInst *i,Value *args);
 static Value task_inspect(CoreInst *i,Value handle);
 static Value file_error_detail(CoreInst *i,Value error);
@@ -321,7 +282,7 @@ resume: ;
             case IR_CHANNEL: {
                 int args=i->c<=CH_DIRECT?0:i->c==CH_SEND?2:1;
                 Value channel_result;
-                if(!channel_execute(m,i,stack+sp-args,&channel_result)) {
+                if(!channel_execute(m,i,pc-1,sp-args,stack+sp-args,&channel_result)) {
                     frame->pc=pc-1; frame->sp=sp;
                     return CORE_CHANNEL_WAIT;
                 }

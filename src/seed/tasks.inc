@@ -106,9 +106,7 @@ static void task_enqueue(CoreMachine *m) {
 static CoreMachine *task_reserve(CoreMachine *owner,size_t extra) {
     CoreMachine *child=om_alloc(sizeof(*child)+extra);
     if(extra) child->deeper=(CoreFrame *)(child+1);
-#ifdef OMNIS_TASK_FRAMES
     child->frame_limit=1+(int)(extra/sizeof(CoreFrame));
-#endif
     TaskReceipt *receipt=om_alloc(sizeof(*receipt));
     child->ticket=&receipt->result; child->reason_cell=om_alloc(sizeof(Value));
     child->owner=owner;
@@ -327,8 +325,8 @@ static _Noreturn void task_deadlock(void) {
     CoreMachine *focus=NULL;
     for(CoreMachine *m=task_run->head;m;m=m->next) {
         if(m->closing) continue;
-        if(!focus || m->channel_wait) focus=m;
-        if(m->channel_wait) break;
+        if(!focus) focus=m;
+        if(channel_waiting(m)) { focus=m; break; }
     }
     if(focus) pending_location(focus);
     if(task_stall) task_stall(focus);
@@ -353,6 +351,7 @@ static CoreMachine *task_advance(TaskCursor *c,unsigned long boundary) {
                 link=&m->next; if(end_of_round) break;
                 continue;
             }
+            if(m->request.site) channel_resume(m);
             unsigned allotment=c->remaining?c->remaining:task_quantum;
             unsigned commands=allotment;
             if(boundary && !m->closing && !m->cancel_requested && (!m->ticket||m->fuel)

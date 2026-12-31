@@ -156,18 +156,12 @@ static void review_channel(CoreMachine *m,CoreInst *i,Value *args,Value result) 
     CoreMachine *rx=NULL;
     Value delivered={0};
     if(i->c==CH_SEND&&success&&ch->direct) {
-        /* The sender completed BOTH operations. The receiver will resume
-           after its receive instruction without dispatching it again. */
+        /* Observe the committed handoff before the receiver resumes.
+           Its stack and next instruction belong to its own turn. */
         rx=ch->owner[CH_RX];
-        core_require(rx!=NULL);
-        CoreFrame *frame=core_frame(rx,rx->depth);
-        core_require(frame->pc>0);
-        CoreInst *wait=&core_functions[frame->fn].code[frame->pc-1];
-        core_require(wait->op==IR_CHANNEL&&wait->c==CH_RECEIVE);
-        peer_site=trace_site(wait);
-        core_require(frame->sp>0);
-        delivered=frame->values[frame_width(&core_functions[frame->fn])+frame->sp-1];
-        core_require(delivered.type==wait->type&&delivered.tag==V_OK);
+        core_require(rx && channel_delivered(rx) && rx->transfer.tag==V_OK);
+        peer_site=trace_site(rx->request.site);
+        delivered=rx->transfer;
     }
     audit_row();
     printf("\"event\":\"connection\",\"actor\":%u,\"site\":%d,\"operation\":\"%s\","

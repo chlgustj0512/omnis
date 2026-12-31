@@ -118,12 +118,11 @@ static int task_review,task_measuring,review_stream;
    Leave the allocation chain and GC threshold intact across the snapshot. */
 typedef struct {
     Allocation *base;
-    size_t bytes;
     unsigned long ticks;
     SavedExecution outer;
 } ReviewScratch;
 static void review_begin(ReviewScratch *scratch) {
-    *scratch=(ReviewScratch){.base=*allocation_head(),.bytes=allocated};
+    *scratch=(ReviewScratch){.base=*allocation_head()};
     scratch->outer=enter_execution(&scratch->ticks,NULL);
     if(om_policy && om_policy->split) {
         core_require(om_charge_run() && allocated>=om_policy->run_base);
@@ -132,7 +131,7 @@ static void review_begin(ReviewScratch *scratch) {
     }
 }
 static void review_end(const ReviewScratch *scratch) {
-    release_since(scratch->base,scratch->bytes);
+    release_scratch(scratch->base);
     if(om_policy && om_policy->split) {
         om_policy->observing=0;
         om_policy->suspended_bytes=0;

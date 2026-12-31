@@ -241,18 +241,17 @@ static int channel_prepare_item(Value *item) {
        before taking the rollback point. Never retry a consumed permit. */
     if(type->channel_bytes>available_bytes()) gc_room(type->channel_bytes);
     Allocation *base=*allocation_head();
-    size_t bytes=allocated;
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
         /* A computation limit is still a task stop, not a slot refusal. */
         task_run->trap=outer;
-        release_since(base,bytes);
+        release_scratch(base);
         longjmp(*outer,1);
     }
     if(outer) task_run->trap=&trap;
     int ready=channel_snapshot(item,1);
     task_run->trap=outer;
-    if(!ready) release_since(base,bytes);
+    if(!ready) release_scratch(base);
     return ready;
 }
 #endif

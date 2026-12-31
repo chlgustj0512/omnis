@@ -101,6 +101,30 @@ static inline void return_bytes(size_t bytes) {
     }
     allocated-=bytes;
 }
+/* Walk only the supplied list. At fatal exit it need not belong to the
+   active program. A header already counts any separately grown cells. */
+static inline size_t release_list(Allocation **head,Allocation *base) {
+    size_t bytes=0;
+    while(*head!=base) {
+        Allocation *p=*head;
+        *head=p->next;
+        bytes+=p->bytes;
+        release_allocation(p);
+    }
+    return bytes;
+}
+/* A non-collecting reservation keeps its boundary live. A different
+   program may have changed the shared total since the reservation began. */
+static void release_scratch(Allocation *base) {
+    return_bytes(release_list(allocation_head(),base));
+}
+/* Compiler checkpoints own the whole preparation arena. Rewinding one
+   can also detach a retained output for a later, explicit reattachment. */
+static void release_since(Allocation *base,size_t base_bytes) {
+    if(image_memory()) om_fail("E_INTERNAL","실행 중에 제작 메모리를 되돌릴 수 없습니다.");
+    release_list(&allocations,base);
+    allocated=base_bytes;
+}
 static void document_line(const char *file,int line) {
     task_run->site=(SourceLocation){file,"-",NULL,line};
 }

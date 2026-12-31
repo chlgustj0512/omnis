@@ -166,12 +166,12 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     while(slot<TASK_SLOTS&&table->leases[slot].handle) ++slot;
     if(slot==TASK_SLOTS||task_run->count==TASK_SLOTS||table->generation==INT_MAX) return file_error(t,FILE_NO_ROOM,0);
 
-    /* Everything capable of raising a resource error precedes DuplicateHandle.
+    /* Everything capable of raising a resource error precedes acquisition.
        The new handle and its close record become visible in the same VM step. */
-    Allocation *base=*allocation_head(); size_t bytes=allocated;
+    Allocation *base=*allocation_head();
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
-        task_run->trap=outer; release_since(base,bytes);
+        task_run->trap=outer; release_scratch(base);
         return file_error(t,FILE_NO_ROOM,0);
     }
     task_run->trap=&trap;
@@ -181,8 +181,9 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     core_require(closer->wait_type!=TY_NONE);
     task_run->trap=outer;
     HANDLE lease;
-    if(!DuplicateHandle(GetCurrentProcess(),table->grants[source.boolean-1],GetCurrentProcess(),&lease,0,FALSE,DUPLICATE_SAME_ACCESS)) {
-        DWORD error=GetLastError(); release_since(base,bytes);
+    unsigned error;
+    if(!file_host_acquire(table->grants[source.boolean-1],&lease,&error)) {
+        release_scratch(base);
         return file_error(t,FILE_ACQUIRE_FAILED,error);
     }
     task_admit(closer);
@@ -246,9 +247,10 @@ static Value file_read_at(Type t,Value reader,Number index,unsigned char *buffer
     FileRead read=file_host_read(table->leases[slot].handle,offset,buffer,capacity);
     unsigned count=read.count,error=read.error;
     if(reservation&&!count) {
-        /* Nothing is allocated between this reservation and the host result. */
+        /* The host read cannot allocate on this program's list. */
+        core_require(*allocation_head()==reservation);
         task_run->io.chunks.used-=reservation->bytes;
-        release_since(reservation->next,allocated-reservation->bytes);
+        release_scratch(reservation->next);
     }
     if(probe&&count) {
         ++task_run->io.chunks.refusals;
@@ -334,14 +336,14 @@ static void trace_file_read(CoreMachine *m,CoreInst *inst,int pc,Value reader,Nu
     uint64_t offset;
     if(num_nonnegative_i64(index,&offset)) printf(",\"offset\":%llu",(unsigned long long)offset);
     else if(file_effect_trace) {
-        Allocation *base=*allocation_head(); size_t used=allocated;
+        Allocation *base=*allocation_head();
         printf(",\"invalidOffset\":\"%s\"",num_text(index));
-        release_since(base,used);
+        release_scratch(base);
     }
     if(limit) {
-        Allocation *base=*allocation_head(); size_t used=allocated;
+        Allocation *base=*allocation_head();
         printf(",\"maximum\":\"%s\"",num_text(*limit));
-        release_since(base,used);
+        release_scratch(base);
     }
     if(file_effect_trace) printf(",\"reader\":%d",reader.boolean);
 #ifdef OMNIS_TASK_REVIEW

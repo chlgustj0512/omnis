@@ -4,6 +4,29 @@
 static int probe_close_enabled(void) {
     return GetEnvironmentVariableA("OMNIS_TEST_FAIL_LEASE_CLOSE",NULL,0)!=0;
 }
+#ifdef OMNIS_GENERATOR_EXPORT
+/* Run a real allocation on the suspended reader after its neighbour has
+   reserved a closer but before that reservation is rolled back. */
+static TaskRuntime *probe_reader;
+static BOOL WINAPI probe_duplicate(HANDLE from,HANDLE source,HANDLE to,HANDLE *lease,
+                                   DWORD access,BOOL inherit,DWORD flags) {
+    if(GetEnvironmentVariableA("OMNIS_TEST_PEER_ALLOCATION",NULL,0)) {
+        if(!task_run->private_heap) abort();
+        if(!probe_reader) probe_reader=task_run;
+        else if(task_run!=probe_reader) {
+            if(!probe_reader->private_heap) abort();
+            TaskRuntime *requester=task_run;
+            task_run=probe_reader;
+            (void)om_alloc(16384);
+            task_run=requester;
+            SetLastError(ERROR_TOO_MANY_OPEN_FILES);
+            return FALSE;
+        }
+    }
+    return DuplicateHandle(from,source,to,lease,access,inherit,flags);
+}
+#define DuplicateHandle probe_duplicate
+#endif
 static BOOL WINAPI probe_lease_close(HANDLE handle) {
     /* Leave the first handle open until process exit, so a second attempt
        is unambiguous even if the application opens another reader. */
@@ -29,6 +52,9 @@ static BOOL WINAPI probe_span_size(HANDLE handle,LARGE_INTEGER *size) {
     return TRUE;
 }
 static BOOL WINAPI probe_span_read(HANDLE handle,LPVOID bytes,DWORD size,LPDWORD count,LPOVERLAPPED at) {
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(probe_reader) return ReadFile(handle,bytes,size,count,at);
+#endif
     if(probe_close_enabled()) return ReadFile(handle,bytes,size,count,at);
     /* Exercise the other Windows end-of-file path even on a file that
        would normally return data. Only this test runner reads the flag. */
@@ -63,6 +89,9 @@ static BOOL WINAPI probe_span_read(HANDLE handle,LPVOID bytes,DWORD size,LPDWORD
 #define ReadFile probe_span_read
 #define CloseHandle probe_lease_close
 #include "../../src/seed/file_read_windows.inc"
+#ifdef OMNIS_GENERATOR_EXPORT
+#undef DuplicateHandle
+#endif
 #undef CloseHandle
 #undef ReadFile
 #undef GetFileSizeEx

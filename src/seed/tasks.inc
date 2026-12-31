@@ -139,10 +139,10 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
     if(task_run->count==TASK_SLOTS) return task_refusal(i->type,0);
     /* Nothing becomes visible to another task until its first frame,
        completion cell and failure envelope have all been reserved. */
-    Allocation *base=*allocation_head(); size_t base_bytes=allocated;
+    Allocation *base=*allocation_head();
     jmp_buf trap; jmp_buf *outer=task_run->trap;
     if(setjmp(trap)) {
-        task_run->trap=outer; release_since(base,base_bytes);
+        task_run->trap=outer; release_scratch(base);
         return task_refusal(i->type,0);
     }
     task_run->trap=&trap;

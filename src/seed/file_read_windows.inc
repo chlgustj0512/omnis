@@ -1,3 +1,10 @@
+/* The host returns an independently closable lease or the original
+   system error. No VM allocation is permitted after duplication. */
+static int file_host_acquire(HANDLE grant,HANDLE *lease,unsigned *error) {
+    if(DuplicateHandle(GetCurrentProcess(),grant,GetCurrentProcess(),lease,0,FALSE,DUPLICATE_SAME_ACCESS)) return 1;
+    *error=GetLastError();
+    return 0;
+}
 /* Read from the live open file, never a path or cached length.
    The caller has checked the start and supplied a nonempty buffer. */
 static FileRead file_host_read(HANDLE handle,uint64_t offset,unsigned char *buffer,unsigned capacity) {

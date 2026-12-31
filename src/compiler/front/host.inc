@@ -99,17 +99,6 @@ static size_t room_for(size_t required) {
    outside it. The ordinary instruction still owns the source and ID. */
 static uint64_t executing_record;
 #endif
-static void release_list(Allocation **head,Allocation *base) {
-    while(*head!=base) {
-        Allocation *p=*head;
-        *head=p->next;
-        release_allocation(p);
-    }
-}
-static void release_since(Allocation *base,size_t base_bytes) {
-    release_list(allocation_head(),base);
-    return_bytes(allocated-base_bytes);
-}
 /* A fatal exit may interrupt any program. The command frees only its
    own list here, without consulting a potentially unwound task stack. */
 static void cleanup(void) { release_list(&allocations,NULL); allocated=0; }

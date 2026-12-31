@@ -6,10 +6,9 @@ static void print_core_string(const char *value) {
     char local[256];
     Buffer escaped={local,0,sizeof(local)};
     Allocation *base=*allocation_head();
-    size_t used=allocated;
     json_string(&escaped,value);
     fputs(escaped.data,stdout);
-    if(escaped.data!=local) release_since(base,used);
+    if(escaped.data!=local) release_scratch(base);
 }
 static void print_origin(Node *n,int line) {
     printf("\"line\":%d,\"path\":",line); print_core_string(n->path_text);

@@ -216,14 +216,14 @@ static void gc_collect(void) { gc_collect_before(*allocation_head()); }
    runs inside that pass, or for a speculative estimate of a page tree. */
 static Allocation *gc_trim(size_t need,Allocation *a) {
     if(need<=available_bytes()) return a;
-    size_t before=allocated;
+    size_t before=gc_live_bytes();
     for(;a!=gc_boundary();a=a->next) {
         if(!a->cells) continue;
         ListStorage *s=(ListStorage *)(a+1);
         if(s->used && s->used<s->capacity && resize_list_buffer(s,s->used) &&
            need<=available_bytes()) { a=a->next; break; }
     }
-    task_run->gc.reclaimed+=before-allocated;
+    task_run->gc.reclaimed+=before-gc_live_bytes();
     gc_threshold();
     return a;
 }

@@ -256,6 +256,22 @@ def check(exe, fault, home):
     job = ["--image", first, "주함수", "--read-file", raw]
     success = "성공(성공(있음(65)))"
     stopped = "성공(실패(작업중단(하위작업실패)))"
+    # Only the fault runner adds 16 KiB to the first suspended reader
+    # while the second rolls back a failed lease. Both readers must finish.
+    with patch.dict(os.environ, OMNIS_TEST_PEER_ALLOCATION="1"):
+        for slice_size in (1, 20):
+            cmd = ["run-images", "--slice-instructions", str(slice_size),
+                   *job, "--image-memory", "32KiB", *job, "--image-memory", "4KiB"]
+            normal, peer = json.loads(run(exe, *cmd))["images"]
+            assert normal["value"] == peer["value"] == success
+            left, right = json.loads(run(fault, *cmd))["images"]
+            assert left["value"] == success and left["instructions"] == normal["instructions"]
+            assert right["value"] == "성공(실패(실행실패(읽기열기실패(Win32 4))))"
+            # Both own a closer at the instant of refusal. Only the first
+            # also owns the additional buffer and its 48-byte header.
+            assert normal["memoryPeakBytes"] < 16384
+            assert right["memoryPeakBytes"] + 16384 + 48 <= left["memoryPeakBytes"] <= 32768
+            assert right["memoryPeakBytes"] <= 4096 and all("fileCleanup" not in r for r in (left, right))
     # A peer exhausts the shared budget just before/after the suspended
     # reader opens its lease. Even fatal host exit must close it once.
     size = build("count", fn(1, "count", [("xs", "list<integer>")], "integer", ["return list.length(xs)"]))

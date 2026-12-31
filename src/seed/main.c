@@ -58,10 +58,6 @@ static size_t room_for(size_t required) {
 }
 typedef struct { jmp_buf jump; const char *code,*message,*file,*path,*id; int line; } ReviewFailure;
 #include "execution.inc"
-static void release_since(Allocation *base,size_t base_bytes) {
-    while(allocations!=base) { Allocation *p=allocations; allocations=p->next; release_allocation(p); }
-    allocated=base_bytes;
-}
 static void cleanup(void) { release_since(NULL,0); }
 /* Only an offline, read-only upgrade review installs this handler. Global
    allocation and internal failures abort the command rather than certify a row. */

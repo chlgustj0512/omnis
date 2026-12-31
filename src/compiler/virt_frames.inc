@@ -118,8 +118,8 @@ static void rv_extended_inputs(RvEmit *e,CoreInst *i,const RvLayout *target,cons
 static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
     typedef struct { int count,scalars[3],order[RV_PLAN_ARGS],out[9+3*RV_PLAN_ARGS]; } Recipe;
     static Recipe cache[64];
-    rv_abi_require(i->a>=0 && i->a<function_count);
-    CoreFunction *dest=core_functions+i->a;
+    rv_abi_require(i->a>=0 && i->a<e->program.functions);
+    CoreFunction *dest=e->program.code+i->a;
     RvLayout *target=e->functions+i->a;
     int n=i->b,flag=e->layout->shadow+e->operands;
     rv_abi_require(dest->source && n==dest->params && n>=0 && n<=RV_PLAN_ARGS && h>=n && h<=253);

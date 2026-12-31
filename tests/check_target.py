@@ -275,6 +275,15 @@ def suite(exe, home, previous=None):
     calls = linked["runtimeChecks"]
     assert {s["functionId"] for s in calls if s["function"] == "차감"} == {named(read(p), "차감")["id"] for p in libs}
     assert all(s["condition"] == "value-dependent" for s in calls)
+    # The linked image must keep both callees and deny a new external entry.
+    stored, image = home / "shop.obc", home / "shop.elf"
+    run(exe, "build", app, stored, *flags)
+    board = inspect(exe, stored, "--from-obc", "--rv64")
+    assert {s["functionId"] for s in board["runtimeChecks"] if s["function"] == "차감"} == {
+        named(read(p), "차감")["id"] for p in libs}
+    inspect(exe, stored, "--from-obc", "--rv64", "기준::기본값", error="E_NAME")
+    run(exe, "build", stored, image, "--from-obc", "--rv64")
+    assert run(exe, "verify-rv64", image, stored, "--from-obc") == str((30-1-5)+(10-4)-(10-4))
     linked = compare(app, *flags, target="obc")
     assert inspect(exe, app, *flags, "--recheck-libraries") == linked
     inspect(exe, app, "--recheck-libraries", error="E_ARGUMENT")

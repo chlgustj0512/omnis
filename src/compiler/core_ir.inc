@@ -36,3 +36,13 @@ static void core_iterator_slots(CoreFunction *f) {
 }
 
 #include "../ir/lower.inc"
+
+/* Borrowed until the next document load. Long-lived workers freeze the
+   reusable type columns before loading another program. */
+static inline VerifiedProgram current_program(void) {
+    return (VerifiedProgram){
+        .decls=functions,.code=core_functions,.records=core_records,
+        .functions=function_count,.types=type_count,.multiple=multiple_app_files,
+        .info=types,.properties=traits,.names=record_decls
+    };
+}

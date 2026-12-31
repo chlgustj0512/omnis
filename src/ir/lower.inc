@@ -303,16 +303,21 @@ static void layout_discovered(int from,CoreInst *instruction);
 static void instruction_load(void);
 static void instruction_follow(int from,int *queue);
 #endif
-static void compile_core_roots(int entry,const int *roots,int count) {
-    /* The scheduler charges instructions and can yield between them. Both
-       entry paths must construct task-visible values in the same order. */
-    packed_constructors=portable_core||task_program();
+static void compile_core_roots(int entry,const int *roots,int count,const CoreFunction *verified) {
+    /* OBC bodies have already been verified, including unselected functions.
+       Keep the loaded record table and use a private set of function headers
+       for frame packing. Calls keep their original indices in both cases. */
     core_functions=om_alloc((size_t)function_count*sizeof(*core_functions));
-    core_records=om_alloc((size_t)type_count*sizeof(*core_records));
-    for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_RECORD) {
-        Node *n=record_decls[t]; CoreRecord *r=&core_records[t];
-        r->count=n->slot; r->fields=om_alloc((size_t)r->count*sizeof(Type));
-        for(Node *c=n->child;c;c=c->next) r->fields[c->slot]=c->declared;
+    if(!verified) {
+        /* The scheduler charges instructions and can yield between them. Both
+           entry paths must construct task-visible values in the same order. */
+        packed_constructors=portable_core||task_program();
+        core_records=om_alloc((size_t)type_count*sizeof(*core_records));
+        for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_RECORD) {
+            Node *n=record_decls[t]; CoreRecord *r=&core_records[t];
+            r->count=n->slot; r->fields=om_alloc((size_t)r->count*sizeof(Type));
+            for(Node *c=n->child;c;c=c->next) r->fields[c->slot]=c->declared;
+        }
     }
     int *queue=om_alloc((size_t)function_count*sizeof(*queue));
     core_function_count=0;
@@ -335,7 +340,8 @@ static void compile_core_roots(int entry,const int *roots,int count) {
     for(int i=0;i<count;i++) core_enqueue(roots[i],queue);
     for(int k=0;k<core_function_count;++k) {
         int j=queue[k]; CoreFunction *f=&core_functions[j];
-        if(revision_cache) revision_function(revision_cache,j);
+        if(verified) *f=verified[j];
+        else if(revision_cache) revision_function(revision_cache,j);
         else { lower_function(j); verify_core(f); }
 #if defined(OMNIS_PORTABLE) && defined(OMNIS_BOOTSTRAP_NATIVE)
         if(planned) { instruction_follow(j,queue);continue; }
@@ -350,4 +356,4 @@ static void compile_core_roots(int entry,const int *roots,int count) {
     }
 }
 
-static void compile_core(int entry) { compile_core_roots(entry,NULL,0); }
+static void compile_core(int entry) { compile_core_roots(entry,NULL,0,NULL); }

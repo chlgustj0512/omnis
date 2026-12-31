@@ -61,6 +61,8 @@ int wmain(int argc,wchar_t **argv) {
         puts("omnis build 첫원문 새파일.obc --source 추가원문 ... [--lock 잠금 --library 패키지 ...]\nomnis check-target 첫원문 --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--json]");
         puts(RV_RUNS_USAGE);
         puts(IMAGE_RUNS_USAGE);
+        puts("omnis build 파일.obc 새파일.elf --from-obc --rv64 [함수] [--exact | --exact-small | --exact-opt]");
+        puts("omnis check-target 파일.obc --from-obc --rv64 [함수] [--json]");
         puts(OM_ENTRY_USAGE);
         puts("omnis run|go|trace-tasks 첫원문.omni [함수] --source 추가원문 ... [--lock 잠금 --library 패키지 ...] [--expect-inputs inputKey] [실행 옵션]");
         puts("omnis build --inputs 입력목록 새파일.obc [빌드 옵션]\nomnis check-target --inputs 입력목록 [--json]\nomnis run|go|trace-tasks --inputs 입력목록 [함수] [실행 옵션]");

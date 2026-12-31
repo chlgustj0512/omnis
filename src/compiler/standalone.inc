@@ -286,7 +286,7 @@ static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
     int region_count=0; char **regions=NULL;
     int map=!wcscmp(argv[1],L"map-rv64"),verify=!wcscmp(argv[1],L"verify-rv64");
-    int preview=0;
+    int preview=0,from_obc=0;
 #ifdef OMNIS_PORTABLE
     preview=!wcscmp(argv[1],L"layout");
     const char *why=NULL;int summary=0,callers=0,operands=0;
@@ -351,6 +351,7 @@ static int standalone_build(int argc,wchar_t **argv) {
                 om_fail("E_ARGUMENT","layout은 --summary, --why 함수ID, --callers 함수ID, --operands 함수ID, --index, --signatures, --find 또는 --find-many 중 하나와 의존 파일 옵션만 받습니다.");
         }
 #endif
+        if(!from_obc&&!wcscmp(arg,L"--from-obc")) { from_obc=1; continue; }
         if(!recheck_libraries && !wcscmp(arg,L"--recheck-libraries")) { recheck_libraries=1; continue; }
         if(!flow&&!wcscmp(arg,L"--review-tasks")) { flow=1; continue; }
         if(!flow&&!wcscmp(arg,L"--reject-dropped")) { flow=2; continue; }
@@ -402,6 +403,9 @@ static int standalone_build(int argc,wchar_t **argv) {
         else if(!wcscmp(arg,L"--checker") && !checker) checker=v;
         else om_fail("E_ARGUMENT","빌드 옵션의 종류와 중복을 확인하세요.");
     }
+    if(from_obc&&(rv64<1||rv64>4||listed||app_source_count||expected.source||expected.lock||
+                  lock_path||lib_count||recheck_libraries||generator||checker||explain_results))
+        om_fail("E_ARGUMENT","--from-obc는 원문·연결 옵션 없이 저장한 실행 파일 하나와 --rv64 대상에 사용하세요.");
     if(listed) read_input_list(&source_path,&lock_path,&lib_count,&libs);
     if(app_source_count && (circuit||rv64))
         om_fail("E_ARGUMENT","--source는 .obc 대상에서만 지원합니다.");
@@ -424,23 +428,35 @@ static int standalone_build(int argc,wchar_t **argv) {
     check_input_libraries(expected,lock_path,lib_count);
     if(inspect) target_view.phase="source";
     open_standalone_checker(checker,generator);
-    /* A user-supplied generator may impose extra checks in its statement
-       entry. Always invoke that entry for every expression in that mode. */
-    prepare_commands=custom_generator?NULL:keep_expression;
-    int packed=0;
-    if(edit_view) track_edit_fields=1;
-    if(queries) value_span_source=source_path;
-    checked_app.list_files=target_view.json;
-    char *source=build_source(source_path,&packed,lock_path,lib_count,libs,expected,
-                              inspect&&(app_source_count||edit_view)?&checked_app:NULL);
-    value_span_source=NULL;
-    if(edit_view) {
-        track_edit_fields=0;
-        checked_edit_view=application_view(input_sites);
+    int packed=0,sites=0,generated=0;
+    char *source=NULL;
+    if(from_obc) {
+        size_t bytes;
+        tool_document_location(source_path);
+        char *data=read_file_bytes(source_path,ONS_LIMIT,&bytes);
+        load_obc(data,bytes);
+        tool_document_location(source_path);
+        /* A legacy charge also reaches result display on the VM. */
+        if(task_run->budget.precharged)
+            om_fail("E_RV_BUDGET","기존 계산 비용이 포함된 실행 파일은 일반 실행기를 사용하세요.");
+    } else {
+        /* A user-supplied generator may impose extra checks in its statement
+           entry. Always invoke that entry for every expression in that mode. */
+        prepare_commands=custom_generator?NULL:keep_expression;
+        if(edit_view) track_edit_fields=1;
+        if(queries) value_span_source=source_path;
+        checked_app.list_files=target_view.json;
+        source=build_source(source_path,&packed,lock_path,lib_count,libs,expected,
+                                  inspect&&(app_source_count||edit_view)?&checked_app:NULL);
+        value_span_source=NULL;
+        if(edit_view) {
+            track_edit_fields=0;
+            checked_edit_view=application_view(input_sites);
+        }
+        if(rv64==5)
+            target_view.fault.source=packed?loaded_revision:revision_hash(source,strlen(source));
+        generated=generate_program(source,&sites);
     }
-    if(rv64==5)
-        target_view.fault.source=packed?loaded_revision:revision_hash(source,strlen(source));
-    int sites=0,generated=generate_program(source,&sites);
     /* Use the same checker, generator, linked modules and entry as build.
        These read-only commands never publish an intermediate executable. */
 #ifdef OMNIS_PORTABLE

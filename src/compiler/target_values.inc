@@ -86,11 +86,14 @@ static void target_call_print(TargetCall *call) {
         if(json) {
             if(count[group]) putchar(',');
             else if(group) fputs(group==1?"],\"truths\":[":"],\"fixedInputs\":[",stdout);
-            fputs("{\"name\":",stdout); print_core_string(in->name);
-            target_field("id",in->id);
+            if(in->name) {
+                fputs("{\"name\":",stdout); print_core_string(in->name);
+                target_field("id",in->id);
+            } else printf("{\"slot\":%d",j);
             if(fixed(t)) target_field("type",types[t].spelling);
             fputs(",\"value\":\"",stdout);
-        } else printf("%s%s=",shown?", ":" · ",in->name);
+        } else if(in->name) printf("%s%s=",shown?", ":" · ",in->name);
+        else printf("%s입력 %d=",shown?", ":" · ",j+1);
         target_scalar(value,t,json);
         if(json) fputs("\"}",stdout);
         ++count[group]; ++shown;

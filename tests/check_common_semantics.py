@@ -307,7 +307,85 @@ def file_positions(exe, work, qemu, exhaustive):
     return boots
 
 
+def stored_board(exe, work):
+    """Exercise the closed board path after taking the source out of reach."""
+    from entry_budget import obc_entry
+    from source_fixture import pin, fixed_id
+
+    source, obj = work / "stored.omni", work / "stored.obc"
+    source.write_bytes(pin(
+        fn(1, "extra", [], "list<integer>", ["return [7,8,9]"]) +
+        fn(2, "diff", [("x", "integer"), ("y", "integer")], "integer", ["return x-y"]) +
+        fn(3, "main", [], "integer", ["return diff(y:23,x:800)"]) +
+        fn(4, "third", [], "rational", ["return 1 / 3"]) +
+        fn(5, "overflow", [], "integer", [f"return diff(y:-1,x:{MAX})"]),
+        "stored", 0, False).encode())
+    run(exe, "build", source, obj)
+    ref, image = work / "reference.elf", work / "stored.elf"
+    run(exe, "build", source, ref, "--rv64")
+    assert preview(exe, source, "--rv64", "extra", error="E_RV_TYPE")["error"]["path"] == "1-1"
+    source.rename(work / "stored.saved")
+    original = obj.read_bytes()
+    flags = "--from-obc", "--rv64"
+    run(exe, "build", obj, image, *flags)
+    assert image.read_bytes() == ref.read_bytes()
+    assert preview(exe, obj, *flags)["sha256"] == digest(image)
+    assert run(exe, "run", obj) == run(exe, "verify-rv64", image, obj, "--from-obc") == str(800-23)
+    selected = json.loads(run(exe, "map-rv64", obj, "--from-obc"))["functions"]
+    assert [f["name"] for f in selected] == ["diff", "main"]
+    assert selected[0]["sites"][0]["id"] == fixed_id("stored/0/2-4")
+    issue = preview(exe, obj, *flags, "extra", error="E_RV_TYPE")["error"]
+    assert (issue["path"], issue["id"], issue["declaredType"]) == ("1", fixed_id("stored/0/1"), "list<integer>")
+    failure = preview(exe, obj, *flags, "overflow")["valueChecks"]["failures"][0]
+    assert failure["calls"][0]["integers"] == [{"slot": 0, "value": str(MAX)}, {"slot": 1, "value": "-1"}]
+    exact = work / "third.bin"
+    run(exe, "build", obj, exact, *flags, "third", "--exact-opt")
+    assert run(exe, "verify-rv64", exact, obj, "third", "--from-obc", "--exact-opt") == "1/3"
+
+    charged, broken = work / "charged.obc", work / "broken.obc"
+    charged.write_bytes(obc_entry(original, 0, 1))
+    assert run(exe, "run", charged) == "777"
+    broken.write_bytes(original[:-1])
+    for file, args, code in [(charged, flags, "E_RV_BUDGET"), (broken, flags, "E_OBC"),
+                             (obj, (*flags, "diff"), "E_ENTRY"), (obj, (*flags, "--lock", "absent"), "E_ARGUMENT"),
+                             (obj, ("--from-obc", "--rv64-virt"), "E_ARGUMENT")]:
+        run(exe, "build", file, image, *args, error=code)
+        assert image.read_bytes() == ref.read_bytes()
+    assert obj.read_bytes() == original
+
+
+def stored_obc_proofs(exe, work):
+    """OBC stack validity alone does not justify eliding either operation."""
+    from test_bytecode import body, seal, instruction as ins, RETURN, END
+
+    source = work / "narrow.omni"
+    narrow = source.with_suffix(".obc")
+    source.write_bytes(fn(1, "main", [], "unsigned<8>", ["return unsigned<8>.of(255)"]).encode())
+    run(exe, "build", source, narrow)
+    valid = work / "byte.elf"
+    run(exe, "build", narrow, valid, "--from-obc", "--rv64")
+    assert run(exe, "run-rv64", valid) == "255"
+    original = narrow.read_bytes()[:-64]
+    assert original.count(b"255") == 1
+    narrow.write_bytes(seal(original.replace(b"255", b"256")))
+
+    # Jump directly to unary minus. Its operand is 7, not the adjacent 2^63.
+    skip = work / "skip-magnitude.obc"
+    magnitude = str(1 << 63).encode()
+    skip.write_bytes(seal(body(ins(1, 1, 1, ord("7")), ins(10, 0, 3),
+                               ins(1, 1, len(magnitude), *magnitude), ins(5, 1, 1, 1), RETURN, END)))
+    run(exe, "run", narrow, error="[1-2] E_RANGE")
+    assert run(exe, "run", skip) == "-7"
+    for path in (narrow, skip):
+        image = path.with_suffix(".elf")
+        run(exe, "check", path)
+        run(exe, "build", path, image, "--from-obc", "--rv64", error="E_RV_PROOF")
+        assert not image.exists(), path
+
+
 def suite(exe, work, qemu, exhaustive=False):
+    stored_board(exe, work)
+    stored_obc_proofs(exe, work)
     raw, memory, disk = (work / name for name in ("input.dat", "memory.bin", "disk.raw"))
     raw.write_bytes(DATA)
     assert pack(raw, memory) == pack_disk(raw, disk) == len(DATA)

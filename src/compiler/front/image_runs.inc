@@ -12,13 +12,11 @@ static void *save_column(const void *data,size_t width) {
     return copy;
 }
 static VerifiedProgram freeze_program(void) {
-    return (VerifiedProgram){
-        .decls=functions,.code=core_functions,.records=core_records,
-        .functions=function_count,.types=type_count,.multiple=multiple_app_files,
-        .info=save_column(types,sizeof(*types)),
-        .properties=save_column(traits,sizeof(*traits)),
-        .names=save_column(record_decls,sizeof(*record_decls))
-    };
+    VerifiedProgram p=current_program();
+    p.info=save_column(p.info,sizeof(*p.info));
+    p.properties=save_column(p.properties,sizeof(*p.properties));
+    p.names=save_column(p.names,sizeof(*p.names));
+    return p;
 }
 
 typedef struct {

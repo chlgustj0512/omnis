@@ -15,6 +15,7 @@ typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 #include "targets/virt/options.inc"
 typedef struct {
+    VerifiedProgram program;
     RvLayout *functions,*layout;
     VirtBoot *boot; int resume;
     struct StatePlan *states;
@@ -114,12 +115,31 @@ static unsigned char *rv_jump_targets(CoreFunction *f) {
     unsigned char *target=om_alloc((size_t)f->count);
     if(target_view.active) target_view.jumps[f-core_functions]=target;
     for(int j=0;j<f->count;++j) {
-        CoreInst *i=f->code+j;
-        if(i->op==IR_JUMP||i->op==IR_BRANCH||i->op==IR_TAG_BRANCH) target[i->a]=1;
-        if(i->op==IR_BRANCH||i->op==IR_TAG_BRANCH||i->op==IR_SHORT) target[i->b]=1;
-        if(i->op==IR_BRANCH||i->op==IR_ITER_NEXT) target[i->c]=1;
+        int to[3],count=obc_destinations(f->code+j,to);
+        for(int k=0;k<count;k++) target[to[k]]=1;
     }
     return target;
+}
+/* Serialized programs need not have come from the source checker. Prove
+   each shortcut on the incoming edge, not just on the preceding bytes. */
+static void rv_literal_proof(CoreFunction *f,int pc,const unsigned char *target) {
+    CoreInst *i=f->code+pc;
+    int convert=i->op==IR_UNARY&&equal(i->primitive,"of");
+    int power=i->op==IR_BINARY&&i->type==TY_INTEGER&&equal(i->primitive,"^");
+    if(!convert&&!power&&!rv_min_pair(f,pc-1)) return;
+    int at=pc-1,neg=0;
+    if(at>=0&&convert&&f->code[at].op==IR_UNARY) {
+        const char *sign=f->code[at].primitive;
+        neg=equal(sign,"-");
+        if(neg||equal(sign,"+")) --at;
+    }
+    if(at>=0&&!target[pc]&&!target[at+1]&&f->code[at].op==IR_CONST&&f->code[at].type==TY_INTEGER) {
+        Number n=f->code[at].literal->number;
+        if(neg) n=num_neg(n);
+        if(convert?fixed_literal_fits(n,i->type):!power||n.sign>=0) return;
+    }
+    instruction_location(i);
+    om_fail("E_RV_PROOF","저장한 명령에서 상수의 범위와 유일한 입력 경로를 확인할 수 없습니다.");
 }
 /* Combine adjacent budget tests only when a jump cannot bypass the
    first test and the reported source location stays identical. */
@@ -128,7 +148,9 @@ static void rv_ticks(CoreFunction *f,RvLayout *l) {
     unsigned char *target=rv_jump_targets(f);
     for(int j=0;j<f->count;++j) {
         CoreInst *i=f->code+j;
-        if(i->op!=IR_TICK||l->depth[j]<0) continue;
+        if(l->depth[j]<0) continue;
+        if(loaded_obc) rv_literal_proof(f,j,target);
+        if(i->op!=IR_TICK) continue;
         int first=j;
         while(j+1<f->count&&!target[j+1]&&f->code[j+1].op==IR_TICK
               &&f->code[j+1].source==i->source&&f->code[j+1].line==i->line
@@ -392,7 +414,11 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
 }
 /* A type refusal belongs to its declaration, including in linked packages. */
 static Node *rv_output_node(CoreFunction *f) {
-    return output_declaration(functions+(f-core_functions));
+    /* OBC retains the function origin, but no output node or input names. */
+    return loaded_obc?f->source:output_declaration(functions+(f-core_functions));
+}
+static Node *rv_input_node(CoreFunction *f,int slot) {
+    return loaded_obc?f->source:functions[f-core_functions].inputs[slot];
 }
 static void rv_declaration(Node *declaration,Type type) {
     location(declaration);
@@ -400,7 +426,7 @@ static void rv_declaration(Node *declaration,Type type) {
 }
 static void rv_input_location(CoreFunction *f,int slot) {
     core_require(slot>=0 && slot<f->params);
-    rv_declaration(functions[f-core_functions].inputs[slot],f->locals[slot]);
+    rv_declaration(rv_input_node(f,slot),f->locals[slot]);
 }
 static void rv_signature_type(RvEmit *e,Node *declaration,Type type) {
     rv_declaration(declaration,type);
@@ -416,15 +442,15 @@ static void rv_board_start(RvEmit *e,int entry) {
     rv_li(e,SP,RV_RAM+RV_RAM_SIZE); rv_li(e,BUDGET,OM_STEP_LIMIT); rv_li(e,DEPTH,MAX_DEPTH);
     if(e->rx) rx_start(e);
     rv_j(e,RA,e->functions[entry].start);
-    Type result=core_functions[entry].result;
+    Type result=e->program.code[entry].result;
     state_stop(e,result);
 }
 static void rv_pass(RvEmit *e,int entry) {
     e->pc=0;
     if(e->boot) virt_start(e,entry);
     else rv_board_start(e,entry);
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->layout=e->functions+k;
         rv_boundary(e,&l->start); e->operands=l->entry[0];
@@ -473,8 +499,8 @@ static void rv_map(RvEmit *e) {
                        e->pc-e->rx[RX_copy],e->link->full-(e->pc-e->rx[RX_copy]));
     fputs(",\"functions\":[",stdout);
     int printed=0;
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<e->program.functions;++k) {
+        CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->functions+k;
         if(printed++) putchar(',');
@@ -497,30 +523,28 @@ static void rv_map(RvEmit *e) {
     }
     puts("]}");
 }
-static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot) {
-    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count);
-    else compile_core(entry);
-    if(types[core_functions[entry].result].family==F_ARRAY) {
-        rv_declaration(rv_output_node(core_functions+entry),core_functions[entry].result);
+static RvEmit rv_emit_selected(VerifiedProgram program,int entry,unsigned prefix,int exact,VirtBoot *boot) {
+    if(program.info[program.code[entry].result].family==F_ARRAY) {
+        rv_declaration(rv_output_node(program.code+entry),program.code[entry].result);
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
     }
-    RvEmit e={.functions=om_alloc((size_t)function_count*sizeof(RvLayout))};
+    RvEmit e={.program=program,.functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
     e.boot=boot;
-    if(target_view.active) target_view.jumps=om_alloc((size_t)function_count*sizeof(*target_view.jumps));
+    if(target_view.active) target_view.jumps=om_alloc((size_t)program.functions*sizeof(*target_view.jumps));
     if(boot && boot->tasks) vc_prepare(boot->tasks);
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
     /* A caller can materialize a parameter or result type before its
        definition, especially when the callee lives in a linked package.
        Check all selected declarations before inspecting any caller body. */
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<program.functions;++k) {
+        CoreFunction *f=program.code+k;
         if(!f->source) continue;
         rv_signature_type(&e,rv_output_node(f),f->result);
-        for(int j=0;j<f->params;++j) rv_signature_type(&e,functions[k].inputs[j],f->locals[j]);
+        for(int j=0;j<f->params;++j) rv_signature_type(&e,rv_input_node(f,j),f->locals[j]);
     }
-    for(int k=0;k<function_count;++k) {
-        CoreFunction *f=core_functions+k;
+    for(int k=0;k<program.functions;++k) {
+        CoreFunction *f=program.code+k;
         if(!f->source) continue;
         RvLayout *l=e.functions+k;
         location(f->source);
@@ -560,6 +584,11 @@ static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot)
         target_view.tasks=boot?boot->tasks:NULL;
     }
     return e;
+}
+static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot) {
+    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count,NULL);
+    else compile_core_roots(entry,NULL,0,loaded_obc?core_functions:NULL);
+    return rv_emit_selected(current_program(),entry,prefix,exact,boot);
 }
 static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) { return rv_emit_target(entry,prefix,exact,NULL); }
 static RvEmit rv_make(const char *path,const char *name,unsigned prefix,int exact) {

@@ -113,21 +113,18 @@ static void read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources) {
         const ImageRun *other=set->rows[k];
         const ImageSource *source=&sources[k];
         if(!source->data||bytes!=source->bytes||
-           task_run->io.channel_budget!=other->tasks.io.channel_budget||
+           r->tasks.io.channel_budget!=other->tasks.io.channel_budget||
            !equal(r->slot.path,other->slot.path)||memcmp(data,source->data,bytes)) continue;
         release_since(mark,before);
         reuse_image(&other->program,source);
         r->slot.digest=other->slot.digest;
         return;
     }
-    load_obc(data,bytes);
+    load_obc_for(data,bytes,&r->tasks.io);
     sources[set->count]=(ImageSource){data,bytes,*task_run->budget.ticks,type_count,roots,active_lock};
     r->slot.digest=revision_hash(data,bytes);
 }
 static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources) {
-    TaskRuntime *outer=task_run;
-    r->tasks.budget.ticks=&r->machine.ticks;
-    task_run=&r->tasks; /* Channel limits affect verification and frame masks. */
     tool_document_location(r->slot.path);
     reset_image_input();
     read_image(r,set,sources);
@@ -142,8 +139,9 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
     for(int i=0;i<r->argc;++i) {
         Type type=f->inputs[i]->declared;
         r->literals[i]=entry_argument(type,args[i]?utf8(args[i]):NULL);
+        if(!r->literals[i]) r->grants[i].input=file_grant_value(type,i);
     }
-    prepare_chunk_inputs();
+    prepare_chunk_inputs(&r->tasks.io);
     if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
     r->tasks.root=r->tasks.head=&r->machine;
@@ -152,22 +150,22 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
     r->program=freeze_program();
     r->tasks.program=&r->program;
-    task_run=outer;
+    /* The host checked the document and its literals. Preserve the full
+       charge, including legacy prepayment, without sharing its counter. */
+    r->tasks.site=task_run->site;
+    r->machine.ticks=*task_run->budget.ticks;
+    r->tasks.budget=task_run->budget;
+    r->tasks.budget.ticks=&r->machine.ticks;
+    begin_obc_execution(0);
 }
 
 /* Only the top-level argument position can confer authority. The file
    table is already registered for cleanup if a later grant fails. */
 static void open_image_inputs(ImageRun *r) {
     if(!r->grants) return;
-    TaskRuntime *host=task_run;
-    task_run=&r->tasks;
-    SourceLocation entry=task_run->site;
     tool_document_location(r->slot.path);
-    Function *f=&r->program.decls[r->fn];
     for(int i=0;i<r->argc;++i) if(r->grants[i].path)
-        r->grants[i].input=file_grant(f->inputs[i]->declared,i,r->grants[i].path);
-    task_run->site=entry;
-    task_run=host;
+        file_connect_grant(r->tasks.io.files,r->grants[i].input,r->grants[i].path);
 }
 
 /* No borrowed stack root or error handler survives a yield. A terminal
@@ -244,7 +242,7 @@ static int image_advance(RunSlot *slot,unsigned slice) {
     }
     int done=image_turn(r,slice);
     r->tasks.failure=NULL;
-    if(task_run->temps||task_run->trap||r->tasks.budget.ticks!=&r->machine.ticks)
+    if(r->tasks.temps||r->tasks.trap||r->tasks.budget.ticks!=&r->machine.ticks)
         om_fail("E_INTERNAL","독립 실행의 임시 참조가 남았습니다.");
     if(done) {
         /* A fatal image fault bypasses deferred cleanups. Revoke while

@@ -105,6 +105,13 @@ def reader_images(home, files, scheduled):
     files.update({a: digest(a), b: digest(b)})
     params = [("at0", "integer"), ("inputFile", "file.source")]
     offset = fn(1, "body", params, RBYTE, [OPEN, "return file.byte_at(r,at0)"]) + file_entry(args=params)
+    # Grant slots are argument positions, even with ordinary data in between.
+    pair_args = [("inputFile", "file.source"), ("at0", "integer"), ("otherFile", "file.source")]
+    pair = fn(1, "body", pair_args, "result<list<option<integer>>,file.error>", [
+        OPEN, "const s value:propagate(file.open_read(otherFile))",
+        "const x value:propagate(file.byte_at(r,at0))",
+        "const y value:propagate(file.byte_at(s,at0))", "return ok([x,y])"
+    ]) + file_entry("list<option<integer>>", args=pair_args)
     first, second = ("--read-file", a), ("--read-file", b)
     return [
         scheduled("첫바이트", "성공(성공(있음(0)))", options=first),
@@ -113,6 +120,7 @@ def reader_images(home, files, scheduled):
         scheduled("옛표검토", '성공(성공("expired"))', options=first),
         scheduled("두파일표식", "성공(성공([있음(8), 있음(247)]))", options=first+second),
         scheduled("offset", "성공(성공(있음(77)))", offset, options=("--arg", "77", *first)),
+        scheduled("pair", "성공(성공([있음(77), 있음(178)]))", pair, options=(*first, "--arg", "77", *second)),
         scheduled("조각전달", f"성공(성공({checksum(a.read_bytes())}))",
                   options=(*first, "--channel-bytes", "1048576", "--chunk-bytes", "304")),
         scheduled("조각전달", f"성공(성공({checksum(b.read_bytes())}))",
@@ -471,6 +479,13 @@ def image_turns(exe, home, image, saved):
     run(exe, *args, "--image", image, "small", "--read-file", data, error="E_ENTRY")
     read = [*args, "--image", grant, "주함수", "--read-file", data]
     run(exe, *read, "--image", grant, "주함수", "--read-file", home/"missing", error="E_FILE_GRANT")
+    # The middle image fails on its second grant. No earlier image ran,
+    # and neither the preceding nor the last document owns the diagnostic.
+    pair = home / "pair.obc"
+    p = subprocess.run([exe, *read, "--image", pair, "main", "--read-file", data, "--arg", "77",
+                        "--read-file", home/"missing", "--image", image, "small", "--arg", "4"],
+                       capture_output=True, timeout=30)
+    assert p.returncode == 2 and not p.stdout and p.stderr.startswith(f"{pair}:1 [-] E_FILE_GRANT:".encode()), p
     # Validate every signature before the first file is opened.
     run(exe, *args, "--image", grant, "주함수", "--read-file", home/"missing",
         "--image", image, "small", "--arg", '"bad"', error="E_TYPE")

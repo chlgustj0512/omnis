@@ -1108,12 +1108,12 @@ static Expr *entry_data(const char *text,Type expected) {
 }
 static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     if(!use_core&&task_types_present()) { compile_core(fn); use_core=1; }
-    if(use_core&&!loaded_obc&&channel_needs_liveness()) {
+    if(use_core&&!loaded_obc&&channel_needs_liveness(&task_run->io)) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
     }
-    prepare_chunk_inputs();
+    prepare_chunk_inputs(&task_run->io);
     gc_begin();
     if(literals) {
         Frame frame={0};

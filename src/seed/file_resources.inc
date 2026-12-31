@@ -85,9 +85,8 @@ static void file_exit_table(FileTable *table) {
     if(errors.grant) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",errors.grant);
 }
 static void file_exit_grants(void) { file_exit_table(&host_files); }
-static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
-    FileTable *table=file_table();
-    core_require(index>=0 && index<MAX_FILE_GRANTS && !table->grants[index]);
+static HANDLE file_open_into(FileTable *table,int index,const wchar_t *path,DWORD sharing) {
+    core_require(table && index>=0 && index<MAX_FILE_GRANTS && !table->grants[index]);
     HANDLE handle=CreateFileW(path,GENERIC_READ,sharing,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
     if(handle==INVALID_HANDLE_VALUE) om_fail("E_FILE_GRANT","입력 파일을 열 수 없습니다 (Win32 %lu).",GetLastError());
     table->grants[index]=handle;
@@ -97,10 +96,23 @@ static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
         om_fail("E_FILE_GRANT","읽기권한에는 일반 디스크 파일을 지정하세요.");
     return handle;
 }
-static Value file_grant(Type type,int index,const wchar_t *path) {
+static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
+    return file_open_into(file_table(),index,path,sharing);
+}
+/* Resolve the slot while checking the entry's own types. The token alone
+   cannot open anything. Only the host may populate the matching table. */
+static Value file_grant_value(Type type,int index) {
     core_require(type>=FIRST_COMPOUND&&type<run_type_count()&&run_types()[type].family==F_FILE_SOURCE);
-    file_open_grant(index,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
+    core_require(index>=0&&index<MAX_PARAMS);
     return (Value){.type=type,.boolean=index+1};
+}
+static void file_connect_grant(FileTable *table,Value input,const wchar_t *path) {
+    file_open_into(table,input.boolean-1,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
+}
+static Value file_grant(Type type,int index,const wchar_t *path) {
+    Value input=file_grant_value(type,index);
+    file_connect_grant(file_table(),input,path);
+    return input;
 }
 static Value file_error(Type type,int code,unsigned os_error) {
     return (Value){.type=type,.tag=V_ERR,.inline_type=run_types()[type].second,.boolean=code,.length=os_error};

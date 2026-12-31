@@ -80,12 +80,12 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     /* A reused caller may have a newly compiled (and deeper) callee. */
     if(use_core&&revision_cache)
         for(int j=0;j<function_count;++j) core_functions[j].task_frames=0;
-    if(use_core&&!loaded_obc&&channel_needs_liveness()) {
+    if(use_core&&!loaded_obc&&channel_needs_liveness(&task_run->io)) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
     }
-    prepare_chunk_inputs();
+    prepare_chunk_inputs(&task_run->io);
     om_memory_begin();
     gc_begin();
     evaluate_entry_inputs(fn,args,literals);

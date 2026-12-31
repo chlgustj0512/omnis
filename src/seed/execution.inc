@@ -19,8 +19,8 @@ typedef struct {
     size_t channel_budget;
     int channel_set;
 } TaskIO;
-/* The command owns the preparation counter. Each admitted program binds
-   its own root counter before loading any code. Children and observers
+/* The command owns the preparation counter. Each admitted program takes
+   its initial charge into its own root counter. Children and observers
    temporarily redirect only ticks, never the shared instruction count. */
 typedef struct {
     unsigned long *ticks;
@@ -81,8 +81,8 @@ static inline const struct VerifiedProgram *run_program(void) {
     return NULL;
 #endif
 }
-/* Checking and granting files also select a program. Only execution
-   has a private heap. Compiler checkpoints always use the host list. */
+/* Only a running program uses its own heap. Preparation and terminal
+   diagnostics always use the host list. */
 static inline ImageMemory *image_memory(void) {
 #ifdef OMNIS_GENERATOR_EXPORT
     if(task_run->private_heap) return &task_run->memory;

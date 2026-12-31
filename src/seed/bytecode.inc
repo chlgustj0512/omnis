@@ -639,21 +639,20 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
 }
 /* Both entry paths must publish the same live cells before a parked
    reader can be retried under a bounded per-program chunk pool. */
-static void prepare_chunk_inputs(void) {
-    if(task_run->io.chunks.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
+static void prepare_chunk_inputs(const TaskIO *io) {
+    if(io->chunks.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
         break;
     }
 }
-static int channel_needs_liveness(void) {
+static int channel_needs_liveness(const TaskIO *io) {
     for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(channel_end(types[t].family)&&(task_run->io.channel_budget<MEMORY_LIMIT||!channel_scalar(types[t].first))) return 1;
+        if(channel_end(types[t].family)&&(io->channel_budget<MEMORY_LIMIT||!channel_scalar(types[t].first))) return 1;
     return 0;
 }
-static void obc_functions(ObcStream *s) {
-    int keep_masks=s->cursor&&s->channels&&channel_needs_liveness();
+static void obc_functions(ObcStream *s,int keep_masks) {
     headers_begin(s);
     table_role(s,FH_COUNT);
 #ifdef OM_GROW_DOCUMENT
@@ -971,7 +970,7 @@ static Buffer encode_obc(const char *input) {
 #if defined(OMNIS_SOURCE_COMPILER) && defined(OMNIS_BOOTSTRAP_NATIVE)
     if(app_source_count) source_origins(&s,app_sources,app_source_count);
 #endif
-    obc_types(&s); obc_functions(&s);
+    obc_types(&s); obc_functions(&s,0);
 #ifdef OM_WIRE_HOST
     wire_flush(&s);
     if(s.writer) wire_require(s.out.length==(size_t)wire_stats.bytes+wire_stats.raw);
@@ -1008,7 +1007,7 @@ static void begin_obc_execution(unsigned long initial_steps) {
 #endif
     begin_execution_budget(initial_steps);
 }
-static void load_obc(const char *data,size_t size) {
+static void load_obc_for(const char *data,size_t size,const TaskIO *io) {
     if(run_program()) om_fail("E_INTERNAL","실행 중인 자료형표에 프로그램을 불러올 수 없습니다.");
     size_t magic=sizeof(obc_magic)-1;
     obc_expect(size>=magic+64&&!memcmp(data,obc_magic,magic));
@@ -1042,7 +1041,9 @@ static void load_obc(const char *data,size_t size) {
 #ifdef OMNIS_SOURCE_COMPILER
     if(files) source_origins(&s,files,file_count);
 #endif
-    obc_types(&s); obc_functions(&s); obc_expect(s.cursor==s.end);
+    obc_types(&s);
+    obc_functions(&s,s.channels&&channel_needs_liveness(io));
+    obc_expect(s.cursor==s.end);
 #ifdef OMNIS_TASK_REVIEW
     if(task_review && s.version<3) review_origins(s.origins,s.origin_count);
 #endif
@@ -1054,4 +1055,7 @@ static void load_obc(const char *data,size_t size) {
     obc_expect(s.version==1||s.scoped);
     verify_imports();
     begin_obc_execution((unsigned long)initial_steps);
+}
+static void load_obc(const char *data,size_t size) {
+    load_obc_for(data,size,&task_run->io);
 }

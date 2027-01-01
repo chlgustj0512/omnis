@@ -3,7 +3,7 @@
   "sources": {
     "build-replica.ps1": "85e112d553bb61a0c0b16d832715d9a352c82a896b0fd6801e52f460ffeff495",
     "examples/data/주문보상.omni": "dfa85504a5a743f43a7927ab24f335685950cee719e946dcc54b3940d655b062",
-    "tests/check_replica.py": "263b383d4cf3589eb11348d752fe653806112c66cc8a716173f3ef52ed8f2bc4",
+    "tests/check_replica.py": "b9c3541da29312285b2040432caf19827c8fe9bfffc0f6168f5d62656c2b4805",
     "tests/replica_cluster.py": "88b202fd58b2653acb68dba63c1341d76a4d22026a508a5f275ce75a0f0f2504",
     "src/replication/consensus.h": "9f1c547cede3568a852d0979386e037298b07923d83c229dd1e988d3b93f3356",
     "src/replication/disk.h": "9f7f92c356f9d3b250dd94cc3d59853a0a9a45ee8e83a1d1f2542f8cee3244dd",

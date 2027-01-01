@@ -279,6 +279,36 @@ def loopback(d, p):
         assert not g.live("receipt 302")["found"] and g.live("read 청구")["hex"] == "ff"
 
 
+def save(group, request, key, prev, value):
+    assert value.startswith("성공("), value
+    payload = value.encode().hex()
+    text = f"write {request} {key} {prev} {payload}"
+    result = group.call(group.leader, text)
+    if result["ok"]:
+        return result
+
+    # A higher term can interrupt a proposed write. Ordinary timeouts,
+    # unexpected errors and a second interruption still fail the test.
+    assert result["error"] == "E_UNKNOWN" and result["leader"] == 0, (text, result)
+    print("주문·재고 지도자 교체 · 쓰기 결과 재확인", request, result)
+    group.leader = group.elect_live()
+
+    def confirm():
+        row = group.live(f"receipt {request}")
+        assert row["strong"] and row["term"] >= result["term"], row
+        if row["found"]:
+            assert row["request"] == str(request) and row["keyHex"] == key.encode().hex(), row
+            assert row["expected"] == str(prev) and row["hex"] == payload, row
+        return row
+
+    prior = confirm()
+    saved = group.live(text)
+    assert saved["request"] == str(request) and saved["replayed"] == prior["found"], (prior, saved)
+    receipt = prior if prior["found"] else confirm()
+    assert receipt["found"] and receipt["index"] == saved["index"], (receipt, saved)
+    return saved
+
+
 def scenario(d, p, exe, program):
     # Omnis computes the values. The harness provides the pipes between two
     # stores and intentionally loses responses. A reservation and the decision
@@ -288,10 +318,6 @@ def scenario(d, p, exe, program):
         for arg in args:
             argv.extend(["--arg", arg])
         return command(argv).stdout.decode().strip()
-
-    def save(group, request, key, prev, value):
-        assert value.startswith("성공("), value
-        return group.live(f"write {request} {key} {prev} {value.encode().hex()}")
 
     def restore(group, query, key):
         row = group.live(query)

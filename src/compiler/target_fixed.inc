@@ -42,7 +42,7 @@ static int target_fixed_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
     }
     *out=target_box(answer.type,answer.tag);
     if(answer.tag==V_ERR) {
-        out->range=(TargetRange){(int)(f-core_functions)+1,pc};
+        out->range=(TargetRange){(int)(f-target_view.code)+1,pc};
         return -1;
     }
     Number n=answer.number;
@@ -53,7 +53,7 @@ static int target_fixed_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
 }
 
 static void target_range_origin(TargetRange range) {
-    CoreFunction *f=core_functions+range.function-1;
+    CoreFunction *f=target_view.code+range.function-1;
     CoreInst *i=f->code+range.pc;
     Node *n=i->source;
     Type type=types[i->type].first;

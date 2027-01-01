@@ -181,13 +181,13 @@ static void render_value(Buffer *out,Value value,int nested) {
 #include "seed/result_at.inc"
 /* The runner never enters a linked library directly. Inspection may also
    resolve a lock alias, without extending the executable entry namespace. */
-static int entry_by_name(const char *name,int include_imports) {
+static int entry_by_name_in(const Function *decls,int count,const char *name,int include_imports) {
     int index=-1;
     name=identifier(name);
     const char *sep=strstr(name,"::");
     const char *scope=sep?om_copy(name,(size_t)(sep-name)):NULL;
-    for(int i=0;i<function_count;++i) {
-        Node *n=functions[i].node;
+    for(int i=0;i<count;++i) {
+        Node *n=decls[i].node;
         if(n->unit && (!include_imports || !n->alias)) continue;
         const char *module=n->unit?n->alias:n->module;
         if(module ? !(sep&&same_module(module,scope)&&equal(n->name,sep+2)) : !equal(n->name,name)) continue;
@@ -197,26 +197,38 @@ static int entry_by_name(const char *name,int include_imports) {
     if(index<0) om_fail("E_NAME","선언되지 않은 시작 함수입니다: %s",name);
     return index;
 }
-static int find_callable(const char *name) {
+static int find_callable_in(const Function *decls,int count,const char *name) {
     int index=-1;
     tool_document_location(task_run->site.file);
     if(name) {
-        index=entry_by_name(name,0);
-        check_access(NULL,functions[index].node);
+        index=entry_by_name_in(decls,count,name,0);
+        check_access(NULL,decls[index].node);
     }
-    else for(int i=0;i<function_count;++i) if(!functions[i].node->unit && !functions[i].node->module && (equal(functions[i].name,"main")||equal(functions[i].name,"주함수"))) {
-        if(index>=0) om_fail("E_ENTRY","main과 주함수가 모두 있습니다. 시작 함수 이름을 지정하세요."); index=i;
+    else for(int i=0;i<count;++i) {
+        const Function *f=decls+i;
+        if(f->node->unit || f->node->module || !(equal(f->name,"main")||equal(f->name,"주함수"))) continue;
+        if(index>=0) om_fail("E_ENTRY","main과 주함수가 모두 있습니다. 시작 함수 이름을 지정하세요.");
+        index=i;
     }
     if(index<0) om_fail("E_ENTRY","main 또는 주함수가 필요합니다. 다른 이름은 실행할 때 지정하세요.");
     return index;
 }
-static int find_entry(const char *name) {
-    int index=find_callable(name);
-    if(functions[index].params) {
-        location(functions[index].node);
+static int find_entry_in(const Function *decls,int count,const char *name) {
+    int index=find_callable_in(decls,count,name);
+    if(decls[index].params) {
+        location(decls[index].node);
         om_fail("E_ENTRY","시작 함수에는 입력이 없어야 합니다.");
     }
     return index;
+}
+static inline int entry_by_name(const char *name,int include_imports) {
+    return entry_by_name_in(functions,function_count,name,include_imports);
+}
+static int find_callable(const char *name) {
+    return find_callable_in(functions,function_count,name);
+}
+static int find_entry(const char *name) {
+    return find_entry_in(functions,function_count,name);
 }
 
 /* A path nominates a candidate, never a verified program. Read every

@@ -61,9 +61,9 @@ static int target_wrap(TargetValue *box,TargetValue payload) {
 #include "target_fixed.inc"
 
 static void target_call_print(TargetCall *call) {
-    CoreFunction *f=core_functions+call->function;
+    CoreFunction *f=target_view.code+call->function;
     CoreInst *i=f->code+call->pc;
-    Node *n=i->source,*owner=f->source,*callee=core_functions[i->a].source;
+    Node *n=i->source,*owner=f->source,*callee=target_view.code[i->a].source;
     int json=target_view.json;
     if(json) {
         printf("{\"instruction\":%d,",call->pc); print_origin(n,i->line);
@@ -198,7 +198,7 @@ static int target_value_op(CoreFunction *f,int pc,TargetValue a,TargetValue b,Ta
 }
 
 static void target_arguments(TargetCall *call,int index,int pc,TargetValue *stack,int base) {
-    CoreInst *i=core_functions[index].code+pc;
+    CoreInst *i=target_view.code[index].code+pc;
     call->function=index; call->pc=pc;
     for(int k=0;k<i->b;k++) call->inputs[i->arg_slots[k]]=stack[base+k];
 }
@@ -258,7 +258,7 @@ static int target_record_value(TargetValues *v,CoreInst *i,TargetValue *stack,in
    slots plus stack cells. Keep the walk independent of the program heap.
    Return 1 for a normal return, -1 for a proven fault and 0 for a gap. */
 static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) {
-    CoreFunction *f=core_functions+index;
+    CoreFunction *f=target_view.code+index;
     RvLayout *layout=target_view.layouts+index;
     TargetSite *site=v->first?v->first[index]:NULL;
     if(f->slots+f->stack_size>253||f->params>MAX_PARAMS) return 0;
@@ -392,9 +392,9 @@ static int target_walk(TargetValues *v,int index,int depth,TargetValue *result) 
 static void target_value_checks(void) {
     if(!target_view.layouts||(!target_view.first&&!target_view.value_flow)) return;
     TargetValues v={0};
-    if(target_view.first) v.first=om_alloc((size_t)function_count*sizeof(*v.first));
+    if(target_view.first) v.first=om_alloc((size_t)target_view.functions*sizeof(*v.first));
     for(TargetSite *s=target_view.first;s;s=s->next) {
-        int k=(int)(s->function-core_functions);
+        int k=(int)(s->function-target_view.code);
         if(!v.first[k]) v.first[k]=s;
     }
     if(target_view.json) fputs(",\"valueChecks\":{\"failures\":[",stdout);

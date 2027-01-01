@@ -9,8 +9,8 @@ static int target_case_same(const TargetCase *a,const TargetCase *b) {
            a->range.function==b->range.function&&a->range.pc==b->range.pc;
 }
 static void target_byte_cases(TargetValues *v) {
-    CoreInst *launch=core_functions[v->worker.function].code+v->worker.pc;
-    CoreFunction *worker=core_functions+launch->a;
+    CoreInst *launch=target_view.code[v->worker.function].code+v->worker.pc;
+    CoreFunction *worker=target_view.code+launch->a;
     TargetByte source={0};
     TargetCase cases[TARGET_BYTE_COUNT]={0};
     int returned=0,failed=0,range_errors=0;

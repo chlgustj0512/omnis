@@ -17,7 +17,10 @@ typedef struct {
 } TargetFault;
 typedef struct TargetView {
     TargetFault fault;
+    /* Sites, packed slots and layouts always belong to the same plan. */
+    CoreFunction *code;
     RvLayout *layouts;
+    int functions;
     VirtTasks *tasks;
     int entry;
     const char *phase,*target,*operation;

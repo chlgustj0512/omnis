@@ -38,25 +38,6 @@ static ObcSnapshot retain_obc(ObcInput input) {
                          .records_root=roots,.lock=active_lock,
                          .initial_steps=*task_run->budget.ticks,.proof_work=obc_proof_work};
 }
-/* Only the host selects the next input. The checker may extend its private
-   scratch columns but must never write through a previously admitted image. */
-static void restore_obc(const ObcSnapshot *source) {
-    const VerifiedProgram *p=&source->program;
-    core_require(p->info!=NULL);
-    type_count=p->types;
-    memcpy(types,p->info,(size_t)type_count*sizeof(*types));
-    memcpy(traits,p->properties,(size_t)type_count*sizeof(*traits));
-    memcpy(record_decls,p->names,(size_t)type_count*sizeof(*record_decls));
-    functions=p->decls; function_count=p->functions;
-    roots=source->records_root; active_lock=source->lock;
-    multiple_app_files=p->multiple;
-    core_records=p->records; core_functions=p->code;
-    loaded_obc=portable_core=1;
-    /* Entry-specific verification continues from the same proof budget as
-       a fresh load, even after an unrelated document was selected. */
-    obc_proof_work=source->proof_work;
-    begin_obc_execution(source->initial_steps);
-}
 
 static unsigned run_count(const wchar_t *s,unsigned maximum) {
     unsigned n=0;

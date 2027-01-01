@@ -158,11 +158,13 @@ static int rv_run_group(int argc,wchar_t **argv) {
             }
             break;
         }
+        VerifiedProgram program;
+        unsigned work;
         if(sources[i]) {
             release_since(base,before);
             if(matched[i]) continue;
-            reset_image_input();
-            restore_obc(sources[i]);
+            program=sources[i]->program;
+            work=sources[i]->proof_work;
             tool_document_location(binding->path);
         } else {
             Allocation *end=allocations; size_t after=allocated;
@@ -181,13 +183,15 @@ static int rv_run_group(int argc,wchar_t **argv) {
                 }
             }
             if(!sources[i]) discard_between(base,before,end,after);
+            program=inputs[i].program.info?inputs[i].program:current_program();
+            work=obc_proof_work;
         }
-        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL);
-        if(sources[i]&&sources[i]->program.info) binding->plan.program.info=sources[i]->program.info;
-        else if(pending) {
-            const TypeInfo *info=binding->plan.program.info;
-            binding->plan.program.info=save_column(info,binding->plan.program.types,sizeof(*info));
-        }
+        /* A different entry continues from the load charge. No parser
+           tables, active imports or execution state are restored. */
+        int entry=find_entry_in(program.decls,program.functions,binding->entry);
+        binding->plan=rv_prepare_target(&program,entry,binding->exact,NULL,RECHECK_OBC,&work);
+        if(pending && program.info==types)
+            binding->plan.program.info=save_column(program.info,program.types,sizeof(*program.info));
     }
     if(opened) rv_match_plans(jobs,count,matched);
     om_memory_begin();

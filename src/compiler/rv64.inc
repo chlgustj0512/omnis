@@ -28,7 +28,8 @@ typedef struct {
     struct {
         CoreFunction *code;
         const TypeInfo *info;
-        int functions,types,multiple,entry;
+        const int *slots;
+        int declarations,functions,types,multiple,entry;
     } program;
     RvLayout *functions,*layout;
     struct TargetView *view;
@@ -120,7 +121,7 @@ static unsigned char *rv_jump_targets(CoreFunction *f) {
 }
 /* Serialized programs need not have come from the source checker. Prove
    each shortcut on the incoming edge, not just on the preceding bytes. */
-static void rv_literal_proof(CoreFunction *f,int pc,const unsigned char *target) {
+static void rv_literal_proof(CoreFunction *f,int pc,const unsigned char *target,const TypeInfo *info) {
     CoreInst *i=f->code+pc;
     int convert=i->op==IR_UNARY&&equal(i->primitive,"of");
     int power=i->op==IR_BINARY&&i->type==TY_INTEGER&&equal(i->primitive,"^");
@@ -134,21 +135,21 @@ static void rv_literal_proof(CoreFunction *f,int pc,const unsigned char *target)
     if(at>=0&&!target[pc]&&!target[at+1]&&f->code[at].op==IR_CONST&&f->code[at].type==TY_INTEGER) {
         Number n=f->code[at].literal->number;
         if(neg) n=num_neg(n);
-        if(convert?fixed_literal_fits(n,i->type):!power||n.sign>=0) return;
+        if(convert?fixed_literal_fits_in(info,n,i->type):!power||n.sign>=0) return;
     }
     instruction_location(i);
     om_fail("E_RV_PROOF","저장한 명령에서 상수의 범위와 유일한 입력 경로를 확인할 수 없습니다.");
 }
 /* Combine adjacent budget tests only when a jump cannot bypass the
    first test and the reported source location stays identical. */
-static void rv_ticks(CoreFunction *f,RvLayout *l,const unsigned char **keep) {
+static void rv_ticks(CoreFunction *f,RvLayout *l,const unsigned char **keep,const TypeInfo *obc_info) {
     l->ticks=om_alloc((size_t)f->count*sizeof(int));
     Allocation *base=allocations; size_t before=allocated;
     unsigned char *target=rv_jump_targets(f);
     for(int j=0;j<f->count;++j) {
         CoreInst *i=f->code+j;
         if(l->depth[j]<0) continue;
-        if(loaded_obc) rv_literal_proof(f,j,target);
+        if(obc_info) rv_literal_proof(f,j,target,obc_info);
         if(i->op!=IR_TICK) continue;
         int first=j;
         while(j+1<f->count&&!target[j+1]&&f->code[j+1].op==IR_TICK
@@ -444,11 +445,10 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
 }
 /* A type refusal belongs to its declaration, including in linked packages. */
 static Node *rv_output_node(CoreFunction *f) {
-    /* OBC retains the function origin, but no output node or input names. */
-    return loaded_obc?f->source:output_declaration(functions+(f-core_functions));
+    return output_declaration(functions+(f-core_functions));
 }
 static Node *rv_input_node(CoreFunction *f,int slot) {
-    return loaded_obc?f->source:functions[f-core_functions].inputs[slot];
+    return functions[f-core_functions].inputs[slot];
 }
 static void rv_declaration(Node *declaration,Type type) {
     location(declaration);
@@ -554,38 +554,76 @@ static void rv_map(RvEmit *e) {
     }
     puts("]}");
 }
-/* Choose roots, validate stack depths and finish literal proofs while the
-   loader still owns the current document and its verification budget. */
-static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot) {
-    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count,NULL);
-    else compile_core_roots(entry,NULL,0,loaded_obc?core_functions:NULL);
-    VerifiedProgram program=current_program();
-    if(program.info[program.code[entry].result].family==F_ARRAY) {
-        rv_declaration(rv_output_node(program.code+entry),program.code[entry].result);
+/* The verifier uses the original declaration numbers. Only the target's
+   private headers and layouts are packed. Preserve declaration order for
+   code, literals and diagnostics, including mutually recursive calls. */
+static void rv_select_obc(RvEmit *e,const VerifiedProgram *p,int entry) {
+    int *slots=om_alloc((size_t)p->functions*sizeof(int));
+    Allocation *base=allocations;
+    size_t before=allocated;
+    int *queue=om_alloc((size_t)p->functions*sizeof(int));
+    int count=1;
+    slots[entry]=1;
+    queue[0]=entry;
+    for(int k=0;k<count;++k) {
+        const CoreFunction *f=p->code+queue[k];
+        int pc=0;
+        for(CoreInst *edge;(edge=core_next_call(f,&pc));) {
+            int j=edge->a;
+            core_contract(1,j>=0 && j<p->functions);
+            if(slots[j]) continue;
+            slots[j]=1;
+            queue[count++]=j;
+        }
+    }
+    release_since(base,before);
+    /* Inspection reports address declarations by their original index. */
+    int compact=!e->view && count<p->functions;
+    e->program.functions=compact?count:p->functions;
+    e->program.code=om_alloc((size_t)e->program.functions*sizeof(CoreFunction));
+    int next=0;
+    for(int j=0;j<p->functions;++j) if(slots[j]) {
+        int k=compact?next++:j;
+        e->program.code[k]=p->code[j];
+        slots[j]=k+1;
+    }
+    if(compact) e->program.slots=slots;
+    e->program.entry=slots[entry]-1;
+}
+static RvEmit rv_prepare_target(const VerifiedProgram *p,int entry,int exact,VirtBoot *boot,
+                                CoreInput input,unsigned *meter) {
+    int obc=input==RECHECK_OBC;
+    RvEmit e={.program={.info=p->info,.types=p->types,.declarations=p->functions,
+                        .multiple=p->multiple,.entry=entry},.boot=boot};
+    if(target_view.active) e.view=&target_view;
+    if(obc) rv_select_obc(&e,p,entry);
+    else {
+        e.program.code=p->code;
+        e.program.functions=p->functions;
+    }
+    /* Serialized images retain the function origin but no separate input
+       or output nodes. Only a source build can consult the syntax tree. */
+    CoreFunction *root=e.program.code+e.program.entry;
+    if(p->info[root->result].family==F_ARRAY) {
+        rv_declaration(obc?root->source:rv_output_node(root),root->result);
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
     }
-    RvEmit e={.program={.code=program.code,.info=program.info,.functions=program.functions,.types=program.types,
-                        .multiple=program.multiple,.entry=entry},
-              .functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
-    e.boot=boot;
-    if(target_view.active) {
-        e.view=&target_view;
-        e.jumps=om_alloc((size_t)program.functions*sizeof(*e.jumps));
-    }
+    e.functions=om_alloc((size_t)e.program.functions*sizeof(RvLayout));
+    if(e.view) e.jumps=om_alloc((size_t)e.program.functions*sizeof(*e.jumps));
     if(boot && boot->tasks) vc_prepare(boot->tasks);
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
     /* A caller can materialize a parameter or result type before its
        definition, especially when the callee lives in a linked package.
        Check all selected declarations before inspecting any caller body. */
-    for(int k=0;k<program.functions;++k) {
-        CoreFunction *f=program.code+k;
+    for(int k=0;k<e.program.functions;++k) {
+        CoreFunction *f=e.program.code+k;
         if(!f->source) continue;
-        rv_signature_type(&e,rv_output_node(f),f->result);
-        for(int j=0;j<f->params;++j) rv_signature_type(&e,rv_input_node(f,j),f->locals[j]);
+        rv_signature_type(&e,obc?f->source:rv_output_node(f),f->result);
+        for(int j=0;j<f->params;++j) rv_signature_type(&e,obc?f->source:rv_input_node(f,j),f->locals[j]);
     }
-    for(int k=0;k<program.functions;++k) {
-        CoreFunction *f=program.code+k;
+    for(int k=0;k<e.program.functions;++k) {
+        CoreFunction *f=e.program.code+k;
         if(!f->source) continue;
         RvLayout *l=e.functions+k;
         location(f->source);
@@ -596,7 +634,7 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot) {
         CoreStackType **entries=NULL;
         Allocation *start=allocations;
         size_t before=allocated;
-        verify_entries(f,l->depth,vc_active(&e)?&entries:NULL);
+        verify_entries(p,f,l->depth,vc_active(&e)?&entries:NULL,meter,input);
         Allocation *end=allocations;
         size_t after=allocated;
         rv_frame_rule(&e,f,l,entries!=NULL);
@@ -604,7 +642,7 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot) {
             vc_collect(boot->tasks->io,f,l,entries);
             discard_between(start,before,end,after);
         }
-        rv_ticks(f,l,e.view?e.jumps+k:NULL);
+        rv_ticks(f,l,e.view?e.jumps+k:NULL,obc?p->info:NULL);
         if(!vc_active(&e)) state_collect(&e,f,l);
     }
     if(vc_active(&e)) vc_plan_inputs(&e);
@@ -651,6 +689,8 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix,RvRecipeStorage *storage
     e.fixups=NULL;
     e.recipes=NULL;
     if(e.view&&!e.rx&&!e.view->fault.expected) {
+        e.view->code=e.program.code;
+        e.view->functions=e.program.functions;
         e.view->layouts=e.functions;
         e.view->entry=entry;
         e.view->tasks=boot?boot->tasks:NULL;
@@ -658,7 +698,11 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix,RvRecipeStorage *storage
     return e;
 }
 static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot,RvExplanation *page) {
-    RvEmit plan=rv_prepare_target(entry,exact,boot);
+    if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count);
+    else if(!loaded_obc) compile_core(entry);
+    VerifiedProgram program=current_program();
+    RvEmit plan=rv_prepare_target(&program,entry,exact,boot,loaded_obc?RECHECK_OBC:CHECK_SOURCE,
+                                  portable_core?&obc_proof_work:NULL);
     plan.explanation=page;
     return rv_emit_prepared(plan,prefix,&(RvRecipeStorage){0});
 }

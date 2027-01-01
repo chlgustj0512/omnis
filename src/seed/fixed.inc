@@ -17,10 +17,13 @@ static uint64_t fixed_mask(int width) {
     if(width<1||width>64) om_fail("E_WIDTH","비트 마스크의 폭은 1부터 64까지여야 합니다.");
     return UINT64_MAX>>(64-width);
 }
-static uint64_t fixed_limit(Type t,int negative) {
-    int bits=scalar_key(t);
+static inline uint64_t fixed_limit_in(const TypeInfo *info,Type t,int negative) {
+    int bits=scalar_key_in(info,t);
     if(bits>0) return negative?0:fixed_mask(bits);
     return (UINT64_C(1)<<(-bits-1))-(negative?0:1);
+}
+static inline uint64_t fixed_limit(Type t,int negative) {
+    return fixed_limit_in(run_types(),t,negative);
 }
 static uint64_t fixed_raw(Number n,int *wide) {
     if(n.word) return n.n;
@@ -40,9 +43,12 @@ static int integer_literal(Expr *e,Number *n) {
     if(e->kind!=EX_VALUE||e->value.type!=TY_INTEGER) return 0;
     *n=neg?num_neg(e->value.number):e->value.number; return 1;
 }
-static int fixed_literal_fits(Number n,Type t) {
+static inline int fixed_literal_fits_in(const TypeInfo *info,Number n,Type t) {
     int wide=0; uint64_t m=fixed_raw(n,&wide);
-    return !wide&&m<=fixed_limit(t,n.sign<0);
+    return !wide&&m<=fixed_limit_in(info,t,n.sign<0);
+}
+static inline int fixed_literal_fits(Number n,Type t) {
+    return fixed_literal_fits_in(run_types(),n,t);
 }
 static void fixed_literal(Expr *e,Type t) {
     Number n;

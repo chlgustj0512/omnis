@@ -8,9 +8,12 @@ static struct { Node *statement; int pc; Expr *read,*call,*launch; } read_locati
 static ExprKind text_instruction(CoreOp op) {
     return op==IR_TEXT_TAKE?EX_TEXT_TAKE:op==IR_TEXT_REPLACE?EX_TEXT_REPLACE:EX_VALUE;
 }
-static const TextSignature *text_instruction_signature(CoreOp op,Type t) {
+static inline const TextSignature *text_instruction_signature_in(const TypeInfo *info,CoreOp op,Type t) {
     const TextSignature *sig=text_ternary(text_instruction(op));
-    return sig&&text_result_matches(sig,t)?sig:NULL;
+    return sig&&text_result_matches_in(info,sig,t)?sig:NULL;
+}
+static inline const TextSignature *text_instruction_signature(CoreOp op,Type t) {
+    return text_instruction_signature_in(types,op,t);
 }
 /* Classify the required text operations, not the result type. Targets
    decide which operations they support and report the offending site. */
@@ -303,21 +306,25 @@ static void layout_discovered(int from,CoreInst *instruction);
 static void instruction_load(void);
 static void instruction_follow(int from,int *queue);
 #endif
-static void compile_core_roots(int entry,const int *roots,int count,const CoreFunction *verified) {
-    /* OBC bodies have already been verified, including unselected functions.
-       Keep the loaded record table and use a private set of function headers
-       for frame packing. Calls keep their original indices in both cases. */
+/* Follow every call site, even in an untaken branch. Both source lowering
+   and selection from a checked image use the same set of edges. */
+static CoreInst *core_next_call(const CoreFunction *f,int *pc) {
+    while(*pc<f->count) {
+        CoreInst *i=f->code+(*pc)++;
+        if(core_calls_function(i->op)) return i;
+    }
+    return NULL;
+}
+static void compile_core_roots(int entry,const int *roots,int count) {
     core_functions=om_alloc((size_t)function_count*sizeof(*core_functions));
-    if(!verified) {
-        /* The scheduler charges instructions and can yield between them. Both
-           entry paths must construct task-visible values in the same order. */
-        packed_constructors=portable_core||task_program();
-        core_records=om_alloc((size_t)type_count*sizeof(*core_records));
-        for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_RECORD) {
-            Node *n=record_decls[t]; CoreRecord *r=&core_records[t];
-            r->count=n->slot; r->fields=om_alloc((size_t)r->count*sizeof(Type));
-            for(Node *c=n->child;c;c=c->next) r->fields[c->slot]=c->declared;
-        }
+    /* The scheduler charges instructions and can yield between them. Both
+       entry paths must construct task-visible values in the same order. */
+    packed_constructors=portable_core||task_program();
+    core_records=om_alloc((size_t)type_count*sizeof(*core_records));
+    for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_RECORD) {
+        Node *n=record_decls[t]; CoreRecord *r=&core_records[t];
+        r->count=n->slot; r->fields=om_alloc((size_t)r->count*sizeof(Type));
+        for(Node *c=n->child;c;c=c->next) r->fields[c->slot]=c->declared;
     }
     int *queue=om_alloc((size_t)function_count*sizeof(*queue));
     core_function_count=0;
@@ -340,20 +347,19 @@ static void compile_core_roots(int entry,const int *roots,int count,const CoreFu
     for(int i=0;i<count;i++) core_enqueue(roots[i],queue);
     for(int k=0;k<core_function_count;++k) {
         int j=queue[k]; CoreFunction *f=&core_functions[j];
-        if(verified) *f=verified[j];
-        else if(revision_cache) revision_function(revision_cache,j);
+        if(revision_cache) revision_function(revision_cache,j);
         else { lower_function(j); verify_core(f); }
 #if defined(OMNIS_PORTABLE) && defined(OMNIS_BOOTSTRAP_NATIVE)
         if(planned) { instruction_follow(j,queue);continue; }
 #endif
-        for(int pc=0;pc<f->count;++pc)
-            if(core_calls_function(f->code[pc].op)) {
+        int pc=0;
+        for(CoreInst *edge;(edge=core_next_call(f,&pc));) {
 #if defined(OMNIS_PORTABLE) && defined(OMNIS_BOOTSTRAP_NATIVE)
-                if(!core_functions[f->code[pc].a].source) layout_discovered(j,f->code+pc);
+            if(!core_functions[edge->a].source) layout_discovered(j,edge);
 #endif
-                core_enqueue(f->code[pc].a,queue);
-            }
+            core_enqueue(edge->a,queue);
+        }
     }
 }
 
-static void compile_core(int entry) { compile_core_roots(entry,NULL,0,NULL); }
+static void compile_core(int entry) { compile_core_roots(entry,NULL,0); }

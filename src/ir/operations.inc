@@ -84,49 +84,67 @@ static int file_input_count(CoreOp op) {
 static int core_calls_function(CoreOp op) {
     return op==IR_CALL||op==IR_START||op==IR_SCOPE||op==IR_CLEANUP;
 }
-static int channel_instruction_types(int op,Type a,Type output) {
-    if(op<0||op>=CH_COUNT||a<=0||a>=type_count||output<=0||output>=type_count) return 0;
-    Family family=types[a].family;
+static inline int channel_instruction_types_in(const VerifiedProgram *p,int checked_endpoints,int op,Type a,Type output) {
+    const TypeInfo *info=program_types(p);
+    int count=program_type_count(p);
+    if(op<0||op>=CH_COUNT||a<=0||a>=count||output<=0||output>=count) return 0;
+    Family family=info[a].family;
     if(op==CH_CODE) return family==F_CHANNEL_ERROR&&output==TY_TEXT;
-    if(op==CH_SENDER) return family==F_CHANNEL_RX&&types[output].family==F_CHANNEL_TX&&types[output].first==types[a].first;
-    if(types[output].family!=F_RESULT||types[types[output].second].family!=F_CHANNEL_ERROR) return 0;
-    Type value=types[output].first;
-    if(op<=CH_DIRECT) return channel_element(a)&&types[value].family==F_CHANNEL_RX&&types[value].first==a;
+    if(op==CH_SENDER) return family==F_CHANNEL_RX&&info[output].family==F_CHANNEL_TX&&info[output].first==info[a].first;
+    if(info[output].family!=F_RESULT||info[info[output].second].family!=F_CHANNEL_ERROR) return 0;
+    Type value=info[output].first;
+    /* Loading verifies every endpoint's item layout. Replaying that proof
+       must not rebuild layout caches in a different, mutable document. */
+    if(op<=CH_DIRECT) return (checked_endpoints||channel_element(a))&&info[value].family==F_CHANNEL_RX&&info[value].first==a;
     if(op==CH_CLOSE) return channel_end(family)&&value==TY_BOOLEAN;
-    return family==(op==CH_SEND?F_CHANNEL_TX:F_CHANNEL_RX)&&value==(op==CH_RECEIVE||op==CH_RECOVER?types[a].first:TY_BOOLEAN);
+    return family==(op==CH_SEND?F_CHANNEL_TX:F_CHANNEL_RX)&&value==(op==CH_RECEIVE||op==CH_RECOVER?info[a].first:TY_BOOLEAN);
 }
-static int file_handoff_types(CoreOp op,Type reader,Type receiver,Type output) {
-    if(types[output].family!=F_RESULT||types[types[output].second].family!=F_FILE_ERROR) return 0;
-    Family value=types[types[output].first].family;
+static inline int channel_instruction_types(int op,Type a,Type output) {
+    return channel_instruction_types_in(NULL,0,op,a,output);
+}
+static inline int file_handoff_types_in(const TypeInfo *info,CoreOp op,Type reader,Type receiver,Type output) {
+    if(info[output].family!=F_RESULT||info[info[output].second].family!=F_FILE_ERROR) return 0;
+    Family value=info[info[output].first].family;
     if(op==IR_FILE_RECEIVE) return value==F_FILE_RECEIVER;
-    return op==IR_FILE_MOVE&&value==F_FILE_READER&&types[reader].family==F_FILE_READER&&types[receiver].family==F_FILE_RECEIVER;
+    return op==IR_FILE_MOVE&&value==F_FILE_READER&&info[reader].family==F_FILE_READER&&info[receiver].family==F_FILE_RECEIVER;
 }
-static int file_instruction_types(CoreOp op,Type input,Type output) {
-    if(input<=0||input>=type_count||output<=0||output>=type_count) return 0;
-    if(op==IR_CHUNK_LENGTH) return types[input].family==F_FILE_CHUNK&&output==TY_INTEGER;
-    if(op==IR_CHUNK_AT) return types[input].family==F_FILE_CHUNK&&types[output].family==F_OPTION&&types[output].first==TY_INTEGER;
+static inline int file_handoff_types(CoreOp op,Type reader,Type receiver,Type output) {
+    return file_handoff_types_in(types,op,reader,receiver,output);
+}
+static inline int file_instruction_types_in(const VerifiedProgram *p,CoreOp op,Type input,Type output) {
+    const TypeInfo *info=program_types(p);
+    int count=program_type_count(p);
+    if(input<=0||input>=count||output<=0||output>=count) return 0;
+    if(op==IR_CHUNK_LENGTH) return info[input].family==F_FILE_CHUNK&&output==TY_INTEGER;
+    if(op==IR_CHUNK_AT) return info[input].family==F_FILE_CHUNK&&info[output].family==F_OPTION&&info[output].first==TY_INTEGER;
     if(op==IR_FILE_CODE||op==IR_FILE_OS_CODE)
-        return types[input].family==F_FILE_ERROR&&(op==IR_FILE_CODE?output==TY_TEXT:
-               types[output].family==F_OPTION&&types[output].first==TY_INTEGER);
-    Type value=types[output].first,error=types[output].second;
-    if(types[output].family!=F_RESULT||types[error].family!=F_FILE_ERROR) return 0;
+        return info[input].family==F_FILE_ERROR&&(op==IR_FILE_CODE?output==TY_TEXT:
+               info[output].family==F_OPTION&&info[output].first==TY_INTEGER);
+    Type value=info[output].first,error=info[output].second;
+    if(info[output].family!=F_RESULT||info[error].family!=F_FILE_ERROR) return 0;
     if(op==IR_FILE_OPEN)
-        return types[input].family==F_FILE_SOURCE&&types[value].family==F_FILE_READER&&file_close_wait_type(error);
-    if(types[input].family!=F_FILE_READER||types[value].family!=F_OPTION) return 0;
-    return (op==IR_FILE_BYTE&&types[value].first==TY_INTEGER)||((op==IR_FILE_CHUNK||op==IR_FILE_CHUNK_MAX)&&types[types[value].first].family==F_FILE_CHUNK);
+        return info[input].family==F_FILE_SOURCE&&info[value].family==F_FILE_READER&&file_close_wait_type_in(p,error);
+    if(info[input].family!=F_FILE_READER||info[value].family!=F_OPTION) return 0;
+    return (op==IR_FILE_BYTE&&info[value].first==TY_INTEGER)||((op==IR_FILE_CHUNK||op==IR_FILE_CHUNK_MAX)&&info[info[value].first].family==F_FILE_CHUNK);
 }
-static int array_instruction_types(Type input,int op,int offset,Type output) {
+static inline int file_instruction_types(CoreOp op,Type input,Type output) {
+    return file_instruction_types_in(NULL,op,input,output);
+}
+static inline int array_instruction_types_in(const TypeInfo *info,Type input,int op,int offset,Type output) {
     if(op==ARR_FROM) {
-        Type a=types[output].first;
-        return types[input].family==F_LIST&&types[output].family==F_OPTION&&types[a].family==F_ARRAY&&types[a].first==types[input].first;
+        Type a=info[output].first;
+        return info[input].family==F_LIST&&info[output].family==F_OPTION&&info[a].family==F_ARRAY&&info[a].first==info[input].first;
     }
     if(op==ARR_TO) {
-        Type item=to_list_element(input);
-        return item&&types[output].family==F_LIST&&types[output].first==item;
+        Type item=to_list_element_in(info,input);
+        return item&&info[output].family==F_LIST&&info[output].first==item;
     }
-    if(types[input].family!=F_ARRAY) return 0;
-    Type item=types[input].first;
-    if(op==ARR_GET) return (unsigned)offset<types[input].array_length&&output==item;
-    if(op==ARR_AT) return types[output].family==F_OPTION&&types[output].first==item;
+    if(info[input].family!=F_ARRAY) return 0;
+    Type item=info[input].first;
+    if(op==ARR_GET) return (unsigned)offset<info[input].array_length&&output==item;
+    if(op==ARR_AT) return info[output].family==F_OPTION&&info[output].first==item;
     return op==ARR_LENGTH&&output==TY_INTEGER;
+}
+static inline int array_instruction_types(Type input,int op,int offset,Type output) {
+    return array_instruction_types_in(types,input,op,offset,output);
 }

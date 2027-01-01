@@ -215,9 +215,11 @@ typedef struct { int count,scalars[3],order[RV_PLAN_ARGS],out[9+3*RV_PLAN_ARGS];
 struct RvCalls { RvCallRule rows[64]; };
 static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
     struct RvCalls *rules=e->recipes->calls;
-    rv_abi_require(i->a>=0 && i->a<e->program.functions);
-    CoreFunction *dest=e->program.code+i->a;
-    RvLayout *target=e->functions+i->a;
+    rv_abi_require(i->a>=0 && i->a<e->program.declarations);
+    int slot=e->program.slots?e->program.slots[i->a]-1:i->a;
+    rv_abi_require(slot>=0 && slot<e->program.functions);
+    CoreFunction *dest=e->program.code+slot;
+    RvLayout *target=e->functions+slot;
     int n=i->b,flag=e->layout->shadow+e->operands;
     rv_abi_require(dest->source && n==dest->params && n>=0 && n<=RV_PLAN_ARGS && h>=n && h<=253);
     int stride=n>RV_REG_ARGS?RV_PLAN_ARGS:RV_REG_ARGS;

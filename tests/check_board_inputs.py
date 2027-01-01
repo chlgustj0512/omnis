@@ -290,6 +290,22 @@ def check_type_tables(tool, home):
         for image, row in zip(order, rows, strict=True):
             assert row["value"] == expected[image] and row["obcSha256"] == digest(bindings[image][0])
 
+    # Revisit the same OBC through a different entry after another image
+    # used its first compound type number for unsigned<8>.
+    narrow = next(image for image, value in expected.items() if value == "255")
+    src, obj = home / "wide.omni", home / "wide.obc"
+    program = fn(1, "main", [], "unsigned<16>", ["return unsigned<16>.of(0)"])
+    program += fn(2, "larger", [], "unsigned<16>", ["return unsigned<16>.of(65535)"])
+    src.write_bytes(program.encode())
+    run(tool, "build", src, obj)
+    first, second = home / "wide.elf", home / "larger.elf"
+    for image, entry in ((first, "main"), (second, "larger")):
+        run(tool, "build", obj, image, "--from-obc", "--rv64", entry)
+        bindings[image] = (obj, entry)
+    rows = interleave(tool, 1, (first, None), (narrow, None), (second, None), bindings=bindings)
+    assert [row["value"] for row in rows] == ["0", "255", "65535"]
+    assert rows[0]["obcSha256"] == rows[2]["obcSha256"] == digest(obj)
+
 
 def check_interleave(tool, home):
     # Store at the same guest address 0x21fff8, erase x5, then reload into a0.
@@ -398,6 +414,18 @@ def check_shared_program(tool, home):
     for op, jobs in (("run-rv64", board*8), ("run-images", ["--workers", 4, *host*8])):
         result = run(tool, "--build-memory", "2MiB", op, "--slice-instructions", 8, *jobs)
         assert [row["value"] for row in json.loads(result)["images"]] == ["9", "504"]*8
+    # Sixteen different roots must also fit. An exact-repeat cache alone
+    # cannot help. The two callers retain their original callee numbers.
+    expected = ["9", "504"]
+    for k in range(2, 16):
+        index = k * 97 % 512
+        name = f"leaf{index}"
+        elf = home / (name + ".elf")
+        run(tool, "build", obj, elf, "--from-obc", "--rv64", name)
+        board += ["--image", elf, "--from-obc", obj, name]
+        expected.append(str(index))
+    result = run(tool, "--build-memory", "2MiB", "run-rv64", "--slice-instructions", 8, *board)
+    assert [row["value"] for row in json.loads(result)["images"]] == expected
     assert digest(obj) == saved
 
 

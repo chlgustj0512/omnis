@@ -34,10 +34,11 @@ static ExprKind text_operation(const char *op) {
 static int text_arity(const TextSignature *sig) {
     return 1+(sig->middle!=TY_NONE)+(sig->last!=TY_NONE);
 }
-static int text_result_matches(const TextSignature *sig,Type t) {
+static inline int text_result_matches_in(const TypeInfo *info,const TextSignature *sig,Type t) {
     if(sig->family==F_PLAIN) return t==sig->first;
-    return types[t].family==sig->family&&types[t].first==sig->first&&types[t].second==sig->second;
+    return info[t].family==sig->family&&info[t].first==sig->first&&info[t].second==sig->second;
 }
+static inline int text_result_matches(const TextSignature *sig,Type t) { return text_result_matches_in(types,sig,t); }
 static const TextSignature *text_ternary(ExprKind kind) {
     const TextSignature *sig=text_signature(kind);
     return sig&&sig->last?sig:NULL;

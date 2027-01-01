@@ -42,26 +42,25 @@ typedef struct VerifiedProgram {
 } VerifiedProgram;
 static int type_count=FIRST_COMPOUND;
 enum { type_capacity=MAX_NODES };
-static inline const TypeInfo *run_types(void) {
-    const VerifiedProgram *p=run_program();
-    return p?p->info:types;
-}
-static inline int run_type_count(void) {
-    const VerifiedProgram *p=run_program();
-    return p?p->types:type_count;
-}
-static int sequence_type(Type t) { return run_types()[t].family==F_LIST||run_types()[t].family==F_ARRAY; }
+static inline const TypeInfo *program_types(const VerifiedProgram *p) { return p?p->info:types; }
+static inline int program_type_count(const VerifiedProgram *p) { return p?p->types:type_count; }
+static inline const TypeInfo *run_types(void) { return program_types(run_program()); }
+static inline int run_type_count(void) { return program_type_count(run_program()); }
+static inline int sequence_type_in(const TypeInfo *info,Type t) { return info[t].family==F_LIST||info[t].family==F_ARRAY; }
+static inline int sequence_type(Type t) { return sequence_type_in(run_types(),t); }
 /* Iteration grants no construction, indexing or mutation operations. */
-static Type each_element_type(Type t) {
-    if(types[t].family==F_FILE_CHUNK) return TY_INTEGER;
-    return sequence_type(t)?types[t].first:TY_NONE;
+static inline Type each_element_type_in(const TypeInfo *info,Type t) {
+    if(info[t].family==F_FILE_CHUNK) return TY_INTEGER;
+    return sequence_type_in(info,t)?info[t].first:TY_NONE;
 }
+static inline Type each_element_type(Type t) { return each_element_type_in(run_types(),t); }
 /* Only zero-based sequences support array.to_list. A chunk contributes
    unsigned bytes, never a file capability or its backing allocation. */
-static Type to_list_element(Type t) {
-    Family f=types[t].family;
-    return f==F_ARRAY||f==F_FILE_CHUNK?each_element_type(t):TY_NONE;
+static inline Type to_list_element_in(const TypeInfo *info,Type t) {
+    Family f=info[t].family;
+    return f==F_ARRAY||f==F_FILE_CHUNK?each_element_type_in(info,t):TY_NONE;
 }
+static inline Type to_list_element(Type t) { return to_list_element_in(run_types(),t); }
 static Type require_each_element(Type t) {
     Type item=each_element_type(t);
     if(!item) om_fail("E_TYPE","각각 반복에는 목록, 배열 또는 파일의 바이트조각이 필요합니다.");
@@ -97,10 +96,8 @@ static inline Node *const *run_names(void) {
     const VerifiedProgram *p=run_program();
     return p?p->names:record_decls;
 }
-static inline const TypeTraits *run_traits(void) {
-    const VerifiedProgram *p=run_program();
-    return p?p->properties:traits;
-}
+static inline const TypeTraits *program_traits(const VerifiedProgram *p) { return p?p->properties:traits; }
+static inline const TypeTraits *run_traits(void) { return program_traits(run_program()); }
 typedef struct TypeUse TypeUse;
 struct TypeUse { Reference ref; const char *name; Node *from; const char *qualifier; TypeUse *next; };
 static TypeUse *type_uses;
@@ -142,7 +139,8 @@ static int channel_shape(Type t) {
 #define channel_shape(t) (channel_scalar(t)||types[t].family==F_RECORD||types[t].family==F_FILE_CHUNK)
 #endif
 static int channel_element(Type t);
-static int carries_result(Type type) { return run_traits()[type].width!=0; }
+static inline int carries_result_in(const VerifiedProgram *p,Type type) { return program_traits(p)[type].width!=0; }
+static inline int carries_result(Type type) { return carries_result_in(run_program(),type); }
 static TypeTraits compound_traits(Family family,Type a,Type b) {
     if(family>=F_CHANNEL_RX||file_family(family)||family==F_TASK||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) return (TypeTraits){1,0,0};
     return (TypeTraits){
@@ -200,52 +198,61 @@ static int task_types_present(void) {
     for(int k=FIRST_COMPOUND;k<type_count;k++) if(types[k].family>=F_TASK&&types[k].family<=F_FILE_CHUNK) return 1;
     return 0;
 }
-static int is_wait_type(Type type,Type ticket) {
-    const TypeInfo *info=run_types();
+static inline int is_wait_type_in(const TypeInfo *info,Type type,Type ticket) {
     Type reason=info[type].second;
     return info[ticket].family==F_TASK&&info[type].family==F_RESULT&&info[reason].family==F_TASK_REASON&&
            info[type].first==info[ticket].first&&info[reason].first==info[ticket].second;
 }
-static Type task_wait_type(Type ticket) {
-    for(int k=FIRST_COMPOUND;k<run_type_count();k++) if(is_wait_type(k,ticket)) return k;
+static inline int is_wait_type(Type type,Type ticket) { return is_wait_type_in(run_types(),type,ticket); }
+static inline Type task_wait_type_in(const VerifiedProgram *p,Type ticket) {
+    const TypeInfo *info=program_types(p);
+    for(int k=FIRST_COMPOUND;k<program_type_count(p);k++) if(is_wait_type_in(info,k,ticket)) return k;
     return TY_NONE;
 }
-static int is_start_type(Type type,Type output) {
-    Type ticket=types[type].first;
-    return types[type].family==F_RESULT&&types[types[type].second].family==F_START_ERROR&&
-        types[ticket].family==F_TASK&&types[output].family==F_RESULT&&types[ticket].first==types[output].first&&
-        types[ticket].second==types[output].second&&task_wait_type(ticket);
+static inline Type task_wait_type(Type ticket) { return task_wait_type_in(run_program(),ticket); }
+static inline int is_start_type_in(const VerifiedProgram *p,Type type,Type output) {
+    const TypeInfo *info=program_types(p);
+    Type ticket=info[type].first;
+    return info[type].family==F_RESULT&&info[info[type].second].family==F_START_ERROR&&
+        info[ticket].family==F_TASK&&info[output].family==F_RESULT&&info[ticket].first==info[output].first&&
+        info[ticket].second==info[output].second&&task_wait_type_in(p,ticket);
 }
+static inline int is_start_type(Type type,Type output) { return is_start_type_in(NULL,type,output); }
 /* Resolve the callback's private completion envelope from checked types.
    The caller receives a registration acknowledgement, never a waitable
    ticket for a callback whose owner has not started closing. */
-static Type cleanup_wait_type(Type output) {
-    const TypeInfo *info=run_types();
-    if(info[output].family!=F_RESULT || carries_result(info[output].first)) return TY_NONE;
-    for(Type i=FIRST_COMPOUND;i<run_type_count();++i) {
+static inline Type cleanup_wait_type_in(const VerifiedProgram *p,Type output) {
+    const TypeInfo *info=program_types(p);
+    if(info[output].family!=F_RESULT || carries_result_in(p,info[output].first)) return TY_NONE;
+    for(Type i=FIRST_COMPOUND;i<program_type_count(p);++i) {
         Type reason=info[i].second;
         if(info[i].family==F_RESULT && info[i].first==info[output].first &&
            info[reason].family==F_TASK_REASON && info[reason].first==info[output].second) return i;
     }
     return TY_NONE;
 }
-static Type file_close_wait_type(Type error) {
-    const TypeInfo *info=run_types();
-    for(Type i=FIRST_COMPOUND;i<run_type_count();++i) {
+static inline Type cleanup_wait_type(Type output) { return cleanup_wait_type_in(run_program(),output); }
+static inline Type file_close_wait_type_in(const VerifiedProgram *p,Type error) {
+    const TypeInfo *info=program_types(p);
+    for(Type i=FIRST_COMPOUND;i<program_type_count(p);++i) {
         Type reason=info[i].second;
         if(info[i].family==F_RESULT&&info[i].first==TY_BOOLEAN&&
            info[reason].family==F_TASK_REASON&&info[reason].first==error) return i;
     }
     return TY_NONE;
 }
-static int is_cleanup_type(Type type,Type output) {
-    return types[type].family==F_RESULT && types[type].first==TY_BOOLEAN &&
-        types[types[type].second].family==F_START_ERROR && cleanup_wait_type(output);
+static inline Type file_close_wait_type(Type error) { return file_close_wait_type_in(run_program(),error); }
+static inline int is_cleanup_type_in(const VerifiedProgram *p,Type type,Type output) {
+    const TypeInfo *info=program_types(p);
+    return info[type].family==F_RESULT && info[type].first==TY_BOOLEAN &&
+        info[info[type].second].family==F_START_ERROR && cleanup_wait_type_in(p,output);
 }
-static int matchable(Type t) {
-    Family family=run_types()[t].family;
+static inline int is_cleanup_type(Type type,Type output) { return is_cleanup_type_in(NULL,type,output); }
+static inline int matchable_in(const TypeInfo *info,Type t) {
+    Family family=info[t].family;
     return (family>=F_OPTION&&family<=F_RESULT)||family==F_TASK_REASON;
 }
+static inline int matchable(Type t) { return matchable_in(run_types(),t); }
 static Type scalar_type(int bits) {
     for(int i=FIRST_COMPOUND;i<type_count;++i) if(scalar_key(i)==bits) return i;
     if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");

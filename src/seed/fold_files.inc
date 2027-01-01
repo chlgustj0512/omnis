@@ -32,11 +32,9 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
     uint64_t lengths[MAX_FILE_GRANTS],total=0,chunks=0;
     for(int i=0;i<count;++i) {
-        HANDLE file=file_open_grant(i,wide_args[7+2*i],FILE_SHARE_READ);
-        LARGE_INTEGER length;
-        if(!GetFileSizeEx(file,&length)||length.QuadPart<0||(uint64_t)length.QuadPart>UINT64_MAX-total)
+        FileHandle file=file_open_stable(i,wide_args[7+2*i]);
+        if(!file_host_size(file,&lengths[i])||lengths[i]>UINT64_MAX-total)
             om_fail("E_FILE_GRANT","파일 크기 합계를 확인할 수 없습니다.");
-        lengths[i]=(uint64_t)length.QuadPart;
         total+=lengths[i];
     }
     fold_begin();
@@ -52,12 +50,8 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
             DWORD wanted=(DWORD)(left<FOLD_CHUNK_BYTES?left:FOLD_CHUNK_BYTES);
             fold_entry_room(entries[1],wanted?wanted:1);
             char *data=om_alloc(wanted?wanted:1);
-            for(DWORD used=0;used<wanted;) {
-                DWORD got=0;
-                if(!ReadFile(host_files.grants[index],data+used,wanted-used,&got,NULL)||!got)
-                    om_fail("E_FILE_READ","%d번째 파일의 본문이 예상보다 짧거나 읽을 수 없습니다.",index+1);
-                used+=got;
-            }
+            if(file_read_exact(host_files.grants[index],data,wanted).count!=wanted)
+                om_fail("E_FILE_READ","%d번째 파일의 본문이 예상보다 짧거나 읽을 수 없습니다.",index+1);
             left-=wanted; read_total+=wanted; ++chunks;
             args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=wanted};
             args[3]=(Value){.type=TY_BOOLEAN,.boolean=left==0};
@@ -74,8 +68,8 @@ static int fold_files(int argc,char **argv,wchar_t **wide_args) {
     }
     gc_pop(&keep);
     fold_collect_result(answer);
-    DWORD failure=file_release_grants();
-    if(failure) om_fail("E_FILE_GRANT_CLOSE","파일을 닫지 못했습니다 (Win32 %lu).",failure);
+    unsigned failure=file_release_grants();
+    if(failure) om_fail("E_FILE_GRANT_CLOSE","파일을 닫지 못했습니다 (%s %u).",FILE_HOST_NAME,failure);
     if(answer.tag==V_ERR) {
         Buffer err={0};json_string(&err,unwrap(answer).text);
         printf("{\"format\":\"omnis-fold-files/1\",\"phase\":\"%s\",\"file\":%d,\"bytesRead\":%llu,\"error\":%s}\n",

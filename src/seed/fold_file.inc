@@ -220,11 +220,10 @@ static int fold_file(char **argv,const wchar_t *path,FoldInputs *inputs) {
     /* Normal file grants permit writers. This operation needs a single stable
        byte sequence and therefore acquires its own read-only share. */
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
-    HANDLE file=file_open_grant(0,path,FILE_SHARE_READ);
-    LARGE_INTEGER length;
-    if(!GetFileSizeEx(file,&length)||length.QuadPart<0)
+    FileHandle file=file_open_stable(0,path);
+    uint64_t total,offset=0,chunks=0;
+    if(!file_host_size(file,&total))
         om_fail("E_FILE_GRANT","누적 입력에는 크기가 있는 일반 파일을 지정하세요.");
-    uint64_t total=(uint64_t)length.QuadPart,offset=0,chunks=0;
 #ifdef OMNIS_FOLD_PACE
     fold_progress_prepare(total);
     pace_prepare(file,total);
@@ -247,19 +246,14 @@ static int fold_file(char **argv,const wchar_t *path,FoldInputs *inputs) {
         DWORD wanted=(DWORD)(total-offset<FOLD_CHUNK_BYTES?total-offset:FOLD_CHUNK_BYTES);
         fold_entry_room(entries[1],wanted);
         char *data=om_alloc(wanted);
-        DWORD used=0;
 #ifdef OMNIS_FOLD_PACE
-        if(pace) {
-            pace_copy(chunks,data,wanted);
-            used=wanted;
-        }
+        if(pace) pace_copy(chunks,data,wanted);
+        else
 #endif
-        while(used<wanted) {
-            DWORD got=0;
-            if(!ReadFile(file,data+used,wanted-used,&got,NULL))
-                om_fail("E_FILE_READ","누적 입력을 읽지 못했습니다 (Win32 %lu).",GetLastError());
-            if(!got) om_fail("E_FILE_READ","검사한 파일 크기보다 먼저 끝에 도달했습니다.");
-            used+=got;
+        {
+            FileRead read=file_read_exact(file,data,wanted);
+            if(read.error) om_fail("E_FILE_READ","누적 입력을 읽지 못했습니다 (%s %u).",FILE_HOST_NAME,read.error);
+            if(read.count!=wanted) om_fail("E_FILE_READ","검사한 파일 크기보다 먼저 끝에 도달했습니다.");
         }
         args[1]=(Value){.type=step->inputs[1]->declared,.text=data,.length=wanted};
         fold_observe(FOLD_READ,chunks);
@@ -296,8 +290,8 @@ static int fold_file(char **argv,const wchar_t *path,FoldInputs *inputs) {
     }
     gc_pop(&keep);
     fold_collect_result(answer);
-    DWORD error=file_release_grants();
-    if(error) om_fail("E_FILE_GRANT_CLOSE","누적 입력을 닫지 못했습니다 (Win32 %lu).",error);
+    unsigned error=file_release_grants();
+    if(error) om_fail("E_FILE_GRANT_CLOSE","누적 입력을 닫지 못했습니다 (%s %u).",FILE_HOST_NAME,error);
     Buffer out={0},scalar={0};
     result_tree_node(&out,&scalar,answer,package,0);
     /* Preserve the original format and single write in the bootstrap. */

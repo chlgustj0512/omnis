@@ -4,20 +4,7 @@ enum { FILE_NO_SCOPE=1, FILE_NO_ROOM, FILE_ACQUIRE_FAILED, FILE_EXPIRED,
        FILE_BAD_OFFSET, FILE_READ_FAILED, FILE_CLOSE_FAILED, FILE_NOT_OWNER, FILE_NO_RECEIVER, FILE_CHUNK_BUDGET, FILE_BAD_LENGTH };
 enum { MAX_FILE_GRANTS=64 };
 _Static_assert(MAX_FILE_GRANTS>=MAX_PARAMS,"file grant capacity");
-typedef struct FileTable {
-    HANDLE grants[MAX_FILE_GRANTS];
-    struct { HANDLE handle; unsigned serial; int generation,grant; } leases[TASK_SLOTS];
-    int generation;
-    unsigned first_close_error;
-} FileTable;
-static FileTable host_files;
-static FileTable *file_table(void) {
-    if(task_run==&primary_tasks) return &host_files;
-    /* A program without an explicit grant never borrows host authority. */
-    core_require(task_run->io.files!=NULL);
-    return task_run->io.files;
-}
-
+typedef enum { FILE_INPUT_LIVE, FILE_INPUT_STABLE } FileAccess;
 /* A synchronous read borrows the destination. It must not allocate from
    the VM: an empty or failed read releases the most recent reservation.
    A nonzero error excludes data. Zero bytes without error means end. */
@@ -28,6 +15,15 @@ typedef struct { unsigned count, error; } FileRead;
 #include "file_read_windows.inc"
 #endif
 
+#include "file_grants.inc"
+
+/* The command's storage lasts through exit. The VM only sees the table
+   explicitly assigned to its execution. No implicit fallback for a worker. */
+static FileTable host_files;
+static FileTable *file_table(void) {
+    core_require(task_run->io.files!=NULL);
+    return task_run->io.files;
+}
 static const char *file_error_text(int code) {
     static const char *const names[]={"","읽기구역없음","읽기공간부족","읽기열기실패",
         "읽기표만료","파일위치범위밖","파일읽기실패","파일닫기실패","읽기소유구역아님","파일인수구역없음","조각예산부족","조각길이범위밖"};
@@ -46,59 +42,42 @@ static Value file_error_detail(CoreInst *i,Value error) {
     return (Value){.type=i->type,.tag=V_SOME,.inline_type=TY_INTEGER,
                    .number=(Number){.word=1,.sign=1,.n=error.length,.d=1}};
 }
-static DWORD file_drop_grants(FileTable *table) {
-    DWORD failure=0;
-    for(int k=0;k<MAX_FILE_GRANTS;++k) if(table->grants[k]) {
-        HANDLE handle=table->grants[k]; table->grants[k]=NULL;
-        if(!CloseHandle(handle)&&!failure) failure=GetLastError();
-    }
-    return failure;
-}
-static DWORD file_release_grants(void) { return file_drop_grants(&host_files); }
-static int file_close_lease(FileTable *table,unsigned slot,unsigned *error) {
-    /* Revoke every alias before calling the host, including at fatal exit.
-       On failure quarantine the slot. The numeric handle might have been
-       reused, so neither the scheduler nor exit cleanup may retry it. */
-    table->leases[slot].serial=0;
-    if(!file_host_close(table->leases[slot].handle,error)) {
-        if(!table->first_close_error) table->first_close_error=*error;
-        return 0;
-    }
-    table->leases[slot].handle=NULL;
-    return 1;
-}
-typedef struct { unsigned lease; DWORD grant; } FileRelease;
-/* A fault can unwind past the scheduler. Revoke remaining readers before
-   releasing the host grants. No allocation, no retry of a quarantined slot. */
-static FileRelease file_release_all(FileTable *table) {
-    FileRelease result={0};
-    for(unsigned k=0;k<TASK_SLOTS;++k) if(table->leases[k].serial) {
-        unsigned error;
-        if(!file_close_lease(table,k,&error)&&!result.lease) result.lease=error;
-    }
-    result.grant=file_drop_grants(table);
-    return result;
-}
 static void file_report_release(FileRelease errors) {
-    if(errors.lease) fprintf(stderr,"E_FILE_CLOSE (Win32 %u)\n",errors.lease);
-    if(errors.grant) fprintf(stderr,"E_FILE_GRANT_CLOSE (Win32 %lu)\n",errors.grant);
+    if(errors.lease) fprintf(stderr,"E_FILE_CLOSE (%s %u)\n",FILE_HOST_NAME,errors.lease);
+    if(errors.grant) fprintf(stderr,"E_FILE_GRANT_CLOSE (%s %u)\n",FILE_HOST_NAME,errors.grant);
 }
 static void file_exit_table(FileTable *table) { file_report_release(file_release_all(table)); }
 static void file_exit_grants(void) { file_exit_table(&host_files); }
-static HANDLE file_open_into(FileTable *table,int index,const wchar_t *path,DWORD sharing) {
-    core_require(table && index>=0 && index<MAX_FILE_GRANTS && !table->grants[index]);
-    HANDLE handle=CreateFileW(path,GENERIC_READ,sharing,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-    if(handle==INVALID_HANDLE_VALUE) om_fail("E_FILE_GRANT","입력 파일을 열 수 없습니다 (Win32 %lu).",GetLastError());
-    table->grants[index]=handle;
-    BY_HANDLE_FILE_INFORMATION info;
-    if(GetFileType(handle)!=FILE_TYPE_DISK||!GetFileInformationByHandle(handle,&info)||
-       (info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))
+static void file_begin_inputs(void) {
+    core_require(task_run==&primary_tasks && !task_run->io.files);
+    if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 권한의 종료 처리를 준비할 수 없습니다.");
+    task_run->io.files=&host_files;
+}
+/* An ordinary entry cannot publish its answer before the host releases
+   its grants. The image driver instead reports cleanup per program. */
+static void file_end_inputs(void) {
+    FileTable *table=task_run->io.files;
+    if(!table) return;
+    core_require(table==&host_files);
+    task_run->io.files=NULL;
+    unsigned error=file_drop_grants(table);
+    if(error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (%s %u).",FILE_HOST_NAME,error);
+}
+static FileHandle file_open_into(FileTable *table,int index,const FilePath *path,FileAccess access) {
+    unsigned error;
+    GrantStatus status=file_try_grant(table,index,path,access,&error);
+    if(status==GRANT_OPEN_FAILED)
+        om_fail("E_FILE_GRANT","입력 파일을 열 수 없습니다 (%s %u).",FILE_HOST_NAME,error);
+    if(status==GRANT_NOT_FILE)
         om_fail("E_FILE_GRANT","읽기권한에는 일반 디스크 파일을 지정하세요.");
-    return handle;
+    core_require(status==GRANT_READY);
+    return table->grants[index];
 }
-static HANDLE file_open_grant(int index,const wchar_t *path,DWORD sharing) {
-    return file_open_into(file_table(),index,path,sharing);
+/* Tool inputs are never registered as program capabilities. */
+static FileHandle file_open_stable(int index,const FilePath *path) {
+    return file_open_into(&host_files,index,path,FILE_INPUT_STABLE);
 }
+static unsigned file_release_grants(void) { return file_drop_grants(&host_files); }
 /* Resolve the slot while checking the entry's own types. The token alone
    cannot open anything. Only the host may populate the matching table. */
 static Value file_grant_value(Type type,int index) {
@@ -106,10 +85,10 @@ static Value file_grant_value(Type type,int index) {
     core_require(index>=0&&index<MAX_PARAMS);
     return (Value){.type=type,.boolean=index+1};
 }
-static void file_connect_grant(FileTable *table,Value input,const wchar_t *path) {
-    file_open_into(table,input.boolean-1,path,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE);
+static void file_connect_grant(FileTable *table,Value input,const FilePath *path) {
+    file_open_into(table,input.boolean-1,path,FILE_INPUT_LIVE);
 }
-static Value file_grant(Type type,int index,const wchar_t *path) {
+static Value file_grant(Type type,int index,const FilePath *path) {
     Value input=file_grant_value(type,index);
     file_connect_grant(file_table(),input,path);
     return input;
@@ -180,7 +159,7 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
     closer->wait_type=file_close_wait_type(run_types()[t].second);
     core_require(closer->wait_type!=TY_NONE);
     task_run->trap=outer;
-    HANDLE lease;
+    FileHandle lease;
     unsigned error;
     if(!file_host_acquire(table->grants[source.boolean-1],&lease,&error)) {
         release_scratch(base);
@@ -295,7 +274,6 @@ static Value file_read_chunk(Type type,Value reader,Number offset,const Number *
 /* The effect stream interleaves acquisitions, transfers, reads and releases in
    one execution. Generation numbers also identify readers after their expiry. */
 static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int receiver,Value result) {
-    FileTable *table=file_table();
 #ifdef OMNIS_TASK_REVIEW
     if(task_review) review_count();
 #endif
@@ -312,7 +290,7 @@ static void trace_file_cap(CoreMachine *m,CoreInst *inst,int pc,int input,int re
         if(result.length) printf(",\"osCode\":%u",result.length);
     } else {
         fputs(",\"state\":\"ok\"",stdout);
-        if(open||move) printf(",\"nextReader\":%d,\"ticket\":%u",result.boolean,table->leases[result.length-1].serial);
+        if(open||move) printf(",\"nextReader\":%d,\"ticket\":%u",result.boolean,file_table()->leases[result.length-1].serial);
         else printf(",\"to\":%d",result.boolean);
     }
     puts("}"); ++file_cap_events;

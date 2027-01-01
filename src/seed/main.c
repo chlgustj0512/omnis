@@ -1173,7 +1173,7 @@ static void render_value(Buffer *out,Value value,int nested) {
     else if(types[value.type].family==F_FILE_ERROR) {
         append(out,file_error_text(value.boolean));
         if(value.length) {
-            char detail[36]; snprintf(detail,sizeof(detail),"(Win32 %u)",value.length); append(out,detail);
+            char detail[36]; snprintf(detail,sizeof(detail),"(%s %u)",FILE_HOST_NAME,value.length); append(out,detail);
         }
     } else if(types[value.type].family==F_ISSUE) {
         TaskReceipt *receipt=(TaskReceipt *)value.payload;
@@ -1639,7 +1639,7 @@ int wmain(int argc,wchar_t **wargv) {
     if(use_core&&!loaded_obc) compile_core(index);
     if(watching) watch_file_offsets();
     Value args[MAX_PARAMS]={0}; int slots[MAX_PARAMS];
-    if(has_grant&&atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 권한의 종료 처리를 준비할 수 없습니다.");
+    if(has_grant) file_begin_inputs();
     for(int k=0;k<count;++k) {
         slots[k]=k;
         if(!literals[k]) args[k]=file_grant(functions[index].inputs[k]->declared,k,wargv[input_args[k]+1]);
@@ -1684,21 +1684,18 @@ int wmain(int argc,wchar_t **wargv) {
     }
     Value result=run_prepared_entry(index,use_core,count?args:NULL,count?slots:NULL);
     free(watch_offsets); watch_offsets=NULL;
-    DWORD release_error=file_release_grants();
+    file_end_inputs();
     if(file_effect_trace) {
-        if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
         Buffer tree={0},scalar={0}; result_tree_node(&tree,&scalar,result,is_package,0);
         printf("{\"event\":\"result\",\"fileEffects\":%u,\"fileObservations\":%u,\"root\":%s}\n",
                file_cap_events+file_observations,file_observations,tree.data);
         return 0;
     }
     if(project_result||result_tree) {
-        if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
         if(result_tree) print_result_tree(result,artifact_hash,is_package);
         else print_result_member(result,argv,options_start,argc,artifact_hash,is_package);
         return 0;
     }
-    if(task_audit && release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     Buffer out={0}; render_value(&out,result,0);
     if(tracing) {
         if(task_audit&&!audit_events) audit_header(functions[index].node,audit_hash,is_package?loaded_revision:NULL,audit_inputs,has_grant);
@@ -1715,7 +1712,6 @@ int wmain(int argc,wchar_t **wargv) {
         fputs(",\"value\":",stdout);
         print_core_string(out.data); puts("}");
     } else puts(out.data);
-    if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     if(task_audit && (fflush(stdout)==EOF || ferror(stdout))) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");
     /* This status belongs to the explicit audit command, never to run. */
     return audit_require_read && audit.unread_errors ? 3 : 0;

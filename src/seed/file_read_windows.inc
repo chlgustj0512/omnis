@@ -1,3 +1,35 @@
+/* Windows owns the path encoding, sharing flags and handle representation.
+   Live reads follow the original open file even after rename. Stable inputs
+   exclude writers and deletion for the lifetime of the source grant. */
+typedef HANDLE FileHandle;
+typedef wchar_t FilePath;
+#define FILE_HOST_NAME "Win32"
+static FileHandle file_host_open(const FilePath *path,FileAccess access,unsigned *error) {
+    DWORD sharing=FILE_SHARE_READ;
+    if(access==FILE_INPUT_LIVE) sharing|=FILE_SHARE_WRITE|FILE_SHARE_DELETE;
+    HANDLE file=CreateFileW(path,GENERIC_READ,sharing,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(file!=INVALID_HANDLE_VALUE) return file;
+    *error=GetLastError();
+    return NULL;
+}
+static int file_host_regular(FileHandle file) {
+    BY_HANDLE_FILE_INFORMATION info;
+    return GetFileType(file)==FILE_TYPE_DISK && GetFileInformationByHandle(file,&info) &&
+           !(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY);
+}
+static int file_host_size(FileHandle file,uint64_t *length) {
+    LARGE_INTEGER size;
+    if(!GetFileSizeEx(file,&size)||size.QuadPart<0) return 0;
+    *length=(uint64_t)size.QuadPart;
+    return 1;
+}
+/* Sequential input is reserved for a single consumer of a stable file.
+   Duplicated live readers always specify their own position below. */
+static FileRead file_host_next(FileHandle file,unsigned char *data,unsigned size) {
+    DWORD count;
+    if(!ReadFile(file,data,size,&count,NULL)) return (FileRead){.error=GetLastError()};
+    return (FileRead){.count=count};
+}
 /* The host returns an independently closable lease or the original
    system error. No VM allocation is permitted after duplication. */
 static int file_host_acquire(HANDLE grant,HANDLE *lease,unsigned *error) {
@@ -26,8 +58,7 @@ static FileRead file_host_read(HANDLE handle,uint64_t offset,unsigned char *buff
     }
     return (FileRead){.count=count};
 }
-/* Only the duplicated reader is closed here. The input grant has its
-   own lifetime, independent of any task that borrowed it. */
+/* The same primitive closes grants and readers. The owner decides when. */
 static int file_host_close(HANDLE handle,unsigned *error) {
     if(CloseHandle(handle)) return 1;
     *error=GetLastError();

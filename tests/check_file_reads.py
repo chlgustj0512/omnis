@@ -252,13 +252,47 @@ def check(exe, fault, home):
     # leaves the injected close failure for the peer. At 20, only the
     # interrupted program may consume it. At 32 the lease has already
     # failed to close, but its task result cannot reach the caller.
-    first = build("first", (ROOT/"examples/files/첫바이트.omni").read_text(encoding="utf8"))
+    source = ROOT/"examples/files/첫바이트.omni"
+    first = build("first", source.read_text(encoding="utf8"))
+    package = home/"first.ons"
+    run(exe, "pack", package, source)
     summary, report = home/"summary.obc", home/"images.json"
     run(exe, "build", "--inputs", ROOT/"실행진단.omapp", summary)
     read_report = [exe, "fold-file", summary, "진단준비", "JSON::선별조각", "진단완료", "--read-file", report]
     job = ["--image", first, "주함수", "--read-file", raw]
     success = "성공(성공(있음(65)))"
     stopped = "성공(실패(작업중단(하위작업실패)))"
+    # Reject a real handle after opening it. Even the rejected grant must
+    # be closed once, along with every earlier one, before any dispatch.
+    batch = ["run-images", "--slice-instructions", "1", *job, *job]
+    for count, args in ((1, ["run", *job[1:]]), (2, batch)):
+        with patch.dict(os.environ, OMNIS_TEST_REJECT_GRANT=str(count)):
+            p = subprocess.run([fault, *args], capture_output=True, timeout=30)
+        assert p.returncode == 2 and not p.stdout, p
+        error, *closed = p.stderr.splitlines()
+        assert b"E_FILE_GRANT:" in error and sorted(closed) == [
+            f"closed grant {i+1}".encode() for i in range(count)], p
+    # The reader closes normally. Only the host's original handle fails.
+    # A single run must not publish a result. The batch reports the failed
+    # grant against its own image and leaves the other image unaffected.
+    with patch.dict(os.environ, OMNIS_TEST_FAIL_GRANT_CLOSE="1"):
+        assert run(exe, "run", *job[1:]) == success
+        for command, program in (("run", source), ("run", package), ("run", first), ("trace-tasks", first)):
+            p = subprocess.run([fault, command, program, *job[2:]], capture_output=True, timeout=30)
+            assert p.returncode == 2 and p.stderr.count(b"E_FILE_GRANT_CLOSE") == 1 and b"Win32 5)" in p.stderr, p
+            if command == "run":
+                assert not p.stdout, p
+            else:
+                events = [json.loads(line)["event"] for line in p.stdout.splitlines()]
+                assert events and "result" not in events, p
+        parallel = [*batch[:3], "--workers", "2", *([*job, "--image-memory", "256KiB"] * 2)]
+        for command in (batch, parallel):
+            p = subprocess.run([fault, *command], capture_output=True, timeout=30)
+            assert p.returncode == 1 and not p.stderr, p
+            left, right = json.loads(p.stdout)["images"]
+            assert left["value"] == right["value"] == success
+            assert left["fileCleanup"] == {"leaseError": 0, "grantError": 5} and "fileCleanup" not in right
+    assert raw.read_bytes() == data
     # While the reader retains its result, a second OS thread collects the
     # suspended program. It still needs the input list and its own fault site.
     items = list(range(1, 102))

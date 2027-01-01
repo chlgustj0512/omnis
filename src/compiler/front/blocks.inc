@@ -35,22 +35,18 @@ static _Noreturn void block_type(void) {
 }
 static void block_load(BlockRun *b,const wchar_t *path) {
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","입력 종료 처리를 등록할 수 없습니다.");
-    HANDLE file=file_open_grant(0,path,FILE_SHARE_READ);
-    LARGE_INTEGER length;
-    if(!GetFileSizeEx(file,&length)||length.QuadPart<0)
+    FileHandle file=file_open_stable(0,path);
+    uint64_t length;
+    if(!file_host_size(file,&length))
         om_fail("E_FILE_GRANT","입력 파일의 길이를 확인할 수 없습니다.");
-    if((uint64_t)length.QuadPart>MEMORY_LIMIT)
+    if(length>MEMORY_LIMIT)
         om_fail("E_RESOURCE","주기 재생용 원본이 준비 한도를 넘었습니다.");
-    b->size=(size_t)length.QuadPart;
+    b->size=(size_t)length;
     if(b->size%b->width) om_fail("E_BLOCK_SIZE","마지막 정수의 바이트가 부족합니다.");
     b->count=(unsigned)((b->size+FOLD_CHUNK_BYTES-1)/FOLD_CHUNK_BYTES);
     b->source=om_alloc(b->size);
-    for(size_t at=0;at<b->size;) {
-        DWORD got=0;
-        if(!ReadFile(file,b->source+at,(DWORD)(b->size-at),&got,NULL)||!got)
-            om_fail("E_FILE_READ","주기 재생용 원본을 끝까지 읽을 수 없습니다.");
-        at+=got;
-    }
+    if(b->size>UINT_MAX||file_read_exact(file,b->source,(unsigned)b->size).count!=b->size)
+        om_fail("E_FILE_READ","주기 재생용 원본을 끝까지 읽을 수 없습니다.");
     if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","입력 파일을 닫을 수 없습니다.");
 }
 

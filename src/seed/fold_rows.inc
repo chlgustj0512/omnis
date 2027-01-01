@@ -3,9 +3,9 @@
    until the callback result and the input close have both been checked. */
 enum { ROW_MAX_BYTES=1024*1024, ROW_MAX_COLUMNS=4096 };
 typedef struct {
-    HANDLE file;
+    FileHandle file;
     uint64_t size,fetched,consumed,rows,reads;
-    DWORD next,used;
+    unsigned next,used;
     unsigned char bytes[FILE_CHUNK_LIMIT];
     unsigned limit;
     char separator,*scratch;
@@ -82,8 +82,9 @@ static int row_byte(RowInput *in) {
            stream driver finishes the last buffer at its logical cursor. */
         if(in->input_hash&&in->used) row_add(in->input_hash,in->bytes,in->used);
 #endif
-        if(!ReadFile(in->file,in->bytes,want,&in->used,NULL))
-            om_fail("E_FILE_READ","표를 읽지 못했습니다 (Win32 %lu).",GetLastError());
+        FileRead read=file_host_next(in->file,in->bytes,want);
+        if(read.error) om_fail("E_FILE_READ","표를 읽지 못했습니다 (%s %u).",FILE_HOST_NAME,read.error);
+        in->used=read.count;
         if(!in->used||in->used>want) om_fail("E_FILE_READ","예상한 파일 크기보다 일찍 끝났습니다.");
         in->fetched+=in->used;
         ++in->reads;
@@ -235,11 +236,9 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     fold_require_pure(entries,3);
     fold_literals(&inputs,argv,entries[0],1);
     if(atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 종료 처리를 준비할 수 없습니다.");
-    in.file=file_open_grant(0,wide_args[7],FILE_SHARE_READ);
-    LARGE_INTEGER length;
-    if(!GetFileSizeEx(in.file,&length)||length.QuadPart<0)
+    in.file=file_open_stable(0,wide_args[7]);
+    if(!file_host_size(in.file,&in.size))
         om_fail("E_FILE_GRANT","표 입력에는 크기가 있는 일반 파일을 지정하세요.");
-    in.size=(uint64_t)length.QuadPart;
 #ifndef OMNIS_ROW_REVIEW
     in.scratch=om_alloc(in.size<in.limit?(size_t)in.size:in.limit);
 #endif
@@ -297,8 +296,8 @@ static int fold_rows(int argc,char **argv,wchar_t **wide_args) {
     if(result.tag==V_ERR) result.type=end->result;
     gc_pop(&keep);
     fold_collect_result(result);
-    DWORD error=file_release_grants();
-    if(error) om_fail("E_FILE_GRANT_CLOSE","표 입력을 닫지 못했습니다 (Win32 %lu).",error);
+    unsigned error=file_release_grants();
+    if(error) om_fail("E_FILE_GRANT_CLOSE","표 입력을 닫지 못했습니다 (%s %u).",FILE_HOST_NAME,error);
     row_continue();
     Buffer tree={0},scalar={0};
     result_tree_node(&tree,&scalar,result,package,0);

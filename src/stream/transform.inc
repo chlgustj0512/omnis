@@ -89,19 +89,14 @@ static FILE_RENAME_INFO *stream_stage(wchar_t *full,DWORD *record_size) {
         om_fail("E_STREAM_OPEN","임시 파일의 실패 시 정리를 준비할 수 없습니다.");
     return dest;
 }
-static uint64_t stream_length(HANDLE file) {
-    LARGE_INTEGER size;
-    if(!GetFileSizeEx(file,&size)||size.QuadPart<0)
-        om_fail("E_FILE_GRANT","입력 크기를 확인할 수 없습니다.");
-    return (uint64_t)size.QuadPart;
+static uint64_t stream_length(FileHandle file) {
+    uint64_t size;
+    if(!file_host_size(file,&size)) om_fail("E_FILE_GRANT","입력 크기를 확인할 수 없습니다.");
+    return size;
 }
-static void stream_read(HANDLE file,char *s,DWORD size) {
-    while(size) {
-        DWORD got=0;
-        if(!ReadFile(file,s,size,&got,NULL)||!got)
-            om_fail("E_STREAM_READ","파일 내용이 예상보다 짧거나 읽을 수 없습니다.");
-        size-=got; s+=got;
-    }
+static void stream_read(FileHandle file,char *s,DWORD size) {
+    if(file_read_exact(file,s,size).count!=size)
+        om_fail("E_STREAM_READ","파일 내용이 예상보다 짧거나 읽을 수 없습니다.");
 }
 static void stream_emit(DriverKind mode,const char *s,DWORD n) {
     if(stream_io.output) stream_feed(stream_io.output,s,n);
@@ -174,7 +169,7 @@ static void stream_open_inputs(wchar_t **paths,int sources,int selective,int exa
         wchar_t *absolute=stream_absolute(paths[2*i]);
         char *name=utf8(absolute);
         stream_io.sources[i].location=revision_hash(name,strlen(name));
-        HANDLE file=file_open_grant(i,absolute,FILE_SHARE_READ);
+        HANDLE file=file_open_stable(i,absolute);
         /* A source list has already resolved the physical name. Check the
            handle that will supply the bytes, even after a directory move. */
         if(exact) {
@@ -237,7 +232,7 @@ static int stream_round(Value *args,Function *step,int entry,int sources,int sel
     return last;
 }
 static void stream_open_copy(int sources,const wchar_t *path) {
-    stream_io.copy=file_open_grant(sources,path,FILE_SHARE_READ);
+    stream_io.copy=file_open_stable(sources,path);
     BY_HANDLE_FILE_INFORMATION a,b;
     if(!GetFileInformationByHandle(stream_io.copy,&b))
         om_fail("E_STREAM_COPY","사본을 확인할 수 없습니다.");

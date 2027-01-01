@@ -160,7 +160,7 @@ static void render_value(Buffer *out,Value value,int nested) {
     else if(info[value.type].family==F_FILE_ERROR) {
         append(out,file_error_text(value.boolean));
         if(value.length) {
-            char detail[36]; snprintf(detail,sizeof(detail),"(Win32 %u)",value.length); append(out,detail);
+            char detail[36]; snprintf(detail,sizeof(detail),"(%s %u)",FILE_HOST_NAME,value.length); append(out,detail);
         }
     } else if(info[value.type].family==F_ISSUE) {
         TaskReceipt *receipt=(TaskReceipt *)value.payload;

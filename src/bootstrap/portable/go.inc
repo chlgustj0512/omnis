@@ -114,7 +114,7 @@ static int portable_go(int argc,wchar_t **argv) {
         else if(types[t].family!=F_FILE_SOURCE)
             om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
     }
-    if(grants && atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 권한의 종료 처리를 준비할 수 없습니다.");
+    if(grants) file_begin_inputs();
     for(int i=0;i<count;i++) if(!literals[i])
         args[i]=file_grant(functions[fn].inputs[i]->declared,i,argv[offsets[i]+1]);
     (void)prepare_entry(fn,1,args,literals);
@@ -122,7 +122,7 @@ static int portable_go(int argc,wchar_t **argv) {
     begin_task_trace();
 #endif
     Value result=run_prepared_entry(fn,1,count?args:NULL,count?slots:NULL);
-    if(file_release_grants()) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다.");
+    file_end_inputs();
     Buffer out={0};render_value(&out,result,0);
 #ifdef OMNIS_TASK_TURNS
     if(task_trace) {

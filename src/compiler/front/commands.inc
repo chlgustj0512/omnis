@@ -241,7 +241,7 @@ int wmain(int argc,wchar_t **wargv) {
     if(use_core&&!loaded_obc) compile_core(index);
     if(watching) watch_file_offsets();
     Value args[MAX_PARAMS]={0}; int slots[MAX_PARAMS];
-    if(has_grant&&atexit(file_exit_grants)) om_fail("E_FILE_GRANT","파일 권한의 종료 처리를 준비할 수 없습니다.");
+    if(has_grant) file_begin_inputs();
     for(int k=0;k<count;++k) {
         slots[k]=k;
         if(!literals[k]) args[k]=file_grant(functions[index].inputs[k]->declared,k,wargv[input_args[k]+1]);
@@ -302,6 +302,10 @@ int wmain(int argc,wchar_t **wargv) {
     Value result=run_prepared_entry(index,use_core,count?args:NULL,count?slots:NULL);
 #ifdef OMNIS_TASK_REVIEW
     if(task_measuring) { review_ticks=fold_elapsed(review_begin_ticks); gc_peak(); }
+#endif
+    free(watch_offsets); watch_offsets=NULL;
+    file_end_inputs();
+#ifdef OMNIS_TASK_REVIEW
     if(task_review) {
         audit_row();
         fputs("\"event\":\"returned\",\"ticket\":0",stdout);
@@ -309,22 +313,17 @@ int wmain(int argc,wchar_t **wargv) {
         puts("}");
     }
 #endif
-    free(watch_offsets); watch_offsets=NULL;
-    DWORD release_error=file_release_grants();
     if(file_effect_trace&&!task_audit) {
-        if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
         Buffer tree={0},scalar={0}; result_tree_node(&tree,&scalar,result,is_package,0);
         printf("{\"event\":\"result\",\"fileEffects\":%u,\"fileObservations\":%u,\"root\":%s}\n",
                file_cap_events+file_observations,file_observations,tree.data);
         return 0;
     }
     if(project_result||result_tree) {
-        if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
         if(result_tree) print_result_tree(result,artifact_hash,is_package);
         else print_result_member(result,argv,options_start,argc,artifact_hash,is_package);
         return 0;
     }
-    if(task_audit && release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     Buffer out={0}; render_value(&out,result,0);
     if(tracing) {
 #ifdef OMNIS_TASK_REVIEW
@@ -351,7 +350,6 @@ int wmain(int argc,wchar_t **wargv) {
         if(separate_review) review_end(&footer);
 #endif
     } else puts(out.data);
-    if(release_error) om_fail("E_FILE_GRANT_CLOSE","입력 권한을 닫지 못했습니다 (Win32 %lu).",release_error);
     if((task_audit||task_trace) && (fflush(stdout)==EOF || ferror(stdout))) om_fail("E_IO","작업 기록을 출력할 수 없습니다.");
     /* This status belongs to the explicit audit command, never to run. */
     return audit_require_read && audit.unread_errors ? 3 : 0;

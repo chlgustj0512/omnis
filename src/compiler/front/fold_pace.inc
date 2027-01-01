@@ -13,7 +13,8 @@ typedef struct {
     unsigned char data[FOLD_CHUNK_BYTES];
 } PaceSlot;
 typedef struct {
-    HANDLE file, timer, stop, empty, full, thread;
+    FileHandle file;
+    HANDLE timer, stop, empty, full, thread;
     uint64_t size, count, rate, frequency, origin, fetched;
     PaceSample *samples;
     PaceSlot slots[PACE_SLOTS];
@@ -93,11 +94,7 @@ static DWORD WINAPI pace_produce(void *context) {
         slot->length=(DWORD)(left<FOLD_CHUNK_BYTES?left:FOLD_CHUNK_BYTES);
         slot->index=i;
         if(!pace_elapsed(p,&row->read)) return PACE_CLOCK;
-        for(DWORD n=0;n<slot->length;) {
-            DWORD got=0;
-            if(!ReadFile(p->file,slot->data+n,slot->length-n,&got,NULL)||!got) return PACE_IO;
-            n+=got;
-        }
+        if(file_read_exact(p->file,slot->data,slot->length).count!=slot->length) return PACE_IO;
         p->fetched+=slot->length;
         if(!pace_elapsed(p,&row->ready)) return PACE_CLOCK;
         if(!ReleaseSemaphore(p->full,1,NULL)) return PACE_SYNC;
@@ -127,7 +124,7 @@ static int pace_release(void) {
 static void pace_close(void) {
     if(!pace_release()) fprintf(stderr,"E_PACE_CLOSE\n");
 }
-static void pace_prepare(HANDLE file,uint64_t size) {
+static void pace_prepare(FileHandle file,uint64_t size) {
     if(!pace_rate) return;
     PaceSource *p=pace=om_alloc(sizeof(*p));
     p->file=file;

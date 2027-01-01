@@ -302,7 +302,7 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     }
     /* Keep the original fault and source site when closing also failed. */
     if(r->release.lease||r->release.grant) {
-        n=snprintf(prefix,sizeof(prefix),",\"fileCleanup\":{\"leaseError\":%u,\"grantError\":%lu}",
+        n=snprintf(prefix,sizeof(prefix),",\"fileCleanup\":{\"leaseError\":%u,\"grantError\":%u}",
                    r->release.lease,r->release.grant);
         if(n<0||(size_t)n>=sizeof(prefix)) om_fail("E_INTERNAL","파일 종료 오류를 표시하지 못했습니다.");
         append(out,prefix);

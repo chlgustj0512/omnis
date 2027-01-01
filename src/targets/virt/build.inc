@@ -240,7 +240,7 @@ static int virt_build(const char *output,const char *name,int block,int stats,in
         if(v->trace||v->slice_us) om_fail("E_ARGUMENT","--slice-us와 --trace-switches에는 시작 작업이나 직렬 작업이 필요합니다.");
         entry=block?find_callable(name):find_entry(name);
     }
-    RvEmit e=rv_emit_target(entry,RV_ELF,0,&boot);
+    RvEmit e=rv_emit_target(entry,RV_ELF,0,&boot,NULL);
     /* The existing ELF generator and independent reader have checked every
        byte at the original base. Change only entry, p_vaddr and p_paddr. */
     unsigned extent=boot.tasks?vt_end(e.pc):(unsigned)e.pc;

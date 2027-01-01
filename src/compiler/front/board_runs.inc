@@ -76,6 +76,31 @@ static int rv_job_result(Buffer *out,const RunSlot *job,unsigned index) {
     return failure.code!=NULL;
 }
 
+static void rv_match_plans(RunSlot **jobs,unsigned count,const RvJob *const *matched) {
+    /* No guest RAM or dispatch until every code and ROM comparison passes. */
+    RvRecipeStorage recipes={0};
+    for(unsigned i=0;i<count;++i) {
+        RvJob *job=(RvJob *)jobs[i];
+        RvBinding *binding=job->binding;
+        if(!binding) continue;
+        tool_document_location(binding->path);
+        /* An earlier match proves the expected bytes, not this image.
+           Check both segments again, in the original diagnostic order. */
+        if(matched[i]) {
+            rv_match_rom(&job->board.view,&matched[i]->board.view);
+            binding->debug=matched[i]->binding->debug;
+            continue;
+        }
+        /* Debugging borrows bodies and offsets owned by the plan. Neither
+           the second machine image nor its fixups survive the comparison. */
+        Allocation *base=allocations; size_t before=allocated;
+        RvEmit e=rv_emit_prepared(binding->plan,0,&recipes);
+        tool_document_location(binding->path);
+        binding->debug=rv_bind_board(&job->board,&e);
+        release_since(base,before);
+    }
+}
+
 static int rv_run_group(int argc,wchar_t **argv) {
     if(argc<6) om_fail("E_ARGUMENT",RV_RUNS_USAGE);
     unsigned slice=run_quantity(argv[3],RV_INSTRUCTION_LIMIT),count=0,pending=0;
@@ -139,27 +164,7 @@ static int rv_run_group(int argc,wchar_t **argv) {
         if(!inputs[i].data) discard_between(base,before,end,after);
         binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL,pending!=0);
     }
-    /* No guest RAM or dispatch until every code and ROM comparison passes. */
-    for(unsigned i=0;i<count;++i) {
-        RvJob *job=(RvJob *)jobs[i];
-        RvBinding *binding=job->binding;
-        if(!binding) continue;
-        tool_document_location(binding->path);
-        /* An earlier match proves the expected bytes, not this image.
-           Check both segments again, in the original diagnostic order. */
-        if(matched[i]) {
-            rv_match_rom(&job->board.view,&matched[i]->board.view);
-            binding->debug=matched[i]->binding->debug;
-            continue;
-        }
-        /* Debugging borrows bodies and offsets owned by the plan. Neither
-           the second machine image nor its fixups survive the comparison. */
-        Allocation *base=allocations; size_t before=allocated;
-        RvEmit e=rv_emit_prepared(binding->plan,0);
-        tool_document_location(binding->path);
-        binding->debug=rv_bind_board(&job->board,&e);
-        release_since(base,before);
-    }
+    if(opened) rv_match_plans(jobs,count,matched);
     om_memory_begin();
     for(unsigned i=0;i<count;++i) {
         RvBoard *b=&((RvJob *)jobs[i])->board;

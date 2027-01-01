@@ -299,7 +299,14 @@ static void load_board_obc(ObcInput input,const char **digest) {
 static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
     int region_count=0; char **regions=NULL;
-    int map=!wcscmp(argv[1],L"map-rv64"),verify=!wcscmp(argv[1],L"verify-rv64");
+    int explain=!wcscmp(argv[1],L"explain-rv64"),profile=!wcscmp(argv[1],L"profile-rv64");
+    int map=explain||!wcscmp(argv[1],L"map-rv64"),verify=profile||!wcscmp(argv[1],L"verify-rv64");
+    RvExplanation page={0};
+    int source_arg=verify?3:2;
+    if(explain && !(source_arg=rv_page_args(argc,argv,&page)))
+        om_fail("E_RV_PAGE","explain-rv64 [--page 페이지] 원본 [함수]를 확인하세요.");
+    if(profile && (argc<4 || !*argv[2] || !*argv[3] || !wcsncmp(argv[2],L"--",2) || !wcsncmp(argv[3],L"--",2)))
+        om_fail("E_ARGUMENT","profile-rv64 파일 원본 [함수]를 지정하세요.");
     int preview=0,from_obc=0;
 #ifdef OMNIS_PORTABLE
     preview=!wcscmp(argv[1],L"layout");
@@ -308,14 +315,16 @@ static int standalone_build(int argc,wchar_t **argv) {
 #endif
     int inspect=target_view.active;
     int listed=(inspect||!wcscmp(argv[1],L"build"))&&take_input_list(&argc,argv);
-    int first=(map||preview||inspect)?3:4;
+    int first=map?source_arg+1:(preview||inspect)?3:4;
     if(argc<first||(listed&&!inspect&&(!*argv[3]||!wcsncmp(argv[3],L"--",2))))
         om_fail("E_ARGUMENT","빌드 또는 기계어 검증에 필요한 파일을 지정하세요.");
     atexit(cleanup);
-    const char *source_path=utf8(argv[verify?3:2]),*output=(map||preview||inspect)?NULL:utf8(argv[verify?2:3]);
+    const char *source_path=utf8(argv[source_arg]),*output=(map||preview||inspect)?NULL:utf8(argv[verify?2:3]);
     const char *entry="",*lock_path=NULL,*generator=NULL,*checker=NULL;
     ExpectedInputs expected={0};
-    char **libs=om_alloc((size_t)argc*sizeof(*libs));
+    /* Page selection belongs to the report, not the source option list. */
+    int page_args=explain?source_arg-2:0;
+    char **libs=om_alloc((size_t)(argc-page_args)*sizeof(*libs));
     int circuit=0,rv64=map||verify,lib_count=0,stats=0,flow=0;
     const char *task_entry=NULL;
     int json_seen=0,edit_view=0,input_sites=0;
@@ -476,14 +485,14 @@ static int standalone_build(int argc,wchar_t **argv) {
     if(preview) return layout_preview(source_path,source,packed,summary,why,callers,operands,find);
 #endif
     if(map||verify) {
-        RvEmit machine=rv_emit_entry(find_entry(*entry?entry:NULL),0,rv64-1);
+        RvEmit machine=rv_emit_target(find_entry(*entry?entry:NULL),0,rv64-1,NULL,explain?&page:NULL);
         if(map) {
-            if(rv_explain) rv_details(&machine);
+            if(explain) rv_details(&machine);
             rv_map(&machine);
-            if(rv_explain) puts("}");
+            if(explain) puts("}");
             return 0;
         }
-        return rv_run_checked(output,stats,source_path,NULL,&machine,rv64-1);
+        return rv_run_checked(output,profile?RV_PRINT_PROFILE:stats,source_path,NULL,&machine,rv64-1);
     }
     if(inspect) target_view.phase="target";
     if(rv64==5) return virt_build(output,*entry?entry:NULL,uart_block,stats,sites,generated,&virt_tasks);

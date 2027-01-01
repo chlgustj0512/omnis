@@ -183,15 +183,20 @@ static void write_node(Buffer *b,Node *n) {
 static int by_id(const void *a,const void *b) {
     return strcmp((*(Node *const *)a)->id,(*(Node *const *)b)->id);
 }
-static char *revision_hash(const char *source,size_t length) {
+static void revision_hex(const char *source,size_t length,char out[65]) {
     unsigned char digest[32]; BCRYPT_ALG_HANDLE algorithm=NULL;
     if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,NULL,0)!=0)
         om_fail("E_RESOURCE","판본 계산을 시작할 수 없습니다.");
     NTSTATUS status=BCryptHash(algorithm,NULL,0,(PUCHAR)source,(ULONG)length,digest,sizeof(digest));
     BCryptCloseAlgorithmProvider(algorithm,0);
     if(status!=0) om_fail("E_RESOURCE","판본 지문을 계산할 수 없습니다.");
-    char *out=om_alloc(65);
     for(size_t i=0;i<sizeof(digest);++i) snprintf(out+2*i,3,"%02x",(unsigned)digest[i]);
+}
+static char *revision_hash(const char *source,size_t length) {
+    char hex[65];
+    revision_hex(source,length,hex);
+    char *out=om_alloc(sizeof hex);
+    memcpy(out,hex,sizeof hex);
     return out;
 }
 static void ensure_package_ids(void) {

@@ -2,6 +2,7 @@
    result before handing any field to the existing instruction encoder. */
 int om_constant_plan(uint64_t value,int *out);
 typedef struct { uint64_t key; int length, pairs[22]; } RvConstant;
+struct RvConstants { RvConstant rows[256]; };
 
 static void rv_constant_require(int valid) {
     if(!valid) om_fail("E_RV_CONSTANT","상수 명령이 원래 정수와 일치하지 않습니다.");
@@ -26,7 +27,12 @@ static void rv_verify_constant(uint64_t expected,const int *plan,int count) {
 static void rv_li(RvEmit *e,int d,uint64_t value) {
     if(e->omit) return;
     /* Bounded value cache, no pointers into the VM or into a source file. */
-    static RvConstant plans[256];
+#ifdef OMNIS_SOURCE_COMPILER
+    RvConstant *plans=e->recipes->constants->rows;
+#else
+    static struct RvConstants legacy;
+    RvConstant *plans=legacy.rows;
+#endif
     RvConstant *entry=plans+((value^(value>>17)^(value>>37)^(value>>53))&255);
     if(!entry->length || entry->key!=value) {
         RvConstant fresh={.key=value};

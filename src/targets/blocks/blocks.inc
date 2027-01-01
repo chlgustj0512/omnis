@@ -31,6 +31,10 @@ static void rx_plan(RvEmit *e) {
     h->base=e->pc;
     int offsets[RX_LABELS]={0};
     RvEmit scan={.rx=offsets,.link=link,.helpers=h};
+#ifdef OMNIS_SOURCE_COMPILER
+    /* This pass emits constants too, but has no code or report of its own. */
+    scan.recipes=e->recipes;
+#endif
     link->scan=1;
     rx_blocks(&scan);
     link->scan=0;
@@ -83,7 +87,11 @@ static void rx_plan(RvEmit *e) {
    source map and executable layout are unchanged. */
 static void rx_plan_details(const RvEmit *e) {
     const RvHelpers *h=e->helpers;
-    if(!h || rv_first) return;
+    if(!h) return;
+#if !defined(OMNIS_SOURCE_COMPILER) && !defined(OMNIS_ASSEMBLY_HOST)
+    /* Historical field emitters call this on every page. */
+    if(rv_first) return;
+#endif
     printf("\"helpers\":{\"base\":%u,\"full\":%d,\"rows\":[",RV_ROM+h->base,h->full);
     for(int i=0;i<h->n;i++) {
         int key=h->order[i];

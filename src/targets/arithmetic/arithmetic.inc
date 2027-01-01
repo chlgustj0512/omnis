@@ -6,22 +6,29 @@ static const RvOperator rv_operators[]={
 #include "arithmetic_signatures.inc"
 };
 
+typedef struct { int length,fields[30]; } RvMathRule;
+struct RvArithmetic { RvMathRule rows[sizeof(rv_operators)/sizeof(rv_operators[0])]; };
 static void rv_arithmetic(RvEmit *e,const char *op,int uns) {
     enum { total=sizeof(rv_operators)/sizeof(rv_operators[0]) };
-    typedef struct { int length,fields[30]; } Plan;
-    static Plan cache[total];
+#ifdef OMNIS_SOURCE_COMPILER
+    struct RvArithmetic *rules=e->recipes->arithmetic;
+#else
+    static struct RvArithmetic legacy;
+    struct RvArithmetic *rules=&legacy;
+#endif
     int k=0;
     while(k<total && !(rv_operators[k].uns==uns && equal(op,rv_operators[k].op))) ++k;
     if(k==total) om_fail("E_RV_OP","이 계산은 아직 기계어로 만들 수 없습니다: %s",op);
-    Plan *plan=cache+k;
+    RvMathRule *plan=rules->rows+k;
     if(!plan->length) {
         /* Only an exact match with the independently captured predecessor
            contract may reach either layout or final emission. */
-        Plan fresh={0};
+        RvMathRule fresh={0};
         fresh.length=om_arithmetic_plan(rv_operators[k].op,uns,fresh.fields);
         unsigned char canonical[60];
         for(int j=0;j<fresh.length;++j) rv_put(canonical+j*2,(uint64_t)fresh.fields[j],2);
-        const char *hash=revision_hash((const char *)canonical,(size_t)fresh.length*2);
+        char hash[65];
+        revision_hex((const char *)canonical,(size_t)fresh.length*2,hash);
         if(!equal(hash,rv_operators[k].signature))
             om_fail("E_RV_PLAN","정수 연산이 검증한 규칙과 일치하지 않습니다: %s",op);
         *plan=fresh;

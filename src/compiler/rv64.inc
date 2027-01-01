@@ -14,6 +14,15 @@ typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int *e
 typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 #include "targets/virt/options.inc"
+/* Borrowed only for the two emission passes. Each rule owns the shape of
+   its table. No cross-command cache or reference into a loaded program. */
+typedef struct {
+    struct RvConstants *constants;
+    struct RvArithmetic *arithmetic;
+    struct RvWidths *widths;
+    struct RvConversions *conversions;
+    struct RvCalls *calls;
+} RvRecipes;
 typedef struct {
     /* No parser, declaration lookup or worker state survives preparation. */
     struct {
@@ -24,19 +33,19 @@ typedef struct {
     RvLayout *functions,*layout;
     struct TargetView *view;
     const unsigned char **jumps;
-    VirtBoot *boot; int resume;
+    VirtBoot *boot;
+    RvRecipes *recipes;
+    struct RvExplanation *explanation;
     struct StatePlan *states;
     CoreInst *range_site;
     unsigned char *file,*data;
     unsigned file_size,data_size;
-    int pc,operands,measured;
+    int pc,operands,measured,resume,omit,pool_count;
     struct RvFixups *fixups;
     struct RvHelpers *helpers;
     int *rx;
     RxLink *link;
-    int omit;
     RxSmall *pool;
-    int pool_count;
     unsigned char *code;
 } RvEmit;
 static void rv_put(unsigned char *p,uint64_t value,int size) {
@@ -613,9 +622,21 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
     if(retain) e.program.info=save_column(program.info,sizeof(*program.info));
     return e;
 }
+/* Single builds own one workspace. A sequential batch can reuse already
+   checked numeric recipes, never target addresses or live frame slots. */
+typedef struct {
+    struct RvConstants constants;
+    struct RvArithmetic arithmetic;
+    struct RvWidths widths;
+    struct RvConversions conversions;
+    struct RvCalls calls;
+} RvRecipeStorage;
 /* Both passes of a retained OM-RV1 plan can now run after later loads.
    The virt target and source inspection still use the current document. */
-static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix) {
+static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix,RvRecipeStorage *storage) {
+    RvRecipes recipes={&storage->constants,&storage->arithmetic,&storage->widths,
+                       &storage->conversions,&storage->calls};
+    e.recipes=&recipes;
     int entry=e.program.entry;
     VirtBoot *boot=e.boot;
     rv_pass(&e,entry);
@@ -629,6 +650,7 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix) {
     rv_branch_check(!fixups.pending);
     rv_resolve(&e);
     e.fixups=NULL;
+    e.recipes=NULL;
     if(e.view&&!e.rx&&!e.view->fault.expected) {
         e.view->layouts=e.functions;
         e.view->entry=entry;
@@ -636,10 +658,12 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix) {
     }
     return e;
 }
-static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot) {
-    return rv_emit_prepared(rv_prepare_target(entry,exact,boot,0),prefix);
+static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot,RvExplanation *page) {
+    RvEmit plan=rv_prepare_target(entry,exact,boot,0);
+    plan.explanation=page;
+    return rv_emit_prepared(plan,prefix,&(RvRecipeStorage){0});
 }
-static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) { return rv_emit_target(entry,prefix,exact,NULL); }
+static RvEmit rv_emit_entry(int entry,unsigned prefix,int exact) { return rv_emit_target(entry,prefix,exact,NULL,NULL); }
 static RvEmit rv_make(const char *path,const char *name,unsigned prefix,int exact) {
     int packed=0; (void)load_checked(path,&packed);
     return rv_emit_entry(find_entry(name),prefix,exact);

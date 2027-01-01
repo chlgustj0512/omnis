@@ -211,16 +211,17 @@ static void rv_extended_inputs(RvEmit *e,CoreInst *i,const RvLayout *target,cons
     }
 }
 
+typedef struct { int count,scalars[3],order[RV_PLAN_ARGS],out[9+3*RV_PLAN_ARGS]; } RvCallRule;
+struct RvCalls { RvCallRule rows[64]; };
 static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
-    typedef struct { int count,scalars[3],order[RV_PLAN_ARGS],out[9+3*RV_PLAN_ARGS]; } Recipe;
-    static Recipe cache[64];
+    struct RvCalls *rules=e->recipes->calls;
     rv_abi_require(i->a>=0 && i->a<e->program.functions);
     CoreFunction *dest=e->program.code+i->a;
     RvLayout *target=e->functions+i->a;
     int n=i->b,flag=e->layout->shadow+e->operands;
     rv_abi_require(dest->source && n==dest->params && n>=0 && n<=RV_PLAN_ARGS && h>=n && h<=253);
     int stride=n>RV_REG_ARGS?RV_PLAN_ARGS:RV_REG_ARGS;
-    Recipe key={.count=n,.scalars={h,e->rx!=NULL,rv_checked_in(e->program.info,i->type)}};
+    RvCallRule key={.count=n,.scalars={h,e->rx!=NULL,rv_checked_in(e->program.info,i->type)}};
     unsigned hash=(unsigned)(h+257*n+31*key.scalars[1]+17*key.scalars[2]),seen=0;
     for(int k=0;k<n;k++) {
         int slot=i->arg_slots[k];
@@ -229,7 +230,7 @@ static void rv_call_rule(RvEmit *e,CoreInst *i,int h) {
         key.order[k]=slot+stride*rv_checked_in(e->program.info,dest->locals[slot]);
         hash=hash*33u+(unsigned)key.order[k];
     }
-    Recipe *item=cache+(hash%64);
+    RvCallRule *item=rules->rows+(hash%64);
     if(!item->out[1] || item->count!=n || memcmp(key.scalars,item->scalars,sizeof key.scalars) ||
        memcmp(key.order,item->order,sizeof key.order)) {
         int length=om_frame_plan(1,key.scalars,key.order,n,key.out);

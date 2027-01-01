@@ -112,15 +112,6 @@ int wmain(int argc,wchar_t **argv) {
     int compared=compare_command(argc,argv); if(compared>=0) return compared;
     int revisionStatus=revision_command(argc,argv); if(revisionStatus>=0) return revisionStatus;
     int scalarStatus=scalar_command(argc,argv); if(scalarStatus>=0) return scalarStatus;
-    if(argc>=2 && !wcscmp(argv[1],L"profile-rv64")) {
-        if(argc<4 || !*argv[2] || !*argv[3] || !wcsncmp(argv[2],L"--",2) || !wcsncmp(argv[3],L"--",2)) {
-            SetConsoleOutputCP(CP_UTF8);
-            om_fail("E_ARGUMENT","profile-rv64 파일 원본 [함수]를 지정하세요.");
-        }
-        rv_profile=1;
-        argv[1]=L"verify-rv64";
-        return previous_board_main(argc,argv);
-    }
     int inspect=argc==3 && !wcscmp(argv[1],L"inspect-rv64");
     int board=argc>=3 && !wcscmp(argv[1],L"run-rv64");
     int single=board && (argc==3 || (argc==4 && !wcscmp(argv[3],L"--stats")));
@@ -132,13 +123,6 @@ int wmain(int argc,wchar_t **argv) {
                    rv_run(utf8(argv[2]),argc==4,NULL,NULL,0);
         if(ferror(stdout)||fflush(stdout)) om_fail("E_IO","보드 결과를 출력하지 못했습니다.");
         return result;
-    }
-    if(argc>=2 && !wcscmp(argv[1],L"explain-rv64")) {
-        if(argc<3 || !(argc=rv_show_args(argc,argv))) {
-            SetConsoleOutputCP(CP_UTF8);
-            om_fail("E_RV_PAGE","explain-rv64 [--page 페이지] 원본 [함수]를 확인하세요.");
-        }
-        return previous_board_main(argc,argv);
     }
     int show=argc>=2 && (!wcscmp(argv[1],L"explain-circuit") || !wcscmp(argv[1],L"explain-clock"));
     int trace=argc>=2 && (!wcscmp(argv[1],L"trace-circuit") || !wcscmp(argv[1],L"trace-clock"));

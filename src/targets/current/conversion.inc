@@ -33,14 +33,20 @@ static void rv_conversion_verify(enum RvConvert kind,int width,int sign,const in
     else rv_conversion_require(kind==CV_EXTEND && n==9 && p[5]==A0 &&
         (sign ? (p[6]==5 && p[7]==T0 && p[8]==1087) : (!p[6] && !p[7] && !p[8])));
 }
+typedef struct { int n,p[9]; } RvConversionRule;
+struct RvConversions { RvConversionRule rows[CV_COUNT][64][2]; };
 static void rv_conversion(RvEmit *e,enum RvConvert kind,int width,int sign) {
     static const char *const names[CV_COUNT]={"bits","field","widen","negate","extend","wrap"};
-    typedef struct { int n,p[9]; } Recipe;
-    static Recipe cache[CV_COUNT][64][2];
+#ifdef OMNIS_SOURCE_COMPILER
+    struct RvConversions *rules=e->recipes->conversions;
+#else
+    static struct RvConversions legacy;
+    struct RvConversions *rules=&legacy;
+#endif
     rv_conversion_require((unsigned)kind<CV_COUNT && width>=1 && width<=64 && (unsigned)sign<=1);
-    Recipe *row=&cache[kind][width-1][sign];
+    RvConversionRule *row=&rules->rows[kind][width-1][sign];
     if(!row->n) {
-        Recipe fresh={0};
+        RvConversionRule fresh={0};
         fresh.n=om_conversion_plan(names[kind],width,sign,fresh.p);
         rv_conversion_verify(kind,width,sign,fresh.p,fresh.n);
         *row=fresh;

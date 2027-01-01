@@ -216,7 +216,8 @@ int wmain(int argc,wchar_t **argv) {
     }
     if(argc>1 && !wcscmp(argv[1],L"check-target")) return target_check_command(argc,argv);
     if(argc>1 && (!wcscmp(argv[1],L"build")||!wcscmp(argv[1],L"map-rv64")||
-                  !wcscmp(argv[1],L"verify-rv64"))) return standalone_build(argc,argv);
+                  !wcscmp(argv[1],L"verify-rv64")||!wcscmp(argv[1],L"explain-rv64")||
+                  !wcscmp(argv[1],L"profile-rv64"))) return standalone_build(argc,argv);
     int image_review=argc>=3 && (!wcscmp(argv[1],L"audit-tasks")||!wcscmp(argv[1],L"check-tasks")||
                                   !wcscmp(argv[1],L"trace-files"));
     if(image_review || (argc>=4 && !wcscmp(argv[1],L"effects")) || (argc>=5 && !wcscmp(argv[1],L"effects-linked")) ||

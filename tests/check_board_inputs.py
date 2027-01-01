@@ -366,6 +366,30 @@ def check_interleave(tool, home):
         assert json.loads(run(tool, "--run-memory", peak, *args)) == json.loads(p.stdout)
 
 
+def check_recipe_budget(tool, home):
+    # The 36-bit truncation and signed wrap_add previously fought over
+    # slot 1. Only change the width, keeping text length and paths fixed.
+    src, image = home / "width.omni", home / "width.bin"
+    limit = None
+    for width in (37, 36):
+        kind = f"signed<{width}>"
+        expr = "1"
+        for _ in range(64):
+            expr = f"{kind}.wrap_add({expr},1)"
+        src.write_bytes(fn(1, "main", [], kind, ["return " + expr]).encode())
+        options = [] if limit is None else ["--build-memory", str(limit)]
+        p = subprocess.run([tool, "--memory-stats", *options, "build", src, image, "--rv64", "main"],
+                           capture_output=True, check=True, timeout=60)
+        limit = json.loads(p.stderr)["buildPeakBytes"]
+        assert run(tool, "run-rv64", image) == run(tool, "run", src, "main") == "65"
+        page = json.loads(run(tool, "explain-rv64", "--page", "2", src, "main"))
+        raw = image.read_bytes()
+        assert page["page"] == 2 and page["words"] * 4 == len(raw) and "helpers" not in page
+        assert b"".join(int(row["word"], 16).to_bytes(4, "little")
+                        for row in page["instructions"]) == raw[128:256]
+        image.unlink()
+
+
 def check(tools, legacy=None, bootstrap=None):
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -386,6 +410,7 @@ def check(tools, legacy=None, bootstrap=None):
             assert images == reference, tool
             if tool != bootstrap:
                 check_interleave(tool, home)
+                check_recipe_budget(tool, home)
         if legacy:
             home = root / "초기형식"
             home.mkdir()

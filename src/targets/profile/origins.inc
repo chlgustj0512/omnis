@@ -17,7 +17,9 @@ typedef struct {
 #endif
 } RvTrace;
 
+#ifndef OMNIS_SOURCE_COMPILER
 static int rv_profile;
+#endif
 
 static void rv_origin_require(int ok) {
     if(!ok) om_fail("E_RV_ORIGIN","원문 구간이 기계어 경계와 일치하지 않습니다.");

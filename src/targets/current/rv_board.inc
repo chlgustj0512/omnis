@@ -306,7 +306,8 @@ static uint64_t rv_diagnostic_pc(const RvBoard *board,const RvDebug *debug) {
        board->x[RX_LINK]>=RV_ROM&&board->x[RX_LINK]<debug->kernel) return board->x[RX_LINK];
     return board->pc;
 }
-static int rv_run_checked(const char *path,int stats,const char *source,const char *entry,const RvEmit *prepared,int exact) {
+enum { RV_PRINT_VALUE, RV_PRINT_STATS, RV_PRINT_PROFILE };
+static int rv_run_checked(const char *path,int report,const char *source,const char *entry,const RvEmit *prepared,int exact) {
     RvBoard board={0};
     rv_open_board(&board,path,NULL);
     RvDebug debug={0};
@@ -315,7 +316,10 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
         RvEmit e=prepared?*prepared:rv_make(source,entry,0,exact);
         tool_document_location(source);
         debug=rv_bind_board(&board,&e);
-        if(rv_profile) trace=rv_profile_begin(&e);
+#ifndef OMNIS_SOURCE_COMPILER
+        if(rv_profile) report=RV_PRINT_PROFILE;
+#endif
+        if(report==RV_PRINT_PROFILE) trace=rv_profile_begin(&e);
     }
 #ifdef OMNIS_SOURCE_COMPILER
     om_memory_begin();
@@ -330,7 +334,7 @@ static int rv_run_checked(const char *path,int stats,const char *source,const ch
     const char *value=rv_value(&board,number);
     unsigned count=board.count,stack=board.stack,switches=board.switches;
     if(trace.visits) rv_profile_end(&trace,value,count,stack,switches);
-    else if(stats) {
+    else if(report==RV_PRINT_STATS) {
         /* Finish all fallible allocations before publishing any JSON. */
         char local[256];
         Buffer escaped={local,0,sizeof(local)};

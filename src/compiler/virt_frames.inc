@@ -17,6 +17,11 @@ static void rv_open_frame(RvEmit *e,const RvLayout *l) {
 }
 /* Only materialize the mapping in the target copy. A cached function's
    instructions, typed slots and source-level trace IDs remain unchanged. */
+static void rv_copy_code(CoreFunction *f) {
+    CoreInst *ops=om_alloc((size_t)f->count*sizeof(*ops));
+    memcpy(ops,f->code,(size_t)f->count*sizeof(*ops));
+    f->code=ops; f->capacity=f->count;
+}
 static void rv_pack_frame(CoreFunction *f) {
     int width=frame_width(f);
     Type *types_by_cell=om_alloc((size_t)width*sizeof(Type));
@@ -26,17 +31,74 @@ static void rv_pack_frame(CoreFunction *f) {
         rv_abi_require(!types_by_cell[h] || types_by_cell[h]==f->locals[k]);
         types_by_cell[h]=f->locals[k];
     }
-    CoreInst *ops=om_alloc((size_t)f->count*sizeof(*ops));
-    memcpy(ops,f->code,(size_t)f->count*sizeof(*ops));
+    rv_copy_code(f);
     for(int pc=0;pc<f->count;pc++) {
-        CoreInst *i=ops+pc;
+        CoreInst *i=f->code+pc;
         int k=frame_operand(i);
         if(k<0) continue;
         if(i->op==IR_ITER_NEXT) i->b=frame_cell(f,k);
         else i->a=frame_cell(f,k);
     }
-    f->code=ops; f->capacity=f->count;
     f->locals=types_by_cell; f->slots=width; f->plan=NULL;
+}
+/* Compact only when the ordinary device frame cannot fit. Intervals are
+   proved from instructions, including for stored OBC. One INIT/NEXT pair
+   per slot, nested or disjoint bodies, no entry that bypasses its INIT.
+   This also allows sibling loops inside an enclosing backward jump. */
+static int rv_pack_iterators(const RvEmit *e,CoreFunction *f,int detached) {
+    typedef struct { int init,end,parent,cell,next; } Span;
+    Allocation *base=allocations;
+    size_t before=allocated;
+    Span *span=om_alloc(((size_t)f->iterators+1)*sizeof(*span));
+    int *owner=om_alloc((size_t)f->count*sizeof(int));
+    int *free_by_type=om_alloc((size_t)e->program.types*sizeof(int));
+    int top=0,used=0;
+    for(int pc=0;pc<f->count;pc++) {
+        while(top && span[top].end==pc) {
+            Span *s=span+top;
+            Type t=f->code[s->init].type;
+            /* Do not shorten reference lifetimes or change suspended roots. */
+            if(t==TY_INTEGER || e->program.info[t].family==F_ARRAY) {
+                s->next=free_by_type[t];
+                free_by_type[t]=top;
+            }
+            top=s->parent;
+        }
+        owner[pc]=top;
+        const CoreInst *i=f->code+pc;
+        if(i->op==IR_ITER_NEXT && (top!=i->a+1 || pc!=span[top].init+2)) goto keep;
+        if(i->op!=IR_ITER_INIT) continue;
+        Span *s=span+i->a+1;
+        if(s->end || pc+2>=f->count || i[1].op!=IR_TICK ||
+           i[2].op!=IR_ITER_NEXT || i[2].a!=i->a || i[2].type!=i->type ||
+           i[2].c<=pc+2 || (top && i[2].c>span[top].end)) goto keep;
+        s->init=pc; s->end=i[2].c; s->parent=top;
+        int old=free_by_type[i->type];
+        s->cell=old?span[old].cell:used++;
+        if(old) free_by_type[i->type]=span[old].next;
+        top=i->a+1;
+    }
+    if(used==f->iterators) goto keep;
+    for(int pc=0;pc<f->count;pc++) {
+        int to[3],n=obc_destinations(f->code+pc,to);
+        for(int k=0;k<n;k++) {
+            int id=owner[to[k]];
+            if(id && (pc<=span[id].init || pc>=span[id].end)) goto keep;
+        }
+    }
+    Allocation *end=allocations;
+    size_t after=allocated;
+    if(!detached) rv_copy_code(f);
+    for(int pc=0;pc<f->count;pc++) {
+        CoreInst *i=f->code+pc;
+        if(i->op==IR_ITER_INIT || i->op==IR_ITER_NEXT) i->a=span[i->a+1].cell;
+    }
+    f->iterators=used;
+    discard_between(base,before,end,after);
+    return 1;
+keep:
+    release_since(base,before);
+    return 0;
 }
 /* Count progress words before packing and aligning the frame. Lists and
    packed arrays share this layout, but only lists are GC roots. Times loops
@@ -77,7 +139,13 @@ static void rv_frame_rule(RvEmit *e,CoreFunction *f,RvLayout *l,int lists) {
        decision on the compact layout too, including the optional tag area. */
     int marked=inside||used||result;
     int loops=rv_iterator_words(e,f,l,marked,lists);
-    if(f->plan && (1+f->slots+loops+f->stack_size)*(1+marked)>254) rv_pack_frame(f);
+    int detached=f->plan && (1+f->slots+loops+f->stack_size)*(1+marked)>254;
+    if(detached) rv_pack_frame(f);
+    if(f->iterators>1 && (1+f->slots+loops+f->stack_size)*(1+marked)>254 &&
+       rv_pack_iterators(e,f,detached)) {
+        if(l->positions) memset(l->positions,0,(size_t)f->iterators);
+        loops=rv_iterator_words(e,f,l,marked,lists);
+    }
     int data[]={f->slots,loops,f->stack_size,inside,result};
     int *plan=l->entry=om_alloc((size_t)(5+4*f->params)*sizeof(int));
     int length=om_frame_plan(0,data,tags,f->params,plan);

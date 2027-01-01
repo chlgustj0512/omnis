@@ -19,7 +19,7 @@ typedef struct {
     struct {
         CoreFunction *code;
         const TypeInfo *info;
-        int functions,multiple,entry;
+        int functions,types,multiple,entry;
     } program;
     RvLayout *functions,*layout;
     VirtBoot *boot; int resume;
@@ -550,7 +550,7 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
         rv_declaration(rv_output_node(program.code+entry),program.code[entry].result);
         om_fail("E_RV_TYPE","이 보드의 종료값으로 반환할 배열 칸을 선택하세요.");
     }
-    RvEmit e={.program={.code=program.code,.info=program.info,.functions=program.functions,
+    RvEmit e={.program={.code=program.code,.info=program.info,.functions=program.functions,.types=program.types,
                         .multiple=program.multiple,.entry=entry},
               .functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
     e.boot=boot;

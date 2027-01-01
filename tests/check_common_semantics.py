@@ -356,7 +356,7 @@ def stored_board(exe, work):
 
 def stored_obc_proofs(exe, work):
     """OBC stack validity alone does not justify eliding either operation."""
-    from test_bytecode import body, seal, instruction as ins, RETURN, END
+    from test_bytecode import body, seal, instruction as ins, NUMBER, RETURN, END
 
     source = work / "narrow.omni"
     narrow = source.with_suffix(".obc")
@@ -386,6 +386,28 @@ def stored_obc_proofs(exe, work):
     for first, second in ((good, narrow), (narrow, good)):
         run(exe, "run-rv64", "--slice-instructions", 1, "--image", valid, "--from-obc", first,
             "--image", valid, "--from-obc", second, error="narrow.omni:3 [1-2] E_RV_PROOF")
+
+    # Two initialized counters, 251 locals and a one-word operand stack.
+    # Returning to the first TICK from the second body needs both counters.
+    # The only difference is the destination of the jump at instruction 11.
+    for target, expected in ((9, "0"), (2, "37")):
+        tick = ins(0, 0)
+        code = body(ins(1, 1, 1, 49), ins(15, 1, 0), tick, ins(16, 1, 0, 0, 5),
+                    ins(10, 0, 7), NUMBER, RETURN,
+                    ins(1, 1, 1, 50), ins(15, 1, 1), tick, ins(16, 1, 1, 0, 12),
+                    ins(10, 0, target), ins(1, 1, 1, 48), RETURN, END, iterators=2)
+        # body() encodes only one-byte lengths. Supply 251 as a varint.
+        obj = work / f"counter{target}.obc"
+        obj.write_bytes(seal(code.replace(b"main\0\1\0\0", b"main\0\1\0\xfb\x01" + b"\1"*251)))
+        assert run(exe, "run", obj) == expected
+        dest = obj.with_suffix(".elf")
+        args = (exe, "build", obj, dest, "--from-obc", "--rv64")
+        if target == 9:
+            run(*args)
+            assert run(exe, "run-rv64", dest) == expected
+        else:
+            run(*args, error="E_RV_LIMIT")
+            assert not dest.exists()
 
 
 def suite(exe, work, qemu, exhaustive=False):

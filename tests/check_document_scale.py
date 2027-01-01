@@ -155,6 +155,27 @@ def exercise(exe, folder, label, text, expected):
     assert run(exe, "run", image) == str(expected)
 
 
+def loop_frames(exe, folder):
+    # Crossing 4096 changes source slot numbering. Siblings can share, the
+    # enclosing counter and the packed sequence must keep their own state.
+    for n in (4094, 4095):
+        source = folder / f"wrap{n}.omni"
+        saved = source.with_suffix(".obc")
+        source.write_bytes((
+            "1 function main\n1-1 output integer\n1-2 var x type:integer value:0\n"
+            "1-3 loop mode:times count:2\n" +
+            "".join(f"1-3-{k} loop mode:times count:0\n" for k in range(1, n+1)) +
+            f"1-3-{n+1} loop mode:each items:array<signed<8>,2>.of(10,-4) name:y\n"
+            f"1-3-{n+1}-1 set target:x value:x+integer.widen(y)\n1-4 return x\n").encode())
+        run(exe, "build", source, saved)
+        expected = str(2 * (10 - 4))
+        assert run(exe, "run", saved) == expected
+        for path, flags in ((source, ()), (saved, ("--from-obc",))):
+            image = path.with_suffix(path.suffix + ".elf")
+            run(exe, "build", path, image, *flags, "--rv64")
+            assert run(exe, "run-rv64", image) == expected
+
+
 def cross_target(exe, folder, qemu):
     source = folder / "common.omni"
     source.write_bytes(count_program(4097).encode())
@@ -183,6 +204,7 @@ def suite(exe, folder, qemu=None):
              "".join(f"1-{k} loop mode:times count:0\n" for k in range(3, 4099)) +
              "1-4099 loop mode:times count:3\n1-4099-1 loop mode:times count:2\n"
              "1-4099-1-1 set target:x value:x + 1\n1-4100 return x\n")
+    loop_frames(exe, folder)
     exercise(exe, folder, "loops", loops, 6)
     # Same lexical depth, different iterator types, then reuse the same
     # array type. A depth-only mapping fails the saved image's type proof.

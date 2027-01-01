@@ -82,6 +82,8 @@ static int om_region_operation(const CoreInst *i) {
 #include "region_output.inc"
 typedef struct {
     int16_t state, output_input;
+    int header;
+    OmRegionArrayCost arrays;
     int next, parent, via;
     uint64_t depths;
 } OmRegionNode;
@@ -90,7 +92,7 @@ typedef struct {
     OmRegionSpace space;
     OmRegionNode *nodes;
     int *order,*stack;
-    int scanned, instructions, backward, blocked, outputs, arrays;
+    int scanned, instructions, backward, blocked, outputs, arrays, scaled;
     OmRegionFinding findings[RG_COUNT];
 } OmRegionPlan;
 static void om_region_note(OmRegionPlan *plan,int reason,int fn,int pc) {
@@ -146,15 +148,24 @@ static void om_region_visit(OmRegionPlan *p,int root) {
         p->stack[++top]=i->a;
     }
 }
+/* Each call reuses the same pool. Maximise whole cases, never a cross
+   product of independent maxima for fixed cost, item cost and length. */
+static void om_region_size_arrays(OmRegionSpace *s,OmRegionArrayCost cost,unsigned length) {
+    size_t n=om_region_array_limit(cost,length);
+    if(n && sizeof(Allocation)+n>s->array_bytes) s->array_bytes=sizeof(Allocation)+n;
+}
 /* A caller can keep every earlier return. Sum successive constructions
    and calls, taking the maximum across alternative forward paths. A jump
-   back may revisit any site in its span: reject positive costs there and
-   allow for any exit into the suffix. Never unroll a loop or call tree. */
+   back normally rules out positive costs in its span. The single proved
+   traversal is different: split at its header and exit, charge one path
+   through the body per input and the surrounding code once. */
 static void om_region_bound_arrays(OmRegionPlan *p) {
-    int *cost=p->stack; /* DFS has finished. Callees precede their callers. */
     for(int k=0;k<p->scanned;++k) {
         int fn=p->order[k];
         CoreFunction *f=core_functions+fn;
+        OmRegionNode *node=p->nodes+fn;
+        int header=node->output_input?node->header:-1;
+        int exit=header<0?0:f->code[header].c;
         Allocation *base=allocations;
         size_t before=allocated;
         int *need=om_alloc((size_t)f->count*sizeof(int));
@@ -163,13 +174,15 @@ static void om_region_bound_arrays(OmRegionPlan *p) {
             const CoreInst *i=f->code+pc;
             int to[3],n=chunk_successors(f,pc,to),after=0;
             for(int j=0;j<n;++j) {
+                if(pc==header && to[j]!=exit) continue;
+                if(pc>header && pc<exit && (to[j]<=header || to[j]==exit)) continue;
                 if(to[j]<=pc) {
                     if(to[j]<repeat) repeat=to[j];
                 } else if(need[to[j]]>after) after=need[to[j]];
             }
             size_t add=0;
             if(om_region_constructs_array(i)) add=om_region_array_bytes((unsigned)i->a);
-            else if(i->op==IR_CALL) add=(size_t)cost[i->a];
+            else if(i->op==IR_CALL) add=p->nodes[i->a].arrays.fixed;
             if(pc>=repeat) after=peak;
             if((pc>=repeat && add) || add>OM_MEMORY_MAX-sizeof(Allocation)-(size_t)after) {
                 /* No reservation will run. Keep scanning for other blocked
@@ -182,11 +195,12 @@ static void om_region_bound_arrays(OmRegionPlan *p) {
             need[pc]=after+(int)add;
             if(need[pc]>peak) peak=need[pc];
         }
-        cost[fn]=need[0];
-        if((p->nodes[fn].depths&1) && cost[fn]) {
-            size_t bytes=sizeof(Allocation)+(size_t)cost[fn];
-            if(bytes>p->space.array_bytes) p->space.array_bytes=bytes;
+        node->arrays.fixed=(unsigned)need[0];
+        if(header>=0) {
+            node->arrays.per_item=(unsigned)need[header+1];
+            p->scaled+=node->arrays.per_item!=0;
         }
+        if(node->depths&1) om_region_size_arrays(&p->space,node->arrays,0);
         release_since(base,before);
     }
 }
@@ -201,7 +215,7 @@ static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
         OmRegionNode *root=p->nodes+entries[k];
         if(!root->state) {
             /* Mark duplicate entries before traversing the call graph. */
-            root->output_input=(int16_t)om_region_output_input(core_functions+entries[k]);
+            root->output_input=(int16_t)om_region_output_input(core_functions+entries[k],&root->header);
             p->outputs+=root->output_input!=0;
             root->state=-1;
         }
@@ -263,6 +277,11 @@ static void om_region_summary(Buffer *out,const OmRegionPlan *p) {
     if(!p->blocked) {
         snprintf(text,sizeof(text),",\"maxDepth\":%d,\"frameBytes\":%zu",p->space.depth,p->space.bytes);
         append(out,text);
+        if(p->scaled) {
+            snprintf(text,sizeof(text),",\"arrayBoundEntries\":%d,\"arrayHeaderBytes\":%zu",
+                     p->scaled,sizeof(Allocation));
+            append(out,text);
+        }
         if(p->space.array_bytes) {
             snprintf(text,sizeof(text),",\"arrayBytes\":%zu",p->space.array_bytes);
             append(out,text);
@@ -279,6 +298,10 @@ static void om_region_report(Buffer *out,OmRegionPlan *p,int fn,const char *hash
     append(out,",\"imageSha256\":"); json_string(out,hash);
     append(out,",\"entry\":"); tf_location(out,fn,-1);
     if(p->nodes[fn].output_input) {
+        if(!p->blocked && p->nodes[fn].arrays.per_item) {
+            append(out,",\"arrayBytesPerItem\":");
+            integer_text(out,(int)p->nodes[fn].arrays.per_item);
+        }
         append(out,",\"outputBoundByInput\":");
         integer_text(out,p->nodes[fn].output_input);
         append(out,",\"outputItemBytes\":");

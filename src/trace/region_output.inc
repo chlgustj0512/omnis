@@ -1,7 +1,7 @@
 /* A list built by one entry from a bounded traversal. The proof is about
    verified code, never the spelling, function name, or a successful run.
    Return the one-based source parameter. Zero keeps ordinary storage rules. */
-static int om_region_output_input(const CoreFunction *f) {
+static int om_region_output_input(const CoreFunction *f,int *header) {
     if(types[f->result].family!=F_LIST || f->iterators!=1) return 0;
     const CoreInst *code=f->code;
     int make=-1,init=-1,next=-1,add=-1,ret=-1;
@@ -9,6 +9,7 @@ static int om_region_output_input(const CoreFunction *f) {
         const CoreInst *i=code+p;
         switch(i->op) {
             case IR_MAKE_LIST:
+                if(types[i->type].family==F_ARRAY) break;
                 if(make>=0 || i->a || i->type!=f->result) return 0;
                 make=p; break;
             case IR_ITER_INIT:
@@ -64,6 +65,9 @@ static int om_region_output_input(const CoreFunction *f) {
             case IR_UNARY: case IR_FIELD: take=1; break;
             case IR_BINARY: take=2; break;
             case IR_CALL: take=i->b; break;
+            case IR_MAKE_LIST:
+                if(types[i->type].family!=F_ARRAY) return 0;
+                take=i->a; break;
             case IR_ARRAY_OP: take=i->b==ARR_AT?2:1; break;
             default: return 0;
         }
@@ -76,15 +80,9 @@ static int om_region_output_input(const CoreFunction *f) {
        through its increment/check. Forward branches can skip an item. */
     for(int p=0;p<f->count;++p) {
         const CoreInst *i=code+p;
-        int targets[3],count=0;
-        switch(i->op) {
-            case IR_JUMP: targets[count++]=i->a; break;
-            case IR_SHORT: targets[count++]=i->b; break;
-            case IR_TAG_BRANCH: targets[count++]=i->a; targets[count++]=i->b; break;
-            case IR_BRANCH:
-                targets[count++]=i->a; targets[count++]=i->b; targets[count++]=i->c; break;
-            default: continue;
-        }
+        if(i->op==IR_ITER_NEXT) continue; /* Already checked the sole exit. */
+        int targets[3],count=obc_destinations(i,targets);
+        if(!count) continue;
         if(p<=next || p>=exit) return 0;
         for(int k=0;k<count;++k) {
             int dest=targets[k];
@@ -92,5 +90,6 @@ static int om_region_output_input(const CoreFunction *f) {
             if(dest<=p || dest>exit || (dest>load && dest<=add+1)) return 0;
         }
     }
+    *header=next;
     return input+1;
 }

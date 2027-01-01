@@ -92,6 +92,7 @@ static void block_bind(BlockRun *b,const wchar_t **params,int count,int state) {
         b->out_width=om_region_cell_bytes(result);
         b->stride=max_items*b->out_width;
         b->binding=(OmRegionCase){.input=b->input+1,.result=result};
+        b->binding.arrays=b->plan.nodes[b->fn].arrays;
         om_repeated_case=&b->binding;
         b->plan.space.capacity=(unsigned)max_items;
         b->plan.space.output_bytes=sizeof(Allocation)+sizeof(ListStorage)+b->stride;
@@ -269,6 +270,7 @@ static int om_run_blocks(int argc,wchar_t **argv) {
     b.fn=find_callable(utf8(argv[3]));
     block_bind(&b,params,count,state);
     block_load(&b,path);
+    if(b.count) om_region_size_arrays(&b.plan.space,b.binding.arrays,block_items(&b,0));
     const char *input_hash=revision_hash((const char *)b.source,b.size);
     Buffer region={0};
     om_region_summary(&region,&b.plan);

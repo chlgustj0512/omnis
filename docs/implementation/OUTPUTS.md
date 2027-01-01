@@ -27,7 +27,7 @@ $p
 
 - 조회할 때 `outputBoundByInput`은 결과 개수의 상한을 정하는 입력의 번호다. 첫 입력이 1이다. `outputItemBytes`는 한 자리의 크기다. 이 정보가 있어도 다른 연산에 문제가 있으면 `eligible`은 거짓이다.
 - 실행할 때 `outputEntries`는 이런 목록을 만드는 서로 다른 진입 함수 수, `outputCapacity`는 한 번에 준비한 최대 항목 수, `outputItems`는 전체 호출에서 실제로 쓴 항목 수다. 위 예제에서는 각각 3, 6, 10이다.
-- `outputBytes`는 각 호출의 입력 길이와 결과 한 자리 크기를 먼저 곱해서 가장 큰 값을 취하고 관리 정보를 더한다. 모든 해당 입력이 비어 있으면 0이다. [메모리 예산](MEMORY-BUDGET.md)에는 `frameBytes`와 `outputBytes`가 모두 포함된다.
+- `outputBytes`는 각 호출의 입력 길이와 결과 한 자리 크기를 먼저 곱해서 가장 큰 값을 취하고 관리 정보를 더한다. 모든 해당 입력이 비어 있으면 0이다. [메모리 예산](MEMORY-BUDGET.md)에는 `frameBytes`와 `outputBytes`가 모두 포함된다. [고정 배열도 만드는 경우](REGIONS.md#10-3-2-3-8--입력을-한-번-순회하며-배열-만들기)에는 `arrayBytes`도 더한다.
 
 ## 10-3-2-4-2 · 허용 조건과 원본 보존
 

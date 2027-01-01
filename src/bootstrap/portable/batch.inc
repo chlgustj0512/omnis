@@ -100,6 +100,8 @@ static void batch_bound_outputs(OmRegionPlan *plan,const Probes *batch,const int
         if(source->kind!=EX_LIST) om_fail("E_ENTRY_DATA","결과 개수를 계산할 목록 입력이 필요합니다.");
         row->length=source->length;
         row->result=core_functions[fn].result;
+        row->arrays=plan->nodes[fn].arrays;
+        om_region_size_arrays(space,row->arrays,row->length);
         if(row->length) {
             size_t size=om_region_cell_bytes(row->result);
             if(row->length>MEMORY_LIMIT/size || row->length>=(1u<<27))

@@ -12,13 +12,15 @@ static struct {
     CoreFrame frames[MAX_DEPTH];
     size_t before, collections;
     unsigned char *arrays;
-    size_t used, capacity;
+    size_t used, capacity, limit;
     int depth, completed;
 } om_region_pool;
 
 /* The input length comes from the regular data parser. Each parsed
    argument is used once, in the same slot and with its original step cost. */
+typedef struct { unsigned fixed, per_item; } OmRegionArrayCost;
 typedef struct {
+    OmRegionArrayCost arrays;
     int input;
     Type result;
     unsigned length;
@@ -66,9 +68,17 @@ static size_t om_region_array_bytes(unsigned count) {
     size_t n=list_storage_bytes(count),align=_Alignof(Allocation);
     return n+(align-n%align)%align;
 }
+/* Payload includes each array's own header and padding. Only a nonempty
+   pool needs an enclosing allocation. Check before multiplying. */
+static size_t om_region_array_limit(OmRegionArrayCost cost,unsigned length) {
+    size_t max=OM_MEMORY_MAX-sizeof(Allocation);
+    if(cost.fixed>max || (cost.per_item && length>(max-cost.fixed)/cost.per_item))
+        om_fail("E_RESOURCE","고정 배열의 예약 공간이 메모리 상한을 넘었습니다.");
+    return cost.fixed+(size_t)cost.per_item*length;
+}
 static ListStorage *om_region_array(unsigned count) {
     size_t n=om_region_array_bytes(count);
-    if(n>om_region_pool.capacity-om_region_pool.used)
+    if(n>om_region_pool.capacity-om_region_pool.used || n>om_region_pool.limit-om_region_pool.used)
         om_fail("E_REGION_GUARD","고정 배열의 예약 공간이 부족합니다.");
     Allocation *a=(Allocation *)(om_region_pool.arrays+om_region_pool.used);
     om_region_pool.used+=n;
@@ -110,12 +120,14 @@ static void om_region_enter(const Value *args,int count) {
     /* The batch and block drivers have consumed the previous result. */
     om_region_arrays=NULL;
     om_region_pool.used=0;
+    om_region_pool.limit=om_region_pool.capacity;
     om_region_limit=0;
     if(om_region_result) om_region_result->used=0;
     const OmRegionCase *row=om_region_current();
     if(row) {
         if(row->input) {
             core_require(row->input<=count && args[row->input-1].length==row->length);
+            om_region_pool.limit=om_region_array_limit(row->arrays,row->length);
             om_region_limit=row->length;
             om_region_list_type=row->result;
             if(om_region_limit) {

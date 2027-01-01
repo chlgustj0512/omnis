@@ -526,11 +526,9 @@ static void vc_record(RvEmit *e,CoreInst *i,int address) {
     if(e->code) core_require(r->pc==address); else r->pc=address;
     io->pending=r->next;
 }
-static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
+static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l,CoreStackType **entries) {
     Allocation *start=allocations;
     size_t bytes=allocated;
-    CoreStackType **entries=NULL;
-    verify_entries(f,l->depth,&entries);
     /* Reuse the interpreter's backwards may-read proof, including back
        edges. On budget exhaustion retain all reference-capable locals. */
     CoreFunction copy=*f;
@@ -563,7 +561,6 @@ static void vc_collect(VirtIO *io,CoreFunction *f,RvLayout *l) {
     }
     location(f->source);
     vr_frame(io,f,l,entries);
-    if(seq) vl_frame(f,l);
     for(int j=0;j<f->count;j++) {
         if(l->depth[j]<0) continue;
         CoreInst *i=f->code+j;

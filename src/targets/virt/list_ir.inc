@@ -90,15 +90,3 @@ static void vl_writers(VirtTasks *v) {
 static int vl_arguments(CoreInst *i) {
     return i->op==IR_MAKE_LIST?i->a:i->op==IR_ITER_NEXT?0:i->op==IR_LIST_REPLACE?3:2;
 }
-static void vl_frame(CoreFunction *f,RvLayout *l) {
-    /* Iterator data and its position must both survive suspension. When
-       the ABI has no flag area, add a private position per iterator. */
-    if(!l->shadow && f->iterators) {
-        l->frame+=16*((f->iterators+1)/2);
-        if(l->frame>2032) om_fail("E_RV_LIMIT","목록 순회 위치를 보관하면 호출 공간 2032바이트를 넘습니다.");
-    }
-}
-static int vl_position(RvEmit *e,CoreFunction *f,int k) {
-    RvLayout *l=e->layout;
-    return k+(l->shadow?l->shadow+1+f->slots:l->frame/8-f->iterators);
-}

@@ -10,7 +10,7 @@
 enum { RV_INT,RV_BOOL,RV_TRUTH,RV_RANGE,RV_DOMAIN,RV_LIMIT,RV_BAD,RV_UINT,RV_RESULT,RV_URESULT,
        RV_ZERO_DIVIDE=10,RV_EXACT=11,RV_POWER_DOMAIN=12 };
 enum { RA=1,SP=2,T0=5,T1=6,T2=7,A0=10,A1=11,BUDGET=18,DEPTH=19,VREG=28 };
-typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int *entry; unsigned char *spawn; } RvLayout;
+typedef struct { int start,frame,shadow,*offset,*depth,*ticks,*constants; int *entry; unsigned char *spawn,*positions; } RvLayout;
 typedef struct { int sign; unsigned num,den; } RxSmall;
 typedef struct RxLink RxLink;
 #include "targets/virt/options.inc"
@@ -208,6 +208,10 @@ static int rv_compare_observed(RvEmit *e,CoreInst *i,int flag,int base) {
     rv_set(e,base,A0);
     return 1;
 }
+/* T0 contains the packed suffix with the requested element at bit 0. */
+static void rv_array_item(RvEmit *e,Type item,int width) {
+    rv_conversion(e,CV_FIELD,width,fixed_signed_in(e->program.info,item));
+}
 static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
     const TypeInfo *info=e->program.info;
     RvLayout *l=e->layout;
@@ -280,7 +284,7 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
                 int part=packed_width_in(info,t);
                 rv_get(e,T0,top);
                 if(i->c) rv_i(e,0x13,T0,5,T0,i->c*part);
-                rv_conversion(e,CV_FIELD,part,fixed_signed_in(info,t));
+                rv_array_item(e,t,part);
             } else om_fail("E_RV_OP","이 배열 연산에는 일반 실행기를 사용하세요.");
             rv_set(e,top,T0); break;
         }
@@ -387,16 +391,39 @@ static void rv_inst(RvEmit *e,CoreFunction *f,int pc) {
             rv_get(e,T0,top); RV_OVER(RV_DIFFERENT,T0,0,rv_goto(e,i->a));
             if(t==TY_LOGIC) { rv_addi(e,T1,0,2); RV_OVER(RV_DIFFERENT,T0,T1,rv_goto(e,i->c)); }
             rv_goto(e,i->b); break;
-        case IR_ITER_INIT:
-            if(t!=TY_INTEGER) om_fail("E_RV_OP","모음 반복에는 일반 실행기를 사용하세요.");
+        case IR_ITER_INIT: {
+            int slot=1+f->slots+i->a;
             rv_get(e,T0,top);
-            if(e->rx) { rx_count(e); rv_set(e,top,0); }
+            if(info[t].family==F_ARRAY) {
+                rv_sd(e,T0,slot);
+                rv_addi(e,T0,0,(int)info[t].array_length);
+                slot=rv_position(e,f,i->a);
+            } else if(t!=TY_INTEGER) om_fail("E_RV_OP","모음 반복에는 일반 실행기를 사용하세요.");
+            else if(e->rx) { rx_count(e); rv_set(e,top,0); }
             else rv_guard(e,RV_AT_LEAST,T0,0,RV_DOMAIN);
-            rv_sd(e,T0,1+f->slots+i->a); break;
-        case IR_ITER_NEXT:
-            rv_ld(e,T0,1+f->slots+i->a);
+            rv_sd(e,T0,slot); break;
+        }
+        case IR_ITER_NEXT: {
+            int data=1+f->slots+i->a,array=info[t].family==F_ARRAY;
+            int count=array?rv_position(e,f,i->a):data;
+            rv_ld(e,T0,count);
             RV_OVER(RV_DIFFERENT,T0,0,rv_goto(e,i->c));
-            rv_addi(e,T0,T0,-1); rv_sd(e,T0,1+f->slots+i->a); break;
+            rv_addi(e,T0,T0,-1); rv_sd(e,T0,count);
+            if(array) {
+                Type item=info[t].first;
+                int part=packed_width_in(info,item);
+                rv_ld(e,T0,data);
+                /* Save the remaining bits before extending the low field.
+                   A single element can occupy all 64 bits. */
+                if(info[t].array_length>1) {
+                    rv_i(e,0x13,T1,5,T0,part);
+                    rv_sd(e,T1,data);
+                }
+                rv_array_item(e,item,part);
+                rv_sd(e,T0,1+i->b);
+            }
+            break;
+        }
         case IR_END: rv_stop(e,RV_BAD); break;
         default: om_fail("E_RV_OP","아직 기계어로 옮길 수 없는 명령입니다: %s",core_names[i->op]);
     }
@@ -545,10 +572,21 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
         if(!f->source) continue;
         RvLayout *l=e.functions+k;
         location(f->source);
-        rv_frame_rule(f,l);
         l->depth=om_alloc((size_t)f->count*sizeof(int));
         l->offset=om_alloc(((size_t)f->count+1)*sizeof(int));
-        if(vc_active(&e)) vc_collect(boot->tasks->io,f,l); else verify_depths(f,l->depth);
+        /* Prove reachability once. Only the virtual task planner retains
+           the operand types while it records roots for suspended calls. */
+        CoreStackType **entries=NULL;
+        Allocation *start=allocations;
+        size_t before=allocated;
+        verify_entries(f,l->depth,vc_active(&e)?&entries:NULL);
+        Allocation *end=allocations;
+        size_t after=allocated;
+        rv_frame_rule(&e,f,l,entries!=NULL);
+        if(entries) {
+            vc_collect(boot->tasks->io,f,l,entries);
+            discard_between(start,before,end,after);
+        }
         rv_ticks(f,l);
         if(!vc_active(&e)) state_collect(&e,f,l);
     }

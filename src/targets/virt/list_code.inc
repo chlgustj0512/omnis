@@ -81,7 +81,7 @@ static int vl_instruction(RvEmit *e,CoreInst *i,int h) {
     if(i->op==IR_ITER_INIT && vl_list(i->type)) {
         rv_get(e,T0,h-1);
         rv_sd(e,T0,1+f->slots+i->a);
-        rv_sd(e,0,vl_position(e,f,i->a));
+        rv_sd(e,0,rv_position(e,f,i->a));
         return 1;
     }
     if(!vl_site(i)) return 0;
@@ -97,7 +97,7 @@ static int vl_instruction(RvEmit *e,CoreInst *i,int h) {
         core_require(site->data==e->operands+base);
         for(int j=base;j<h && j<4;j++) rv_sd(e,VREG+j,e->operands+j);
     } else if(i->op==IR_ITER_NEXT) {
-        int slot=1+f->slots+i->a,idx=vl_position(e,f,i->a);
+        int slot=1+f->slots+i->a,idx=rv_position(e,f,i->a);
         rv_ld(e,A0,slot);
         rv_ld(e,A1,idx);
         rv_addi(e,T0,A0,0);

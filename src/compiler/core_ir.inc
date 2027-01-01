@@ -19,9 +19,11 @@ static int frame_cell(const CoreFunction *f,int k) { return f->plan?f->plan->cel
 
 static void core_iterator_slots(CoreFunction *f) {
     /* Older images use distinct slots for every loop. When that numbering
-       cannot be encoded, only lexically nested loops need distinct slots.
-       INIT replaces every field. NEXT always belongs to the same source loop. */
+       cannot be encoded, reuse a depth only for loops with the same type.
+       The bytecode verifier and device roots require a single type per slot. */
     if(f->iterators>MAX_NODES) {
+        Type first[OM_PATH_DEPTH]={0};
+        int mixed=0;
         f->iterators=0;
         for(int k=0;k<f->count;++k) {
             CoreInst *i=&f->code[k];
@@ -31,7 +33,32 @@ static void core_iterator_slots(CoreFunction *f) {
                 om_fail("E_INTERNAL","반복 명령과 원문 위치가 일치하지 않습니다.");
             i->a=n->depth-2;
             if(f->iterators<=i->a) f->iterators=i->a+1;
+            if(!first[i->a]) first[i->a]=i->type;
+            else if(first[i->a]!=i->type) mixed=1;
         }
+        if(!mixed) return;
+        /* Keep the original depth numbering. Allocate additional slots only
+           for types that collided, sharing each across its INIT/NEXT pairs. */
+        Allocation *base=allocations;
+        size_t before=allocated;
+        int *extra[OM_PATH_DEPTH]={0};
+        for(int k=0;k<f->count;++k) {
+            CoreInst *i=f->code+k;
+            if(i->op!=IR_ITER_INIT&&i->op!=IR_ITER_NEXT) continue;
+            int depth=i->a;
+            if(first[depth]==i->type) continue;
+            if(!extra[depth]) extra[depth]=om_alloc((size_t)type_count*sizeof(int));
+            int *slot=extra[depth]+i->type;
+            if(!*slot) {
+                if(f->iterators>=MAX_NODES) {
+                    instruction_location(i);
+                    om_fail("E_RESOURCE","함수의 반복 위치와 자료형 조합이 저장 한도를 넘었습니다.");
+                }
+                *slot=f->iterators++;
+            }
+            i->a=*slot;
+        }
+        release_since(base,before);
     }
 }
 

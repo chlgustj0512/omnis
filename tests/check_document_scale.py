@@ -184,6 +184,15 @@ def suite(exe, folder, qemu=None):
              "1-4099 loop mode:times count:3\n1-4099-1 loop mode:times count:2\n"
              "1-4099-1-1 set target:x value:x + 1\n1-4100 return x\n")
     exercise(exe, folder, "loops", loops, 6)
+    # Same lexical depth, different iterator types, then reuse the same
+    # array type. A depth-only mapping fails the saved image's type proof.
+    mixed = loops.rsplit("1-4100", 1)[0] + (
+        "1-4100 loop mode:each items:array<signed<8>,2>.of(10,-4) name:y\n"
+        "1-4100-1 set target:x value:x+integer.widen(y)\n"
+        "1-4101 loop mode:each items:array<signed<8>,2>.of(2,5) name:z\n"
+        "1-4101-1 set target:x value:x+integer.widen(z)\n1-4102 return x\n")
+    exercise(exe, folder, "mixed", mixed, 19)
+    assert run(exe, "run", folder/"mixed.omni") == "19"
     args = [(f"p{i}", "integer") for i in range(16)]
     call = "f257(" + ",".join(f"p{i}:{i+3}" for i in range(16)) + ")"
     many = fn(1, "main", [], "integer", ["return " + call])

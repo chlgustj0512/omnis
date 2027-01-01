@@ -125,12 +125,25 @@ def check_origins(tool, home, raw, division):
         bindings[image] = (obj,)
         sites[image] = dict(line=3+2*n, path="1-2", file=src.name, id=fixed_id(name + "/0/1-2"))
     a, b = bindings
+    # The second item takes the sum beyond this board's integer range.
+    # The host preserves the wider value. The board must identify the add.
+    counter = home / "counter.omni"
+    loop = fn(1, "main", [], "integer", ["var n type:integer value:9223372036854775806",
+              "loop mode:each items:array<signed<8>,2>.of(1,1) name:x"
+              "\n@-1 set target:n value:n+integer.widen(x)", "return n"])
+    counter.write_bytes(pin(loop, "counter", 0, False).encode())
+    obj, loop_image = counter.with_suffix(".obc"), counter.with_suffix(".elf")
+    run(tool, "build", counter, obj)
+    assert run(tool, "run", obj) == str(2**63)
+    run(tool, "build", obj, loop_image, "--from-obc", "--rv64")
+    bindings[loop_image] = (obj,)
+    sites[loop_image] = dict(line=5, path="1-3-1", file=counter.name, id=fixed_id("counter/0/1-3-1"))
     zero = ROOT / "examples/05-오류-위치.omni"
     obj = home / "division.obc"
     run(tool, "build", zero, obj)
     bindings[division] = (obj, "주함수", "--exact")
     sites[division] = dict(line=3, path="1-2", file=zero.name)
-    for order in ((a, b, raw, division), (division, raw, b, a)):
+    for order in ((a, b, loop_image, raw, division), (division, raw, loop_image, b, a)):
         rows = interleave(tool, 1, *((image, None) for image in order), bindings=bindings)
         results = dict(zip(order, rows, strict=True))
         assert results[a]["pc"] == results[b]["pc"]
@@ -153,6 +166,43 @@ def check_origins(tool, home, raw, division):
     run(tool, *group, a, "--from-obc", error="E_ARGUMENT")
 
 
+def packed_loops():
+    # Replacing the local cannot replace the iteration in progress. The
+    # second element is zero and the sign bit is not at bit 63.
+    for t, values, expected in (("signed<5>", "-16,0,-1", "-1601"), ("unsigned<8>", "255,0,16", "25516")):
+        ty = f"array<{t},3>"
+        yield fn(1, "main", [], "integer", [
+            f"var data type:{ty} value:{ty}.of({values})", "var n type:integer value:0",
+            f"loop mode:each items:data name:x\n@-1 set target:data value:{ty}.of(0,0,0)"
+            "\n@-2 set target:n value:n*10+integer.widen(x)", "return n"]), expected
+
+    item = "array<signed<16>,2>"
+    table = f"array<{item},2>"
+    pair = fn(1, "pair", [], table, [f"return {table}.of({item}.of(-2,0),{item}.of(3,4))"])
+    push = fn(2, "push0", [("n", "integer"), ("v", "signed<16>")], "integer",
+              ["return n*10+integer.widen(v)"])
+    yield pair + push + fn(3, "main", [], "result<integer,text>", [
+        "var n type:integer value:0", "loop mode:each items:pair() name:row"
+        "\n@-1 loop mode:each items:row name:x\n@-1-1 set target:n value:push0(n:n,v:x)",
+        "return ok(n)"]), "성공(-1966)"
+
+    yield fn(1, "main", [], "integer", [
+        "var n type:integer value:0", "loop mode:each items:array<boolean,64>.of(" + ",".join(["false"]*64) +
+        ") name:x\n@-1 if value:x\n@-1-1 then\n@-1-1-1 return -1\n@-1-2 else\n@-1-2-1 set target:n value:n+1",
+        "return n"]), "64"
+    for t, init, values, answer in (("unsigned<64>", "0", str(2**64-1), str(2**64-1)),
+                                     ("bits<3>", "0b000", "0b011,0b110", "0b110")):
+        yield fn(1, "main", [], t, [
+            f"var y type:{t} value:{init}",
+            f"loop mode:each items:array<{t},{values.count(',')+1}>.of({values}) name:x\n@-1 set target:y value:x",
+            "return y"]), answer
+    yield fn(1, "main", [], "integer", [
+        "var n type:integer value:0", "loop mode:each items:array<signed<4>,5>.of(3,-5,2,0,5) name:x"
+        "\n@-1 if value:(x < 0)\n@-1-1 then\n@-1-1-1 continue\n@-1-2 else"
+        "\n@-1-2-1 if value:(x = 0)\n@-1-2-1-1 then\n@-1-2-1-1-1 break"
+        "\n@-1-2-1-2 else\n@-1-2-1-2-1 set target:n value:n*10+integer.widen(x)", "return n"]), "32"
+
+
 def check_type_tables(tool, home):
     # Opposite meanings for the first compound type number. The two 64-bit
     # operands even have the same bits. Check the source-independent result,
@@ -170,15 +220,26 @@ def check_type_tables(tool, home):
         (opt, "lookup(offset:1)", "있음(-128)"),
     ]
     bindings, expected = {}, {}
-    for n, (declared, expr, answer) in enumerate(cases):
+    programs = []
+    for declared, expr, answer in cases:
+        prefix = table if declared == opt else ""
+        programs.append((prefix + fn(2 if prefix else 1, "main", [], declared, ["return " + expr]), answer))
+    for n, (program, answer) in enumerate([*programs, *packed_loops()]):
         src = home / f"types{n}.omni"
         obj, image = src.with_suffix(".obc"), src.with_suffix(".elf")
-        prefix = table if declared == opt else ""
-        src.write_bytes((prefix + fn(2 if prefix else 1, "main", [], declared, ["return " + expr])).encode())
+        src.write_bytes(program.encode())
+        reference = src.with_suffix(".source.elf")
+        if n >= len(cases):
+            run(tool, "build", src, reference, "--rv64")
+            assert run(tool, "verify-rv64", reference, src) == answer
         run(tool, "build", src, obj)
         src.rename(src.with_suffix(".saved"))
         assert run(tool, "run", obj) == answer
         run(tool, "build", obj, image, "--from-obc", "--rv64")
+        if n >= len(cases):
+            # Source and portable lowering use different result constructors.
+            # Verify each image against its own input and the same answer.
+            assert run(tool, "verify-rv64", image, obj, "--from-obc") == answer
         bindings[image], expected[image] = (obj,), answer
     for order in (list(bindings), list(reversed(bindings))):
         rows = interleave(tool, 1, *((p, None) for p in order), bindings=bindings)
@@ -293,7 +354,7 @@ def check(tools, legacy=None, bootstrap=None):
         print(f"보드 결과 · 실행기 {len(tools) + int(bootstrap is not None)}개, 상태와 안내 8종, 글자 3종, "
               f"기기 파일 {2*len(cases)}개, 글자 변경·손상 거절, 이전 형식 {old}")
         if tools:
-            print("보드 교대 · 독립 RAM과 글자, 명령 한도·주소 오류, 정확한 수, 실패값과 중단, 메모리 경계")
+            print("보드 교대 · 독립 RAM과 글자, 고정 배열 순회, 명령 한도·주소 오류, 정확한 수, 실패값과 중단, 메모리 경계")
 
 
 if __name__ == "__main__":

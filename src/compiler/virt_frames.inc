@@ -38,24 +38,52 @@ static void rv_pack_frame(CoreFunction *f) {
     f->code=ops; f->capacity=f->count;
     f->locals=types_by_cell; f->slots=width; f->plan=NULL;
 }
-static void rv_frame_rule(CoreFunction *f,RvLayout *l) {
+/* Count progress words before packing and aligning the frame. Lists and
+   packed arrays share this layout, but only lists are GC roots. Times loops
+   already keep their remaining count in the iterator word itself. */
+static int rv_iterator_words(RvEmit *e,CoreFunction *f,RvLayout *l,int marked,int lists) {
+    int words=f->iterators;
+    if(marked || !words || words>254 || e->rx) return words;
+    const TypeInfo *info=e->program.info;
+    int extra=0;
+    for(int pc=0;pc<f->count;pc++) {
+        const CoreInst *i=f->code+pc;
+        if(i->op!=IR_ITER_INIT || l->depth[pc]<0) continue;
+        Family kind=info[i->type].family;
+        if(!(lists && kind==F_LIST) && !(kind==F_ARRAY && packed_width_in(info,i->type))) continue;
+        if(!l->positions) l->positions=om_alloc((size_t)words);
+        if(!l->positions[i->a]) l->positions[i->a]=(unsigned char)++extra;
+    }
+    return words+extra;
+}
+static int rv_position(RvEmit *e,CoreFunction *f,int k) {
+    RvLayout *l=e->layout;
+    if(l->shadow) return l->shadow+1+f->slots+k;
+    rv_abi_require(l->positions && l->positions[k]);
+    int slot=f->slots+f->iterators+l->positions[k];
+    rv_abi_require(slot<l->entry[0]);
+    return slot;
+}
+static void rv_frame_rule(RvEmit *e,CoreFunction *f,RvLayout *l,int lists) {
+    location(f->source);
     if(f->params>RV_PLAN_ARGS)
         om_fail("E_RV_LIMIT","기기의 함수 입력 한도를 넘습니다.");
     rv_abi_require(f->params>=0 && f->slots>=f->params && f->iterators>=0 && f->stack_size>=0);
     int tags[RV_PLAN_ARGS]={0},inside=0,used=0;
-    for(int pc=0;pc<f->count;pc++) if(rv_checked(f->code[pc].type)) inside=1;
-    for(int j=0;j<f->params;j++) used|=(tags[j]=rv_checked(f->locals[j]));
-    int result=rv_checked(f->result);
+    for(int pc=0;pc<f->count;pc++) if(rv_checked_in(e->program.info,f->code[pc].type)) inside=1;
+    for(int j=0;j<f->params;j++) used|=(tags[j]=rv_checked_in(e->program.info,f->locals[j]));
+    int result=rv_checked_in(e->program.info,f->result);
     /* Preserve layouts that already fit. The Omnis rule makes the final
        decision on the compact layout too, including the optional tag area. */
     int marked=inside||used||result;
-    if(f->plan && (1+f->slots+f->iterators+f->stack_size)*(1+marked)>254) rv_pack_frame(f);
-    int data[]={f->slots,f->iterators,f->stack_size,inside,result};
+    int loops=rv_iterator_words(e,f,l,marked,lists);
+    if(f->plan && (1+f->slots+loops+f->stack_size)*(1+marked)>254) rv_pack_frame(f);
+    int data[]={f->slots,loops,f->stack_size,inside,result};
     int *plan=l->entry=om_alloc((size_t)(5+4*f->params)*sizeof(int));
     int length=om_frame_plan(0,data,tags,f->params,plan);
     if(length<0) om_fail("E_RV_LIMIT","기기 호출 공간 2032바이트를 넘습니다. 지역 값 %d칸, 반복 %d칸, 임시 값 %d칸, 복귀 위치 1칸%s",
-                         f->slots,f->iterators,f->stack_size,marked?"과 같은 크기의 상태 표시가 필요합니다.":"이 필요합니다.");
-    int cells=1+f->slots+f->iterators+f->stack_size;
+                         f->slots,loops,f->stack_size,marked?"과 같은 크기의 상태 표시가 필요합니다.":"이 필요합니다.");
+    int cells=1+f->slots+loops+f->stack_size;
     rv_abi_require(length==5+4*f->params && cells<=254 && plan[0]+f->stack_size==cells &&
         plan[1]==(marked?cells:0) && plan[2]>=8*(cells+plan[1]) && plan[2]<8*(cells+plan[1])+16 &&
         !(plan[2]&15) && plan[3]==A0 && plan[4]==12*result);

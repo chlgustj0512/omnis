@@ -291,6 +291,20 @@ def suite(exe, home, qemu, demo=None, stress=False):
     series = check(append_series(4096), "4095", ok(0, 4095))
     forks = check(pressure(540), "[42, 43, 540]", root([42, 43, 540]))
     across = check(iterated(), "45", ok(0, 45))
+    # Keep only the iterator's list reference. A packed array and a count
+    # loop have to survive the same collections without becoming list roots.
+    mixed = main(["var total type:integer value:0", "var xs type:list<integer> value:[1,2]",
+                  "loop mode:each items:xs name:k\n@-1 set target:xs value:[0]"
+                  "\n@-2 loop mode:each items:array<signed<8>,3>.of(-7,0,2) name:x"
+                  "\n@-2-1 loop mode:times count:80\n@-2-1-1 const spare value:[3,4]"
+                  "\n@-2-2 set target:total value:total*10+k+integer.widen(x)", "return total"])
+    expected = 0
+    for k in (1, 2):
+        for x in (-7, 0, 2):
+            expected = expected*10+k+x
+    mixed_counts = check(mixed, str(expected), ok(0, expected), roots=2)
+    if qemu:
+        assert mixed_counts[3] > 0
     before = check(nested(210), "[5, 6, 7]", root([5, 6, 7]))
     if qemu:
         assert series == (1, 4095, 0, 0, 0)
@@ -350,7 +364,7 @@ def suite(exe, home, qemu, demo=None, stress=False):
         run(exe, "build", invalid, output, TARGET, "--task", "main", error=reason)
         assert invalid.read_bytes() == source.encode() and not output.exists()
 
-    assert (builds, host, boots, denied) == (49, 60, 52 if qemu else 0, 4 if qemu else 0)
+    assert (builds, host, boots, denied) == (50, 61, 53 if qemu else 0, 4 if qemu else 0)
     print(f"기기 목록 · 실행 파일 {builds}개 재현, 일반 실행 {host}건, 빌드 거부 2건, "
           + (f"QEMU 부팅 {boots}건 중 기기 한도 {denied}건" if qemu else "기기 미지정"))
 

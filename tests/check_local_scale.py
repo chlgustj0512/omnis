@@ -122,6 +122,15 @@ def scale(exe, work, qemu, previous):
             run(exe, "profile", corrupt, "--functions", error="E_OBC")
         sequential = peak
     # The 254 cells include the sum, two temporaries and return address.
+    # One more live local would displace the iterator's position word.
+    for count in (247, 248):
+        seq = fn(1, "main", [], "integer", [f"const a{k} value:1" for k in range(count)] +
+                 ["var t type:integer value:0", "loop mode:each items:array<unsigned<8>,2>.of(2,3) name:x"
+                  "\n@-1 set target:t value:t+integer.widen(x)"] +
+                 [f"set target:t value:t+a{k}" for k in range(count)] + ["return t"])
+        full = source(work, f"positions{count}", seq)
+        assert run(exe, "run", full) == str(count+5)
+        device(exe, full, qemu, count+5 if count == 247 else None)
     for count in (250, 251, 512):
         full = source(work, f"all{count}", simultaneous(count))
         total = count*(count+1)//2

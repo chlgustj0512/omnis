@@ -202,19 +202,22 @@ static void target_site_print(const TargetSite *site) {
 /* Inspect the post-link bytecode plan before optional region analysis
    replaces the document. Use the bytecode verifier's reachability. */
 static void target_bytecode(void) {
-    target_view.jumps=om_alloc((size_t)function_count*sizeof(*target_view.jumps));
-    for(int j=0;j<function_count;j++) {
-        CoreFunction *f=core_functions+j;
+    VerifiedProgram program=current_program();
+    for(int j=0;j<program.functions;j++) {
+        CoreFunction *f=program.code+j;
         if(!f->source) continue;
+        Allocation *base=allocations; size_t before=allocated;
         int *depth=om_alloc((size_t)f->count*sizeof(int));
         verify_depths(f,depth);
-        (void)rv_jump_targets(f);
+        TargetScan scan={&target_view,f,program.info,rv_jump_targets(f)};
+        Allocation *end=allocations; size_t after=allocated;
         for(int pc=0;pc<f->count;pc++) if(depth[pc]>=0) {
             CoreInst *i=f->code+pc;
-            target_state(i->type);
-            target_exact_check(f,pc);
-            if(i->op==IR_ITER_INIT&&i->type==TY_INTEGER) target_record(f,pc,RV_DOMAIN);
+            target_state(&scan,i->type);
+            target_exact_check(&scan,pc);
+            if(i->op==IR_ITER_INIT&&i->type==TY_INTEGER) target_record(&scan,pc,RV_DOMAIN);
         }
+        discard_between(base,before,end,after);
     }
 }
 static void target_states(int json) {

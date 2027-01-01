@@ -3,10 +3,15 @@
 typedef struct {
     const char *path,*entry,*digest;
     int exact;
-    RvEmit plan;
-    RvDebug debug;
+    /* The plan is consumed once, then only immutable origins survive. */
+    union { RvEmit plan; RvDebug debug; };
 } RvBinding;
 typedef struct { RunSlot slot; RvBoard board; RvBinding *binding; } RvJob;
+
+static int rv_same_request(const RvBinding *a,const RvBinding *b) {
+    return b && a->exact==b->exact && equal(a->path,b->path) &&
+           (a->entry==b->entry || (a->entry && b->entry && equal(a->entry,b->entry)));
+}
 
 static int rv_job_advance(RunSlot *job,unsigned slice) {
     return rv_advance(&((RvJob *)job)->board,slice);
@@ -101,6 +106,8 @@ static int rv_run_group(int argc,wchar_t **argv) {
     }
     /* Complete the per-input proofs before reusing the loader. Only the
        last bound program can borrow the current type table. */
+    ObcInput inputs[RUN_IMAGES_MAX]={0};
+    const RvJob *matched[RUN_IMAGES_MAX]={0};
     int opened=0;
     for(unsigned i=0;i<count;++i) {
         RvJob *job=(RvJob *)jobs[i];
@@ -108,9 +115,29 @@ static int rv_run_group(int argc,wchar_t **argv) {
         RvBinding *binding=job->binding;
         if(!binding) continue;
         if(!opened) { open_standalone_checker(NULL,NULL); opened=1; }
+        --pending;
+        Allocation *base=allocations; size_t before=allocated;
+        ObcInput input=read_obc_input(binding->path);
+        for(unsigned k=0;k<i;++k) {
+            const RvJob *other=(RvJob *)jobs[k];
+            if(rv_same_request(binding,other->binding) && same_obc_input(inputs+k,&input)) {
+                matched[i]=other;
+                break;
+            }
+        }
+        if(matched[i]) {
+            release_since(base,before);
+            binding->digest=matched[i]->binding->digest;
+            continue;
+        }
+        Allocation *end=allocations; size_t after=allocated;
         reset_image_input();
-        load_board_obc(binding->path,&binding->digest);
-        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL,--pending!=0);
+        load_board_obc(input,&binding->digest);
+        /* Keep evidence only for requests that could reuse this plan. */
+        for(unsigned k=i+1;k<count;++k)
+            if(rv_same_request(binding,((RvJob *)jobs[k])->binding)) { inputs[i]=input; break; }
+        if(!inputs[i].data) discard_between(base,before,end,after);
+        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL,pending!=0);
     }
     /* No guest RAM or dispatch until every code and ROM comparison passes. */
     for(unsigned i=0;i<count;++i) {
@@ -118,9 +145,20 @@ static int rv_run_group(int argc,wchar_t **argv) {
         RvBinding *binding=job->binding;
         if(!binding) continue;
         tool_document_location(binding->path);
+        /* An earlier match proves the expected bytes, not this image.
+           Check both segments again, in the original diagnostic order. */
+        if(matched[i]) {
+            rv_match_rom(&job->board.view,&matched[i]->board.view);
+            binding->debug=matched[i]->binding->debug;
+            continue;
+        }
+        /* Debugging borrows bodies and offsets owned by the plan. Neither
+           the second machine image nor its fixups survive the comparison. */
+        Allocation *base=allocations; size_t before=allocated;
         RvEmit e=rv_emit_prepared(binding->plan,0);
         tool_document_location(binding->path);
         binding->debug=rv_bind_board(&job->board,&e);
+        release_since(base,before);
     }
     om_memory_begin();
     for(unsigned i=0;i<count;++i) {

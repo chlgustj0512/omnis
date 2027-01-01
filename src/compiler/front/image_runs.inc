@@ -77,8 +77,7 @@ static int image_effects_allowed(int grants) {
    precedes entry literals. The latter may intern additional types.
    Channel verification depends on the selected resource policy. */
 typedef struct {
-    const char *data;
-    size_t bytes;
+    ObcInput input;
     unsigned long initial_steps;
     int verified_types;
     Node *records_root;
@@ -108,22 +107,21 @@ static void reuse_image(const VerifiedProgram *verified,const ImageSource *sourc
 }
 static void read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources) {
     Allocation *mark=allocations;
-    size_t before=allocated,bytes;
-    const char *data=read_file_bytes(r->slot.path,ONS_LIMIT,&bytes);
+    size_t before=allocated;
+    ObcInput input=read_obc_input(r->slot.path);
     for(unsigned k=0;k<set->count;++k) {
         const ImageRun *other=set->rows[k];
         const ImageSource *source=&sources[k];
-        if(!source->data||bytes!=source->bytes||
-           r->tasks.io.channel_budget!=other->tasks.io.channel_budget||
-           !equal(r->slot.path,other->slot.path)||memcmp(data,source->data,bytes)) continue;
+        if(r->tasks.io.channel_budget!=other->tasks.io.channel_budget||
+           !same_obc_input(&source->input,&input)) continue;
         release_since(mark,before);
         reuse_image(&other->program,source);
         r->slot.digest=other->slot.digest;
         return;
     }
-    load_obc_for(data,bytes,&r->tasks.io);
-    sources[set->count]=(ImageSource){data,bytes,*task_run->budget.ticks,type_count,roots,active_lock};
-    r->slot.digest=revision_hash(data,bytes);
+    load_obc_for(input.data,input.bytes,&r->tasks.io);
+    sources[set->count]=(ImageSource){input,*task_run->budget.ticks,type_count,roots,active_lock};
+    r->slot.digest=revision_hash(input.data,input.bytes);
 }
 static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources) {
     tool_document_location(r->slot.path);

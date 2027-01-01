@@ -284,13 +284,21 @@ invalid:
 }
 
 /* A matching code segment alone does not bind a program with ROM data. */
-static RvDebug rv_bind_board(const RvBoard *board,const RvEmit *e) {
-    if((size_t)e->pc!=board->bytes||memcmp(e->code,board->rom,board->bytes)
 #ifdef OMNIS_RV_ROM
-       ||e->data_size!=board->view.bytes||(board->view.bytes&&memcmp(e->data,board->view.data,board->view.bytes))
-#endif
-    )
+static void rv_match_rom(const RomView *image,const RomView *expected) {
+    if(image->commands!=expected->commands || memcmp(image->code,expected->code,image->commands) ||
+       image->bytes!=expected->bytes || (image->bytes&&memcmp(image->data,expected->data,image->bytes)))
         om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
+}
+#endif
+static RvDebug rv_bind_board(const RvBoard *board,const RvEmit *e) {
+#ifdef OMNIS_RV_ROM
+    RomView expected={.code=e->code,.commands=(size_t)e->pc,.data=e->data,.bytes=e->data_size};
+    rv_match_rom(&board->view,&expected);
+#else
+    if((size_t)e->pc!=board->bytes||memcmp(e->code,board->rom,board->bytes))
+        om_fail("E_RV_MISMATCH","이 원본에서 다시 만든 기계어와 다릅니다.");
+#endif
     return (RvDebug){e->program.code,e->functions,e->program.functions,e->rx?RV_ROM+e->rx[RX_copy]:0};
 }
 static uint64_t rv_diagnostic_pc(const RvBoard *board,const RvDebug *debug) {

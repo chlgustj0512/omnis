@@ -22,6 +22,8 @@ typedef struct {
         int functions,types,multiple,entry;
     } program;
     RvLayout *functions,*layout;
+    struct TargetView *view;
+    const unsigned char **jumps;
     VirtBoot *boot; int resume;
     struct StatePlan *states;
     CoreInst *range_site;
@@ -71,12 +73,12 @@ static void rv_ld(RvEmit *e,int reg,int slot) { rv_i(e,3,reg,3,SP,slot*8); }
 static void rv_stop(RvEmit *e,int reason) { rv_addi(e,A1,0,reason); if(e->boot) rv_j(e,VT_LINK,e->boot->fault); else rv_fields(e,FORM_I,115,0,0,0,0,1); }
 #include "target_guards.inc"
 static void rv_guard(RvEmit *e,enum RvTest fn,int a,int b,int reason) {
-    if(target_view.active&&e->code&&!e->omit&&(unsigned)reason<32)
-        target_view.guards|=1u<<reason;
+    if(e->view&&e->code&&!e->omit&&(unsigned)reason<32)
+        e->view->guards|=1u<<reason;
     RV_OVER(fn,a,b,rv_stop(e,reason));
-    if(target_view.fault.expected && e->code && !e->omit &&
-       target_view.fault.reason==reason && (unsigned)e->pc-4==target_view.fault.offset)
-        target_view.fault.at_guard=reason;
+    if(e->view && e->view->fault.expected && e->code && !e->omit &&
+       e->view->fault.reason==reason && (unsigned)e->pc-4==e->view->fault.offset)
+        e->view->fault.at_guard=reason;
 }
 static void rv_goto(RvEmit *e,int target) { rv_j(e,0,e->layout->offset[target]); }
 /* The first four expression values occupy t3..t6. Save only the live
@@ -101,7 +103,6 @@ static int rv_min_pair(CoreFunction *f,int pc) {
 }
 static unsigned char *rv_jump_targets(CoreFunction *f) {
     unsigned char *target=om_alloc((size_t)f->count);
-    if(target_view.active) target_view.jumps[f-core_functions]=target;
     for(int j=0;j<f->count;++j) {
         int to[3],count=obc_destinations(f->code+j,to);
         for(int k=0;k<count;k++) target[to[k]]=1;
@@ -131,8 +132,9 @@ static void rv_literal_proof(CoreFunction *f,int pc,const unsigned char *target)
 }
 /* Combine adjacent budget tests only when a jump cannot bypass the
    first test and the reported source location stays identical. */
-static void rv_ticks(CoreFunction *f,RvLayout *l) {
+static void rv_ticks(CoreFunction *f,RvLayout *l,const unsigned char **keep) {
     l->ticks=om_alloc((size_t)f->count*sizeof(int));
+    Allocation *base=allocations; size_t before=allocated;
     unsigned char *target=rv_jump_targets(f);
     for(int j=0;j<f->count;++j) {
         CoreInst *i=f->code+j;
@@ -145,6 +147,8 @@ static void rv_ticks(CoreFunction *f,RvLayout *l) {
               &&j-first<2047) ++j;
         l->ticks[first]=j-first+1;
     }
+    if(keep) *keep=target;
+    else release_since(base,before);
 }
 #include "virt_frames.inc"
 
@@ -470,6 +474,7 @@ static void rv_pass(RvEmit *e,int entry) {
         CoreFunction *f=e->program.code+k;
         if(!f->source) continue;
         RvLayout *l=e->layout=e->functions+k;
+        TargetScan scan={e->view,f,e->program.info,e->view?e->jumps[k]:NULL};
         rv_boundary(e,&l->start); e->operands=l->entry[0];
         rv_addi(e,DEPTH,DEPTH,-1);
         /* Extended calls already own their frame on entry. */
@@ -479,17 +484,17 @@ static void rv_pass(RvEmit *e,int entry) {
         if(vc_active(e)) vr_inputs(e,f);
         for(int pc=0;pc<f->count;++pc) {
             rv_boundary(e,l->offset+pc);
-            int observe=target_view.active&&e->code&&l->depth[pc]>=0;
-            if(target_view.active) {
+            int observe=e->view&&e->code&&l->depth[pc]>=0;
+            if(e->view) {
                 CoreInst *i=f->code+pc;
-                target_view.guards=0;
-                target_view.fault.at_guard=0;
-                target_view.operation=(i->op==IR_UNARY||i->op==IR_BINARY)&&i->primitive?
+                e->view->guards=0;
+                e->view->fault.at_guard=0;
+                e->view->operation=(i->op==IR_UNARY||i->op==IR_BINARY)&&i->primitive?
                                       i->primitive:core_names[i->op];
             }
             rv_inst(e,f,pc);
-            if(target_view.active) target_view.operation=NULL;
-            if(observe) target_observe(e,f,pc);
+            if(e->view) e->view->operation=NULL;
+            if(observe) target_observe(&scan,pc,e->rx!=NULL);
         }
         rv_boundary(e,l->offset+f->count);
     }
@@ -554,7 +559,10 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
                         .multiple=program.multiple,.entry=entry},
               .functions=om_alloc((size_t)program.functions*sizeof(RvLayout))};
     e.boot=boot;
-    if(target_view.active) target_view.jumps=om_alloc((size_t)program.functions*sizeof(*target_view.jumps));
+    if(target_view.active) {
+        e.view=&target_view;
+        e.jumps=om_alloc((size_t)program.functions*sizeof(*e.jumps));
+    }
     if(boot && boot->tasks) vc_prepare(boot->tasks);
     if(exact) e.rx=om_alloc(RX_LABELS*sizeof(int));
     if(exact>=2) { e.link=om_alloc(sizeof(RxLink)); e.link->optimize=exact==3; }
@@ -587,7 +595,7 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
             vc_collect(boot->tasks->io,f,l,entries);
             discard_between(start,before,end,after);
         }
-        rv_ticks(f,l);
+        rv_ticks(f,l,e.view?e.jumps+k:NULL);
         if(!vc_active(&e)) state_collect(&e,f,l);
     }
     if(vc_active(&e)) vc_plan_inputs(&e);
@@ -621,10 +629,10 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix) {
     rv_branch_check(!fixups.pending);
     rv_resolve(&e);
     e.fixups=NULL;
-    if(target_view.active&&!e.rx&&!target_view.fault.expected) {
-        target_view.layouts=e.functions;
-        target_view.entry=entry;
-        target_view.tasks=boot?boot->tasks:NULL;
+    if(e.view&&!e.rx&&!e.view->fault.expected) {
+        e.view->layouts=e.functions;
+        e.view->entry=entry;
+        e.view->tasks=boot?boot->tasks:NULL;
     }
     return e;
 }

@@ -15,7 +15,7 @@ typedef struct {
     int task,reason,at_guard;
     TargetSite budget,*site;
 } TargetFault;
-typedef struct {
+typedef struct TargetView {
     TargetFault fault;
     RvLayout *layouts;
     VirtTasks *tasks;
@@ -24,21 +24,28 @@ typedef struct {
     Type subject;
     int active,json,circuit,rv64;
     unsigned guards,states;
-    unsigned char **jumps;
     TargetSite *first,*last;
     int count,limits,value_flow;
 } TargetView;
 static TargetView target_view;
 
+/* One checked function at a time. An OBC report can release its jump
+   table immediately. Native guards borrow it from their own plan. */
+typedef struct {
+    TargetView *view;
+    CoreFunction *function;
+    const TypeInfo *info;
+    const unsigned char *jump;
+} TargetScan;
+
 /* Read back a straight-line integer argument. Ticks do not touch the value
    stack. A branch into the sequence invalidates everything before its target.
    Recognize one explicit sign, including the signed minimum literal pair. */
-static int target_operand(CoreFunction *f,int *cursor,int64_t *out) {
-    unsigned char *jump=target_view.jumps[f-core_functions];
+static int target_operand(const TargetScan *scan,int *cursor,int64_t *out) {
     int negate=0,sign=0;
-    while(*cursor>0&&!jump[*cursor]) {
+    while(*cursor>0&&!scan->jump[*cursor]) {
         --*cursor;
-        CoreInst *i=f->code+*cursor;
+        CoreInst *i=scan->function->code+*cursor;
         if(i->op==IR_TICK) continue;
         if(!sign&&i->op==IR_UNARY&&i->type==TY_INTEGER&&i->a==TY_INTEGER&&
            (equal(i->primitive,"-")||equal(i->primitive,"+"))) {
@@ -74,70 +81,74 @@ static int target_arithmetic(const char *op,int64_t a,int64_t b,int64_t *out) {
 }
 /* Return 1 for a known trap if reached, -1 for a proven safe value at this
    particular guard, 0 for an input-dependent or unproven case. */
-static int target_literal_test(CoreFunction *f,int pc,int reason) {
-    CoreInst *i=f->code+pc;
+static int target_literal_test(const TargetScan *scan,int pc,int reason) {
+    CoreInst *i=scan->function->code+pc;
     int64_t a,b;
-    if(!target_operand(f,&pc,&b)) return 0;
+    if(!target_operand(scan,&pc,&b)) return 0;
     if(reason==RV_DOMAIN&&i->op==IR_ITER_INIT) return b<0?1:-1;
     if(reason==RV_RANGE&&i->op==IR_UNARY&&i->a==TY_INTEGER&&equal(i->primitive,"-"))
         return b==INT64_MIN?1:-1;
     if(i->op!=IR_BINARY) return 0;
     if(reason==RV_ZERO_DIVIDE) return b==0?1:-1;
-    if(!target_operand(f,&pc,&a)) return 0;
+    if(!target_operand(scan,&pc,&a)) return 0;
     if(reason==RV_POWER_DOMAIN) return !a&&b<=0?1:-1;
     if(reason!=RV_RANGE||i->a!=TY_INTEGER||i->b!=TY_INTEGER) return 0;
     int64_t result;
     return target_arithmetic(i->primitive,a,b,&result);
 }
-static void target_record(CoreFunction *f,int pc,int reason) {
-    int test=target_literal_test(f,pc,reason);
+static void target_record(const TargetScan *scan,int pc,int reason) {
+    int test=target_literal_test(scan,pc,reason);
     if(test<0) return;
+    TargetView *view=scan->view;
     TargetSite *site=om_alloc(sizeof(*site));
-    *site=(TargetSite){.function=f,.pc=pc,.reason=reason,.certain=test,.index=target_view.count};
-    if(target_view.last) target_view.last->next=site;
-    else target_view.first=site;
-    if(target_view.fault.at_guard==reason) target_view.fault.site=site;
-    target_view.last=site;
-    ++target_view.count;
+    *site=(TargetSite){.function=scan->function,.pc=pc,.reason=reason,.certain=test,.index=view->count};
+    if(view->last) view->last->next=site;
+    else view->first=site;
+    if(view->fault.at_guard==reason) view->fault.site=site;
+    view->last=site;
+    ++view->count;
 }
 /* Exact arithmetic uses helper routines. Report domain conditions at the
    invoking operation rather than charging an entire helper to its last user. */
-static void target_exact_check(CoreFunction *f,int pc) {
-    CoreInst *i=f->code+pc;
+static void target_exact_check(const TargetScan *scan,int pc) {
+    CoreInst *i=scan->function->code+pc;
     if(i->op==IR_BINARY&&numeric(i->a)&&numeric(i->b)) {
-        if(equal(i->primitive,"/")||equal(i->primitive,"%")) target_record(f,pc,RV_ZERO_DIVIDE);
-        if(equal(i->primitive,"^")) target_record(f,pc,RV_POWER_DOMAIN);
+        if(equal(i->primitive,"/")||equal(i->primitive,"%")) target_record(scan,pc,RV_ZERO_DIVIDE);
+        if(equal(i->primitive,"^")) target_record(scan,pc,RV_POWER_DOMAIN);
     }
 }
 /* Report only top-level types actually produced by reachable instructions.
    Do not infer that every nested use of these families is supported. */
-static void target_state(Type type) {
-    if(type==TY_LOGIC) target_view.states|=1;
+static void target_state(const TargetScan *scan,Type type) {
+    TargetView *view=scan->view;
+    if(type==TY_LOGIC) view->states|=1;
     else if(type>=FIRST_COMPOUND) {
-        if(types[type].family==F_OPTION) target_view.states|=2;
-        if(types[type].family==F_OBSERVATION) target_view.states|=4;
-        if(types[type].family==F_RESULT) target_view.states|=8;
+        if(scan->info[type].family==F_OPTION) view->states|=2;
+        if(scan->info[type].family==F_OBSERVATION) view->states|=4;
+        if(scan->info[type].family==F_RESULT) view->states|=8;
     }
 }
-static void target_observe(RvEmit *e,CoreFunction *f,int pc) {
-    CoreInst *i=f->code+pc;
-    target_state(i->type);
+static void target_observe(const TargetScan *scan,int pc,int exact) {
+    CoreInst *i=scan->function->code+pc;
+    TargetView *view=scan->view;
+    target_state(scan,i->type);
     /* Options and checked arithmetic carry observable results even
        when there is no machine trap to report. */
-    Type value=types[i->type].family==F_RESULT?types[i->type].first:i->type;
-    if(types[value].family==F_OPTION ||
-       ((i->op==IR_UNARY||i->op==IR_BINARY) && (fixed(i->a)||fixed(i->type)||fixed_result(i->type))))
-        target_view.value_flow=1;
-    unsigned guards=target_view.guards;
+    Type value=scan->info[i->type].family==F_RESULT?scan->info[i->type].first:i->type;
+    if(scan->info[value].family==F_OPTION ||
+       ((i->op==IR_UNARY||i->op==IR_BINARY) && (fixed_in(scan->info,i->a)||
+        fixed_in(scan->info,i->type)||fixed_result_in(scan->info,i->type))))
+        view->value_flow=1;
+    unsigned guards=view->guards;
     if(guards&(1u<<RV_LIMIT)) {
-        ++target_view.limits;
-        if(target_view.fault.at_guard==RV_LIMIT) {
-            target_view.fault.budget=(TargetSite){.function=f,.pc=pc,.reason=RV_LIMIT};
-            target_view.fault.site=&target_view.fault.budget;
+        ++view->limits;
+        if(view->fault.at_guard==RV_LIMIT) {
+            view->fault.budget=(TargetSite){.function=scan->function,.pc=pc,.reason=RV_LIMIT};
+            view->fault.site=&view->fault.budget;
         }
     }
-    if(guards&(1u<<RV_RANGE)) target_record(f,pc,RV_RANGE);
-    if(guards&(1u<<RV_DOMAIN)) target_record(f,pc,RV_DOMAIN);
-    if(guards&(1u<<RV_ZERO_DIVIDE)) target_record(f,pc,RV_ZERO_DIVIDE);
-    if(e->rx) target_exact_check(f,pc);
+    if(guards&(1u<<RV_RANGE)) target_record(scan,pc,RV_RANGE);
+    if(guards&(1u<<RV_DOMAIN)) target_record(scan,pc,RV_DOMAIN);
+    if(guards&(1u<<RV_ZERO_DIVIDE)) target_record(scan,pc,RV_ZERO_DIVIDE);
+    if(exact) target_exact_check(scan,pc);
 }

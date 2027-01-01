@@ -8,6 +8,13 @@ typedef struct {
     unsigned turns,last;
 } RunSlot;
 
+/* Check the complete bytes before either runtime reuses immutable work.
+   Each target must also check the settings relevant to its proof. */
+static int same_obc_input(const ObcInput *saved,const ObcInput *input) {
+    return saved->data && input->bytes==saved->bytes && equal(input->path,saved->path) &&
+           !memcmp(input->data,saved->data,input->bytes);
+}
+
 static unsigned run_count(const wchar_t *s,unsigned maximum) {
     unsigned n=0;
     for(;*s;++s) {

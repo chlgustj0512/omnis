@@ -165,6 +165,38 @@ def check_origins(tool, home, raw, division):
         assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 0
     run(tool, *group, a, "--from-obc", error="E_ARGUMENT")
 
+    # Matching bytecode may share a plan. Code and ROM still have to match
+    # every board, including a duplicate with different instruction limits.
+    # Make the positive controls from this OBC, whose constructors can
+    # differ from the source compiler's. Alter just its ROM for the negative.
+    elf = home / "bound.elf"
+    packed, empty = elf.with_suffix(".bin"), home / "empty.elf"
+    for path, name in ((elf, "대기중"), (packed, "대기중"), (empty, "빈칸")):
+        run(tool, "build", sensor, path, "--from-obc", "--rv64", name)
+    altered = home / "changed-rom.elf"
+    original = elf.read_bytes()
+    assert original.count("응답 대기".encode()) == 1
+    altered.write_bytes(original.replace("응답 대기".encode(), "점검 대기".encode()))
+    assert run(tool, "run-rv64", altered) == '성공(미확인("점검 대기"))'
+    args = ("run-rv64", "--slice-instructions", "5", "--image", elf, "--from-obc", sensor, "대기중")
+    again = ("--image", packed, "--from-obc", sensor, "대기중")
+    broken = home / "truncated.obc"
+    broken.write_bytes(sensor.read_bytes()[:-1])
+    for wrong in (a, altered):
+        mismatch = ("--image", wrong, *again[2:])
+        p = subprocess.run([tool, "--memory-stats", *args, *mismatch], capture_output=True, timeout=90)
+        assert p.returncode == 2 and not p.stdout and b"E_RV_MISMATCH" in p.stderr
+        assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 0
+        # All inputs are prepared before the first machine comparison.
+        run(tool, *args, *mismatch, "--image", elf, "--from-obc", broken, error="E_OBC")
+    other = ("--image", empty, "--from-obc", sensor, "빈칸")
+    rows = json.loads(run(tool, *args, *other, *again))["images"]
+    assert [r["value"] for r in rows] == [CASES["대기중"], CASES["빈칸"], CASES["대기중"]]
+    assert all(r["obcSha256"] == digest(sensor) for r in rows)
+    limited = interleave(tool, 1, (a, 1), (a, None), (a, 1), bindings=bindings)
+    assert [r["code"] for r in limited] == ["E_RESOURCE", "E_RV_RANGE", "E_RESOURCE"]
+    assert limited[1]["origin"] == sites[a] and all("origin" not in limited[j] for j in (0, 2))
+
 
 def packed_loops():
     # Replacing the local cannot replace the iteration in progress. The
@@ -300,6 +332,23 @@ def check_interleave(tool, home):
 
     check_origins(tool, home, a, zero)
     check_type_tables(tool, home)
+    repeated = home / "many.omni"
+    obj, elf = repeated.with_suffix(".obc"), repeated.with_suffix(".elf")
+    repeated.write_bytes(fn(1, "main", [], "integer", ["var t type:integer value:0"] +
+                            ["set target:t value:t+1"]*256 + ["return t"]).encode())
+    run(tool, "build", repeated, obj)
+    run(tool, "build", obj, elf, "--from-obc", "--rv64")
+    pair = ["--image", elf, "--from-obc", obj]
+    group = ["run-rv64", "--slice-instructions", "64"]
+    run(tool, *group, *pair, *pair, "--exact", error="E_RV_MISMATCH")
+    args = group + pair*16
+    p = subprocess.run([tool, "--memory-stats", "--build-memory", "2MiB", *args],
+                       check=True, capture_output=True, timeout=90)
+    stats = json.loads(p.stderr)
+    assert stats["runPeakBytes"] >= 16*131072 and stats["runsStarted"] == 1
+    assert [r["value"] for r in json.loads(p.stdout)["images"]] == ["256"]*16
+    run(tool, "--build-memory", stats["buildPeakBytes"]-1, *args, error="E_RESOURCE")
+    assert json.loads(run(tool, "--build-memory", stats["buildPeakBytes"], *args)) == json.loads(p.stdout)
     group = ["run-rv64", "--slice-instructions", "5", "--image", a]
     for options in (["--limit", "0"], ["--limit", "32000001"], ["--limit", "3", "--limit", "4"]):
         run(tool, *group, *options, error="E_ARGUMENT")

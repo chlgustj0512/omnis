@@ -288,16 +288,13 @@ static int rv_exact_option(const wchar_t *arg) {
     if(!wcscmp(arg,L"--exact-opt")) return 3;
     return 0;
 }
-static void load_board_obc(const char *path,const char **digest) {
-    size_t bytes;
-    tool_document_location(path);
-    char *data=read_file_bytes(path,ONS_LIMIT,&bytes);
-    load_obc(data,bytes);
-    tool_document_location(path);
+static void load_board_obc(ObcInput input,const char **digest) {
+    load_obc(input.data,input.bytes);
+    tool_document_location(input.path);
     /* A legacy charge also reaches result display on the VM. */
     if(task_run->budget.precharged)
         om_fail("E_RV_BUDGET","기존 계산 비용이 포함된 실행 파일은 일반 실행기를 사용하세요.");
-    if(digest) *digest=revision_hash(data,bytes);
+    if(digest) *digest=revision_hash(input.data,input.bytes);
 }
 static int standalone_build(int argc,wchar_t **argv) {
     int uart_block=0; VirtTasks virt_tasks={0};
@@ -449,7 +446,12 @@ static int standalone_build(int argc,wchar_t **argv) {
     int packed=0,sites=0,generated=0;
     char *source=NULL;
     if(from_obc) {
-        load_board_obc(source_path,NULL);
+        /* The decoder owns its strings, origins and literals. */
+        Allocation *base=allocations; size_t before=allocated;
+        ObcInput input=read_obc_input(source_path);
+        Allocation *end=allocations; size_t after=allocated;
+        load_board_obc(input,NULL);
+        discard_between(base,before,end,after);
     } else {
         /* A user-supplied generator may impose extra checks in its statement
            entry. Always invoke that entry for every expression in that mode. */

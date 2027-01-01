@@ -218,3 +218,13 @@ static int find_entry(const char *name) {
     }
     return index;
 }
+
+/* A path nominates a candidate, never a verified program. Read every
+   occurrence, including a repeated path that may now have changed. */
+typedef struct { const char *path,*data; size_t bytes; } ObcInput;
+static inline ObcInput read_obc_input(const char *path) {
+    ObcInput input={.path=path};
+    tool_document_location(path);
+    input.data=read_file_bytes(path,ONS_LIMIT,&input.bytes);
+    return input;
+}

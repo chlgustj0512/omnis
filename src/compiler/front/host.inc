@@ -162,7 +162,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
     /* A diagnostic may unwind the checker and start another document.
        Never leave the previous declaration active on a recovery path. */
     const struct Node *contract=NULL;
-    if(!run_program()) {
+    if(task_run==&primary_tasks) {
         contract=checking_contract;
         checking_contract=NULL;
     }

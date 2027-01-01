@@ -47,6 +47,7 @@ static Type common_element(Type prior,Type next,const Expr *value) {
     require_value(prior,next,value); return prior;
 }
 static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
+    const TypeInfo *info=run_types();
     enum OmContextSource basis=context_source(e,expected);
     Type list=TY_NONE;
     switch(basis) {
@@ -54,20 +55,20 @@ static Type check_list(Expr *e,Environment *env,int depth,Type expected) {
             if(!sequence_type(e->annotation)) invalid_context();
             list=e->annotation; note_context(e,expected,"annotation"); break;
         case OM_EXPECTED:
-            if(types[expected].family!=F_LIST) invalid_context();
+            if(info[expected].family!=F_LIST) invalid_context();
             list=expected; note_context(e,expected,"expected"); break;
         case OM_SIBLINGS: note_context(e,expected,"siblings"); break;
         default: invalid_context();
     }
-    if(types[list].family==F_ARRAY) {
-        Type item=types[e->annotation].first;
-        if(e->length!=types[e->annotation].array_length)
-            om_fail("E_ARRAY_SIZE","배열 길이 %u와 적은 원소 수 %u가 다릅니다.",types[e->annotation].array_length,(unsigned)e->length);
+    if(info[list].family==F_ARRAY) {
+        Type item=info[list].first;
+        if(e->length!=info[list].array_length)
+            om_fail("E_ARRAY_SIZE","배열 길이 %u와 적은 원소 수 %u가 다릅니다.",info[list].array_length,(unsigned)e->length);
         for(Expr *v=e->elements;v;v=v->next_element)
             require_value(item,check_expr_as(v,env,depth+1,item),v);
         return e->annotation;
     }
-    Type element=types[list].family==F_LIST?types[list].first:TY_NONE;
+    Type element=info[list].family==F_LIST?info[list].first:TY_NONE;
     if(!element) {
         for(Expr *item=e->elements;item;item=item->next_element) if(!needs_context(item,env,depth+1)) {
             Type found=check_expr(item,env,depth+1);
@@ -393,10 +394,10 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
         Type type=TY_NONE;
         switch(context_source(e,expected)) {
             case OM_ANNOTATION:
-                if(!e->annotation||types[e->annotation].family!=family) invalid_context();
+                if(!e->annotation||run_types()[e->annotation].family!=family) invalid_context();
                 type=e->annotation; note_context(e,expected,"annotation"); break;
             case OM_EXPECTED:
-                if(!expected||types[expected].family!=family) invalid_context();
+                if(!expected||run_types()[expected].family!=family) invalid_context();
                 type=expected; note_context(e,expected,"expected"); break;
             case OM_PAYLOAD:
                 if((e->tag!=V_SOME&&e->tag!=V_CONFIRMED)||!e->left) invalid_context();

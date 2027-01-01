@@ -114,6 +114,9 @@ def reader_images(home, files, scheduled):
     ]) + file_entry("list<option<integer>>", args=pair_args)
     first, second = ("--read-file", a), ("--read-file", b)
     return [
+        # The first use needs no chunk masks. Revisit this program after
+        # unrelated loads with the same channel budget but a bounded pool.
+        scheduled("조각전달", f"성공(성공({checksum(a.read_bytes())}))", options=first),
         scheduled("첫바이트", "성공(성공(있음(0)))", options=first),
         scheduled("첫바이트", "성공(성공(있음(255)))", options=second),
         scheduled("읽기인계", "성공(성공(있음(255)))", options=second),
@@ -300,7 +303,7 @@ def image_turns(exe, home, image, saved):
 
     # The two images use the same local type numbers for incompatible
     # layouts. Check rendering as well as the calculations and call stacks.
-    records, conversions, array_slots = [], [], set()
+    records, echoes, conversions, array_slots = [], [], [], set()
     packets = (("mark", "001", [5, 17]), ("tag", "0000011", [3, 5, 7, 9]))
     for field, bits, values in packets:
         src = home / (field + ".omni")
@@ -311,7 +314,8 @@ def image_turns(exe, home, image, saved):
                 fn(2, "main", [], "Packet", [f"const xs value:{array}.of({numbers})",
                                             f"return Packet({field}:0b{bits},data:xs)"]) +
                 fn(3, "convert", [("xs", "list<integer>")], f"option<{array}>",
-                   [f"return {array}.from_list(xs)"]))
+                   [f"return {array}.from_list(xs)"]) +
+                fn(4, "echo", [("row", "Packet")], "Packet", ["return row"]))
         src.write_bytes(pin(code, field, 0, True).encode())
         sources[path] = src.name, src.read_text(encoding="utf8").splitlines(), field
         run(exe, "build", src, path)
@@ -323,6 +327,12 @@ def image_turns(exe, home, image, saved):
         array_slots.add(entry["type"])
         value = f"Packet({field}: 0b{bits}, data: 배열{values})"
         records.append(normal(path, ["main"], value))
+        # Revisit each image after its namesake. Reverse the field order
+        # and change both values so returning main's packet cannot pass.
+        data = ",".join(map(str, reversed(values)))
+        literal = f"Packet(data:{array}.of({data}),{field}:0b{bits[::-1]})"
+        answer = f"Packet({field}: 0b{bits[::-1]}, data: 배열{values[::-1]})"
+        echoes.append(normal(path, ["echo", literal], answer))
         # Each list must fit in exactly one image, including after a yield.
         for _, _, xs in packets:
             answer = f"있음(배열{xs})" if len(xs) == len(values) else "없음"
@@ -332,6 +342,16 @@ def image_turns(exe, home, image, saved):
                 limit = job[3]-1  # Stop just before returning the converted array.
                 conversions.append((path, job[1], limit, limit, ("E_RESOURCE", "3-3")))
     assert len(array_slots) == 1
+    records.extend(echoes)
+    # The last request names a field belonging only to the middle image.
+    # Reject it during admission, before either valid image can run.
+    mark, tag = (job[0] for job in echoes)
+    wrong = "Packet(tag:0b0000011,data:array<integer,4>.of(3,5,7,9))"
+    p = subprocess.run([exe, "--memory-stats", "run-images", "--slice-instructions", "1",
+                        "--image", mark, "main", "--image", tag, "echo", "--arg", wrong,
+                        "--image", mark, "echo", "--arg", wrong], capture_output=True, timeout=30)
+    assert p.returncode == 2 and not p.stdout and p.stderr.startswith(f"{mark}:1 [-] E_FIELD:".encode()), p
+    assert json.loads(p.stderr.splitlines()[-1])["runsStarted"] == 0
 
     # The same local handle must keep its own sign, bit-string kind and
     # width after every switch. Decode the stored table independently.

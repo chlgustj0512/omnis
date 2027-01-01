@@ -124,6 +124,8 @@ def check(exe, fault, home):
     before_open = ["run-images", "--slice-instructions", 1, *pending, 3,
                    "--image", image, "main", "--read-file", peer, *pending]
     run(exe, *before_open, "unsigned<63>.of(2)", error="E_TYPE")
+    run(exe, *before_open, "option<unsigned<63>>.some(1)",
+        error="E_TYPE: 정수 값이 필요한데 option<unsigned<63>> 값입니다.")
     run(exe, *before_open, 2, error="E_FILE_GRANT")
 
     windows = [(frames, 6), (frames, 1), (raw, 5), (empty, 1), (frames, 0), (raw, 2)]

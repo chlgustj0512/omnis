@@ -7,8 +7,10 @@ static Node *find_record(const char *name,const char *id,const char *scope,int u
         return index<0?NULL:record_decls[index];
     }
 #endif
-    for(int i=FIRST_COMPOUND;i<type_count;++i) {
-        Node *record=record_decls[i];
+    Node *const *names=run_names();
+    int count=run_type_count();
+    for(int i=FIRST_COMPOUND;i<count;++i) {
+        Node *record=names[i];
         if(record&&scoped_reference(record,name,id,scope,unit)) return record;
     }
     return NULL;
@@ -220,7 +222,7 @@ static void require_completion(Node *record,int copying,const unsigned char *see
     else
 #endif
     if(!copying) for(Node *f=record->child;f;f=f->next)
-        if(!seen[f->slot] && types[f->declared].family!=F_OPTION) { missing=f; break; }
+        if(!seen[f->slot] && run_types()[f->declared].family!=F_OPTION) { missing=f; break; }
     if(missing) om_fail("E_ARGUMENT","'%s' 묶음의 필수 칸 '%s'을 채워 주세요.",record->name,missing->name);
 }
 static Node *record_field(Node *record,const char *name,Reference *ref) {

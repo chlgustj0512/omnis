@@ -640,10 +640,13 @@ static void obc_instruction(ObcStream *s,CoreFunction *f,CoreInst *i) {
 /* Both entry paths must publish the same live cells before a parked
    reader can be retried under a bounded per-program chunk pool. */
 static void prepare_chunk_inputs(const TaskIO *io) {
-    if(io->chunks.enabled) for(Type t=FIRST_COMPOUND;t<type_count;++t) if(types[t].family==F_FILE_CHUNK) {
+    if(!io->chunks.enabled) return;
+    const TypeInfo *info=run_types();
+    CoreFunction *code=run_code();
+    for(Type t=FIRST_COMPOUND;t<run_type_count();++t) if(info[t].family==F_FILE_CHUNK) {
         obc_proof_work=0;
-        for(int j=0;j<function_count;++j)
-            if(core_functions[j].source) prepare_chunk_liveness(&core_functions[j]);
+        for(int j=0;j<run_function_count();++j)
+            if(code[j].source) prepare_chunk_liveness(&code[j]);
         break;
     }
 }

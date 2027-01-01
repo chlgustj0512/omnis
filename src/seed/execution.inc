@@ -47,9 +47,11 @@ typedef struct {
 } SourceLocation;
 typedef struct {
 #ifdef OMNIS_GENERATOR_EXPORT
-    /* The image driver binds the checked program after admission. */
+    /* Admission and execution read the same program-local type handles. */
     const struct VerifiedProgram *program;
 #ifdef OMNIS_SOURCE_COMPILER
+    /* Only the admitting host may extend the types of a literal. */
+    struct EntryTypes *entry_types;
     /* Recursive depth queries can run concurrently on the same code. */
     unsigned char *frame_counts;
 #endif

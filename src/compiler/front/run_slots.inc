@@ -21,8 +21,6 @@ static int same_obc_input(const ObcInput *saved,const ObcInput *input) {
 typedef struct {
     ObcInput input;
     VerifiedProgram program;
-    Node *records_root;
-    ImportLock *lock;
     unsigned long initial_steps;
     unsigned proof_work;
 } ObcSnapshot;
@@ -35,7 +33,6 @@ static VerifiedProgram freeze_program(VerifiedProgram p) {
 }
 static ObcSnapshot retain_obc(ObcInput input) {
     return (ObcSnapshot){.input=input,.program=freeze_program(current_program()),
-                         .records_root=roots,.lock=active_lock,
                          .initial_steps=*task_run->budget.ticks,.proof_work=obc_proof_work};
 }
 

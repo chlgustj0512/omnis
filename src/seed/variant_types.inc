@@ -117,18 +117,18 @@ static inline Type option_leaf(const TypeInfo *info,Type t) {
    item type for matching, ownership, bytecode and nominal identity. */
 #ifdef OMNIS_CHANNEL_CHOICES
 static int channel_choice(Type t) { return run_types()[t].family==F_OPTION; }
-static int channel_array(Type t) { return types[t].family==F_ARRAY; }
-static Type channel_leaf(Type t) { return option_leaf(types,t); }
+static int channel_array(Type t) { return run_types()[t].family==F_ARRAY; }
+static Type channel_leaf(Type t) { return option_leaf(run_types(),t); }
 /* An endpoint can name an array of a forward-declared record. Check
    every wrapper here, then the actual fields once declarations exist.
    The wire profile still distinguishes an array from a bare record. */
 static Type channel_content(Type t) {
-    while(types[t].family==F_OPTION||channel_array(t)) t=types[t].first;
+    while(run_types()[t].family==F_OPTION||channel_array(t)) t=run_types()[t].first;
     return t;
 }
 static int channel_shape(Type t) {
     Type leaf=channel_content(t);
-    return channel_scalar(leaf)||types[leaf].family==F_RECORD||types[leaf].family==F_FILE_CHUNK;
+    return channel_scalar(leaf)||run_types()[leaf].family==F_RECORD||run_types()[leaf].family==F_FILE_CHUNK;
 }
 #else
 /* Keep the bootstrap's original membership checks in place. */
@@ -144,8 +144,8 @@ static inline int carries_result(Type type) { return carries_result_in(run_progr
 static TypeTraits compound_traits(Family family,Type a,Type b) {
     if(family>=F_CHANNEL_RX||file_family(family)||family==F_TASK||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) return (TypeTraits){1,0,0};
     return (TypeTraits){
-        family!=F_RESULT||traits[a].finite||traits[b].finite,
-        family==F_OBSERVATION||traits[a].unknown||traits[b].unknown,
+        family!=F_RESULT||run_traits()[a].finite||run_traits()[b].finite,
+        family==F_OBSERVATION||run_traits()[a].unknown||run_traits()[b].unknown,
         family==F_RESULT||carries_result(a)||carries_result(b)
     };
 }
@@ -173,25 +173,61 @@ static inline Type payload_type_in(const TypeInfo *info,Type type,Variant tag) {
     return variants[tag].side ? info[type].second : info[type].first;
 }
 static Type payload_type(Type type,Variant tag) { return payload_type_in(run_types(),type,tag); }
+/* A literal can name additional types even on its way to a type error.
+   The caller lends one bounded workspace after freezing the decoder's
+   output. Never change the document count or any verified table. */
+#if defined(OMNIS_GENERATOR_EXPORT) && defined(OMNIS_SOURCE_COMPILER)
+typedef struct EntryTypes {
+    VerifiedProgram program;
+    TypeInfo *info;
+    TypeTraits *properties;
+    Node **names;
+} EntryTypes;
+#endif
+static Type append_type(TypeInfo info,TypeTraits properties) {
+#if defined(OMNIS_GENERATOR_EXPORT) && defined(OMNIS_SOURCE_COMPILER)
+    if(run_program()) {
+        EntryTypes *entry=task_run->entry_types;
+        if(!entry || &entry->program!=run_program())
+            om_fail("E_INTERNAL","실행 중인 프로그램의 자료형을 추가할 수 없습니다.");
+        VerifiedProgram *p=&entry->program;
+        int n=p->types;
+        if(p->info!=entry->info) {
+            memcpy(entry->info,p->info,(size_t)n*sizeof(*entry->info));
+            memcpy(entry->properties,p->properties,(size_t)n*sizeof(*entry->properties));
+            memcpy(entry->names,p->names,(size_t)n*sizeof(*entry->names));
+            p->info=entry->info; p->properties=entry->properties; p->names=entry->names;
+        }
+        entry->info[n]=info;
+        entry->properties[n]=properties;
+        entry->names[n]=NULL;
+        return p->types++;
+    }
+#endif
+    types[type_count]=info;
+    traits[type_count]=properties;
+    return type_count++;
+}
 static Type compound_type(Family family,Type first,Type second) {
     if(family==F_OBSERVATION) second=TY_TEXT;
     if(family==F_TASK_REASON) second=compound_type(F_STOP_REASON,0,0);
-    for(int i=FIRST_COMPOUND;i<type_count;++i)
-        if(types[i].family==family && types[i].first==first && types[i].second==second) return i;
-    int depth=1+(types[first].depth>types[second].depth?types[first].depth:types[second].depth);
-    size_t bytes=strlen(family_words[family])+strlen(types[first].spelling)+4;
-    if(family==F_RESULT||family==F_TASK) bytes+=strlen(types[second].spelling);
-    if(depth>32||bytes>8192||type_count>=type_capacity) om_fail("E_RESOURCE","합성 자료형의 크기 한도를 넘었습니다.");
+    const TypeInfo *info=run_types();
+    for(int i=FIRST_COMPOUND;i<run_type_count();++i)
+        if(info[i].family==family && info[i].first==first && info[i].second==second) return i;
+    int depth=1+(info[first].depth>info[second].depth?info[first].depth:info[second].depth);
+    size_t bytes=strlen(family_words[family])+strlen(info[first].spelling)+4;
+    if(family==F_RESULT||family==F_TASK) bytes+=strlen(info[second].spelling);
+    if(depth>32||bytes>8192||run_type_count()>=type_capacity) om_fail("E_RESOURCE","합성 자료형의 크기 한도를 넘었습니다.");
     char *spelling=om_alloc(bytes);
     if(file_family(family)||family==F_FILE_CHUNK||family==F_CHANNEL_ERROR||family==F_START_ERROR||family==F_STOP_REASON||family==F_ISSUE) snprintf(spelling,bytes,"%s",family_words[family]);
-    else if(family==F_RESULT||family==F_TASK) snprintf(spelling,bytes,"%s<%s,%s>",family_words[family],types[first].spelling,types[second].spelling);
-    else snprintf(spelling,bytes,"%s<%s>",family_words[family],types[first].spelling);
-    types[type_count]=(TypeInfo){.family=family,.first=first,.second=second,.spelling=spelling,.depth=depth};
-    traits[type_count]=compound_traits(family,first,second);
-    return type_count++;
+    else if(family==F_RESULT||family==F_TASK) snprintf(spelling,bytes,"%s<%s,%s>",family_words[family],info[first].spelling,info[second].spelling);
+    else snprintf(spelling,bytes,"%s<%s>",family_words[family],info[first].spelling);
+    return append_type((TypeInfo){.family=family,.first=first,.second=second,.spelling=spelling,.depth=depth},
+                       compound_traits(family,first,second));
 }
 static int task_program(void) {
-    for(int k=FIRST_COMPOUND;k<type_count;k++) if(types[k].family==F_TASK||types[k].family==F_ISSUE||channel_end(types[k].family)) return 1;
+    const TypeInfo *info=run_types();
+    for(int k=FIRST_COMPOUND;k<run_type_count();k++) if(info[k].family==F_TASK||info[k].family==F_ISSUE||channel_end(info[k].family)) return 1;
     return 0;
 }
 static int task_types_present(void) {
@@ -254,13 +290,11 @@ static inline int matchable_in(const TypeInfo *info,Type t) {
 }
 static inline int matchable(Type t) { return matchable_in(run_types(),t); }
 static Type scalar_type(int bits) {
-    for(int i=FIRST_COMPOUND;i<type_count;++i) if(scalar_key(i)==bits) return i;
-    if(type_count>=type_capacity) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
+    for(int i=FIRST_COMPOUND;i<run_type_count();++i) if(scalar_key(i)==bits) return i;
+    if(run_type_count()>=type_capacity) om_fail("E_RESOURCE","자료형 수가 한도를 넘었습니다.");
     char *s=om_alloc(24);
     snprintf(s,24,"%s<%d>",bits>64?"bits":bits<0?"signed":"unsigned",bits>64?bits-64:abs(bits));
-    types[type_count]=(TypeInfo){.family=F_PLAIN,.scalar_key=bits,.spelling=s};
-    traits[type_count]=(TypeTraits){1,0,0};
-    return type_count++;
+    return append_type((TypeInfo){.family=F_PLAIN,.scalar_key=bits,.spelling=s},(TypeTraits){1,0,0});
 }
 static Type machine_type(int bits) {
     if(bits==0||bits>64||bits< -64) om_fail("E_WIDTH","정수의 폭은 1부터 64비트까지 지원합니다.");
@@ -272,20 +306,19 @@ static Type bits_type(int width) {
 }
 static TypeTraits array_traits(Type item,unsigned length) {
     if(!length) return (TypeTraits){1,0,0};
-    return (TypeTraits){traits[item].finite,traits[item].unknown,carries_result(item)};
+    return (TypeTraits){run_traits()[item].finite,run_traits()[item].unknown,carries_result(item)};
 }
 static Type array_type(Type item,unsigned length) {
-    for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(types[t].family==F_ARRAY&&types[t].first==item&&types[t].array_length==length) return t;
-    size_t bytes=strlen(types[item].spelling)+24;
-    if(length>ARRAY_LIMIT||type_count>=type_capacity||types[item].depth>=32||bytes>8192)
+    const TypeInfo *info=run_types();
+    for(Type t=FIRST_COMPOUND;t<run_type_count();++t)
+        if(info[t].family==F_ARRAY&&info[t].first==item&&info[t].array_length==length) return t;
+    size_t bytes=strlen(info[item].spelling)+24;
+    if(length>ARRAY_LIMIT||run_type_count()>=type_capacity||info[item].depth>=32||bytes>8192)
         om_fail("E_RESOURCE","고정 배열 자료형의 크기 한도를 넘었습니다.");
     char *name=om_alloc(bytes);
-    snprintf(name,bytes,"array<%s,%u>",types[item].spelling,length);
-    types[type_count]=(TypeInfo){.family=F_ARRAY,.first=item,.array_length=length,
-                                  .spelling=name,.depth=types[item].depth+1};
-    traits[type_count]=array_traits(item,length);
-    return type_count++;
+    snprintf(name,bytes,"array<%s,%u>",info[item].spelling,length);
+    return append_type((TypeInfo){.family=F_ARRAY,.first=item,.array_length=length,
+                                  .spelling=name,.depth=info[item].depth+1},array_traits(item,length));
 }
 /* A packed port/register has element zero in the least significant bits.
    Zero means this type has no representation in one nonempty 64-bit word. */
@@ -349,7 +382,7 @@ static Type read_type(Parser *p,int depth) {
         p->pos=start; return read_named_type(p);
     }
     if(!family) {
-        for(int i=TY_INTEGER;i<FIRST_COMPOUND;++i) if(equal(name,types[i].spelling)) {
+        for(int i=TY_INTEGER;i<FIRST_COMPOUND;++i) if(equal(name,run_types()[i].spelling)) {
             mark_word(p,start); return i;
         }
         p->pos=start; return read_named_type(p);

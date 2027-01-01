@@ -251,12 +251,13 @@ static enum OmContextSearch context_search(Expr *e) {
     }
 }
 static enum OmContextSource context_source(Expr *e,Type expected) {
-    Family family=types[expected].family;
+    const TypeInfo *info=run_types();
+    Family family=info[expected].family;
 #ifdef OMNIS_BOOTSTRAP_BIND
     if(context_contracts) {
         ++context_sources;
         return om_context_source(context_form(e),context_tag(e),e->annotation!=0,family_words[family],
-                                 family_words[types[types[expected].first].family],
+                                 family_words[info[info[expected].first].family],
                                  e->kind==EX_VARIANT?family_words[variants[e->tag].family]:"");
     }
 #endif
@@ -268,7 +269,7 @@ static enum OmContextSource context_source(Expr *e,Type expected) {
     }
     if(e->kind==EX_AT && family==F_OPTION) return OM_OPTION_ELEMENT;
     if(e->kind==EX_APPEND && family==F_LIST) return OM_EXPECTED;
-    if(e->kind==EX_REPLACE && family==F_OPTION && types[types[expected].first].family==F_LIST) return OM_OPTION_LIST;
+    if(e->kind==EX_REPLACE && family==F_OPTION && info[info[expected].first].family==F_LIST) return OM_OPTION_LIST;
     return e->kind==EX_APPEND||e->kind==EX_REPLACE?OM_ITEM_OR_COLLECTION:OM_COLLECTION;
 }
 static void invalid_context(void) { om_fail("E_BIND_PROFILE","이 식에 적용할 수 없는 문맥 규칙입니다."); }

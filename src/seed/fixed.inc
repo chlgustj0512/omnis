@@ -53,7 +53,7 @@ static inline int fixed_literal_fits(Number n,Type t) {
 static void fixed_literal(Expr *e,Type t) {
     Number n;
     if(!integer_literal(e,&n)) om_fail("E_TYPE","만들기에는 정수를 직접 적으세요. 계산값은 담기를 쓰세요.");
-    if(!fixed_literal_fits(n,t)) om_fail("E_RANGE","%s에 담을 수 없는 정수입니다.",types[t].spelling);
+    if(!fixed_literal_fits(n,t)) om_fail("E_RANGE","%s에 담을 수 없는 정수입니다.",run_types()[t].spelling);
 }
 static void contextual_fixed(Expr *e,Type t) {
     Number n;

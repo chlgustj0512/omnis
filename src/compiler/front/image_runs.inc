@@ -2,26 +2,6 @@
    Verify every entry before opening inputs, then grant all before dispatch. */
 #include "run_slots.inc"
 
-/* Only the host selects the next input. The checker may extend its private
-   scratch columns but must never write through a previously admitted image. */
-static void restore_obc(const ObcSnapshot *source) {
-    const VerifiedProgram *p=&source->program;
-    core_require(p->info!=NULL);
-    type_count=p->types;
-    memcpy(types,p->info,(size_t)type_count*sizeof(*types));
-    memcpy(traits,p->properties,(size_t)type_count*sizeof(*traits));
-    memcpy(record_decls,p->names,(size_t)type_count*sizeof(*record_decls));
-    functions=p->decls; function_count=p->functions;
-    roots=source->records_root; active_lock=source->lock;
-    multiple_app_files=p->multiple;
-    core_records=p->records; core_functions=p->code;
-    loaded_obc=portable_core=1;
-    /* Entry-specific verification continues from the same proof budget as
-       a fresh load, even after an unrelated document was selected. */
-    obc_proof_work=source->proof_work;
-    begin_obc_execution(source->initial_steps);
-}
-
 typedef struct {
     RunSlot slot;
     VerifiedProgram program;
@@ -68,24 +48,27 @@ static void release_image_heaps(void) {
 /* OBC feature levels overlap: a channel can raise the level of an image
    which also reads files. Check both the types and every verified opcode.
    New effect classes must opt in before running inside the shared host. */
-static int image_effects_allowed(int grants) {
-    for(Type t=FIRST_COMPOUND;t<type_count;++t)
-        if(!grants&&(file_family(types[t].family)||types[t].family==F_FILE_CHUNK)) return 0;
-    for(int j=0;j<function_count;++j)
-        for(int pc=0;pc<core_functions[j].count;++pc)
-            switch(core_features[core_functions[j].code[pc].op]) {
+typedef enum { IMAGE_NO_GRANT, IMAGE_NEEDS_GRANT, IMAGE_UNSUPPORTED } ImageEffects;
+static ImageEffects image_effects(const VerifiedProgram *p) {
+    ImageEffects effects=IMAGE_NO_GRANT;
+    for(Type t=FIRST_COMPOUND;t<p->types;++t)
+        if(file_family(p->info[t].family)||p->info[t].family==F_FILE_CHUNK) effects=IMAGE_NEEDS_GRANT;
+    for(int j=0;j<p->functions;++j)
+        for(int pc=0;pc<p->code[j].count;++pc)
+            switch(core_features[p->code[j].code[pc].op]) {
                 case IRF_BASE: case IRF_TASK: case IRF_SCOPE: case IRF_CLEANUP: case IRF_CHANNEL: break;
                 case IRF_FILE: case IRF_HANDOFF: case IRF_CHUNK:
-                    if(!grants) return 0;
+                    effects=IMAGE_NEEDS_GRANT;
                     break;
-                default: return 0;
+                default: return IMAGE_UNSUPPORTED;
             }
-    return 1;
+    return effects;
 }
 /* Slot liveness is a property of the checked code. Prepare it once if
    a reader requests chunk accounting. All workers start after admission. */
 typedef struct {
     ObcSnapshot saved;
+    ImageEffects effects;
     int chunk_plan;
 } ImageSource;
 static ImageSource *read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources,int keep_bytes) {
@@ -98,12 +81,13 @@ static ImageSource *read_image(ImageRun *r,const ImageHeaps *set,ImageSource *so
         if(r->tasks.io.channel_budget!=other->tasks.io.channel_budget||
            !same_obc_input(&source->saved.input,&input)) continue;
         release_since(mark,before);
-        restore_obc(&source->saved);
+        begin_obc_execution(source->saved.initial_steps);
         r->slot.digest=other->slot.digest;
         return source;
     }
     Allocation *end=allocations;
     size_t after=allocated;
+    reset_image_input();
     load_obc_for(input.data,input.bytes,&r->tasks.io);
     r->slot.digest=revision_hash(input.data,input.bytes);
     if(!keep_bytes) {
@@ -112,25 +96,31 @@ static ImageSource *read_image(ImageRun *r,const ImageHeaps *set,ImageSource *so
     }
     ImageSource *source=sources+set->count;
     source->saved=retain_obc(input);
+    source->effects=image_effects(&source->saved.program);
     return source;
 }
 static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources,int keep_bytes) {
     tool_document_location(r->slot.path);
-    reset_image_input();
     ImageSource *source=read_image(r,set,sources,keep_bytes);
     tool_document_location(r->slot.path);
-    if(!image_effects_allowed(r->grants!=NULL))
+    if(source->effects==IMAGE_UNSUPPORTED || (source->effects==IMAGE_NEEDS_GRANT && !r->grants))
         om_fail("E_BATCH_EFFECT","파일 관련 기능이 있는 프로그램에는 해당 입력의 --read-file 권한이 필요합니다.");
     if(r->tasks.io.chunks.enabled&&!r->grants)
         om_fail("E_ARGUMENT","조각 보관 예산에는 파일 입력이 필요합니다.");
-    r->fn=find_callable(r->entry);
-    Function *f=&functions[r->fn];
+    /* Reuse the ordinary data parser, including its diagnostics. Only
+       the host can append types while it owns this temporary builder. */
+    EntryTypes entry={.program=source->saved.program,.info=types,.properties=traits,.names=record_decls};
+    task_run->program=&entry.program;
+    task_run->entry_types=&entry;
+    r->fn=find_callable_in(entry.program.decls,entry.program.functions,r->entry);
+    const Function *f=entry.program.decls+r->fn;
     if(f->params!=r->argc) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
     for(int i=0;i<r->argc;++i) {
         Type type=f->inputs[i]->declared;
         r->literals[i]=entry_argument(type,args[i]?utf8(args[i]):NULL);
         if(!r->literals[i]) r->grants[i].input=file_grant_value(type,i);
     }
+    task_run->entry_types=NULL;
     if(r->tasks.io.chunks.enabled&&!source->chunk_plan) {
         prepare_chunk_inputs(&r->tasks.io);
         source->chunk_plan=1;
@@ -138,11 +128,14 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
     if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
     r->tasks.root=r->tasks.head=&r->machine;
-    r->tasks.frame_counts=om_alloc((size_t)function_count);
+    r->tasks.frame_counts=om_alloc((size_t)entry.program.functions);
     r->machine.frame_limit=task_frame_reserve(r->fn,r->tasks.frame_counts);
     if(r->machine.frame_limit>1)
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
-    r->program=type_count==source->saved.program.types?source->saved.program:freeze_program(current_program());
+    task_run->program=NULL;
+    /* Only a newly interned type can require storage beyond admission.
+       No worker may retain a reference into decoder scratch. */
+    r->program=entry.program.info==entry.info?freeze_program(entry.program):entry.program;
     r->tasks.program=&r->program;
     /* The host checked the document and its literals. Preserve the full
        charge, including legacy prepayment, without sharing its counter. */

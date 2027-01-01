@@ -170,6 +170,17 @@ def limits(exe, home):
     for i, path in enumerate(paths):
         path.write_bytes(bytes([i])*513)
     ticket = checked(exe, image, PASS, paths, home/"pass.dat", paths[-1].read_bytes())
+    # The output is byte-identical to the last input. A separate copy
+    # passed above. A second name for the input cannot stand in for it.
+    alias = home/"alias.dat"
+    alias.hardlink_to(paths[-1])
+    command = [image, *PASS, *grants(paths)]
+    before = group(home)
+    for target, code in [(alias, "E_STREAM_COPY"), (str(home/"pass.dat")+"::$DATA", "E_STREAM_PATH"),
+                         (str(home/"pass.dat")+".", "E_STREAM_PATH")]:
+        run(exe, "verify-stream", *command, "--out", target, "--expect", ticket, error=code)
+    refusal(exe, command, "E_STREAM_EXISTS", alias, ticket)
+    assert group(home) == before
     paths[9].write_bytes(bytes(513))  # unchanged output at equal size
     refusal(exe, [image, *PASS, *grants(paths)], "E_STREAM_STALE", home/"never.dat", ticket)
     run(exe, "--run-memory", "1MiB", "plan-stream", image, *PASS, *grants(paths))

@@ -909,6 +909,16 @@ def computed_output(exe, home):
     new = home/"다른 이름.txt"
     fresh = json.loads(run(exe, "plan-stream", image, *names, "--out", new, *args))
     other = ["--expect", fresh["ticket"]]
+    # Win32 silently strips trailing dots/spaces. Check the original request
+    # before normalizing, even when an existing ticket matches the short name.
+    for suffix in (".", " ", "..", ":extra"):
+        wrong = [image, *names, "--out", str(new)+suffix]
+        run(exe, "plan-stream", *wrong, *args, error="E_STREAM_PATH")
+        run(exe, "save-stream", *wrong, *other, *args, error="E_STREAM_PATH")
+        run(exe, "verify-stream", image, *names, "--out", str(dest)+suffix, *ticket, *args, error="E_STREAM_PATH")
+        assert not new.exists() and dest.read_bytes() == b"same"
+    normal = str(home)+"\\.\\"+new.name
+    assert json.loads(run(exe, "plan-stream", image, *names, "--out", normal, *args)) == fresh
     for app, fn, pin, value in [(image, entry, ticket, 1), (revision, entry, other, 1),
                                  (image, "other", other, 1), (image, entry, other, 2)]:
         run(exe, "save-stream", app, "--result", fn, "--out", new, *pin, "--arg", value, error="E_STREAM_STALE")

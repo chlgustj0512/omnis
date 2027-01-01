@@ -35,7 +35,7 @@ static int revision_command(int argc,wchar_t **argv) {
     append(&receipt,check?",\"action\":\"verified\"}":",\"action\":\"created\"}");
     tool_document_location(destination);
     if(check) {
-        if(!same_stored_bytes(wide(destination),image.data,image.length))
+        if(!same_stored_bytes(wide(destination),image.data,image.length,0))
             om_fail("E_IMAGE_MISMATCH","대조한 실행 파일이 지정한 판본을 다시 빌드한 결과와 다릅니다.");
     } else publish_bytes(destination,image.data,(DWORD)image.length,0,0);
     if(puts(receipt.data)==EOF||fflush(stdout)) om_fail("E_IO","판본 빌드 결과를 출력할 수 없습니다.");

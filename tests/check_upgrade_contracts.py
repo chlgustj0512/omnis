@@ -119,6 +119,21 @@ def boundaries(exe, root, seed):
     entries = [consumer(root, "case" + str(i), main(f"A::처리(수치:{v})"), manifest, old)
                for i, v in enumerate(values)]
     consumer_budgets(exe, seed, old, entries[2])
+    if seed:
+        # Keep the IDs fixed. A retry must compare the entire encoded
+        # revision, including the BOM, without accepting an encoding change.
+        plain, marked = root/"plain.omni", root/"marked.omni"
+        app = entries[2][3]
+        run(seed, "bind", plain, manifest, app, old)
+        marked.write_bytes(b"\xef\xbb\xbf"+app.read_bytes())
+        encoded = root/"encoded.omni"
+        run(seed, "bind", encoded, manifest, marked, old)
+        assert encoded.read_bytes() == b"\xef\xbb\xbf"+plain.read_bytes()
+        saved = group(root)
+        for target, source, other in [(plain, app, marked), (encoded, marked, app)]:
+            run(seed, "bind", target, manifest, source, old)
+            run(seed, "bind", target, manifest, other, old, error="E_CONFLICT")
+        assert saved == group(root)
     statuses = ["candidate-error" if not -128 <= v <= 127 else "contract-changed" for v in values]
     rows = review(exe, narrow, *entries, expected=statuses)
     if seed:

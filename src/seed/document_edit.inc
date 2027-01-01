@@ -223,53 +223,25 @@ static char *render_edits(Editor *ed,const char *source) {
     memcpy(p,source+cursor,n-cursor+1);
     return result;
 }
-static int same_stored_bytes(const wchar_t *path,const char *text,size_t size) {
-    /* Another process can see the published name before the Windows rename
-       handle is released. An unreadable file is not a content conflict. */
-    HANDLE h; ULONGLONG deadline=GetTickCount64()+1000;
-    for(;;) {
-        h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-        if(h!=INVALID_HANDLE_VALUE) break;
-        DWORD err=GetLastError();
-        if((err!=ERROR_SHARING_VIOLATION&&err!=ERROR_LOCK_VIOLATION)||GetTickCount64()>=deadline)
-            om_fail("E_IO","기존 판본을 비교할 수 없습니다(Windows %lu).",(unsigned long)err);
-        Sleep(5);
-    }
-    LARGE_INTEGER length;
-    if(!GetFileSizeEx(h,&length)) { CloseHandle(h); om_fail("E_IO","기존 판본의 크기를 읽을 수 없습니다."); }
-    int same=length.QuadPart==(LONGLONG)size;
-    for(size_t offset=0;same&&offset<size;) {
-        char chunk[8192]; DWORD got=0;
-        DWORD n=(DWORD)(size-offset>sizeof(chunk)?sizeof(chunk):size-offset);
-        if(!ReadFile(h,chunk,n,&got,NULL)||got!=n) {
-            CloseHandle(h); om_fail("E_IO","기존 판본을 끝까지 비교할 수 없습니다.");
-        }
-        same=!memcmp(chunk,text+offset,n);
-        offset+=n;
-    }
-    CloseHandle(h); return same;
+#include "file_output_windows.inc"
+static int same_stored_bytes(const wchar_t *path,const char *text,size_t size,int bom) {
+    unsigned error;
+    int same=file_host_compare(path,text,size,bom,&error);
+    if(same<0) om_fail("E_IO","기존 판본을 비교할 수 없습니다(Windows %u).",error);
+    return same;
 }
 static int publish_bytes(const char *path,const char *text,DWORD size,int bom,int allow_identical) {
-    /* Stage next to the destination, then publish only if it still doesn't exist. */
     const wchar_t *destination=wide(path);
+    if(!file_host_output_name(destination))
+        om_fail("E_IO","새 파일 이름을 확인하세요. 끝의 점·공백과 별도 데이터 스트림은 사용할 수 없습니다.");
     const wchar_t *temporary=wide(join_text(path,".omnis-",fresh_uuid()));
-    HANDLE h=CreateFileW(temporary,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
-    if(h==INVALID_HANDLE_VALUE) om_fail("E_IO","대상 폴더에 임시 파일을 만들 수 없습니다.");
-    DWORD written=0;
-    int ok=!bom||(WriteFile(h,"\xef\xbb\xbf",3,&written,NULL)&&written==3);
-    ok=ok && WriteFile(h,text,size,&written,NULL) && size==written && FlushFileBuffers(h);
-    if(!CloseHandle(h)) ok=0;
-    if(ok && MoveFileExW(temporary,destination,MOVEFILE_WRITE_THROUGH)) return 1;
-    DWORD failure=ok?GetLastError():ERROR_WRITE_FAULT;
-    DeleteFileW(temporary);
-    if(ok&&allow_identical) {
-        /* A racing publisher or an open reader can yield different Windows
-           errors. Verify the immutable destination before deciding a retry. */
-        DWORD attr=GetFileAttributesW(destination);
-        if(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_DIRECTORY))
-            return !bom&&same_stored_bytes(destination,text,size);
-    }
-    om_fail("E_IO","새 파일을 저장할 수 없습니다(Windows %lu). 기존 파일과 다른 빈 경로를 지정하세요.",(unsigned long)failure);
+    unsigned error;
+    FileOutput status=file_host_publish(destination,temporary,text,size,bom,&error);
+    if(status==OUTPUT_SAVED) return 1;
+    if(status==OUTPUT_PRESENT&&allow_identical) return same_stored_bytes(destination,text,size,bom);
+    if(status==OUTPUT_CREATE) om_fail("E_IO","대상 폴더에 임시 파일을 만들 수 없습니다.");
+    if(status==OUTPUT_CLEANUP) om_fail("E_IO","저장 실패 후 임시 파일을 정리할 수 없습니다(Windows %u).",error);
+    om_fail("E_IO","새 파일을 저장할 수 없습니다(Windows %u). 기존 파일과 다른 빈 경로를 지정하세요.",error);
 }
 static _Noreturn void edit_conflict(void) {
     om_fail("E_CONFLICT","같은 목적지에 다른 내용이 있습니다. 두 판본을 확인하세요.");

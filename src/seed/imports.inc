@@ -313,7 +313,7 @@ static int link_local(int argc,char **argv) {
         Buffer image=encode_obc(path);
         if(equal(argv[1],"verify-link")) {
             tool_document_location(argv[2]);
-            if(!same_stored_bytes(wide(argv[2]),image.data,image.length))
+            if(!same_stored_bytes(wide(argv[2]),image.data,image.length,0))
                 om_fail("E_VERIFY","실행 파일을 읽을 수 없거나 지정한 원본으로 만든 결과와 다릅니다.");
             puts("실행 파일이 지정한 자료로 다시 만든 결과와 일치합니다."); return 0;
         }

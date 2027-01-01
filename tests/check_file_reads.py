@@ -272,6 +272,29 @@ def check(exe, fault, home):
         error, *closed = p.stderr.splitlines()
         assert b"E_FILE_GRANT:" in error and sorted(closed) == [
             f"closed grant {i+1}".encode() for i in range(count)], p
+    # New-file checks apply before even the temporary build. An NTFS
+    # alternate stream could otherwise create an empty base file on failure.
+    path = home/"copy.obc"
+    lines = ROOT/"src/stream/줄표시.omni"
+    existing = set(home.iterdir())
+    for suffix in (".", " ", ":extra"):
+        run(exe, "build", lines, str(path)+suffix, error="E_IO")
+        assert set(home.iterdir()) == existing
+    run(exe, "build", lines, path)
+    data_path, copy = home/"lines.txt", home/"lines.out"
+    data_path.write_bytes(b"A\nB\r\n")
+    stream = [path, "준비", "줄표시", "완료", "--read-file", data_path]
+    ticket = json.loads(run(exe, "plan-stream", *stream))["ticket"]
+    save = [*stream, "--out", copy, "--expect", ticket]
+    # Keep the original locked until the rename. If closing that grant
+    # then fails, the complete output must remain available for recovery.
+    with patch.dict(os.environ, OMNIS_TEST_FAIL_GRANT_CLOSE="1"):
+        run(fault, "save-stream", *save, error="E_FILE_GRANT_CLOSE")
+    assert copy.read_bytes() == b"LF\nCRLF\n" and data_path.read_bytes() == b"A\nB\r\n"
+    run(exe, "verify-stream", *save)
+    run(exe, "save-stream", *save, error="E_STREAM_EXISTS")
+    assert not list(home.glob(".omnis-*"))
+
     # The reader closes normally. Only the host's original handle fails.
     # A single run must not publish a result. The batch reports the failed
     # grant against its own image and leaves the other image unaffected.

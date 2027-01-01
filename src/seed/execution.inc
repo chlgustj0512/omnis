@@ -49,6 +49,10 @@ typedef struct {
 #ifdef OMNIS_GENERATOR_EXPORT
     /* The image driver binds the checked program after admission. */
     const struct VerifiedProgram *program;
+#ifdef OMNIS_SOURCE_COMPILER
+    /* Recursive depth queries can run concurrently on the same code. */
+    unsigned char *frame_counts;
+#endif
     ImageMemory memory;
 #endif
     struct CoreMachine *head,*root;

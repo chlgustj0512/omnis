@@ -5,7 +5,7 @@ struct CoreFunction {
     CoreInst *code; int count,capacity;
     int *labels,label_count,label_capacity;
     Type *locals,result; int slots,params,iterators,stack_size;
-    unsigned calls_function:1,task_frames:7;
+    unsigned char calls_function,task_frames;
     int *init_blocks; uint32_t *init_masks;
     uint32_t *needed_slots;
     Node *source;
@@ -75,8 +75,8 @@ static inline VerifiedProgram current_program(void) {
 }
 
 /* Only the occupied prefix of a reusable parser column can be retained. */
-static inline void *save_column(const void *data,size_t width) {
-    size_t size=(size_t)type_count*width;
+static inline void *save_column(const void *data,int count,size_t width) {
+    size_t size=(size_t)count*width;
     void *copy=om_alloc(size);
     memcpy(copy,data,size);
     return copy;

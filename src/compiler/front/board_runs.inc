@@ -131,7 +131,8 @@ static int rv_run_group(int argc,wchar_t **argv) {
     }
     /* Complete the per-input proofs before reusing the loader. Only the
        last bound program can borrow the current type table. */
-    ObcInput inputs[RUN_IMAGES_MAX]={0};
+    ObcSnapshot inputs[RUN_IMAGES_MAX]={0};
+    const ObcSnapshot *sources[RUN_IMAGES_MAX]={0};
     const RvJob *matched[RUN_IMAGES_MAX]={0};
     int opened=0;
     for(unsigned i=0;i<count;++i) {
@@ -143,26 +144,50 @@ static int rv_run_group(int argc,wchar_t **argv) {
         --pending;
         Allocation *base=allocations; size_t before=allocated;
         ObcInput input=read_obc_input(binding->path);
+        /* A byte match proves the image, not the selected program. Check
+           path and bytes again, then look for a plan for this entry/mode. */
         for(unsigned k=0;k<i;++k) {
-            const RvJob *other=(RvJob *)jobs[k];
-            if(rv_same_request(binding,other->binding) && same_obc_input(inputs+k,&input)) {
-                matched[i]=other;
-                break;
+            if(!same_obc_input(&inputs[k].input,&input)) continue;
+            sources[i]=inputs+k;
+            binding->digest=((RvJob *)jobs[k])->binding->digest;
+            for(unsigned j=k;j<i;++j) {
+                if(sources[j]==sources[i]&&rv_same_request(binding,((RvJob *)jobs[j])->binding)) {
+                    matched[i]=(RvJob *)jobs[j];
+                    break;
+                }
             }
+            break;
         }
-        if(matched[i]) {
+        if(sources[i]) {
             release_since(base,before);
-            binding->digest=matched[i]->binding->digest;
-            continue;
+            if(matched[i]) continue;
+            reset_image_input();
+            restore_obc(sources[i]);
+            tool_document_location(binding->path);
+        } else {
+            Allocation *end=allocations; size_t after=allocated;
+            reset_image_input();
+            load_board_obc(input,&binding->digest);
+            /* Only a different root or arithmetic mode needs the complete
+               checked program. Identical requests only need byte evidence. */
+            for(unsigned k=i+1;k<count;++k) {
+                const RvBinding *next=((RvJob *)jobs[k])->binding;
+                if(!next||!equal(binding->path,next->path)) continue;
+                sources[i]=inputs+i;
+                inputs[i].input=input;
+                if(!rv_same_request(binding,next)) {
+                    inputs[i]=retain_obc(input);
+                    break;
+                }
+            }
+            if(!sources[i]) discard_between(base,before,end,after);
         }
-        Allocation *end=allocations; size_t after=allocated;
-        reset_image_input();
-        load_board_obc(input,&binding->digest);
-        /* Keep evidence only for requests that could reuse this plan. */
-        for(unsigned k=i+1;k<count;++k)
-            if(rv_same_request(binding,((RvJob *)jobs[k])->binding)) { inputs[i]=input; break; }
-        if(!inputs[i].data) discard_between(base,before,end,after);
-        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL,pending!=0);
+        binding->plan=rv_prepare_target(find_entry(binding->entry),binding->exact,NULL);
+        if(sources[i]&&sources[i]->program.info) binding->plan.program.info=sources[i]->program.info;
+        else if(pending) {
+            const TypeInfo *info=binding->plan.program.info;
+            binding->plan.program.info=save_column(info,binding->plan.program.types,sizeof(*info));
+        }
     }
     if(opened) rv_match_plans(jobs,count,matched);
     om_memory_begin();

@@ -193,6 +193,18 @@ def check_origins(tool, home, raw, division):
     rows = json.loads(run(tool, *args, *other, *again))["images"]
     assert [r["value"] for r in rows] == [CASES["대기중"], CASES["빈칸"], CASES["대기중"]]
     assert all(r["obcSha256"] == digest(sensor) for r in rows)
+    # Load a different type table and recover both sensor plans. The second
+    # entry has its own code and ROM, including when reused a second time.
+    bindings[elf] = (sensor, "대기중")
+    bindings[empty] = (sensor, "빈칸")
+    for order in ((elf, a, empty, empty, elf), (empty, b, elf, elf, empty)):
+        rows = interleave(tool, 7, *((path, None) for path in order), bindings=bindings)
+        assert rows[1]["origin"] == sites[order[1]]
+        for path, row in zip(order, rows, strict=True):
+            if path in (elf, empty):
+                assert row["value"] == CASES[bindings[path][1]] and row["obcSha256"] == digest(sensor)
+    run(tool, *args, *other, "--image", empty, "--from-obc", sensor, "대기중", error="E_RV_MISMATCH")
+    run(tool, *args, *other, "--image", empty, "--from-obc", sensor, "unknownFn", error="E_NAME")
     limited = interleave(tool, 1, (a, 1), (a, None), (a, 1), bindings=bindings)
     assert [r["code"] for r in limited] == ["E_RESOURCE", "E_RV_RANGE", "E_RESOURCE"]
     assert limited[1]["origin"] == sites[a] and all("origin" not in limited[j] for j in (0, 2))
@@ -366,6 +378,29 @@ def check_interleave(tool, home):
         assert json.loads(run(tool, "--run-memory", peak, *args)) == json.loads(p.stdout)
 
 
+def check_shared_program(tool, home):
+    # One verified program, two disjoint call trees, sixteen independent
+    # executions. Run both the host and direct OBC-to-board path.
+    src = home / "entries.omni"
+    obj = src.with_suffix(".obc")
+    body = "".join(fn(k+1, f"leaf{k}", [], "integer", [f"return {k}"]) for k in range(512))
+    body += fn(513, "first", [], "integer", ["return leaf0() + 9"])
+    body += fn(514, "last", [], "integer", ["return leaf511() - 7"])
+    src.write_bytes(body.encode())
+    run(tool, "build", src, obj)
+    saved = digest(obj)
+    board, host = [], []
+    for name in ("first", "last"):
+        elf = home / (name + ".elf")
+        run(tool, "build", obj, elf, "--from-obc", "--rv64", name)
+        board += ["--image", elf, "--from-obc", obj, name]
+        host += ["--image", obj, name, "--image-memory", "192KiB"]
+    for op, jobs in (("run-rv64", board*8), ("run-images", ["--workers", 4, *host*8])):
+        result = run(tool, "--build-memory", "2MiB", op, "--slice-instructions", 8, *jobs)
+        assert [row["value"] for row in json.loads(result)["images"]] == ["9", "504"]*8
+    assert digest(obj) == saved
+
+
 def check_recipe_budget(tool, home):
     # The 36-bit truncation and signed wrap_add previously fought over
     # slot 1. Only change the width, keeping text length and paths fixed.
@@ -411,6 +446,7 @@ def check(tools, legacy=None, bootstrap=None):
             if tool != bootstrap:
                 check_interleave(tool, home)
                 check_recipe_budget(tool, home)
+                check_shared_program(tool, home)
         if legacy:
             home = root / "초기형식"
             home.mkdir()

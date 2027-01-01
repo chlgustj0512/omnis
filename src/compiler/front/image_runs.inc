@@ -2,17 +2,6 @@
    Verify every entry before opening inputs, then grant all before dispatch. */
 #include "run_slots.inc"
 
-/* All spelling, record and function references point into the immutable
-   preparation heap. Parser scratch arrays are reused by the next load.
-   Freeze only their occupied prefixes, once, after checking entry data. */
-static VerifiedProgram freeze_program(void) {
-    VerifiedProgram p=current_program();
-    p.info=save_column(p.info,sizeof(*p.info));
-    p.properties=save_column(p.properties,sizeof(*p.properties));
-    p.names=save_column(p.names,sizeof(*p.names));
-    return p;
-}
-
 typedef struct {
     RunSlot slot;
     VerifiedProgram program;
@@ -73,60 +62,42 @@ static int image_effects_allowed(int grants) {
             }
     return 1;
 }
-/* Batch-local evidence, never a path cache. Only the verified prefix
-   precedes entry literals. The latter may intern additional types.
-   Channel verification depends on the selected resource policy. */
+/* Slot liveness is a property of the checked code. Prepare it once if
+   a reader requests chunk accounting. All workers start after admission. */
 typedef struct {
-    ObcInput input;
-    unsigned long initial_steps;
-    int verified_types;
-    Node *records_root;
-    ImportLock *lock;
+    ObcSnapshot saved;
+    int chunk_plan;
 } ImageSource;
-static void reuse_image(const VerifiedProgram *verified,const ImageSource *source) {
-    /* Only the loader writes the document. Never expose a frozen image
-       as a mutable parser buffer, even when rechecking the same input. */
-    type_count=source->verified_types;
-    memcpy(types,verified->info,(size_t)type_count*sizeof(*types));
-    memcpy(traits,verified->properties,(size_t)type_count*sizeof(*traits));
-    memcpy(record_decls,verified->names,(size_t)type_count*sizeof(*record_decls));
-    functions=verified->decls; function_count=verified->functions;
-    roots=source->records_root; active_lock=source->lock;
-    multiple_app_files=verified->multiple;
-    core_records=verified->records;
-    /* Instructions and declarations are immutable. Frame bounds and
-       chunk liveness are computed privately for each execution. */
-    size_t bytes=(size_t)function_count*sizeof(*core_functions);
-    core_functions=memcpy(om_alloc(bytes),verified->code,bytes);
-    for(int j=0;j<function_count;++j) {
-        core_functions[j].task_frames=0;
-        core_functions[j].needed_slots=NULL;
-    }
-    loaded_obc=portable_core=1;
-    begin_obc_execution(source->initial_steps);
-}
-static void read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources) {
+static ImageSource *read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources,int keep_bytes) {
     Allocation *mark=allocations;
     size_t before=allocated;
     ObcInput input=read_obc_input(r->slot.path);
     for(unsigned k=0;k<set->count;++k) {
         const ImageRun *other=set->rows[k];
-        const ImageSource *source=&sources[k];
+        ImageSource *source=&sources[k];
         if(r->tasks.io.channel_budget!=other->tasks.io.channel_budget||
-           !same_obc_input(&source->input,&input)) continue;
+           !same_obc_input(&source->saved.input,&input)) continue;
         release_since(mark,before);
-        reuse_image(&other->program,source);
+        restore_obc(&source->saved);
         r->slot.digest=other->slot.digest;
-        return;
+        return source;
     }
+    Allocation *end=allocations;
+    size_t after=allocated;
     load_obc_for(input.data,input.bytes,&r->tasks.io);
-    sources[set->count]=(ImageSource){input,*task_run->budget.ticks,type_count,roots,active_lock};
     r->slot.digest=revision_hash(input.data,input.bytes);
+    if(!keep_bytes) {
+        discard_between(mark,before,end,after);
+        input=(ObcInput){0};
+    }
+    ImageSource *source=sources+set->count;
+    source->saved=retain_obc(input);
+    return source;
 }
-static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources) {
+static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,ImageSource *sources,int keep_bytes) {
     tool_document_location(r->slot.path);
     reset_image_input();
-    read_image(r,set,sources);
+    ImageSource *source=read_image(r,set,sources,keep_bytes);
     tool_document_location(r->slot.path);
     if(!image_effects_allowed(r->grants!=NULL))
         om_fail("E_BATCH_EFFECT","파일 관련 기능이 있는 프로그램에는 해당 입력의 --read-file 권한이 필요합니다.");
@@ -140,14 +111,18 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
         r->literals[i]=entry_argument(type,args[i]?utf8(args[i]):NULL);
         if(!r->literals[i]) r->grants[i].input=file_grant_value(type,i);
     }
-    prepare_chunk_inputs(&r->tasks.io);
+    if(r->tasks.io.chunks.enabled&&!source->chunk_plan) {
+        prepare_chunk_inputs(&r->tasks.io);
+        source->chunk_plan=1;
+    }
     if(r->grants) r->tasks.io.files=om_alloc(sizeof(FileTable));
     r->scheduled=task_program();
     r->tasks.root=r->tasks.head=&r->machine;
-    r->machine.frame_limit=task_frame_count(r->fn);
+    r->tasks.frame_counts=om_alloc((size_t)function_count);
+    r->machine.frame_limit=task_frame_reserve(r->fn,r->tasks.frame_counts);
     if(r->machine.frame_limit>1)
         r->machine.deeper=om_alloc((size_t)(r->machine.frame_limit-1)*sizeof(CoreFrame));
-    r->program=freeze_program();
+    r->program=type_count==source->saved.program.types?source->saved.program:freeze_program(current_program());
     r->tasks.program=&r->program;
     /* The host checked the document and its literals. Preserve the full
        charge, including legacy prepayment, without sharing its counter. */
@@ -444,7 +419,8 @@ static int run_images(int argc,wchar_t **argv) {
            !*argv[i+2]||!wcsncmp(argv[i+2],L"--",2)) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
         if(set->count==RUN_IMAGES_MAX) om_fail("E_COUNT","한 번에 프로그램을 %d개까지 지정하세요.",RUN_IMAGES_MAX);
         ImageRun *r=om_alloc(sizeof(*r));
-        r->slot.path=utf8(argv[i+1]); r->entry=utf8(argv[i+2]);
+        const wchar_t *path=argv[i+1];
+        r->slot.path=utf8(path); r->entry=utf8(argv[i+2]);
         r->limit=OBC_DISPATCH_LIMIT;
         i+=3;
         r->tasks.io.channel_budget=MEMORY_LIMIT;
@@ -473,7 +449,12 @@ static int run_images(int argc,wchar_t **argv) {
             if(++i==argc) om_fail("E_ARGUMENT",IMAGE_RUNS_USAGE);
             r->limit=run_quantity(argv[i++],OBC_DISPATCH_LIMIT);
         }
-        admit_image(r,args,set,sources);
+        /* A possible later occurrence only warrants retaining bytes. Do
+           not parse or open a future argument before admitting this one. */
+        int keep_bytes=0;
+        for(int j=i;j+1<argc;++j)
+            if(!wcscmp(argv[j],L"--image")&&!wcscmp(argv[j+1],path)) { keep_bytes=1; break; }
+        admit_image(r,args,set,sources,keep_bytes);
         set->rows[set->count]=r;
         jobs[set->count++]=&r->slot;
     }

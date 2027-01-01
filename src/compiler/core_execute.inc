@@ -514,30 +514,43 @@ static int core_turn(CoreMachine *m,unsigned budget,TurnPoint *observed) {
    Never follow an unchecked, unreachable target or recurse past MAX_DEPTH. */
 #define OMNIS_TASK_FRAMES
 _Static_assert(MAX_DEPTH<128,"task frame count");
-static unsigned task_frame_bound(int fn,unsigned remaining) {
+/* The single-document path owns its headers. Suspended images instead
+   use a byte per function in their own execution, including during admission. */
+static unsigned task_frame_bound(int fn,unsigned remaining,unsigned char *counts) {
     CoreFunction *f=&run_code()[fn];
     if(!remaining) return 0; /* Unknown, do not cache a truncated subtree. */
     if(!f->calls_function) return 1;
-    if(f->task_frames) return f->task_frames;
-    f->task_frames=MAX_DEPTH; /* A back edge needs the full allowance. */
+    unsigned char *cached=counts?counts+fn:&f->task_frames;
+    if(*cached) return *cached;
+    *cached=MAX_DEPTH; /* A back edge needs the full allowance. */
     unsigned need=1;
     for(int pc=0;pc<f->count;++pc) {
         CoreInst *i=&f->code[pc];
         if(i->op!=IR_CALL) continue;
         if(i->a<0||i->a>=run_function_count()||!run_code()[i->a].source) return MAX_DEPTH;
-        unsigned below=task_frame_bound(i->a,remaining-1);
-        if(!below) { f->task_frames=0; return 0; }
+        unsigned below=task_frame_bound(i->a,remaining-1,counts);
+        if(!below) { *cached=0; return 0; }
         if(below>=MAX_DEPTH-1) return MAX_DEPTH;
         if(below+1>need) need=below+1;
     }
-    f->task_frames=need;
+    *cached=need;
     return need;
 }
-static unsigned task_frame_count(int fn) {
-    unsigned count=task_frame_bound(fn,MAX_DEPTH);
+static unsigned task_frame_reserve(int fn,unsigned char *counts) {
+    unsigned count=task_frame_bound(fn,MAX_DEPTH,counts);
     if(count) return count;
-    run_code()[fn].task_frames=MAX_DEPTH;
+    if(counts) counts[fn]=MAX_DEPTH;
+    else run_code()[fn].task_frames=MAX_DEPTH;
     return MAX_DEPTH;
+}
+static unsigned task_frame_count(int fn) {
+#ifdef OMNIS_GENERATOR_EXPORT
+    if(run_program()) {
+        core_require(task_run->frame_counts!=NULL);
+        return task_frame_reserve(fn,task_run->frame_counts);
+    }
+#endif
+    return task_frame_reserve(fn,NULL);
 }
 #include "seed/tasks.inc"
 #ifndef OMNIS_GENERATOR_EXPORT

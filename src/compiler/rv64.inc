@@ -556,7 +556,7 @@ static void rv_map(RvEmit *e) {
 }
 /* Choose roots, validate stack depths and finish literal proofs while the
    loader still owns the current document and its verification budget. */
-static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
+static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot) {
     if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count,NULL);
     else compile_core_roots(entry,NULL,0,loaded_obc?core_functions:NULL);
     VerifiedProgram program=current_program();
@@ -619,7 +619,6 @@ static RvEmit rv_prepare_target(int entry,int exact,VirtBoot *boot,int retain) {
             for(RomWord *r=e.states->first;r;r=r->next) r->address=++id;
         }
     } else rom_plan(&e);
-    if(retain) e.program.info=save_column(program.info,sizeof(*program.info));
     return e;
 }
 /* Single builds own one workspace. A sequential batch can reuse already
@@ -659,7 +658,7 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix,RvRecipeStorage *storage
     return e;
 }
 static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot,RvExplanation *page) {
-    RvEmit plan=rv_prepare_target(entry,exact,boot,0);
+    RvEmit plan=rv_prepare_target(entry,exact,boot);
     plan.explanation=page;
     return rv_emit_prepared(plan,prefix,&(RvRecipeStorage){0});
 }

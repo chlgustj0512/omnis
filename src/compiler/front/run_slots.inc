@@ -15,6 +15,49 @@ static int same_obc_input(const ObcInput *saved,const ObcInput *input) {
            !memcmp(input->data,saved->data,input->bytes);
 }
 
+/* One checked input owns all its declarations, bodies and type columns.
+   The scratch document is reused on every load. Keep the prefix verified
+   before any entry literals can intern types, and no run-time authorities. */
+typedef struct {
+    ObcInput input;
+    VerifiedProgram program;
+    Node *records_root;
+    ImportLock *lock;
+    unsigned long initial_steps;
+    unsigned proof_work;
+} ObcSnapshot;
+
+static VerifiedProgram freeze_program(VerifiedProgram p) {
+    p.info=save_column(p.info,p.types,sizeof(*p.info));
+    p.properties=save_column(p.properties,p.types,sizeof(*p.properties));
+    p.names=save_column(p.names,p.types,sizeof(*p.names));
+    return p;
+}
+static ObcSnapshot retain_obc(ObcInput input) {
+    return (ObcSnapshot){.input=input,.program=freeze_program(current_program()),
+                         .records_root=roots,.lock=active_lock,
+                         .initial_steps=*task_run->budget.ticks,.proof_work=obc_proof_work};
+}
+/* Only the host selects the next input. The checker may extend its private
+   scratch columns but must never write through a previously admitted image. */
+static void restore_obc(const ObcSnapshot *source) {
+    const VerifiedProgram *p=&source->program;
+    core_require(p->info!=NULL);
+    type_count=p->types;
+    memcpy(types,p->info,(size_t)type_count*sizeof(*types));
+    memcpy(traits,p->properties,(size_t)type_count*sizeof(*traits));
+    memcpy(record_decls,p->names,(size_t)type_count*sizeof(*record_decls));
+    functions=p->decls; function_count=p->functions;
+    roots=source->records_root; active_lock=source->lock;
+    multiple_app_files=p->multiple;
+    core_records=p->records; core_functions=p->code;
+    loaded_obc=portable_core=1;
+    /* Entry-specific verification continues from the same proof budget as
+       a fresh load, even after an unrelated document was selected. */
+    obc_proof_work=source->proof_work;
+    begin_obc_execution(source->initial_steps);
+}
+
 static unsigned run_count(const wchar_t *s,unsigned maximum) {
     unsigned n=0;
     for(;*s;++s) {

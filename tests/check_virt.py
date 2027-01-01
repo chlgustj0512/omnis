@@ -1,5 +1,6 @@
 """Check the production ELF against the board, then optionally boot it in QEMU."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from itertools import accumulate
 import json
 from pathlib import Path
@@ -91,17 +92,36 @@ CASES = """1 함수 중단
 
 
 def boot(qemu, image, data, status, *, options=(), wait_for=b"", max_output=None, one_instruction=False):
+    accel = "tcg,one-insn-per-tb=on" if one_instruction else "tcg"
+    cmd = [qemu, "-machine", "virt", "-accel", accel, "-m", "64M", "-smp", "1",
+           "-bios", "none", "-kernel", image.name, "-display", "none", "-monitor", "none",
+           "-nic", "none", "-no-reboot"]
+    limit = max_output or max(64, len(data))
+    # A Windows TCP reset on exit can discard the unread tail of the UART.
+    # For output only, a pipe preserves those bytes after QEMU exits.
+    if not data and not wait_for:
+        with ThreadPoolExecutor(1) as reader, subprocess.Popen(
+                [*cmd, "-serial", "stdio", *options], cwd=image.parent, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                out = reader.submit(proc.stdout.read, limit + 1).result(timeout=20)
+                assert len(out) <= limit, (image, limit)
+                code = proc.wait(timeout=5)
+                stderr = proc.stderr.read()
+                assert code == status and not stderr, (image, code, out[:80], stderr)
+                return out
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
     # The Windows stdio backend may consume a single byte from a pipe.
     # Use a local serial cable, no guest NIC, no disks and no guest firmware.
     with socket.socket() as cable:
         cable.bind(("127.0.0.1", 0))
         cable.listen(1)
         port = cable.getsockname()[1]
-        accel = "tcg,one-insn-per-tb=on" if one_instruction else "tcg"
-        cmd = [qemu, "-machine", "virt", "-accel", accel, "-m", "64M", "-smp", "1",
-               "-bios", "none", "-kernel", image.name, "-display", "none", "-monitor", "none",
-               "-chardev", f"socket,id=uart,host=127.0.0.1,port={port},nodelay=on",
-               "-serial", "chardev:uart", "-nic", "none", "-no-reboot", *options]
+        cmd += ["-chardev", f"socket,id=uart,host=127.0.0.1,port={port},nodelay=on",
+                "-serial", "chardev:uart", *options]
         out = bytearray()
         deadline = monotonic() + (60 if len(data) == 65536 else 20)
         with subprocess.Popen(cmd, cwd=image.parent, stdin=subprocess.DEVNULL,
@@ -127,7 +147,7 @@ def boot(qemu, image, data, status, *, options=(), wait_for=b"", max_output=None
                         if not chunk:
                             break
                         out.extend(chunk)
-                        assert len(out) <= (max_output or max(64, len(data)))
+                        assert len(out) <= limit
                         if not sent and wait_for in out:
                             uart.sendall(data)
                             sent = True

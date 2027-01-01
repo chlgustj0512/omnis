@@ -23,8 +23,9 @@ static OmMemory *om_policy;
 
 /* Both command front ends accept the same positive sizes. Zero denotes
    a syntax error, never an implicit request for unlimited memory. */
+enum { OM_MEMORY_MAX=1<<30 };
 static size_t om_memory_size(const wchar_t *s) {
-    const size_t max=(size_t)1<<30;
+    const size_t max=OM_MEMORY_MAX;
     size_t n=0, unit=1;
     while(*s>=L'0' && *s<=L'9') {
         unsigned d=(unsigned)(*s++-L'0');

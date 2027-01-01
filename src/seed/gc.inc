@@ -123,6 +123,7 @@ static void gc_collect_before(Allocation *boundary) {
 #ifdef OM_REGION_CELLS
     if(om_region_input) om_gc_index(scan,(Allocation *)om_region_input-1);
     if(om_region_result) om_gc_index(scan,(Allocation *)om_region_result-1);
+    for(Allocation *a=om_region_arrays;a;a=a->next) om_gc_index(scan,a);
 #endif
     gc_core_roots(scan);
     for(GcRoot *r=task_run->temps;r;r=r->prev) {

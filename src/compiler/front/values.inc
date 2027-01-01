@@ -151,6 +151,10 @@ static ListStorage *list_storage(unsigned required,size_t preferred) {
 #ifndef OMNIS_GENERATOR_EXPORT
 #define OM_REGION_CELLS 1
 static ListStorage *om_region_result,*om_region_input;
+/* Interior objects of one reservation. The collector can trace each
+   storage header, but only the enclosing allocation can be released. */
+static Allocation *om_region_arrays;
+static ListStorage *om_region_array(unsigned count);
 #endif
 static void core_require(int valid);
 static int record_scalar(Type t) {

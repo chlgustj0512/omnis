@@ -5,12 +5,14 @@
 typedef struct {
     int depth;
     int values[MAX_DEPTH], loops[MAX_DEPTH];
-    size_t bytes, output_bytes;
+    size_t bytes, output_bytes, array_bytes;
     unsigned capacity;
 } OmRegionSpace;
 static struct {
     CoreFrame frames[MAX_DEPTH];
     size_t before, collections;
+    unsigned char *arrays;
+    size_t used, capacity;
     int depth, completed;
 } om_region_pool;
 
@@ -58,9 +60,29 @@ static Value om_region_append(Value list,Value item) {
     return flat_append(list,item);
 }
 
+/* Array values can outlive the frame that made them, including after a
+   conversion to a list. Keep all of them through the outer return. */
+static size_t om_region_array_bytes(unsigned count) {
+    size_t n=list_storage_bytes(count),align=_Alignof(Allocation);
+    return n+(align-n%align)%align;
+}
+static ListStorage *om_region_array(unsigned count) {
+    size_t n=om_region_array_bytes(count);
+    if(n>om_region_pool.capacity-om_region_pool.used)
+        om_fail("E_REGION_GUARD","고정 배열의 예약 공간이 부족합니다.");
+    Allocation *a=(Allocation *)(om_region_pool.arrays+om_region_pool.used);
+    om_region_pool.used+=n;
+    *a=(Allocation){.next=om_region_arrays,.bytes=n};
+    om_region_arrays=a;
+    ListStorage *s=(ListStorage *)(a+1);
+    *s=(ListStorage){.used=count,.capacity=count};
+    return s;
+}
+
 static void om_region_reserve(const OmRegionSpace *space) {
     core_require(!om_region_reserved && space->depth>0 && space->depth<=MAX_DEPTH);
-    if(om_policy && om_policy->split && space->bytes+space->output_bytes>om_policy->run_limit)
+    size_t total=space->bytes+space->output_bytes+space->array_bytes;
+    if(om_policy && om_policy->split && total>om_policy->run_limit)
         om_fail("E_RESOURCE","계산 구간의 예약 공간이 실행 메모리 예산을 넘었습니다 (--run-memory).");
     const size_t base=allocated;
     for(int d=0;d<space->depth;++d) {
@@ -70,17 +92,24 @@ static void om_region_reserve(const OmRegionSpace *space) {
         slot->loop_capacity=space->loops[d];
         if(slot->loop_capacity) slot->loops=om_alloc(sizeof(CoreIterator)*(size_t)slot->loop_capacity);
     }
+    if(space->array_bytes) {
+        om_region_pool.capacity=space->array_bytes-sizeof(Allocation);
+        om_region_pool.arrays=om_alloc(om_region_pool.capacity);
+    }
     if(space->capacity) {
         om_region_payload=space->output_bytes-sizeof(Allocation)-sizeof(ListStorage);
         om_region_result=om_alloc(sizeof(ListStorage)+om_region_payload);
     }
     om_region_reserved=allocated-base;
-    core_require(om_region_reserved==space->bytes+space->output_bytes);
+    core_require(om_region_reserved==total);
     om_region_pool.depth=space->depth;
 }
 static void om_region_enter(const Value *args,int count) {
     core_require(!om_region_running && !task_program() && !task_audit &&
                  !operand_trace && !om_visits && !om_inputs_active);
+    /* The batch and block drivers have consumed the previous result. */
+    om_region_arrays=NULL;
+    om_region_pool.used=0;
     om_region_limit=0;
     if(om_region_result) om_region_result->used=0;
     const OmRegionCase *row=om_region_current();

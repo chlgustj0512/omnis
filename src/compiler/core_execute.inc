@@ -422,7 +422,13 @@ resume: ;
                 int list=i->op==IR_MAKE_LIST, count=list?i->a:i->b;
                 unsigned size=(unsigned)(list?count:layouts[t].count);
                 Value v={.type=t,.length=size};
-                if(size) v.storage=core_storage(frame,width+sp,size);
+                if(size) {
+#ifdef OM_REGION_CELLS
+                    if(om_region_running && info[t].family==F_ARRAY) v.storage=om_region_array(size);
+                    else
+#endif
+                    v.storage=core_storage(frame,width+sp,size);
+                }
                 sp-=count;
                 if(size) {
                     if(i->op==IR_MAKE_COPY) copy_record_fields(v,stack[sp-1]);

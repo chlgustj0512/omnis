@@ -115,6 +115,78 @@ def allocations(w, exe, image):
     assert all("allocations" not in r and "allocatedBytes" not in r for r in unchanged["usage"]["samples"])
 
 
+def fixed_arrays(w, exe, fault):
+    from test_channels import fn
+
+    source = SOURCE.with_name("좌우교환.omni")
+    image = w/"좌우.obc"
+    run(exe, "build", source, image, "--require-region", "두쌍교환")
+    a, b = [f"array<signed<16>,2>.of({x})" for x in ("-32768,32767", "15,-31")]
+    cases = [["두쌍교환", a, b], ["좌우교환", b], ["두쌍교환", b, a]]
+    plan, rows, _, _ = compare(exe, image, cases)
+    assert [row["value"] for row in rows] == [
+        "배열[배열[32767, -32768], 배열[-31, 15]]", "배열[-31, 15]",
+        "배열[배열[-31, 15], 배열[32767, -32768]]"]
+    assert plan["arrayBytes"] == inspect(exe, image, "두쌍교환")["arrayBytes"]
+    args = ["run-many", image, "--usage", "--region", *command(cases)]
+    budget = plan["arrayBytes"] + plan["frameBytes"]
+    code, out, err, _ = measure(w, exe, ["--memory-stats", "--run-memory", str(budget-1), *args])
+    assert code == 3 and not out and b"--run-memory" in err and json.loads(err.splitlines()[-1])["runsStarted"] == 0
+    code, out, err, _ = measure(w, exe, ["--memory-stats", *args])
+    assert not code and json.loads(err)["runsStarted"] == 3
+    assert all(v["allocations"] == v["collections"] == 0 for v in json.loads(out)["usage"]["samples"])
+
+    # The same constructor may occur on either branch, before and after a
+    # loop, or inside a helper revisited by that loop. Only the last is unsafe.
+    pair = "array<integer,2>"
+    text = fn(1, "pair0", [("x", "integer")], pair, [f"return {pair}.of(x,3)"])
+    text += fn(2, "choose0", [("yes", "boolean")], pair,
+               ["if value:yes\n@-1 then\n@-1-1 return pair0(1)\n@-2 else\n@-2-1 return pair0(2)"])
+    text += fn(3, "keep0", [("n", "integer")], "list<integer>", [
+        "const first value:array.to_list(pair0(7))", "loop mode:times count:n\n@-1 const x value:pairless0()",
+        "const later value:pair0(9)", "return first"])
+    text += fn(4, "many0", [("n", "integer")], "integer", [
+        "loop mode:times count:n\n@-1 const x value:array<integer,1>.of(2)\n@-2 const y value:choose0(true)",
+        "return 0"])
+    text += fn(5, "pairless0", [], "array<integer,0>", ["return array<integer,0>.of()"])
+    text += fn(6, "block0", [("xs", "list<signed<16>>")], "signed<16>", [
+        "const p value:array<signed<16>,2>.of(12,-34)", "return array.get(p,1)"])
+    for n in (3, 4):
+        text += fn(4+n, f"hold{n}", [(f"l{i}", "list<integer>") for i in range(n)],
+                   "array<list<integer>,2>", ["return array<list<integer>,2>.of(l2,l0)"])
+    # Small call graph, more live reservation requests than the entire host budget.
+    for k in range(1, 26):
+        text += fn(8+k, f"pair{k}", [("x", "integer")], pair,
+                   [f"const y value:pair{k-1}(x)", f"return pair{k-1}(x)"])
+    src, image = w/"경계.omni", w/"경계.obc"
+    src.write_bytes(text.encode())
+    run(exe, "build", src, image)
+    assert inspect(exe, image, "choose0")["arrayBytes"] == inspect(exe, image, "pair0")["arrayBytes"]
+    cases = [["keep0", "4"], ["choose0", "true"], ["pairless0"], ["choose0", "false"]]
+    _, rows, _, _ = compare(exe, image, cases)
+    assert [r["value"] for r in rows] == ["[7, 3]", "배열[1, 3]", "배열[]", "배열[2, 3]"]
+    blocked = findings(exe, image, "many0")["storage"]
+    assert blocked["sites"] == 2 and blocked["route"][-1]["path"] == "4-3-1"
+    assert findings(exe, image, "pair25")["storage"]["operation"] == "call"
+    run(exe, "run-many", image, "--region", *command(cases + [["many0", "0"]]), error="[4-3-1] E_REGION")
+    pcm = w/"표본.raw"
+    pcm.write_bytes(bytes(1040))
+    blocks = json.loads(run(exe, "run-blocks", image, "block0", "--read-file", pcm))
+    assert blocks["collections"] == 0 and [r["value"] for r in blocks["samples"]] == ["-34"]*3
+
+    if fault:
+        # Roots reachable only through the returned array must survive a forced collection.
+        cmd = ["run-many", image, "--usage", "--region"]
+        args = command([["hold3", "[3]", "[]", "[5,6]"], ["hold3", "[]", "[1]", "[4]"]])
+        forced = json.loads(run(fault, *cmd, *args))
+        assert forced["results"] == json.loads(run(exe, *cmd, *args))["results"]
+        assert [r["value"] for r in forced["results"]] == ["배열[[5, 6], [3]]", "배열[[4], []]"]
+        assert all(r["collections"] >= 2 for r in forced["usage"]["samples"])
+        args = command([["hold4", "[1]", "[]", "[2]", "[]"]])
+        run(exe, *cmd, *args)
+        run(fault, *cmd, *args, error="E_REGION_GUARD")
+
+
 def rejected(w, exe, saved):
     before = digest(saved)
     fresh = w/"보류.obc"
@@ -294,6 +366,8 @@ if __name__ == "__main__":
         w = Path(folder)
         saved = blocks(w, exe)
         allocations(w, exe, saved)
+        fixed_arrays(w, exe, args.fault_exe)
+        print("고정 배열 · 겹치는 반환값과 분기, 반복 생성 거절, 호출 상한과 예약 예산, 주기 입력")
         if args.fault_exe:
             fault = args.fault_exe.resolve(strict=True)
             assert digest(fault) != digest(exe)

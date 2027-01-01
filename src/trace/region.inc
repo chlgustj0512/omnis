@@ -90,7 +90,7 @@ typedef struct {
     OmRegionSpace space;
     OmRegionNode *nodes;
     int *order,*stack;
-    int scanned, instructions, backward, blocked, outputs;
+    int scanned, instructions, backward, blocked, outputs, arrays;
     OmRegionFinding findings[RG_COUNT];
 } OmRegionPlan;
 static void om_region_note(OmRegionPlan *plan,int reason,int fn,int pc) {
@@ -100,14 +100,12 @@ static void om_region_note(OmRegionPlan *plan,int reason,int fn,int pc) {
     plan->blocked=1;
 }
 static int om_region_backward(const CoreInst *i,int pc) {
-    switch(i->op) {
-        case IR_JUMP: return i->a<=pc;
-        case IR_SHORT: return i->b<=pc;
-        case IR_BRANCH: return i->a<=pc || i->b<=pc || i->c<=pc;
-        case IR_TAG_BRANCH: return i->a<=pc || i->b<=pc;
-        case IR_ITER_NEXT: return i->c<=pc;
-        default: return 0;
-    }
+    int to[3],n=obc_destinations(i,to);
+    for(int k=0;k<n;++k) if(to[k]<=pc) return 1;
+    return 0;
+}
+static int om_region_constructs_array(const CoreInst *i) {
+    return i->op==IR_MAKE_LIST && i->a && types[i->type].family==F_ARRAY;
 }
 /* Iterative postorder. A diamond is visited once, a cycle is rejected,
    and a path longer than the host call limit cannot exhaust the C stack. */
@@ -133,7 +131,8 @@ static void om_region_visit(OmRegionPlan *p,int root) {
         const CoreInst *i=f->code+pc;
         ++p->instructions;
         p->backward+=om_region_backward(i,pc);
-        if(!(slot->output_input && i->op==IR_BINARY && i->c==EX_APPEND))
+        if(om_region_constructs_array(i)) p->arrays=1;
+        else if(!(slot->output_input && i->op==IR_BINARY && i->c==EX_APPEND))
             om_region_note(p,om_region_operation(i),fn,pc);
         if(!core_calls_function(i->op)) continue;
         OmRegionNode *to=p->nodes+i->a;
@@ -145,6 +144,50 @@ static void om_region_visit(OmRegionPlan *p,int root) {
         to->parent=fn;
         to->via=pc;
         p->stack[++top]=i->a;
+    }
+}
+/* A caller can keep every earlier return. Sum successive constructions
+   and calls, taking the maximum across alternative forward paths. A jump
+   back may revisit any site in its span: reject positive costs there and
+   allow for any exit into the suffix. Never unroll a loop or call tree. */
+static void om_region_bound_arrays(OmRegionPlan *p) {
+    int *cost=p->stack; /* DFS has finished. Callees precede their callers. */
+    for(int k=0;k<p->scanned;++k) {
+        int fn=p->order[k];
+        CoreFunction *f=core_functions+fn;
+        Allocation *base=allocations;
+        size_t before=allocated;
+        int *need=om_alloc((size_t)f->count*sizeof(int));
+        int repeat=f->count,peak=0;
+        for(int pc=f->count;pc--;) {
+            const CoreInst *i=f->code+pc;
+            int to[3],n=chunk_successors(f,pc,to),after=0;
+            for(int j=0;j<n;++j) {
+                if(to[j]<=pc) {
+                    if(to[j]<repeat) repeat=to[j];
+                } else if(need[to[j]]>after) after=need[to[j]];
+            }
+            size_t add=0;
+            if(om_region_constructs_array(i)) add=om_region_array_bytes((unsigned)i->a);
+            else if(i->op==IR_CALL) add=(size_t)cost[i->a];
+            if(pc>=repeat) after=peak;
+            if((pc>=repeat && add) || add>OM_MEMORY_MAX-sizeof(Allocation)-(size_t)after) {
+                /* No reservation will run. Keep scanning for other blocked
+                   sites and retain the earliest instruction in this body. */
+                om_region_note(p,RG_STORAGE,fn,pc);
+                OmRegionFinding *first=&p->findings[RG_STORAGE];
+                if(first->fn==fn && first->pc>pc) first->pc=pc;
+                add=0;
+            }
+            need[pc]=after+(int)add;
+            if(need[pc]>peak) peak=need[pc];
+        }
+        cost[fn]=need[0];
+        if((p->nodes[fn].depths&1) && cost[fn]) {
+            size_t bytes=sizeof(Allocation)+(size_t)cost[fn];
+            if(bytes>p->space.array_bytes) p->space.array_bytes=bytes;
+        }
+        release_since(base,before);
     }
 }
 static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
@@ -167,6 +210,7 @@ static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
     for(int k=0;k<count;++k) om_region_visit(p,entries[k]);
     if(task_types_present() || scope_features_present()) om_region_note(p,RG_IMAGE,-1,-1);
     if(p->findings[RG_RECURSION].count) return;
+    if(p->arrays) om_region_bound_arrays(p);
     /* Reverse postorder propagates every possible depth from every root.
        At the same depth only one callee is live. Maxima for value slots
        and iterator state can come from different functions. */
@@ -219,6 +263,10 @@ static void om_region_summary(Buffer *out,const OmRegionPlan *p) {
     if(!p->blocked) {
         snprintf(text,sizeof(text),",\"maxDepth\":%d,\"frameBytes\":%zu",p->space.depth,p->space.bytes);
         append(out,text);
+        if(p->space.array_bytes) {
+            snprintf(text,sizeof(text),",\"arrayBytes\":%zu",p->space.array_bytes);
+            append(out,text);
+        }
         if(p->outputs) {
             snprintf(text,sizeof(text),",\"outputEntries\":%d,\"outputHeaderBytes\":%zu",
                      p->outputs,sizeof(Allocation)+sizeof(ListStorage));

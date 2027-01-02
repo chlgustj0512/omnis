@@ -45,30 +45,11 @@ static void release_image_heaps(void) {
         release_list(&r->tasks.memory.head,NULL);
     }
 }
-/* OBC feature levels overlap: a channel can raise the level of an image
-   which also reads files. Check both the types and every verified opcode.
-   New effect classes must opt in before running inside the shared host. */
-typedef enum { IMAGE_NO_GRANT, IMAGE_NEEDS_GRANT, IMAGE_UNSUPPORTED } ImageEffects;
-static ImageEffects image_effects(const VerifiedProgram *p) {
-    ImageEffects effects=IMAGE_NO_GRANT;
-    for(Type t=FIRST_COMPOUND;t<p->types;++t)
-        if(file_family(p->info[t].family)||p->info[t].family==F_FILE_CHUNK) effects=IMAGE_NEEDS_GRANT;
-    for(int j=0;j<p->functions;++j)
-        for(int pc=0;pc<p->code[j].count;++pc)
-            switch(core_features[p->code[j].code[pc].op]) {
-                case IRF_BASE: case IRF_TASK: case IRF_SCOPE: case IRF_CLEANUP: case IRF_CHANNEL: break;
-                case IRF_FILE: case IRF_HANDOFF: case IRF_CHUNK:
-                    effects=IMAGE_NEEDS_GRANT;
-                    break;
-                default: return IMAGE_UNSUPPORTED;
-            }
-    return effects;
-}
 /* Slot liveness is a property of the checked code. Prepare it once if
    a reader requests chunk accounting. All workers start after admission. */
 typedef struct {
     ObcSnapshot saved;
-    ImageEffects effects;
+    unsigned effects;
     int chunk_plan;
 } ImageSource;
 static ImageSource *read_image(ImageRun *r,const ImageHeaps *set,ImageSource *sources,int keep_bytes) {
@@ -103,8 +84,10 @@ static void admit_image(ImageRun *r,const wchar_t **args,const ImageHeaps *set,I
     tool_document_location(r->slot.path);
     ImageSource *source=read_image(r,set,sources,keep_bytes);
     tool_document_location(r->slot.path);
-    if(source->effects==IMAGE_UNSUPPORTED || (source->effects==IMAGE_NEEDS_GRANT && !r->grants))
-        om_fail("E_BATCH_EFFECT","파일 관련 기능이 있는 프로그램에는 해당 입력의 --read-file 권한이 필요합니다.");
+    if(source->effects&~(IMAGE_TASKS|IMAGE_NEEDS_GRANT|IMAGE_SUPPLIED))
+        om_fail("E_BATCH_EFFECT","이 프로그램의 실행 기능은 묶음 실행에서 지원하지 않습니다.");
+    if((source->effects&IMAGE_NEEDS_GRANT)&&!r->grants)
+        om_fail("E_BATCH_EFFECT","파일 접근이나 권한 인계가 있는 프로그램에는 해당 입력의 --read-file 권한이 필요합니다.");
     if(r->tasks.io.chunks.enabled&&!r->grants)
         om_fail("E_ARGUMENT","조각 보관 예산에는 파일 입력이 필요합니다.");
     /* Reuse the ordinary data parser, including its diagnostics. Only

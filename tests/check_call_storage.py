@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from check_pacing import STEREO, build as build_stereo
 from check_refactor import ROOT, digest, run
 from check_usage import command
 from decode_instructions import decode
@@ -608,6 +609,70 @@ def image_turns(exe, home, image, saved):
     print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")
 
 
+def file_values(exe, home):
+    # A reducer consumes chunks. Neither its initial state nor finishing
+    # the sum for frames (1,2), (2,3) needs a file grant.
+    stereo = build_stereo(exe, STEREO, home/"stereo.obc")
+    sample = "누계(프레임수:2,왼쪽합:5,오른쪽합:13,모노합:34,변화합:2,직전왼쪽:2,직전오른쪽:3)"
+    empty = "누계(프레임수: 0, 왼쪽합: 0, 오른쪽합: 0, 모노합: 0, 변화합: 0, 직전왼쪽: 0, 직전오른쪽: 0)"
+    expected = [empty, "성공(측정(프레임수: 2, 왼쪽평균제곱: 5/2, 오른쪽평균제곱: 13/2, 모노평균제곱: 17/4, 변화제곱합: 2))",
+                '실패("E_PCM_EMPTY")']
+    cases = [["시작"], ["완료", sample], ["완료", empty]]
+    # A literal-only comparison must not approve a file-driven edit.
+    run(exe, "run-many", stereo, *command(cases), error="E_BATCH_EFFECT")
+    prefix = ["run-images", "--slice-instructions", 1]
+    jobs = []
+    for name, *values in cases:
+        jobs.extend(["--image", stereo, name])
+        for value in values:
+            jobs.extend(["--arg", value])
+        jobs.extend(["--image-memory", "1MiB"])
+    for mode in ([], ["--workers", 2]):
+        rows = json.loads(run(exe, *prefix, *mode, *jobs))["images"]
+        assert [r["value"] for r in rows] == expected and all("tasks" not in r for r in rows)
+
+    def build(name, code):
+        source, image = home/(name+".omni"), home/(name+".obc")
+        source.write_bytes(code.encode())
+        run(exe, "build", source, image)
+        return image
+
+    plain = fn(1, "plain", [("x", "integer")], "integer", ["return x"])
+    other = fn(2, "other", [("x", "integer")], "integer", ["return 11"])
+    queries = (fn(3, "codeOf", [("e", "file.error")], "text", ["return file.error_code(e)"]) +
+               fn(4, "osOf", [("e", "file.error")], "option<integer>", ["return file.os_code(e)"]) +
+               fn(5, "lengthOf", [("c", "file.chunk")], "integer", ["return file.chunk_length(c)"]) +
+               fn(6, "byteOf", [("c", "file.chunk")], "option<integer>", ["return file.chunk_at(c,0)"]))
+    data = build("supplied", plain + other + queries)
+    compare = ["--fn", "plain", "--fn", "other", "--case", "--arg", 17]
+    run(exe, "contrast", data, *compare, error="E_BATCH_EFFECT")
+    case = ["--case", "plain", "--arg", 17]
+    run(exe, "run-many", data, "--region", *case, error="E_BATCH_EFFECT")
+    result = json.loads(run(exe, *prefix, "--image", data, "plain", "--arg", 17))
+    assert result["images"][0]["value"] == "17"
+    issues = json.loads(run(exe, "inspect-region", data, "plain"))["findings"]
+    assert [(i["reason"], i["scope"]) for i in issues] == [("batchInputs", "image")]
+    for name in ("lengthOf", "codeOf"):
+        issues = json.loads(run(exe, "inspect-region", data, name))["findings"]
+        assert {i["reason"] for i in issues} == {"unsupported", "batchInputs"}
+        run(exe, *prefix, "--image", data, name, "--arg", 0, error="E_TYPE")
+        run(exe, *prefix, "--image", data, name, "--read-file", home/"missing", error="E_ENTRY")
+    run(exe, *prefix, "--image", stereo, "시작", "--chunk-bytes", 0, error="E_ARGUMENT")
+
+    # An unused capability alone still excludes the whole image, even
+    # beneath an option and even if another job was admitted first.
+    for n, kind in enumerate(("option<file.source>", "file.reader", "file.receiver")):
+        forbidden = build(f"grant{n}", plain + other + queries +
+                          fn(7, "unused", [("x", kind)], "integer", ["return 1"]))
+        run(exe, *prefix, *jobs, "--image", forbidden, "plain", "--arg", 17, error="E_BATCH_EFFECT")
+        run(exe, "run-many", forbidden, *case, error="E_BATCH_EFFECT")
+        run(exe, "contrast", forbidden, *compare, error="E_BATCH_EFFECT")
+    channel = build("channelValues", prog(["return channel.arm(rx)"]) + other + queries)
+    run(exe, "run-many", channel, "--case", "other", "--arg", 17, error="E_BATCH_EFFECT")
+    assert json.loads(run(exe, *prefix, "--image", channel, "main"))["images"][0]["value"] == "성공(참)"
+    print("파일 값과 권한 · 스테레오 초기화·평균·빈 입력, 묶음·병렬·비교·보호 구간, 권한과 통신 구별")
+
+
 def main(exe, prior, home):
     source = home / "calls.omni"
     source.write_bytes(pin(program(), "call-storage", 0, True).encode())
@@ -664,6 +729,7 @@ def main(exe, prior, home):
     roots = json.loads(saved.read_bytes())["roots"]
     errors = [failure(exe, image, roots, *probe) for probe in problems]
     assert "깊이 한도(64)" in errors[0]
+    file_values(exe, home)
     image_turns(exe, home, image, saved)
     print("호출 공간 · 64단계", samples[len(depths)-1]["gcPeakBytes"], "바이트 · 4,000회 교차",
           long["gcPeakBytes"], "바이트 · 큰 정수 회수", measurements[0]["collections"], "회")

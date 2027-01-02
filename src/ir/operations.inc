@@ -20,6 +20,21 @@ static const unsigned char core_features[]={
 #undef OM_LOCAL
 #undef OM_CODE
 };
+/* OBC feature levels describe the encoding. Inspecting a supplied error
+   or byte chunk does not open a file or transfer a reader. */
+enum { IMAGE_DATA=0, IMAGE_TASKS=1, IMAGE_NEEDS_GRANT=2, IMAGE_SUPPLIED=4, IMAGE_UNSUPPORTED=8 };
+static inline unsigned core_effect(CoreOp op) {
+    switch(core_features[op]) {
+        case IRF_BASE: return IMAGE_DATA;
+        case IRF_TASK: case IRF_SCOPE: case IRF_CLEANUP: case IRF_CHANNEL: return IMAGE_TASKS;
+        case IRF_FILE: case IRF_CHUNK:
+            if(op==IR_FILE_CODE||op==IR_FILE_OS_CODE||op==IR_CHUNK_LENGTH||op==IR_CHUNK_AT)
+                return IMAGE_DATA;
+            return IMAGE_NEEDS_GRANT;
+        case IRF_HANDOFF: return IMAGE_NEEDS_GRANT;
+        default: return IMAGE_UNSUPPORTED;
+    }
+}
 /* Higher levels for handoff, channels and chunks are identified by the
    declared types. Here we need only the scope implied by an instruction. */
 static int core_scope_level(CoreOp op) {

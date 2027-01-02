@@ -3,11 +3,11 @@
    untaken branches count. Never infer safety from a successful sample. */
 enum {
     RG_STORAGE,RG_NUMBER,RG_COMPARE,RG_WAIT,RG_IO,RG_TASK,RG_CHANNEL,
-    RG_RECURSION,RG_DEPTH,RG_UNSUPPORTED,RG_IMAGE,RG_COUNT,RG_OK=-1
+    RG_RECURSION,RG_DEPTH,RG_UNSUPPORTED,RG_IMAGE,RG_SUPPLIED,RG_COUNT,RG_OK=-1
 };
 static const char *const om_region_reason[RG_COUNT]={
     "storage","number","comparison","wait","file","task","channel",
-    "recursion","depth","unsupported","batchEffects"
+    "recursion","depth","unsupported","batchEffects","batchInputs"
 };
 static const char *const om_region_explain[RG_COUNT]={
     "값을 담을 공간을 새로 확보할 수 있습니다.",
@@ -20,7 +20,8 @@ static const char *const om_region_explain[RG_COUNT]={
     "재귀 호출의 공간 상한을 확인할 수 없습니다.",
     "호출 경로가 실행기의 깊이 한도를 넘습니다.",
     "아직 공간 사용을 판정할 수 없는 명령입니다.",
-    "묶음 실행은 작업·외부 자원이 있는 실행 파일을 받지 않습니다."
+    "묶음 검산은 작업·외부 자원이 있는 실행 파일을 받지 않습니다.",
+    "묶음 검산의 일반 입력으로 파일 조각·오류를 공급할 수 없습니다."
 };
 
 static int om_region_element(Type t) {
@@ -36,7 +37,7 @@ static int om_region_operation(const CoreInst *i) {
         case IR_SHORT: case IR_CALL: case IR_RETURN: case IR_JUMP: case IR_BRANCH:
         case IR_TAG_BRANCH: case IR_PROPAGATE: case IR_FIELD: case IR_END: return RG_OK;
         case IR_ITER_INIT: case IR_ITER_NEXT:
-            return types[i->type].family==F_FILE_CHUNK?RG_IO:RG_OK;
+            return types[i->type].family==F_FILE_CHUNK?RG_UNSUPPORTED:RG_OK;
         case IR_UNARY:
             switch(i->b) {
                 case EX_FIXED: case EX_UNARY: case EX_LENGTH: case EX_TEXT_LENGTH: return RG_OK;
@@ -72,10 +73,8 @@ static int om_region_operation(const CoreInst *i) {
         case IR_IS_CLEANUP: return RG_TASK;
         case IR_WAIT: return RG_WAIT;
         case IR_CHANNEL: return RG_CHANNEL;
-        case IR_FILE_OPEN: case IR_FILE_BYTE: case IR_FILE_CODE: case IR_FILE_OS_CODE:
-        case IR_FILE_RECEIVE: case IR_FILE_MOVE: case IR_FILE_CHUNK: case IR_FILE_CHUNK_MAX: case IR_CHUNK_LENGTH:
-        case IR_CHUNK_AT: return RG_IO;
-        default: return RG_UNSUPPORTED;
+        /* Value-only operations still need their own storage proof. */
+        default: return core_effect(i->op)==IMAGE_NEEDS_GRANT?RG_IO:RG_UNSUPPORTED;
     }
 }
 
@@ -222,7 +221,8 @@ static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
     }
     for(int k=0;k<count;++k) p->nodes[entries[k]].state=0;
     for(int k=0;k<count;++k) om_region_visit(p,entries[k]);
-    if(task_types_present() || scope_features_present()) om_region_note(p,RG_IMAGE,-1,-1);
+    unsigned effects=image_effects(NULL);
+    if(effects!=IMAGE_DATA) om_region_note(p,effects==IMAGE_SUPPLIED?RG_SUPPLIED:RG_IMAGE,-1,-1);
     if(p->findings[RG_RECURSION].count) return;
     if(p->arrays) om_region_bound_arrays(p);
     /* Reverse postorder propagates every possible depth from every root.

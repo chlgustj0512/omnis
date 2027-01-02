@@ -819,11 +819,43 @@ static int scope_features_present(void) {
         }
     return groups;
 }
+/* Admit the whole verified image, even unused functions and types nested
+   in other types. No single OBC level describes simultaneous effects.
+   NULL selects the current loader tables, never a running worker. */
+static inline unsigned image_effects(const VerifiedProgram *p) {
+    const TypeInfo *info=program_types(p);
+    const CoreFunction *code=p?p->code:core_functions;
+    int count=p?p->functions:function_count;
+    unsigned effects=IMAGE_DATA;
+    for(Type t=FIRST_COMPOUND;t<program_type_count(p);++t) {
+        switch(info[t].family) {
+            case F_PLAIN: case F_OPTION: case F_OBSERVATION: case F_RESULT:
+            case F_LIST: case F_RECORD: case F_ARRAY: break;
+            case F_FILE_ERROR: case F_FILE_CHUNK:
+                effects|=IMAGE_SUPPLIED;
+                break;
+            case F_FILE_SOURCE: case F_FILE_READER: case F_FILE_RECEIVER:
+                effects|=IMAGE_NEEDS_GRANT;
+                break;
+            case F_TASK: case F_TASK_REASON: case F_START_ERROR: case F_STOP_REASON: case F_ISSUE:
+            case F_CHANNEL_RX: case F_CHANNEL_TX: case F_CHANNEL_ERROR:
+                effects|=IMAGE_TASKS;
+                break;
+            default: return IMAGE_UNSUPPORTED;
+        }
+    }
+    for(int j=0;j<count;++j)
+        for(int pc=0;pc<code[j].count;++pc)
+            effects|=core_effect(code[j].code[pc].op);
+    return effects;
+}
 static inline void require_data_image(const char *reason) {
-    /* The source effect graph is not carried by an OBC. Only allow images
-       whose verified feature set excludes tasks and all resource lifetimes. */
-    if(task_types_present()||scope_features_present())
-        om_fail("E_BATCH_EFFECT","%s",reason);
+    /* Batch results are evidence for edits. Literal cases cannot exercise
+       a file reducer, even though its initial state runs without a grant. */
+    unsigned effects=image_effects(NULL);
+    if(effects==IMAGE_SUPPLIED)
+        om_fail("E_BATCH_EFFECT","일반 입력으로 파일 조각·오류를 공급할 수 없습니다. 값 계산은 run-images로, 파일 누적은 fold-file로 실행하세요.");
+    if(effects!=IMAGE_DATA) om_fail("E_BATCH_EFFECT","%s",reason);
 }
 typedef struct { int machine,tasks,scope,replace,arrays,text; } ObcFeatures;
 #if defined(OM_WIRE_HOST) || defined(OM_PROFILE_CLIENT)

@@ -42,7 +42,7 @@ static void collect_chunk_space(void) {
 static void core_enter(CoreMachine *m,int fn,const Value *args,const int *arg_slots) {
     if(m->depth==MAX_DEPTH) om_fail("E_RESOURCE","함수 호출 깊이 한도(64)를 넘었습니다.");
     CoreFunction *f=&core_functions[fn]; CoreFrame *frame=core_frame(m,++m->depth);
-    int needed=f->slots+f->stack_size+1;
+    int needed=core_frame_cells(f);
     if(!frame->values||needed>frame->capacity) { frame->values=om_alloc((size_t)needed*sizeof(Value)); frame->capacity=needed; }
     if(f->iterators>frame->loop_capacity) {
         frame->loops=om_alloc((size_t)f->iterators*sizeof(CoreIterator)); frame->loop_capacity=f->iterators;

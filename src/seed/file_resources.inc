@@ -147,18 +147,12 @@ static Value file_acquire(CoreMachine *actor,CoreInst *i,Value source) {
 
     /* Everything capable of raising a resource error precedes acquisition.
        The new handle and its close record become visible in the same VM step. */
-    Allocation *base=*allocation_head();
-    jmp_buf trap; jmp_buf *outer=task_run->trap;
-    if(setjmp(trap)) {
-        task_run->trap=outer; release_scratch(base);
-        return file_error(t,FILE_NO_ROOM,0);
-    }
-    task_run->trap=&trap;
-    CoreMachine *closer=task_reserve(owner,0);
+    Allocation *base;
+    CoreMachine *closer=task_reserve(owner,i,NULL,&base);
+    if(!closer) return file_error(t,FILE_NO_ROOM,0);
     closer->is_scope=1; closer->file_slot=slot+1;
     closer->wait_type=file_close_wait_type(run_types()[t].second);
     core_require(closer->wait_type!=TY_NONE);
-    task_run->trap=outer;
     FileHandle lease;
     unsigned error;
     if(!file_host_acquire(table->grants[source.boolean-1],&lease,&error)) {

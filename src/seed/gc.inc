@@ -232,11 +232,15 @@ static Allocation *gc_trim(size_t need,Allocation *a) {
     gc_threshold();
     return a;
 }
+#endif
 static void gc_room(size_t need) {
     gc_collect();
+#ifdef OM_LIST_BUFFERS
     (void)gc_trim(need,*allocation_head());
-}
+#else
+    (void)need;
 #endif
+}
 /* No collection inside the general allocator. The numeric kernel can
    request one collection at an actual shortage without replaying ticks.
    Only raw digits are added until it returns, so later shortages can
@@ -279,11 +283,7 @@ static void gc_room_for_result(size_t bytes,const Value *input,int count) {
     if(bytes>SIZE_MAX-sizeof(Allocation)||bytes+sizeof(Allocation)<=available_bytes()) return;
     GcRoot keep;
     gc_push(&keep,input,count);
-#ifdef OM_LIST_BUFFERS
     gc_room(bytes+sizeof(Allocation));
-#else
-    gc_collect();
-#endif
     gc_pop(&keep);
 }
 static int gc_due_for(TaskRuntime *run) {

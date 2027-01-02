@@ -3,6 +3,24 @@ typedef struct {
     Value *values; int capacity; CoreIterator *loops; int loop_capacity;
     int active,live,iterators,fn,pc,sp;
 } CoreFrame;
+static int core_frame_cells(const CoreFunction *f) {
+#ifdef OM_WIDE_LOCALS
+    return frame_width(f)+f->stack_size+1;
+#else
+    return f->slots+f->stack_size+1;
+#endif
+}
+/* Match the two allocations in core_enter. Inactive frames may still have
+   reusable storage until the next collection. Never retain those pointers. */
+static size_t core_frame_bytes(const CoreFunction *f,const CoreFrame *reuse) {
+    int cells=core_frame_cells(f);
+    size_t bytes=0;
+    if(!reuse || !reuse->values || cells>reuse->capacity)
+        bytes=sizeof(Allocation)+(size_t)cells*sizeof(Value);
+    if(f->iterators && (!reuse || f->iterators>reuse->loop_capacity))
+        bytes+=sizeof(Allocation)+(size_t)f->iterators*sizeof(CoreIterator);
+    return bytes;
+}
 typedef struct CoreMachine CoreMachine;
 typedef struct Channel Channel;
 struct Channel {

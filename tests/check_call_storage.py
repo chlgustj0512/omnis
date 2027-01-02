@@ -609,6 +609,63 @@ def image_turns(exe, home, image, saved):
     print("읽기 교대 · 파일별 권한, 인계와 만료, 조각·연결 예산 및 대기, 입력 순서와 원본 보존")
 
 
+def task_reservations(exe, home):
+    # Each case passed, then failed at a *higher* limit in 248ada5.
+    # Keep the instruction just before admission distinct from allocation
+    # failure inside an already admitted task. Amounts include VM headers.
+    data = home / "reservation.bin"
+    data.write_bytes(b"A")
+    small = ["const z value:list.length([1])", "const p value:list.length([1,1])"]
+    larger = [small[0], "const p value:list.length([1,1,1,1,1])"]
+    task = "result<result<integer,task_reason<text>>,task.start_error>"
+    child = fn(1, "body", [("p", "integer")], "result<integer,text>", ["return ok(p)"]) + fn(
+        2, "main", [], task, [*small, "const h value:propagate(task.start(body(p:p)))", "return ok(task.wait(h))"])
+    read = fn(1, "body", [("inputFile", "file.source")], "result<integer,file.error>",
+              [*larger, OPEN, "return ok(p)"]) + file_entry("integer")
+    # This list exists only on the operand stack when reserving the cleanup.
+    cleanup = fn(1, "finish0", [("saved", "list<integer>")], "result<boolean,text>", [
+        choose("list.length(saved)=3", "return ok(true)", 'return err("missing")')]) + fn(
+        2, "parent0", [], "result<integer,task.start_error>", [
+            *larger, "const accepted value:propagate(task.cleanup(finish0(saved:[p,1,p])))", "return ok(p)"]) + fn(
+        3, "main", [], "result<result<integer,task_reason<task.start_error>>,task.start_error>", [
+            "const g value:propagate(task.scope(parent0()))", "return ok(task.wait(g))"])
+    # The first completed task is collectible. Recursion forces the second
+    # task to reserve the full stack even though this call returns directly.
+    deep = fn(1, "small", [], "result<integer,text>", ["return ok(1)"]) + fn(
+        2, "b2", [], "result<integer,text>", [choose("false", "return b2()", "return ok(34)")]) + fn(
+        3, "main", [], task, ["const h value:propagate(task.start(small()))", "const a value:task.wait(h)",
+            match("a", ["return ok(result<integer,task_reason<text>>.err(e))"],
+                  ["const discard value:[" + ",".join(["v"]*15) + "]",
+                   "const b value:propagate(task.start(b2()))", "return ok(task.wait(b))"])])
+    no_space = "실패(시작공간부족)"
+    for name, code, answer, first, gap, end, refused, started in (
+        ("child", child, 2, 1544, 1906, 1920, no_space, 1),
+        ("read", read, 5, 2704, 3266, 3344, "성공(실패(실행실패(읽기공간부족)))", 2),
+        ("cleanup", cleanup, 5, 3248, 3618, 3888, "성공(실패(실행실패(시작공간부족)))", 2),
+        ("deep", deep, 34, 7944, 8482, 8648, no_space, 2),
+    ):
+        source, image = home/(name+"-reservation.omni"), home/(name+"-reservation.obc")
+        source.write_bytes(code.encode())
+        run(exe, "build", source, image)
+        opts = ["--read-file", data] if name == "read" else []
+        expected = f"성공(성공({answer}))"
+        for path in (source, image):
+            assert run(exe, "--run-memory", gap, "run", path, "main", *opts) == expected
+        caps = [first-1, first, gap-1, gap, end-1, end]
+        for quantum, workers, order in [(1, [], caps), (32, ["--workers", 2], caps[::-1])]:
+            args = ["run-images", "--slice-instructions", quantum, *workers]
+            for limit in order:
+                args.extend(["--image", image, "main", *opts, "--image-memory", limit])
+            rows = json.loads(run(exe, *args))["images"]
+            for limit, row in zip(order, rows, strict=True):
+                assert row["memoryPeakBytes"] <= row["memoryLimitBytes"] == limit, row
+                assert row["value"] == (refused if limit < first else expected), row
+                assert row["tasks"]["started"] == started - (limit < first), row
+            assert len({row["instructions"] for row in rows if row["value"] == expected}) == 1
+    assert data.read_bytes() == b"A"
+    print("작업 예약 · 자식, 재귀, 정리와 파일 읽기표의 예산 역전 및 한 바이트 부족 경계")
+
+
 def file_values(exe, home):
     # A reducer consumes chunks. Neither its initial state nor finishing
     # the sum for frames (1,2), (2,3) needs a file grant.
@@ -729,6 +786,7 @@ def main(exe, prior, home):
     roots = json.loads(saved.read_bytes())["roots"]
     errors = [failure(exe, image, roots, *probe) for probe in problems]
     assert "깊이 한도(64)" in errors[0]
+    task_reservations(exe, home)
     file_values(exe, home)
     image_turns(exe, home, image, saved)
     print("호출 공간 · 64단계", samples[len(depths)-1]["gcPeakBytes"], "바이트 · 4,000회 교차",

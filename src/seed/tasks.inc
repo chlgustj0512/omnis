@@ -103,14 +103,47 @@ static void task_enqueue(CoreMachine *m) {
     while(*tail) tail=&(*tail)->next;
     m->next=NULL; *tail=m;
 }
-static CoreMachine *task_reserve(CoreMachine *owner,size_t extra) {
-    CoreMachine *child=om_alloc(sizeof(*child)+extra);
+/* Ordinary children, scopes and deferred closes start at an instruction
+   boundary with all caller operands still live. Collect only BEFORE taking
+   the rollback mark. A partial reservation must never become a GC root or
+   cause a second evaluation of arguments or a second host acquisition. */
+static CoreMachine *task_reserve(CoreMachine *owner,const CoreInst *i,const Value *args,
+                                 Allocation **rollback) {
+    const CoreFunction *entry=i->op==IR_FILE_OPEN?NULL:&run_code()[i->a];
+    size_t extra=0;
+    if(entry) {
+#ifdef OMNIS_TASK_FRAMES
+        extra=(task_frame_count(i->a)-1)*sizeof(CoreFrame);
+#else
+        if(entry->calls_function) extra=(MAX_DEPTH-1)*sizeof(CoreFrame);
+#endif
+    }
+    size_t machine=sizeof(CoreMachine)+extra;
+    size_t need=3*sizeof(Allocation)+machine+sizeof(TaskReceipt)+sizeof(Value);
+    if(owner) need+=sizeof(Allocation)+sizeof(TaskIssueLink);
+    if(entry) need+=core_frame_bytes(entry,NULL);
+    if(need>room_for(need)) {
+        gc_room(need);
+        if(need>available_bytes()) return NULL;
+    }
+    Allocation *base=*allocation_head();
+    jmp_buf trap; jmp_buf *outer=task_run->trap;
+    if(setjmp(trap)) {
+        task_run->trap=outer;
+        release_scratch(base);
+        return NULL;
+    }
+    task_run->trap=&trap;
+    CoreMachine *child=om_alloc(machine);
     if(extra) child->deeper=(CoreFrame *)(child+1);
     child->frame_limit=1+(int)(extra/sizeof(CoreFrame));
     TaskReceipt *receipt=om_alloc(sizeof(*receipt));
     child->ticket=&receipt->result; child->reason_cell=om_alloc(sizeof(Value));
     child->owner=owner;
     if(owner) { child->issue_link=om_alloc(sizeof(*child->issue_link)); receipt->owner=owner->serial; }
+    if(entry) core_enter(child,i->a,args,i->arg_slots);
+    task_run->trap=outer;
+    if(rollback) *rollback=base;
     return child;
 }
 static void task_admit(CoreMachine *child) {
@@ -137,29 +170,11 @@ static Value task_start(CoreMachine *actor,CoreInst *i,Value *args) {
         return task_refusal(i->type,1);
     if(cleanup&&!owner) return task_refusal(i->type,2);
     if(task_run->count==TASK_SLOTS) return task_refusal(i->type,0);
-    /* Nothing becomes visible to another task until its first frame,
-       completion cell and failure envelope have all been reserved. */
-    Allocation *base=*allocation_head();
-    jmp_buf trap; jmp_buf *outer=task_run->trap;
-    if(setjmp(trap)) {
-        task_run->trap=outer; release_scratch(base);
-        return task_refusal(i->type,0);
-    }
-    task_run->trap=&trap;
-    /* Only a synchronous CALL can push another frame on this machine.
-       Keep the whole reservation together so collection and activation
-       need no additional allocation for the frame metadata. */
-#ifdef OMNIS_TASK_FRAMES
-    size_t extra=(task_frame_count(i->a)-1)*sizeof(CoreFrame);
-#else
-    size_t extra=run_code()[i->a].calls_function?(MAX_DEPTH-1)*sizeof(CoreFrame):0;
-#endif
-    CoreMachine *child=task_reserve(owner,extra);
+    CoreMachine *child=task_reserve(owner,i,args,NULL);
+    if(!child) return task_refusal(i->type,0);
     child->is_scope=i->op==IR_SCOPE||cleanup;
     child->wait_type=cleanup?cleanup_wait_type(run_decls()[i->a].result):task_wait_type(ticket); child->fuel=fuel;
-    core_enter(child,i->a,args,i->arg_slots);
     task_admit(child);
-    task_run->trap=outer;
     if(operand_trace) {
         CoreFrame *caller=core_frame(actor,actor->depth);
         int base=(int)(args-(caller->values+run_code()[caller->fn].slots));

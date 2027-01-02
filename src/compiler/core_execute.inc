@@ -35,20 +35,6 @@ static void collect_chunk_space(void) {
     gc_collect();
 }
 #include "../ir/dispatch.inc"
-static int core_frame_cells(CoreFunction *f) {
-    return frame_width(f)+f->stack_size+1;
-}
-/* Match the two allocations in core_enter. Inactive frames may still have
-   reusable storage until the next collection. Never retain those pointers. */
-static size_t core_frame_bytes(CoreFunction *f,const CoreFrame *reuse) {
-    int cells=core_frame_cells(f);
-    size_t bytes=0;
-    if(!reuse || !reuse->values || cells>reuse->capacity)
-        bytes=sizeof(Allocation)+(size_t)cells*sizeof(Value);
-    if(f->iterators && (!reuse || f->iterators>reuse->loop_capacity))
-        bytes+=sizeof(Allocation)+(size_t)f->iterators*sizeof(CoreIterator);
-    return bytes;
-}
 static int core_limited_run(void) {
 #ifdef OM_REGION_CELLS
     if(om_region_running || om_blocks_active) return 0;

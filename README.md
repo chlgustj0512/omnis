@@ -35,6 +35,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 |---|---|
 | [정확한 계산](examples/02-정확한-계산.omni)과 [상태 구별](examples/values/연락처.omni) | 큰 정수와 분수를 계산하고 값 없음, 미확인, 실패를 구별합니다. |
 | [고객과 주문 연결](docs/implementation/RELATIONS.md), [합계](docs/implementation/AGGREGATE.md), [페이지 조회](docs/implementation/PAGINATION.md) | 메모리에서 정수 키와 정렬값을 다룹니다. |
+| [시간순 입력 복원](docs/implementation/STREAM-BYTES.md#10-3-4-64-12--뒤섞인-입력을-시간순으로-복원하기) | 뒤섞여 도착한 CSV·TSV 기록을 지정한 건수만큼 보관하며 정리합니다. 같은 시각에는 입력 순서를 지킵니다. |
 | [주문 장부](examples/data/주문장부.omni)와 [삭제 규칙](docs/implementation/ROWS.md) | 고객 10번과 상품 10번을 구분합니다. 주문에 쓰인 상품 삭제는 막고 회원 탈퇴 때는 구매자 연결만 풉니다. |
 | [이체 실습](examples/data/이체.omni)과 [거래 처리](docs/implementation/TRANSACTIONS.md) | 출금·입금·알림 등록을 함께 확정합니다. 중간에 실패하거나 확정 전에 취소하면 전부 되돌립니다. 한 실행 안에서 동작합니다. |
 | [이체 저장과 복구](docs/implementation/STORAGE.md) | Windows용 별도 저장 도구가 이체 결과와 요청을 한 파일에 함께 저장합니다. 다시 열어 같은 거래번호로 재시도할 수 있습니다. |

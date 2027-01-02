@@ -825,6 +825,55 @@ def ordered_table(exe, home):
     print("열 정리 · 기존 고객표 연동, 지정 열 선택과 비공개 열 조건, 미선택 값 제외와 확인표 교체 거절")
 
 
+def replay_rows(exe, home):
+    image, source = home/"입력복원.obc", home/"도착순.txt"
+    run(exe, "build", "--inputs", ROOT/"입력복원.omapp", image)
+    steps = ["복원시작", "복원처리", "복원완료"]
+    header = ["입력", "시각", "메모"]
+    key = ["--arg", '"시각"', "--arg"]
+
+    def publish(name, rows, capacity, sep=","):
+        raw, expected = io.StringIO(newline=""), io.StringIO(newline="")
+        csv.writer(raw, delimiter=sep).writerows([header, *rows])
+        source.write_bytes(raw.getvalue().removesuffix("\r\n").encode())
+        # Independent stable sort of the complete input, preserving the original cells.
+        ordered = sorted(rows, key=lambda row: Fraction(row[1]))
+        csv.writer(expected, quoting=csv.QUOTE_ALL).writerows([header, *ordered])
+        check(exe, image, source, home/name, expected.getvalue().encode(),
+              ["--csv" if sep == "," else "--tsv", *steps], [*key, capacity],
+              limit="256KiB", summary=(len(rows), str(len(rows))))
+
+    publish("머리만.csv", [], 2)
+    big = 10**40
+    publish("정확한시각.csv", [("갑", "1/2", '왼쪽, "앞"\r\n뒤'), ("을", "0.5", ""),
+                             ("병", "-1/4", "탭\t값🙂"), ("정", str(big+1), "001"),
+                             ("무", "5e-1", "끝"), ("기", str(big), "")], 2, "\t")
+    publish("연속복원.csv", [(str(i), str(i ^ 1), "") for i in range(4096)], 1)
+
+    # Cross a complete tree level. Values tie across block boundaries.
+    for size in (63, 64, 65):
+        order = [base + offset for base in range(0, 4 * size, size) for offset in reversed(range(size))]
+        publish(f"여러층{size}.csv", [(str(i), str(i // 3), "같음") for i in order], size-1)
+
+    # The third arrival may precede the first two with two slots, but not one.
+    dest = home/"복원거절.csv"
+    request = [image, "--csv", *steps, "--read-file", source, "--out", dest]
+    reversed_three = "입력,시각\n갑,3\n을,2\n병,1"
+    source.write_bytes(reversed_three.encode())
+    ticket = json.loads(run(exe, "plan-stream", *request, *key, 2))["ticket"]
+    before = set(home.iterdir())
+    for data, capacity, error in [(reversed_three, 1, "E_LATE"), (reversed_three, 0, "E_CAPACITY"),
+                                  ("입력,시간\n갑,1", 1, "E_SCHEMA"), ("시각,시각\n1,2", 1, "E_SCHEMA"),
+                                  ("입력,시각\n갑,1/0", 1, "E_ZERO_DIVIDE"),
+                                  ("입력,시각\n갑,x", 1, "E_NUM_SYNTAX"),
+                                  ("입력,시각\n갑", 1, "E_ROWS_WIDTH"),
+                                  ("입력,시각\n갑,1\n을,2\n병,", 1, "E_TIME")]:
+        source.write_bytes(data.encode())
+        run(exe, "save-stream", *request, "--expect", ticket, *key, capacity, error=error)
+        assert source.read_bytes() == data.encode() and not dest.exists() and set(home.iterdir()) == before
+    print("입력 복원 · 정확한 시각·동률 순서, 4,096행 재사용, 늦은 입력·잘못된 표 거절과 원본 보존")
+
+
 def computed_output(exe, home):
     source = home/"생성.omni"
     source.write_text("""1 function report
@@ -987,6 +1036,7 @@ def main():
         fixed_image = quote_report(exe, home)
         named_quote(exe, home, fixed_image)
         ordered_table(exe, home)
+        replay_rows(exe, home)
         with TemporaryDirectory(dir=home) as outputs:
             computed_output(exe, Path(outputs))
         if args.previous:

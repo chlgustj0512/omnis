@@ -498,6 +498,52 @@ def queue_instances(exe, home):
     print("대기열 · 구간합과 4,096행의 마지막 65건과 65행 전체, 빈 상태·가득 참·손상된 상태와 자료형 구별")
 
 
+def priority_instances(exe, home):
+    # Keep the old root alive across a removal and a new insertion.
+    work = home / "경기"
+    work.mkdir()
+    copyfile(ROOT / "src/stdlib/groups/우선순위.omni", work / "우선순위.omni")
+    plan, source, image = work / "경기.omapp", work / "확인.omni", work / "경기.obc"
+    plan.write_bytes(("omnis-inputs/1\n원문 확인.omni\n구체화 할일 항목=경기::신호 우선순위.omni\n"
+                      "구체화 알림 항목=글자 우선순위.omni\n").encode())
+    code = """1 묶음 신호 모듈:경기 범위:패키지
+1-1 칸 동작 종류:글자
+1-2 칸 선수 종류:목록<정수>
+
+2 함수 점검
+2-1 입력 한도 종류:정수
+2-2 출력 결과<목록<선택<할일::예약>>,글자>
+2-3 상수 빈줄 값:전파(할일::만들기(한도))
+2-4 상수 첫째 값:경기::신호(동작:"이동",선수:[9,3])
+2-5 상수 둘째 값:경기::신호(동작:"멈춤",선수:[])
+2-6 상수 한건 값:전파(할일::넣기(이전:빈줄,시각:2/3,항목:첫째))
+2-7 상수 두건 값:전파(할일::넣기(이전:한건,시각:1/3,항목:둘째))
+2-8 상수 꺼냄 값:할일::꺼내기(두건)
+2-9 상수 다시 값:전파(할일::넣기(이전:꺼냄.현재,시각:2/3,항목:둘째))
+2-10 상수 앞 값:할일::꺼내기(다시)
+2-11 상수 뒤 값:할일::꺼내기(앞.현재)
+2-12 반환 성공([할일::맨앞(한건),할일::맨앞(두건),꺼냄.나간값,앞.나간값,뒤.나간값,할일::꺼내기(뒤.현재).나간값])
+
+3 함수 글확인
+3-1 출력 결과<선택<알림::예약>,글자>
+3-2 상수 빈줄 값:전파(알림::만들기(1))
+3-3 상수 글 값:전파(알림::넣기(이전:빈줄,시각:0/1,항목:"준비"))
+3-4 반환 성공(알림::맨앞(글))
+"""
+    source.write_bytes(code.encode())
+    run(exe, "build", "--inputs", plan, image)
+    assert run(exe, "run", image, "점검", "--arg", 1) == '실패("E_FULL")'
+    first = '있음(할일::예약(시각: 2/3, 순번: 1, 항목: 경기::신호(동작: "이동", 선수: [9, 3])))'
+    early = '있음(할일::예약(시각: 1/3, 순번: 2, 항목: 경기::신호(동작: "멈춤", 선수: [])))'
+    last = '있음(할일::예약(시각: 2/3, 순번: 3, 항목: 경기::신호(동작: "멈춤", 선수: [])))'
+    assert run(exe, "run", image, "점검", "--arg", 2) == f"성공([{first}, {early}, {early}, {first}, {last}, 없음])"
+    assert run(exe, "run", image, "글확인") == '성공(있음(알림::예약(시각: 0, 순번: 1, 항목: "준비")))'
+    run(exe, "run", image, "할일::맨앞", "--arg", "할일::상자(한도:2,개수:0,다음:1,뿌리:없음)", error="E_CONSTRUCT")
+    source.write_bytes(code.replace("알림::맨앞(글)", "할일::맨앞(글)").encode())
+    run(exe, "build", "--inputs", plan, work / "거절.obc", error="[3-4] E_TYPE")
+    print("우선순위 · 서로 다른 항목 종류, 같은 시각의 등록 순서, 이전 상태 보존, 포화와 외부 생성 거절")
+
+
 def frame_windows(exe, home):
     from fractions import Fraction
     import csv
@@ -822,6 +868,7 @@ if __name__ == "__main__":
         module_sources(runner, home)
         module_instances(runner, home)
         queue_instances(runner, home)
+        priority_instances(runner, home)
         frame_windows(runner, home)
         text_maps(runner, home)
         applications(runner, home)

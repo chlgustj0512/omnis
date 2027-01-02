@@ -4,11 +4,11 @@
 typedef struct { RunSlot **jobs; unsigned slice; _Atomic int *stop; } WorkerProbe;
 static DWORD WINAPI probe_image_thread(void *context) {
     WorkerProbe *work=context;
-    image_worker(work->jobs,1,work->slice,work->stop);
+    image_worker(work->jobs,1,work->slice,work->stop,NULL);
     return task_run!=&primary_tasks||image_boundary!=NULL;
 }
-static unsigned probe_worker_run(RunSlot **jobs,unsigned count,unsigned slice,_Atomic int *stop) {
-    if(sharing_budget==BUDGET_PARTITIONED) {
+static unsigned probe_worker_run(RunSlot **jobs,unsigned count,unsigned slice,_Atomic int *stop,WorkerUsage *partition) {
+    if(partition) {
         /* The older fault probes borrow a suspended neighbour. They
            cannot be armed when that neighbour runs independently. */
         if(GetEnvironmentVariableA("OMNIS_TEST_WORKER_STOP",NULL,0)||
@@ -17,17 +17,9 @@ static unsigned probe_worker_run(RunSlot **jobs,unsigned count,unsigned slice,_A
            GetEnvironmentVariableA("OMNIS_TEST_RESERVATION",NULL,0)||
            GetEnvironmentVariableA("OMNIS_TEST_WORKER_GC",NULL,0)||
            GetEnvironmentVariableA("OMNIS_TEST_PARTIAL_START",NULL,0)) abort();
-        if(GetEnvironmentVariableA("OMNIS_TEST_WORKER_PAIR",NULL,0)) {
-            static _Atomic unsigned arrived;
-            ++arrived;
-            for(int i=0;arrived!=2;++i) {
-                if(i==5000) abort();
-                Sleep(1);
-            }
-        }
     }
     if(!GetEnvironmentVariableA("OMNIS_TEST_WORKER_STOP",NULL,0))
-        return image_worker(jobs,count,slice,stop);
+        return image_worker(jobs,count,slice,stop,partition);
     if(count!=2||image_advance(jobs[0],slice)) abort();
     ImageRun *reader=(ImageRun *)jobs[0];
     Allocation *head=reader->tasks.memory.head;
@@ -42,7 +34,7 @@ static unsigned probe_worker_run(RunSlot **jobs,unsigned count,unsigned slice,_A
     unsigned leases=0;
     /* A different worker must observe the stop before taking a turn. */
     unsigned long pc=reader->tasks.budget.instructions;
-    if(!*stop||image_worker(jobs,1,slice,stop)||jobs[0]->turns||reader->tasks.budget.instructions!=pc||
+    if(!*stop||image_worker(jobs,1,slice,stop,NULL)||jobs[0]->turns||reader->tasks.budget.instructions!=pc||
        reader->tasks.memory.head!=head||!head->bytes||files!=reader->tasks.io.files||
        !GetHandleInformation(files->grants[0],&flags)) abort();
     for(int i=0;i<TASK_SLOTS;i++) if(files->leases[i].serial) {

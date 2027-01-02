@@ -69,6 +69,29 @@ static void probe_reservation(void) {
 }
 static void gc_begin(void) {
     ordinary_gc_begin();
+    if(image_memory()&&worker_partition()) {
+        /* Fill each quota exactly before dispatch. Hold both at the
+           barrier to distinguish overlapping peaks from successive ones. */
+        size_t cap=image_memory()->limit;
+        int fill=GetEnvironmentVariableA("OMNIS_TEST_WORKER_PEAK",NULL,0)!=0;
+        if(fill) {
+            if(*allocation_head()||cap<=sizeof(Allocation)) abort();
+            (void)om_alloc(cap-sizeof(Allocation));
+            if(image_memory()->live!=cap||available_bytes()) abort();
+        }
+        if(GetEnvironmentVariableA("OMNIS_TEST_WORKER_PAIR",NULL,0)) {
+            static _Atomic unsigned arrived;
+            ++arrived;
+            for(int i=0;arrived!=2;++i) {
+                if(i==5000) abort();
+                Sleep(1);
+            }
+        }
+        if(fill) {
+            release_scratch(NULL);
+            if(image_memory()->live||available_bytes()!=cap) abort();
+        }
+    }
     if(image_memory()&&GetEnvironmentVariableA("OMNIS_TEST_RESERVATION",NULL,0)) probe_reservation();
     if(image_memory()&&GetEnvironmentVariableA("OMNIS_TEST_WORKER_GC",NULL,0))
         probe_suspended=task_run;

@@ -51,9 +51,26 @@ static void release_allocation(Allocation *p) {
 #define OM_LIST_BUFFERS 1
 static Allocation *allocations;
 static size_t allocated;
-enum { BUDGET_SINGLE, BUDGET_SHARED, BUDGET_PARTITIONED };
-/* During the image schedule this is the unclaimed part of the command
-   allowance. Its atomic updates transfer bytes, never object ownership. */
+/* Only a shared schedule needs reservations against its neighbours.
+   A partitioned worker has already been admitted for the sum of its
+   images' limits. Its optional meter observes usage, never grants it. */
+typedef struct {
+    _Atomic size_t *live;
+    size_t peak,allocations,bytes;
+} WorkerUsage;
+#ifdef OMNIS_GENERATOR_EXPORT
+typedef struct {
+    _Atomic int *stop;
+    WorkerUsage *partition;
+    jmp_buf jump;
+} ImageBoundary;
+static _Thread_local ImageBoundary *image_boundary;
+static inline WorkerUsage *worker_partition(void) {
+    return image_boundary?image_boundary->partition:NULL;
+}
+#else
+static inline WorkerUsage *worker_partition(void) { return NULL; }
+#endif
 static _Atomic size_t remaining_budget;
 /* The driver sets this once before scheduling and clears it after all
    workers stop. No allocator, collector or jump runs under this lock. */
@@ -71,6 +88,11 @@ static inline void cancel_storage(size_t bytes) {
     if(sharing_budget) atomic_fetch_add_explicit(&remaining_budget,bytes,memory_order_relaxed);
 }
 static inline void return_shared(size_t bytes) {
+    WorkerUsage *worker=worker_partition();
+    if(worker) {
+        if(worker->live) atomic_fetch_sub_explicit(worker->live,bytes,memory_order_relaxed);
+        return;
+    }
     budget_enter();
     allocated-=bytes;
     budget_leave();
@@ -108,6 +130,9 @@ typedef struct {
 /* Idle compiler caches can only be evicted during serial use. A soft
    query is a snapshot, never an entitlement to the space it saw. */
 static size_t shared_available(void) {
+    /* The private cap alone controls collection and growth. Never read
+       host totals or spend a peer's unused allowance during a worker turn. */
+    if(worker_partition()) return SIZE_MAX;
     if(sharing_budget) return atomic_load_explicit(&remaining_budget,memory_order_relaxed);
 #ifdef OMNIS_GENERATOR_EXPORT
     return om_available(retained_code_bytes);
@@ -120,6 +145,7 @@ static size_t available_bytes(void) {
     return local<shared?local:shared;
 }
 static void make_room(size_t required) {
+    if(sharing_budget||worker_partition()) return;
 #ifndef OMNIS_GENERATOR_EXPORT
     if(unit_reserved && required>available_bytes()) drop_idle_units();
     if(readback_reserved && required>available_bytes()) readback_drop();
@@ -127,20 +153,13 @@ static void make_room(size_t required) {
     if(retained_code_bytes && required>available_bytes()) discard_idle_code();
 }
 static size_t room_for(size_t required) {
-    if(!sharing_budget) make_room(required);
+    make_room(required);
     return available_bytes();
 }
 #ifdef OMNIS_GENERATOR_EXPORT
 /* Additional input location for a synchronous table callback. Zero
    outside it. The ordinary instruction still owns the source and ID. */
 static uint64_t executing_record;
-/* The host owns the exit status until all workers have returned. A jump
-   target, unlike the stop request, may never cross a thread boundary. */
-typedef struct {
-    _Atomic int *stop;
-    jmp_buf jump;
-} ImageBoundary;
-static _Thread_local ImageBoundary *image_boundary;
 /* Space prepared per image, not taken from another worker on failure. */
 enum { IMAGE_NOTICE_BYTES=512 };
 #endif
@@ -177,7 +196,7 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
 #endif
     if(task_run->trap&&!strcmp(code,"E_RESOURCE")) longjmp(*task_run->trap,1);
 #ifdef OMNIS_GENERATOR_EXPORT
-    if(sharing_budget==BUDGET_PARTITIONED && failure && strcmp(code,"E_INTERNAL")) {
+    if(worker_partition() && failure && strcmp(code,"E_INTERNAL")) {
         /* The verified source and entry path live through publication.
            Format before unwinding, without copying a potentially long
            source path or allocating out of a neighbour's allowance. */
@@ -246,18 +265,18 @@ static _Noreturn void allocation_failure(const char *message) {
     if(!task_run->trap) task_run->failure=NULL;
     om_fail("E_RESOURCE","%s",message);
 }
-/* Claim a minimum plus as many optional whole cells as fit. The refusal
-   owner is decided from the same snapshot as the amount. A tie belongs
-   to the host unless each image was guaranteed its entire limit before
-   starting. A null reason requests a recoverable refusal. */
+/* Claim a minimum plus as many optional whole cells as fit. The
+   refusal belongs to the smaller allowance. Only a shared budget can
+   tie a private limit, in which case the host owns the refusal.
+   A null reason requests a recoverable refusal. */
 static size_t reserve_storage(size_t minimum,size_t extra,size_t width,const char *reason) {
-    if(!sharing_budget && reason) make_room(minimum);
+    if(reason) make_room(minimum);
     size_t local=om_image_remaining(),shared=shared_available();
     for(;;) {
         size_t room=local<shared?local:shared;
         if(minimum>room) {
             if(!reason) return 0;
-            if(local<shared || (sharing_budget==BUDGET_PARTITIONED && local==shared))
+            if(local<shared)
                 om_fail("E_RESOURCE","개별 프로그램의 실행 메모리 한도를 넘었습니다 (--image-memory).");
             allocation_failure(om_memory_reason(reason));
         }

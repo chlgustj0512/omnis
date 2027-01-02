@@ -123,7 +123,7 @@ static int resize_list_buffer(ListStorage *s,size_t target) {
     size_t width=(a->bytes-sizeof(*a)-sizeof(*s))/s->capacity;
     size_t added=0;
     if(target>s->capacity) {
-        if(!sharing_budget) make_room(width);
+        make_room(width);
         added=reserve_storage(width,target-s->capacity-1,width,NULL);
         if(!added) return 0;
         target=s->capacity+added/width;

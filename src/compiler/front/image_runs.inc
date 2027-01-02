@@ -202,29 +202,43 @@ static int image_turn(ImageRun *r,unsigned slice) {
     render_value(&r->value,m->result,0);
     return 1;
 }
-/* Diagnostics go directly to the host. Transfer the rendered answer
-   without copying it or walking an interrupted stack. Its bytes remain
-   charged to the command until the report has been emitted. */
+/* The final string stays in its own image until the host has joined
+   every worker. No worker can splice a result into the host heap. */
 static void retire_image(ImageRun *r) {
     ImageMemory *m=&r->tasks.memory;
+    Allocation *answer=NULL;
     size_t freed=0;
     while(m->head) {
         Allocation *a=m->head;
-        core_require(a->bytes<=m->live);
         m->head=a->next;
-        m->live-=a->bytes;
         if(!r->failure.code && (void *)(a+1)==r->value.data) {
-            budget_enter();
-            a->next=allocations;
-            allocations=a;
-            budget_leave();
+            answer=a;
+            answer->next=NULL;
         } else {
             freed+=a->bytes;
             release_allocation(a);
         }
     }
+    m->head=answer;
+    /* A captured shared-budget error already switched allocation back
+       to the host. Retire this explicit heap, never the diagnostic. */
+    core_require(m->live==freed+(answer?answer->bytes:0));
+    m->live-=freed;
     if(freed) return_shared(freed);
-    core_require(!m->live);
+}
+static size_t take_image_answers(RunSlot **jobs,unsigned count) {
+    size_t bytes=0;
+    for(unsigned i=0;i<count;++i) {
+        ImageMemory *m=&((ImageRun *)jobs[i])->tasks.memory;
+        if(m->head) {
+            m->head->next=allocations;
+            allocations=m->head;
+            bytes+=m->live;
+            m->head=NULL;
+            m->live=0;
+        }
+    }
+    return bytes;
 }
 static int image_advance(RunSlot *slot,unsigned slice) {
     ImageRun *r=(ImageRun *)slot;
@@ -311,11 +325,13 @@ static int image_result(Buffer *out,const RunSlot *slot,unsigned index) {
     return f->code!=NULL||r->release.lease||r->release.grant;
 }
 
-static unsigned image_worker(RunSlot **jobs,unsigned count,unsigned slice,_Atomic int *stop) {
+static unsigned image_worker(RunSlot **jobs,unsigned count,unsigned slice,_Atomic int *stop,
+                             WorkerUsage *partition) {
     TaskRuntime *host=task_run;
     ImageBoundary *outer=image_boundary;
     ImageBoundary boundary;
     boundary.stop=stop;
+    boundary.partition=partition;
     image_boundary=&boundary;
     if(setjmp(boundary.jump)) {
         /* Do not resume or retire any interrupted image here. The host
@@ -341,6 +357,7 @@ typedef struct {
     RunSlot *jobs[RUN_IMAGES_MAX];
     unsigned count,slice;
     _Atomic int *stop;
+    WorkerUsage usage;
     SRWLOCK *start;
     HANDLE thread;
     _Atomic int finished;
@@ -349,17 +366,15 @@ static DWORD WINAPI image_thread(void *context) {
     ImageWorker *w=context;
     AcquireSRWLockShared(w->start);
     ReleaseSRWLockShared(w->start);
-    if(!*w->stop) image_worker(w->jobs,w->count,w->slice,w->stop);
+    if(!*w->stop) image_worker(w->jobs,w->count,w->slice,w->stop,&w->usage);
     atomic_store_explicit(&w->finished,1,memory_order_release);
     return 0;
 }
-static void begin_image_budget(int mode) {
-    om_memory_open_run();
-    remaining_budget=shared_available();
-    sharing_budget=mode;
-}
 static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,unsigned workers,_Atomic int *stop) {
     ImageWorker group[RUN_IMAGES_MAX]={0};
+    _Atomic size_t live=0;
+    if(om_policy->report)
+        for(unsigned i=0;i<workers;++i) group[i].usage.live=&live;
     for(unsigned i=0;i<count;++i) {
         ImageWorker *w=&group[i%workers];
         w->jobs[w->count++]=jobs[i];
@@ -375,9 +390,9 @@ static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,uns
         w->thread=CreateThread(NULL,0,image_thread,w,0,NULL);
         if(!w->thread) { *stop=3; break; }
     }
-    if(created==workers) begin_image_budget(BUDGET_PARTITIONED);
+    if(created==workers) om_memory_open_run();
     ReleaseSRWLockExclusive(&start);
-    if(created==workers) image_worker(group[0].jobs,group[0].count,slice,stop);
+    if(created==workers) image_worker(group[0].jobs,group[0].count,slice,stop,&group[0].usage);
     int joined=1;
     for(unsigned i=1;i<created;++i) {
         ImageWorker *w=&group[i];
@@ -389,9 +404,21 @@ static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,uns
         }
         if(!CloseHandle(w->thread)) joined=0;
     }
+    /* Also retain observations from a stopped worker. Never add the
+       independent image peaks, which need not have overlapped. */
+    if(om_policy->report) for(unsigned i=0;i<created;++i) {
+        const WorkerUsage *usage=&group[i].usage;
+        if(usage->peak>om_policy->run_peak) om_policy->run_peak=usage->peak;
+        om_policy->allocations+=usage->allocations;
+        om_policy->allocated_bytes+=usage->bytes;
+    }
     if(created!=workers) om_fail("E_RESOURCE","요청한 작업자를 모두 시작하지 못했습니다 (--workers).");
     if(!joined) om_fail("E_INTERNAL","작업자 종료 확인 또는 핸들 해제에 실패했습니다.");
     if(*stop) return 0;
+    size_t answers=take_image_answers(jobs,count);
+    if(om_policy->report) core_require(answers==atomic_load_explicit(&live,memory_order_relaxed));
+    core_require(answers<=shared_available());
+    allocated+=answers;
     /* lastTurn is the logical round-robin position, never wall-clock
        completion order. Later inputs have not run in the final round. */
     unsigned total=0;
@@ -474,7 +501,7 @@ static int run_images(int argc,wchar_t **argv) {
     if(workers) {
         tool_document_location("<run-images>");
         if(workers>set->count) om_fail("E_ARGUMENT","작업자 수가 프로그램 수보다 많습니다 (--workers).");
-        size_t required=0;
+        uint64_t required=0; /* up to 16 per-image limits, even on a 32-bit host */
         for(unsigned k=0;k<set->count;++k) {
             ImageRun *r=set->rows[k];
             if(!r->tasks.memory.limit)
@@ -497,16 +524,21 @@ static int run_images(int argc,wchar_t **argv) {
     unsigned turns;
     if(workers) turns=parallel_images(jobs,set->count,slice,workers,&stop);
     else {
-        begin_image_budget(set->count>1?BUDGET_SHARED:BUDGET_SINGLE);
-        turns=image_worker(jobs,set->count,slice,&stop);
+        om_memory_open_run();
+        remaining_budget=shared_available();
+        sharing_budget=set->count>1;
+        turns=image_worker(jobs,set->count,slice,&stop,NULL);
+        sharing_budget=0;
+        if(!stop) {
+            take_image_answers(jobs,set->count); /* already charged on allocation */
+            if(set->count>1) core_require(remaining_budget==shared_available());
+        }
     }
-    sharing_budget=BUDGET_SINGLE;
     int fatal=stop;
     if(fatal) {
         release_image_heaps();
         return fatal;
     }
-    if(workers||set->count>1) core_require(remaining_budget==shared_available());
     int failed=run_report(jobs,set->count,slice,turns,"omnis-image-runs/1",image_result);
     exit_heaps=NULL; /* Every image retired and the report was delivered. */
     return failed;

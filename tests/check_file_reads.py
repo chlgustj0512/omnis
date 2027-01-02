@@ -355,9 +355,21 @@ def check(exe, fault, home):
     assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr and b"--workers" in p.stderr, p
     stats = json.loads(p.stderr.splitlines()[-1])
     assert stats["runsStarted"] == stats["runPeakBytes"] == 0
+    budget_job = ["--image", worker, "other", "--arg", str(items), "--arg", "13", "--image-memory", "64KiB"]
+    # The same two peaks must count once each only while they overlap.
+    for workers, peak in ((1, 192), (2, 256)):
+        with patch.dict(os.environ, OMNIS_TEST_WORKER_PEAK="1"):
+            if workers == 2:
+                os.environ["OMNIS_TEST_WORKER_PAIR"] = "1"
+            p = subprocess.run([fault, "--memory-stats", "--run-memory", "256KiB", "run-images",
+                                "--slice-instructions", "100000", "--workers", str(workers),
+                                *budget_job[:-1], "192KiB", *budget_job], capture_output=True, timeout=30)
+        assert p.returncode == 0 and json.loads(p.stderr)["runPeakBytes"] == peak * 1024, p
+        rows = json.loads(p.stdout)["images"]
+        assert [r["memoryPeakBytes"] for r in rows] == [192 * 1024, 64 * 1024]
+        assert all(r["value"] == str(sum(items) % 13) for r in rows)
     # The second program pauses within calloc/realloc. A separate worker
     # tries to spend the same shared bytes for the still-live first one.
-    budget_job = ["--image", worker, "other", "--arg", str(items), "--arg", "13", "--image-memory", "64KiB"]
     with patch.dict(os.environ, OMNIS_TEST_RESERVATION="1"):
         for q in (1, 20):
             p = subprocess.run([fault, "--memory-stats", "--run-memory", "32KiB", "run-images",

@@ -49,7 +49,10 @@ static int om_limited_run(void) {
 }
 static size_t om_image_remaining(void) {
     const ImageMemory *m=image_memory();
-    if(!m || !m->limit) return SIZE_MAX;
+    if(!m || !m->limit) {
+        if(worker_partition()) om_fail("E_INTERNAL","작업자에게 개별 메모리 한도가 없습니다.");
+        return SIZE_MAX;
+    }
     return m->limit-m->live;
 }
 static size_t om_available(size_t reserved) {
@@ -100,13 +103,25 @@ static void commit_storage(size_t bytes,Allocation *block) {
             if(m->live>m->peak) m->peak=(unsigned)m->live;
         }
     }
-    budget_enter();
+    WorkerUsage *worker=worker_partition();
+    if(!worker) budget_enter();
     if(block) {
         Allocation **head=allocation_head();
         block->next=*head;
         *head=block;
-        if(block->cells && om_policy && om_policy->report) ++om_policy->allocations;
     }
+    if(worker) {
+        if(worker->live) {
+            /* Each increment observes the exact total at that instant.
+               The maximum of these observations survives a later free. */
+            size_t live=atomic_fetch_add_explicit(worker->live,bytes,memory_order_relaxed)+bytes;
+            if(live>worker->peak) worker->peak=live;
+            worker->allocations+=1+(block&&block->cells);
+            worker->bytes+=bytes;
+        }
+        return;
+    }
+    if(block&&block->cells&&om_policy&&om_policy->report) ++om_policy->allocations;
     allocated+=bytes;
     int valid=om_memory_sample(bytes);
     budget_leave();

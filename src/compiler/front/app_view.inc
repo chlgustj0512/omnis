@@ -60,7 +60,7 @@ static size_t app_arg_end(Parser *p,Expr *call,int i) {
     return 0;
 }
 
-typedef struct { Buffer *out; Parser *tokens; int count; } AppInputSites;
+typedef struct { Buffer *out; Parser *tokens; Node *owner; int count; } AppInputSites;
 static void app_input_site(Expr *e,void *context) {
     AppInputSites *sites=context;
     Buffer *out=sites->out;
@@ -76,6 +76,7 @@ static void app_input_site(Expr *e,void *context) {
              sites->count++?",":"",r.start,r.end,r.suffix_start,r.suffix_end);
     append(out,s); json_string(out,r.declaration->id);
     if(app_instances && e->qualifier) append(out,",\"qualified\":true");
+    if(instance_function(sites->owner,e->name,NULL)) optional_property(out,"functionSlot",e->name);
     append(out,",\"arguments\":[");
     for(int i=0;i<e->argc;i++) {
         Reference a=e->arguments[i].site;
@@ -94,6 +95,19 @@ static void app_field_slot(Expr *e,void *context) {
     append(slots->out,slots->count++?",":",\"fieldSlots\":[");
     if(e->name && e->name[0]=='?') json_string(slots->out,e->name);
     else append(slots->out,"null");
+}
+
+/* Two slots may bind the very same declaration today. Retain each
+   selector's place among calls, including imported and nested calls. */
+typedef struct { Buffer *out; Node *owner; int index,count; } AppCallSlots;
+static void app_call_slot(Expr *e,void *context) {
+    if(e->kind!=EX_CALL) return;
+    AppCallSlots *slots=context;
+    int index=slots->index++;
+    if(!instance_function(slots->owner,e->name,NULL)) return;
+    append(slots->out,slots->count++?",":",\"callSlots\":[");
+    append(slots->out,"["); integer_text(slots->out,index); append(slots->out,",");
+    json_string(slots->out,e->name); append(slots->out,"]");
 }
 
 static const char *application_view(int input_sites) {
@@ -137,6 +151,9 @@ static const char *application_view(int input_sites) {
             ReadSites slots={.out=&out};
             visit_expressions(n->expr,app_field_slot,&slots);
             if(slots.count) append(&out,"]");
+            AppCallSlots calls={.out=&out,.owner=n};
+            visit_expressions(n->expr,app_call_slot,&calls);
+            if(calls.count) append(&out,"]");
             if(n->scan && n->scan->annotation_count) {
                 append(&out,",\"inlineTypes\":[");
                 for(int j=0;j<n->scan->annotation_count;++j) {
@@ -160,7 +177,7 @@ static const char *application_view(int input_sites) {
         if(n->kind==K_CONST||n->kind==K_VAR||n->kind==K_RETURN)
             app_value_range(&out,n);
         if(input_sites && n->expr) {
-            AppInputSites sites={.out=&out,.tokens=&n->fields};
+            AppInputSites sites={.out=&out,.tokens=&n->fields,.owner=n};
             append(&out,",\"inputSites\":[");
             visit_expressions(n->expr,app_input_site,&sites);
             append(&out,"]");

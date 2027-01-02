@@ -271,6 +271,71 @@ def shared_app(suite):
     print("공유 원문 편집 · 자료형 세 조합, 호출 6곳, 두 단계, 중첩 반복과 원본 보존")
 
 
+def function_slots(suite):
+    exe, folder = suite.exe, suite.home/"callbacks"
+    folder.mkdir()
+    app, main, body = (folder/n for n in ("앱.omapp", "계산.omni", "공유.omni"))
+    spec = "omnis-inputs/1\n원문 계산.omni\n구체화 경로 전달()=연산::하나,반영()=연산::하나 공유.omni\n"
+    app.write_bytes(spec.encode())
+    main.write_bytes(("1 함수 하나 모듈:연산 범위:패키지\n1-1 입력 수 종류:정수\n1-2 출력 정수\n1-3 반환 수+1\n"
+                      "2 함수 둘 모듈:연산 범위:패키지\n2-1 입력 수 종류:정수\n2-2 출력 정수\n2-3 반환 수*2\n"
+                      "3 함수 주함수\n3-1 출력 정수\n3-2 반환 경로::적용(7)\n").encode())
+    nested = "`?반영`(`?전달`(원래))"
+    text = "1 함수 적용\n1-1 입력 원래 종류:정수\n1-2 출력 정수\n1-3 반환 "+nested+"\n"
+    body.write_bytes(text.encode())
+    before = tree(folder)
+    request = [app, "extract", "경로::적용", "@return", "변경", "--case", "주함수"]
+    dest, report = suite.edit("함수 연결 보존", *request)
+    assert report["results"][0]["value"] == "9" and nested.encode() in (dest/body.name).read_bytes()
+
+    class Swap(refactor.Project):
+        def execute(self, directory, image):
+            if directory == self.after:
+                path = directory/body.name
+                data = path.read_bytes()
+                assert data.count(nested.encode()) == 1
+                path.write_bytes(data.replace(nested.encode(), "`?전달`(`?반영`(원래))".encode()))
+                self.generated[body.name] = digest(path)
+                assert run(exe, "run", "--inputs", directory/app.name, "주함수") == "9"
+            return super().execute(directory, image)
+
+    # Both bindings still used, same concrete IDs, same output. Rebinding
+    # just one later would reveal the otherwise invisible swap.
+    reject(suite, Swap, request, "E_INVERSE", "함수 선택")
+    assert before == tree(folder)
+    key = json.loads(run(exe, "check-target", "--inputs", app, "--json"))["inputKey"]
+    app.write_bytes(spec.replace("전달()=연산::하나", "전달()=연산::둘").encode())
+    suite.edit("옛 함수 연결", *request, "--expect", report["basis"], error="E_STALE")
+    image, target = folder/"목표.obc", folder/"목표.elf"
+    run(exe, "build", "--inputs", app, image, "--expect-inputs", key, error="E_INPUT_SOURCE")
+    assert not image.exists()
+    run(exe, "build", "--inputs", app, image)
+    run(exe, "build", image, target, "--from-obc", "--rv64", "주함수")
+    assert run(exe, "run", image, "주함수") == run(exe, "run-rv64", target) == "15"
+    # Even identical source, arity and types can select different callees.
+    app.write_bytes((spec + "instance 앞 전달()=연산::둘,반영()=연산::하나 공유.omni\n"
+                     "instance 뒤 전달()=연산::하나,반영()=연산::둘 공유.omni\n").encode())
+    mixed = folder/"혼합.obc"
+    run(exe, "build", "--inputs", app, mixed)
+    for module, value in (("경로", "9"), ("앞", "15"), ("뒤", "16")):
+        assert run(exe, "run", mixed, module+"::적용", "--arg", 7) == value
+    app.write_bytes(spec.encode())
+
+    same = "2 함수 `?전달`\n2-1 입력 n 종류:정수\n2-2 출력 정수\n2-3 반환 n\n"
+    for invalid in (text + same, text + "2 묶음 `?전달`\n2-1 칸 n 종류:정수\n",
+                    text.replace("`?전달`", "연산::`?전달`"),
+                    text.replace("`?전달`", f'`?전달`@"{fixed_id("other")}"')):
+        body.write_bytes(invalid.encode())
+        run(exe, "run", "--inputs", app, "주함수", error="E_INPUT_BINDING")
+    # With no matching function slot the quoted name is still a normal function.
+    body.write_bytes((text+same).encode())
+    app.write_bytes(spec.replace("전달()=연산::하나,", "").encode())
+    assert run(exe, "run", "--inputs", app, "주함수") == "8"
+    suite.edit("연결된 호출 덮기", TOOLS.parents[1]/"누적.omapp", "signature", "좌표::이동", "보조",
+               "--order", "이전", "항목", "--case", "이동결과::누적", 11, "[2,3]", error="E_SCOPE 함수 빈칸")
+    print("함수 연결 편집 · 분리, 동일 대상 교환 거절, 판본과 이름 충돌, 기계어 결과 일치")
+
+
 def anchor_sources(suite):
     from check_call_inputs import child
     from check_transactions import ROWS, SRC, CHANNEL, LIVE
@@ -582,6 +647,7 @@ if __name__ == "__main__":
         real_apps(suite)
         listed_apps(suite)
         shared_app(suite)
+        function_slots(suite)
         anchor_sources(suite)
         private(suite)
         lib = package(suite.exe, suite.home, "record", helper(1))

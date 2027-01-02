@@ -432,7 +432,15 @@ static Type check_expr_as(Expr *e,Environment *env,int depth,Type expected) {
     }
     if(e->kind==EX_CALL) {
         Node *owner=env->fn->node;
-        e->fn=function_index(e->name,e->ref.id,e->qualifier?e->qualifier:owner->module,owner->unit);
+#ifdef OMNIS_APP_INPUTS
+        InstanceTarget target;
+        if(instance_function(owner,e->name,&target)) {
+            if(e->qualifier||e->ref.id||has_own_function(owner,e->name))
+                om_fail("E_INPUT_BINDING","함수 빈칸과 모듈·고정 번호·같은 이름의 선언이 겹칩니다: %s",e->name);
+            e->fn=function_index(target.name,NULL,target.module,owner->unit);
+        } else
+#endif
+            e->fn=function_index(e->name,e->ref.id,e->qualifier?e->qualifier:owner->module,owner->unit);
         Function *f=&functions[e->fn];
         check_access(owner,f->node);
         e->ref.declaration=f->node;

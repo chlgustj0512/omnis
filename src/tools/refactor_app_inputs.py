@@ -108,6 +108,7 @@ def rewrite_calls(source, row, plan, old, helper, bindings, *, local=False):
     for site, move in zip(calls, moves):
         if not move:
             continue
+        require(not site.get("functionSlot"), "E_SCOPE 함수 빈칸을 특정 도우미 호출로 바꿀 수 없습니다.")
         start, end, first, last = site["name"]
         source.replace(start, end, name if local and not site.get("qualified") else prefix + name)
         if first:

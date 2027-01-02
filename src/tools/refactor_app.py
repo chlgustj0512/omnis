@@ -485,7 +485,7 @@ class Application:
 
     def verify_parameters(self, project, checked):
         # Concrete nodes alone cannot tell T from U when both happen to be
-        # integers. Compare the original type spans and field selectors too.
+        # integers. Preserve selectors even if two slots bind the same function.
         def slots(view, after):
             types, fields, texts = {}, {}, {}
             for row in view["statements"]:
@@ -500,9 +500,9 @@ class Application:
                         texts[path] = data.removeprefix(b"\xef\xbb\xbf")
                     if "typeRange" in row:
                         types[key] = declared_type(texts[path], row["typeRange"])
-                if "fieldSlots" in row or "inlineTypes" in row:
+                if "fieldSlots" in row or "inlineTypes" in row or "callSlots" in row:
                     spelled = [declared_type(texts[path], span) for span in row.get("inlineTypes", ())]
-                    fields[key] = row.get("fieldSlots"), spelled
+                    fields[key] = row.get("fieldSlots"), spelled, row.get("callSlots")
             return types, fields
 
         types, fields = slots(self.view, False)
@@ -515,7 +515,7 @@ class Application:
             types = {self.inputs.ids[k]: v for k, v in types.items()}
             fields = {self.inputs.ids[k]: v for k, v in fields.items()}
         require((types, fields) == slots(checked, True),
-                "E_INVERSE 공유 원문의 자료형 표기 또는 칸 선택이 달라졌습니다.")
+                "E_INVERSE 공유 원문의 자료형 표기 또는 칸·함수 선택이 달라졌습니다.")
 
     def build(self, project, directory, image, args):
         source, options = self.command_inputs(project, directory, args)

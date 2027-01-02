@@ -803,6 +803,91 @@ def module_instances(exe, home):
     print("모듈 구체화 · 첫 일치, 칸의 선언, 정규 명령 파일, 판본·고정 ID와 공개 범위, 목록·배열·파일 조각 순회")
 
 
+def function_instances(exe, home):
+    from check_regions import compare
+    from test_channels import fn
+
+    work = home / "함수연결"
+    work.mkdir()
+    plan, body, step = [work/name for name in ("누적.omapp", "접기.omni", "갱신.omni")]
+    copyfile(ROOT/"src/stdlib/groups"/body.name, body)
+    copyfile(ROOT/"examples/systems"/step.name, step)
+    spec = (ROOT/plan.name).read_text(encoding="utf8").replace("examples/systems/", "").replace("src/stdlib/groups/", "")
+    plan.write_bytes(spec.encode())
+    app = ["--inputs", plan]
+    report = json.loads(run(exe, "check-target", *app, "--json", "--edit-view", "--input-sites"))
+    calls = [s for s in report["editView"]["statements"] if "callSlots" in s]
+    assert [(s["file"], s["inputSites"][0]["function"]) for s in calls] == [
+        ("최대진폭@접기.omni", "$0/1"), ("이동결과@접기.omni", "$0/2")]
+    assert all(s["callSlots"] == [[0, "?갱신"]] for s in calls)
+    image = work/"누적.obc"
+    peak, move = "최대진폭::누적", "이동결과::누적"
+    run(exe, "build", *app, image, "--expect-inputs", report["inputKey"],
+        "--require-region", peak, "--require-region", move)
+    cases = [[peak, 0, "[]"], [peak, 0, "[1,-32768,32767]"], [peak, 31, "[-30,12]"],
+             [move, 2147483647, "[1,-20]"], [move, -2147483648, "[-1,7]"], [move, -3, "[]"]]
+    expected = ["0", "32768", "31", "2147483627", "-2147483641", "-3"]
+    layout, rows, _, guarded = compare(exe, image, cases)
+    assert [r["value"] for r in rows] == expected and layout["maxDepth"] == 2
+    assert all(not s["collections"] for s in guarded)
+    for (name, initial, items), answer in zip(cases, expected, strict=True):
+        for mode in ("go", "run"):
+            assert run(exe, mode, *app, name, "--arg", initial, "--arg", items) == answer
+
+    # A handwritten direct call must give identical instructions and origins.
+    direct = "omnis-inputs/1\n원문 갱신.omni\n"
+    for name, width, op in [("최대진폭", 16, "소리::진폭"), ("이동결과", 32, "좌표::이동")]:
+        file = work / (name+"@접기.omni")
+        direct += f"module {name} {file.name}\n"
+        file.write_bytes((f"1 함수 누적\n1-1 입력 초기 종류:부호정수<32>\n1-2 입력 자료 종류:목록<부호정수<{width}>>\n"
+                          "1-3 출력 부호정수<32>\n1-4 변수 현재 종류:부호정수<32> 값:초기\n"
+                          "1-5 반복 방식:각각 모음:자료 이름:값\n"
+                          f"1-5-1 바꾸기 대상:현재 값:{op}(이전:현재,항목:값)\n1-6 반환 현재\n").encode())
+    plan.write_bytes(direct.encode())
+    plain = work/"직접.obc"
+    run(exe, "build", *app, plain)
+    assert image.read_bytes() == plain.read_bytes()
+    for old, new, error in [
+        ("소리::진폭", "좌표::이동", "최대진폭@접기.omni:7 [1-5-1] E_TYPE"),
+        ("소리::진폭", "소리::누락", "E_NAME"),
+        ("소리::진폭", "진폭", "E_INPUT_BINDING"),
+        ("소리::진폭", "소리::진폭()", "E_INPUT_BINDING"),
+        ("소리::진폭", "소리::진폭,여분()=소리::진폭", "E_INPUT_BINDING"),
+        ("갱신()=소리", "상태()=소리", "E_INPUT_BINDING"),
+        ("상태=부호정수<32>", "상태()=소리::진폭", "E_INPUT_BINDING"),
+    ]:
+        plan.write_bytes(spec.replace(old, new).encode())
+        run(exe, "build", *app, plain, error=error)
+        assert plain.read_bytes() == image.read_bytes()
+    plan.write_bytes(spec.encode())
+    step.write_bytes(step.read_bytes().replace("범위:패키지".encode(), "범위:모듈".encode()))
+    run(exe, "build", *app, plain, error="E_VISIBILITY")
+
+    # File callbacks can use the very same loop. Check a hidden channel
+    # operation before attempting to open even a nonexistent file.
+    plan.write_bytes("omnis-inputs/1\n원문 갱신.omni\n구체화 조각별 상태=정수,모음=file.chunk,갱신()=계산::추가 접기.omni\n".encode())
+    driver = (fn(1, "시작", [], "integer", ["return 0"]) +
+              fn(2, "처리", [("state0", "integer"), ("part", "file.chunk")], "result<integer,text>",
+                 ["return ok(조각별::누적(초기:state0,자료:part))"]) +
+              fn(3, "완료", [("prev", "integer")], "result<integer,text>", ["return ok(prev)"]) +
+              "4 함수 추가 모듈:계산 범위:패키지\n4-1 입력 이전 종류:정수\n4-2 입력 항목 종류:정수\n4-3 출력 정수\n")
+    raw, total = work/"바이트.bin", work/"합.obc"
+    payload = bytes(range(256))*2 + b"\xff"
+    raw.write_bytes(payload)
+    step.write_bytes((driver+"4-4 반환 이전+항목\n").encode())
+    run(exe, "build", *app, total)
+    fold = ["시작", "처리", "완료", "--read-file"]
+    result = json.loads(run(exe, "fold-file", total, *fold, raw))
+    assert result["chunks"] == 2 and int(result["root"]["payload"]["value"]) == sum(payload)
+    step.write_bytes((driver+"4-4 match value:channel.open<boolean>()\n4-4-1 case pattern:err(why)\n"
+                       "4-4-1-1 return 0\n4-4-2 case pattern:ok(handle)\n4-4-2-1 return 이전+항목\n").encode())
+    impure = work/"통신.obc"
+    run(exe, "build", *app, impure)
+    run(exe, "fold-file", impure, *fold, work/"missing", error="E_FOLD_EFFECT")
+    assert raw.read_bytes() == payload
+    print("함수 연결 · 진폭과 이동, 직접 호출과 같은 실행 파일, 보호 구간과 조각 누적, 통신 효과 거절")
+
+
 def compare_runs(exe, work, previous):
     import csv
     from check_edit_costs import observations, REPORT
@@ -867,6 +952,7 @@ if __name__ == "__main__":
         locations(runner, home)
         module_sources(runner, home)
         module_instances(runner, home)
+        function_instances(runner, home)
         queue_instances(runner, home)
         priority_instances(runner, home)
         frame_windows(runner, home)

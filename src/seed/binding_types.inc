@@ -196,6 +196,10 @@ static void resolve_short_form(Expr *e,Environment *env) {
     if(e->kind==EX_CALL) {
         Node *owner=env->fn->node;
         Node *record=find_record(e->name,e->ref.id,e->qualifier?e->qualifier:owner->module,owner->unit);
+#ifdef OMNIS_APP_INPUTS
+        if(record&&instance_function(owner,e->name,NULL))
+            om_fail("E_INPUT_BINDING","함수 빈칸과 묶음 생성자를 함께 지정할 수 없습니다: %s",e->name);
+#endif
         if(record) { check_access(owner,record); e->kind=EX_RECORD; e->ref.declaration=record; return; }
     }
     if(!e->keyword_candidate||e->ref.id) return;

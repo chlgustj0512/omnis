@@ -1,10 +1,10 @@
-/* Application instances bind types and field names at their use sites.
+/* Application instances bind types, fields and static calls at their use sites.
    The original source is parsed once per module without rewriting tokens.
    Concrete descriptors never cross a document check or enter an OBC. */
 typedef struct {
     const char *name,*receiver;
     Token *actual;
-    int width,used;
+    int width,used,callable;
     Type type;
 } InstanceSlot;
 typedef struct {
@@ -26,7 +26,7 @@ static const char *source_label(int i,const char *path) {
     return source_instance(i)?join_text(source_module(i),"@",file):file;
 }
 static const char *slot_word(Parser *p) {
-    if(peek(p)->kind!=T_NAME) om_fail("E_INPUT_BINDING","자료형 또는 칸 이름이 필요합니다.");
+    if(peek(p)->kind!=T_NAME) om_fail("E_INPUT_BINDING","빈칸 또는 연결할 대상의 이름이 필요합니다.");
     return p->t[p->pos++].s;
 }
 static InstanceSlot *instance_slot(AppInstance *a,const char *name) {
@@ -62,24 +62,34 @@ static void add_instance(int i,int capacity,const char *args,int line) {
         InstanceSlot *s=a->slots+a->count;
         s->name=slot_word(&p);
         if(take(&p,".")) { s->receiver=s->name; s->name=slot_word(&p); }
+        else if(take(&p,"(")) {
+            if(!take(&p,")")) om_fail("E_INPUT_BINDING","함수 빈칸은 이름 뒤에 ()를 붙이세요.");
+            s->callable=1;
+        }
         for(int j=0;j<a->count;++j)
             if(equal(s->name,a->slots[j].name)) om_fail("E_INPUT_BINDING","빈칸을 두 번 지정했습니다: %s",s->name);
         expect(&p,"=");
         s->actual=peek(&p);
         slot_word(&p);
-        if(!s->receiver) instance_argument(&p);
+        if(s->callable) {
+            if(!take(&p,"::")) om_fail("E_INPUT_BINDING","함수는 모듈::함수 이름으로 지정하세요.");
+            slot_word(&p);
+        } else if(!s->receiver) instance_argument(&p);
         s->width=(int)(peek(&p)-s->actual);
         ++a->count;
         if(p.pos==p.n) break;
-        if(!take(&p,",")) om_fail("E_INPUT_BINDING","칸에는 한 단어 이름을 지정하세요.");
+        if(!take(&p,",")) om_fail("E_INPUT_BINDING","빈칸 지정 뒤에는 쉼표 또는 목록의 끝이 필요합니다.");
         /* lex() gave this manifest line its own token array. Reuse the
            separator as a sentinel for peek(), just like the final T_END. */
         p.t[p.pos-1]=(Token){.kind=T_END,.s="",.line=line};
     } while(1);
     for(int j=0;j<a->count;++j) {
         const char *owner=a->slots[j].receiver;
-        if(owner && instance_slot(a,owner)->receiver)
-            om_fail("E_INPUT_BINDING","칸을 읽을 묶음의 자료형 빈칸이 필요합니다.");
+        if(owner) {
+            InstanceSlot *subject=instance_slot(a,owner);
+            if(subject->receiver||subject->callable)
+                om_fail("E_INPUT_BINDING","칸을 읽을 묶음의 자료형 빈칸이 필요합니다.");
+        }
     }
     if(!app_instances) app_instances=om_alloc((size_t)capacity*sizeof(*app_instances));
     app_instances[i]=a;
@@ -98,7 +108,7 @@ static Type instance_type(Parser *p) {
     if(qualified(p)||(p->pos+2<p->n&&punctuation(token+1,"@")&&token[2].kind==T_STRING))
         om_fail("E_INPUT_BINDING","자료형 빈칸에는 모듈이나 고정 번호를 덧붙이지 마세요.");
     InstanceSlot *s=instance_slot(a,token->s+1);
-    if(s->receiver) om_fail("E_INPUT_BINDING","칸을 자료형으로 사용할 수 없습니다: %s",token->s);
+    if(s->receiver||s->callable) om_fail("E_INPUT_BINDING","자료형 빈칸이 아닙니다: %s",token->s);
     /* Re-read at every use for visibility and reference tracking. Only
        these private tokens are rebased, never the source or manifest text. */
     Parser concrete={.t=s->actual,.n=s->width};
@@ -123,6 +133,24 @@ static const char *instance_field(Node *owner,Type subject,const char *name,cons
         om_fail("E_INPUT_BINDING","읽을 칸의 고정 번호 또는 묶음 종류가 빈칸과 맞지 않습니다: %s",name);
     s->used=1;
     return s->actual->s;
+}
+/* A quoted ?name remains an ordinary identifier unless the manifest
+   explicitly binds name(). Never rewrite a call's source range or ID. */
+static int instance_function(const Node *owner,const char *name,InstanceTarget *target) {
+    if(!name||name[0]!='?') return 0;
+    AppInstance *a=owner_instance(owner);
+    if(a) for(int j=0;j<a->count;++j) {
+        InstanceSlot *s=a->slots+j;
+        if(!s->callable||!equal(s->name,name+1)) continue;
+        /* An editor query must not mark a slot used. Only provide the
+           two names here; the ordinary binder resolves the declaration. */
+        if(target) {
+            *target=(InstanceTarget){s->actual[0].s,s->actual[2].s};
+            s->used=1;
+        }
+        return 1;
+    }
+    return 0;
 }
 static void check_instances(int finish) {
     if(!app_instances||!multiple_app_files) return;

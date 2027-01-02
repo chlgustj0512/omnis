@@ -34,6 +34,7 @@ Windows x64와 PowerShell 7.3 이상, Zig 0.17.0을 준비합니다. 프로젝�
 | 하고 싶은 일 | 실행할 수 있는 범위 |
 |---|---|
 | [정확한 계산](examples/02-정확한-계산.omni)과 [상태 구별](examples/values/연락처.omni) | 큰 정수와 분수를 계산하고 값 없음, 미확인, 실패를 구별합니다. |
+| [반복문 한 개로 최대진폭과 이동 결과 계산](docs/implementation/LINKED-SOURCES.md#10-3-4-56-11--반복할-함수-연결하기) | 한 앱에서 같은 반복문에 서로 다른 자료형과 갱신 함수를 연결합니다. |
 | [고객과 주문 연결](docs/implementation/RELATIONS.md), [합계](docs/implementation/AGGREGATE.md), [페이지 조회](docs/implementation/PAGINATION.md) | 메모리에서 정수 키와 정렬값을 다룹니다. |
 | [시간순 입력 복원](docs/implementation/STREAM-BYTES.md#10-3-4-64-12--뒤섞인-입력을-시간순으로-복원하기) | 뒤섞여 도착한 CSV·TSV 기록을 지정한 건수만큼 보관하며 정리합니다. 같은 시각에는 입력 순서를 지킵니다. |
 | [주문 장부](examples/data/주문장부.omni)와 [삭제 규칙](docs/implementation/ROWS.md) | 고객 10번과 상품 10번을 구분합니다. 주문에 쓰인 상품 삭제는 막고 회원 탈퇴 때는 구매자 연결만 풉니다. |

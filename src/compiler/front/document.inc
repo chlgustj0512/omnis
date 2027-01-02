@@ -9,6 +9,8 @@ static int app_document(int index);
 static void bind_app_module(Node *n,int explicit_scope);
 static Type instance_type(Parser *p);
 static const char *instance_field(Node *owner,Type subject,const char *name,const char *id);
+typedef struct { const char *module,*name; } InstanceTarget;
+static int instance_function(const Node *owner,const char *name,InstanceTarget *target);
 static void check_instances(int finish);
 static const char *app_label(int document);
 static int app_document_count(void);

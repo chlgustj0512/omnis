@@ -131,7 +131,7 @@ static void fold_usage_emit(int completed) {
            "\"gcPeakBytes\":%zu,\"reclaimedBytes\":%zu,\"instructions\":",
            task_run->gc.cycles,fold_usage.collection,fold_usage.longest_collection,
            task_run->gc.peak,task_run->gc.reclaimed);
-    if(loaded_obc) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
+    if(uses_obc(task_run)) printf("%llu",fold_usage.instructions); else fputs("null",stdout);
 #ifdef OM_VALUE_INPUTS
     if(om_inputs_active) printf(",\"unboxedInputs\":%llu",om_inputs_count);
 #endif
@@ -175,7 +175,7 @@ static int fold_file_entry(const char *name,int count) {
     if(!count) return find_entry(name);
     /* Like run, retain the image debit and charge input evaluation to
        the start call. Source checking has its own allowance. */
-    if(!loaded_obc) begin_execution_budget(0);
+    if(!uses_obc(task_run)) begin_execution_budget(0);
     int entry=find_callable(name);
     if(functions[entry].params!=count) {
         location(functions[entry].node);
@@ -213,7 +213,7 @@ static int fold_file(char **argv,const wchar_t *path,FoldInputs *inputs) {
     fold_literals(inputs,argv,entries[0],0);
 #ifdef OM_VALUE_INPUTS
     if(fold_usage.unbox) {
-        if(!loaded_obc) om_fail("E_ARGUMENT","--unbox-inputs에는 검증할 실행 명령 파일(.obc)이 필요합니다.");
+        if(!uses_obc(task_run)) om_fail("E_ARGUMENT","--unbox-inputs에는 검증할 실행 명령 파일(.obc)이 필요합니다.");
         om_input_prepare();
     }
 #endif

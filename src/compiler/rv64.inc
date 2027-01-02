@@ -699,9 +699,9 @@ static RvEmit rv_emit_prepared(RvEmit e,unsigned prefix,RvRecipeStorage *storage
 }
 static RvEmit rv_emit_target(int entry,unsigned prefix,int exact,VirtBoot *boot,RvExplanation *page) {
     if(boot && boot->tasks) compile_core_roots(entry,boot->tasks->roots,boot->tasks->count);
-    else if(!loaded_obc) compile_core(entry);
+    else if(!uses_obc(task_run)) compile_core(entry);
     VerifiedProgram program=current_program();
-    RvEmit plan=rv_prepare_target(&program,entry,exact,boot,loaded_obc?RECHECK_OBC:CHECK_SOURCE,
+    RvEmit plan=rv_prepare_target(&program,entry,exact,boot,uses_obc(task_run)?RECHECK_OBC:CHECK_SOURCE,
                                   portable_core?&obc_proof_work:NULL);
     plan.explanation=page;
     return rv_emit_prepared(plan,prefix,&(RvRecipeStorage){0});

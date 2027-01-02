@@ -101,10 +101,7 @@ static int compare_command(int argc,wchar_t **argv) {
     b->calls=a->calls;
     open_standalone_checker(NULL,NULL);
     sample_revision(a,utf8(argv[2]),utf8(argv[3]),NULL);
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
-    memset(programs,0,sizeof(programs));memset(flow_programs,0,sizeof(flow_programs));
-    memset(plans,0,sizeof(plans));
+    reset_planned_input();
     reset_document();active_lock=NULL;
     sample_revision(b,utf8(argv[4]),utf8(argv[5]),a);
 

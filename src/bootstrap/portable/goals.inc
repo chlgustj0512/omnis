@@ -210,11 +210,7 @@ static void goal_scope(Goals *g,Project *p,const ProjectRequest *q) {
 }
 
 static void goal_relink(Project *p,const ProjectRequest *q) {
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
-    memset(programs,0,sizeof(programs));
-    memset(flow_programs,0,sizeof(flow_programs));
-    memset(plans,0,sizeof(plans));
+    reset_planned_input();
     prepare_commands=keep_expression;
     check_link(p->base,p->source,q->consumer);
 }

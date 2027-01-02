@@ -20,7 +20,7 @@ static inline int core_value_step(CoreMachine *m,CoreInst *i,int pc,Value *stack
         case IR_BINARY: {
             int base=sp-2;
             Value right=stack[base+1];
-            if(loaded_obc&&t==TY_INTEGER&&equal(i->primitive,"^")) core_require(right.number.sign>=0);
+            if(uses_obc(task_run)&&t==TY_INTEGER&&equal(i->primitive,"^")) core_require(right.number.sign>=0);
             unsigned length=member_trace&&i->c==EX_AT?stack[base].length:0;
             stack[base]=binary_value((ExprKind)i->c,i->primitive,t,stack[base],right);
             if(member_trace&&i->c==EX_AT) {
@@ -68,7 +68,7 @@ static inline int core_value_step(CoreMachine *m,CoreInst *i,int pc,Value *stack
    The two frame layouts supply their own destination, NULL for times. */
 static int core_iter_next(CoreMachine *m,CoreInst *i,int pc,CoreIterator *it,Value *dest) {
     Type t=i->type;
-    if(loaded_obc) core_require(it->collection.type==t);
+    if(uses_obc(task_run)) core_require(it->collection.type==t);
     if(it->index==it->count) { it->collection=(Value){.type=t}; return 0; }
     if(dest) {
         *dest=each_item(it->collection,it->index);

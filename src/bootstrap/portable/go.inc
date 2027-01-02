@@ -1,3 +1,12 @@
+/* Only discard the plans when the next input cannot reuse their
+   expression and flow indices. Document storage is owned by the caller. */
+static inline void reset_planned_input(void) {
+    reset_core_input();
+    memset(programs,0,sizeof(programs));
+    memset(flow_programs,0,sizeof(flow_programs));
+    memset(plans,0,sizeof(plans));
+}
+
 /* Single-process edit/run path. Generate the same checked portable code as
    build, then decode the actual bytes in memory. No temporary output file,
    shell, or separately implemented expression interpreter. */
@@ -84,9 +93,7 @@ static int portable_go(int argc,wchar_t **argv) {
     /* Unlink just the completed output buffer. Its payload can contain
        embedded zeroes. No second copy or uncharged staging allocation. */
     tool_document_location(path);
-    memset(programs,0,sizeof(programs));
-    memset(flow_programs,0,sizeof(flow_programs));
-    memset(plans,0,sizeof(plans));
+    reset_planned_input();
     core_records=NULL; core_functions=NULL; active_lock=NULL;
     Allocation **link=&allocations;
     while(*link!=checked && (void *)(*link+1)!=image.data) link=&(*link)->next;
@@ -97,8 +104,9 @@ static int portable_go(int argc,wchar_t **argv) {
     output->next=allocations; allocations=output; allocated+=output->bytes;
 #endif
     prepare_commands=NULL;
-    core_function_count=0;
-    obc_proof_work=0;steps=0;
+#ifndef OMNIS_SOURCE_COMPILER
+    reset_core_input();
+#endif
     tool_document_location(path);
     load_obc(image.data,image.length);
     tool_document_location(path);

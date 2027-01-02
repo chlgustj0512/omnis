@@ -1,6 +1,6 @@
 /* Lower checked expressions and statements, link labels, and follow
    reachable calls. The including runner defines its own frame layout. */
-static int portable_core,loaded_obc,packed_constructors;
+static int portable_core,packed_constructors;
 /* Source-only lookup for one diagnostic. PCs never become persistent IDs. */
 static struct { Node *statement; int pc; Expr *read,*call,*launch; } read_location;
 

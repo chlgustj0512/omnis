@@ -17,7 +17,7 @@ static void obc_meter(unsigned amount) { obc_charge(&obc_proof_work,amount); }
 static void core_contract(int obc,int valid) {
     if(!valid) om_fail(obc?"E_OBC":"E_INTERNAL","중간 명령의 자료형·위치·스택 계약이 맞지 않습니다.");
 }
-static void core_require(int valid) { core_contract(loaded_obc,valid); }
+static void core_require(int valid) { core_contract(uses_obc(task_run),valid); }
 static CoreStackType *core_push_type(CoreCheck *v,CoreStackType *s,Type t) {
     core_contract(v->obc,t>=0 && t<v->program->types);
     CoreStackType *next=om_alloc(sizeof(*next)); *next=(CoreStackType){t,s?s->depth+1:1,s};
@@ -205,5 +205,5 @@ static void verify_entries(const VerifiedProgram *p,CoreFunction *f,int *depths,
 static void verify_depths(CoreFunction *f,int *depths) {
     VerifiedProgram p={.decls=functions,.functions=function_count,.records=core_records,
                        .info=types,.properties=traits,.types=type_count};
-    verify_entries(&p,f,depths,NULL,portable_core?&obc_proof_work:NULL,loaded_obc?CHECK_OBC:CHECK_SOURCE);
+    verify_entries(&p,f,depths,NULL,portable_core?&obc_proof_work:NULL,uses_obc(task_run)?CHECK_OBC:CHECK_SOURCE);
 }

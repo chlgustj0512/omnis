@@ -990,24 +990,29 @@ static int obc_input(const char *path,const char *data,size_t size) {
     const char *ext=strrchr(path,'.');
     return (size>=sizeof(obc_magic)-1&&!memcmp(data,obc_magic,sizeof(obc_magic)-1))||(ext&&!_stricmp(ext,".obc"));
 }
+/* A fresh compiler input resets the lowering and proof state as well
+   as the execution rule. Starting another call on the same program
+   resets only its counters, never its origin. */
+static inline void reset_core_input(void) {
+    if(run_program())
+        om_fail("E_INTERNAL","실행 중인 자료형표를 초기화할 수 없습니다.");
+    portable_core=packed_constructors=core_function_count=0;
+    obc_proof_work=0;
+    task_run->budget.origin=EXEC_SOURCE;
+    begin_execution_budget(0);
+}
 #ifdef OMNIS_SOURCE_COMPILER
 #ifdef OM_GROW_DOCUMENT
 /* Reset the verifier's scratch and counters before reading another image.
    Suspended code and declarations remain owned by the preparation heap. */
 static void reset_image_input(void) {
-    if(run_program())
-        om_fail("E_INTERNAL","실행 중인 자료형표를 초기화할 수 없습니다.");
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    obc_proof_work=0;
-    begin_execution_budget(0);
+    reset_core_input();
     reset_document(); active_lock=NULL;
 }
 #endif
 #endif
 static void begin_obc_execution(unsigned long initial_steps) {
-#ifdef OMNIS_SOURCE_COMPILER
-    task_run->budget.precharged=initial_steps!=0;
-#endif
+    task_run->budget.origin=initial_steps?EXEC_PRECHARGED_OBC:EXEC_OBC;
     begin_execution_budget(initial_steps);
 }
 static void load_obc_for(const char *data,size_t size,const TaskIO *io) {
@@ -1015,7 +1020,9 @@ static void load_obc_for(const char *data,size_t size,const TaskIO *io) {
     size_t magic=sizeof(obc_magic)-1;
     obc_expect(size>=magic+64&&!memcmp(data,obc_magic,magic));
     obc_expect(!memcmp(revision_hash(data,size-64),data+size-64,64));
-    loaded_obc=portable_core=1;
+    /* Decoder failures must already be classified as image errors. */
+    task_run->budget.origin=EXEC_OBC;
+    portable_core=1;
     ObcStream s={.cursor=(const unsigned char *)data+magic,.end=(const unsigned char *)data+size-64};
     obc_read_profile(&s);
 #ifdef OMNIS_SOURCE_COMPILER

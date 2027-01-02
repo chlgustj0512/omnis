@@ -81,7 +81,7 @@ static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     /* A reused caller may have a newly compiled (and deeper) callee. */
     if(use_core&&revision_cache)
         for(int j=0;j<function_count;++j) core_functions[j].task_frames=0;
-    if(use_core&&!loaded_obc&&channel_needs_liveness(&task_run->io)) {
+    if(use_core&&!uses_obc(task_run)&&channel_needs_liveness(&task_run->io)) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
@@ -113,7 +113,7 @@ static void finish_entry(Value result) {
     /* The entry has returned. Display and verification have their own
        bounded traversal. A precharged OBC retains the old combined limit.
        Never replenish during a call, iteration, suspension or child task. */
-    if(!loaded_obc || !task_run->budget.precharged) *task_run->budget.ticks=0;
+    if(task_run->budget.origin!=EXEC_PRECHARGED_OBC) *task_run->budget.ticks=0;
 }
 static Value run_prepared_entry(int fn,int use_core,Value *args,const int *slots) {
     Value result=use_core?run_core_args(fn,args,slots):run_function(fn,args,1);

@@ -292,7 +292,7 @@ static void load_board_obc(ObcInput input,const char **digest) {
     load_obc(input.data,input.bytes);
     tool_document_location(input.path);
     /* A legacy charge also reaches result display on the VM. */
-    if(task_run->budget.precharged)
+    if(task_run->budget.origin==EXEC_PRECHARGED_OBC)
         om_fail("E_RV_BUDGET","기존 계산 비용이 포함된 실행 파일은 일반 실행기를 사용하세요.");
     if(digest) *digest=revision_hash(input.data,input.bytes);
 }

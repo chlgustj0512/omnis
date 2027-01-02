@@ -1,5 +1,6 @@
 """Keep the logical call and its diagnostics even when its values can move."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -300,6 +301,21 @@ def image_turns(exe, home, image, saved):
                 else:
                     assert "tasks" not in row
         return args, report["images"], stats["runPeakBytes"]
+
+    # Replace the only integer remainder with an integer power. The
+    # signature is legal, but a negative exponent violates it at run
+    # time. Only this image should fail, at the original operator site.
+    power = home / "power.obc"
+    body, remainder = image.read_bytes()[:-64], bytes([0x26, 1, 4, 1, 1])
+    assert body.count(remainder) == 1
+    body = body.replace(remainder, bytes([0x26, 1, 5, 1, 1]))
+    power.write_bytes(body + sha256(body).hexdigest().encode())
+    files[power], sources[power] = digest(power), sources[image]
+    exponent = normal(power, ["divide", "2"], "169")
+    # The failing operation is charged, the return is never reached.
+    invalid = power, ("divide", "--arg", "-1"), None, exponent[3]-1, ("E_OBC", "8-3")
+    exercise([exponent, invalid, items], 1)
+    exercise([items, invalid, exponent], 7, "3MiB", 3)
 
     # The two images use the same local type numbers for incompatible
     # layouts. Check rendering as well as the calculations and call stacks.

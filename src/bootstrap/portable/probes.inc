@@ -134,11 +134,7 @@ static void probes_before(Probes *set,const char *source,const EffectGraph *effe
     probes_run(set,0);
     /* The linked source will now be reconstituted from the original packages.
        Keep the old compiler arena for dependency evidence but not its indices. */
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
-    memset(programs,0,sizeof(programs));
-    memset(flow_programs,0,sizeof(flow_programs));
-    memset(plans,0,sizeof(plans));
+    reset_planned_input();
 }
 static void probes_report(Buffer *b,Probes *set) {
     probes_run(set,1);

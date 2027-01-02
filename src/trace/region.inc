@@ -206,7 +206,7 @@ static void om_region_bound_arrays(OmRegionPlan *p) {
 }
 static void om_region_plan(OmRegionPlan *p,const int *entries,int count) {
     _Static_assert(MAX_DEPTH==64,"update the depth set");
-    core_require(loaded_obc && count>0);
+    core_require(uses_obc(task_run) && count>0);
     size_t n=(size_t)function_count;
     p->nodes=om_alloc(n*sizeof(*p->nodes));
     p->order=om_alloc(n*sizeof(int));

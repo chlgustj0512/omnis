@@ -15,11 +15,7 @@ static void contrast_select(Buffer *out,int width,int height,const int *labels) 
     append(&table,"]");
     /* The first image may be a linked client. No type/function handles,
        locks or source permissions from that image enter the selector. */
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
-    steps=obc_proof_work=0;
-    memset(programs,0,sizeof(programs));
-    memset(flow_programs,0,sizeof(flow_programs));
-    memset(plans,0,sizeof(plans));
+    reset_planned_input();
     reset_document();active_lock=NULL;prepare_commands=NULL;
     size_t size;
     const char *code=om_contrast_code(&size);

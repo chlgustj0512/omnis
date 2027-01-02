@@ -15,7 +15,7 @@ static int quantity_base(UnitCheck *u,UnitSite *s) {
 }
 static int quantity_decide(const char *path,Buffer *data,Buffer *out) {
     reset_document();
-    prepare_commands=NULL;core_function_count=0;obc_proof_work=0;steps=0;
+    prepare_commands=NULL;reset_core_input();
     tool_document_location(path);
     size_t bytes;
     const char *image=om_quantity_code(&bytes);

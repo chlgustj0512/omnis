@@ -1105,7 +1105,7 @@ static Expr *entry_data(const char *text,Type expected) {
 }
 static int prepare_entry(int fn,int use_core,Value *args,Expr **literals) {
     if(!use_core&&task_types_present()) { compile_core(fn); use_core=1; }
-    if(use_core&&!loaded_obc&&channel_needs_liveness(&task_run->io)) {
+    if(use_core&&!uses_obc(task_run)&&channel_needs_liveness(&task_run->io)) {
         obc_proof_work=0;
         for(int j=0;j<function_count;++j)
             if(core_functions[j].source) verify_obc_flow(&core_functions[j],1);
@@ -1381,14 +1381,14 @@ static Node *select_watch(const char *label,const char *slot_label) {
             watch_function=k;
         }
         if(watch_function<0) om_fail("E_VIEW","지정한 함수가 없습니다.");
-        int limit=loaded_obc?core_functions[watch_function].slots:functions[watch_function].slots;
+        int limit=uses_obc(task_run)?core_functions[watch_function].slots:functions[watch_function].slots;
         unsigned long slot=strtoul(slot_label,NULL,10);
         if(!*slot_label||strspn(slot_label,"0123456789")!=strlen(slot_label)||slot>=(unsigned long)limit)
             om_fail("E_VIEW","이 함수에 있는 저장 칸 번호를 지정하세요.");
         watch_slot=(int)slot;
         return NULL;
     }
-    if(loaded_obc) om_fail("E_VIEW","실행 파일은 --slot 함수번호 칸번호로 조회하세요.");
+    if(uses_obc(task_run)) om_fail("E_VIEW","실행 파일은 --slot 함수번호 칸번호로 조회하세요.");
     Node *binding=selected_declaration(label);
     if(!binding||!binding->binding_type) om_fail("E_VIEW","관찰할 입력·지역 변수·상수·패턴·반복 원소 선언을 지정하세요.");
     Node *fn=binding;
@@ -1636,7 +1636,7 @@ int wmain(int argc,wchar_t **wargv) {
             om_fail("E_ENTRY","--read-file은 파일.읽기권한 입력에만 전달할 수 있습니다.");
     }
     if(has_grant) use_core=1;
-    if(use_core&&!loaded_obc) compile_core(index);
+    if(use_core&&!uses_obc(task_run)) compile_core(index);
     if(watching) watch_file_offsets();
     Value args[MAX_PARAMS]={0}; int slots[MAX_PARAMS];
     if(has_grant) file_begin_inputs();
@@ -1644,7 +1644,7 @@ int wmain(int argc,wchar_t **wargv) {
         slots[k]=k;
         if(!literals[k]) args[k]=file_grant(functions[index].inputs[k]->declared,k,wargv[input_args[k]+1]);
     }
-    use_core=prepare_entry(index,use_core||loaded_obc,args,has_data?literals:NULL);
+    use_core=prepare_entry(index,use_core||uses_obc(task_run),args,has_data?literals:NULL);
     char audit_hash[65]={0},audit_inputs[65]={0};
     if(task_audit) {
         audit_prepare();

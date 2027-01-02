@@ -26,9 +26,7 @@ static void address_load(void) {
     require_generator(!task_run->temps && logic_fn<0);
     reset_document();
     active_lock=NULL;
-    obc_proof_work=0;
-    begin_execution_budget(0);
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
+    reset_core_input();
     size_t len;
     const char *image=om_address_data(&len);
     tool_document_location("<omnis>/relocation.obc");

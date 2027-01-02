@@ -248,7 +248,7 @@ resume: ;
             case IR_TICK: charge_tick(&run->budget); break;
             case IR_CONST: stack[sp++]=*i->literal; break;
             case IR_LOAD:
-                if(loaded_obc) core_require(locals[frame_cell(f,i->a)].type!=TY_NONE);
+                if(uses_obc(run)) core_require(locals[frame_cell(f,i->a)].type!=TY_NONE);
                 if(frame->fn==watch_function&&i->a==watch_slot) watch_access(m,i,pc-1,"read");
                 stack[sp]=locals[frame_cell(f,i->a)]; stack[sp++].type=t; break;
             case IR_STORE:
@@ -482,7 +482,7 @@ resume: ;
                 else if(dest&&frame->fn==watch_function&&i->b==watch_slot) watch_access(m,i,origin_pc,"element");
                 break;
             }
-            case IR_END: om_fail(loaded_obc?"E_OBC":"E_INTERNAL","반환 경로 검사에 실패했습니다.");
+            case IR_END: om_fail(uses_obc(run)?"E_OBC":"E_INTERNAL","반환 경로 검사에 실패했습니다.");
         }
         if(operand_trace) operand_step(m,i,origin_pc,old_sp,sp,stack);
     }

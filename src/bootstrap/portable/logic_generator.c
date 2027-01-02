@@ -11,9 +11,7 @@ void om_logic_start(void) {
     require_generator(logic_fn<0 && !task_run->temps);
     reset_document();
     active_lock=NULL;
-    obc_proof_work=0;
-    begin_execution_budget(0);
-    loaded_obc=portable_core=packed_constructors=core_function_count=0;
+    reset_core_input();
     size_t size;
     const char *code=om_logic_code(&size);
     tool_document_location("<omnis>/logic.obc");

@@ -153,7 +153,7 @@ static int portable_spans(int argc,wchar_t **argv) {
     if(from<lo||from>hi) om_fail("E_RANGE","검색 시작점이 원문 범위 밖입니다.");
     if(span_boundary(raw,hi,from)!=from) om_fail("E_BOUNDARY","글자의 중간에서 시작할 수 없습니다.");
     append(&out,",\"coordinates\":");json_string(&out,literal?"text":packed?"decoded-omni":"file");
-    reset_document();active_lock=NULL;prepare_commands=NULL;core_function_count=0;obc_proof_work=0;steps=0;
+    reset_document();active_lock=NULL;prepare_commands=NULL;reset_core_input();
     size_t len;
     const char *code=om_span_code(&len);
     load_obc(code,len);

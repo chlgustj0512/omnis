@@ -226,7 +226,7 @@ int wmain(int argc,wchar_t **wargv) {
     if(dump) { compile_core(-1); print_core(); return 0; }
     /* Same boundary as a newly built image. Count user-supplied entry
        arguments and keep the stored debit of previously built images. */
-    if(!loaded_obc) steps=0;
+    if(!uses_obc(task_run)) steps=0;
     int index=count?find_callable(entry):find_entry(entry);
     if(functions[index].params!=count) om_fail("E_ENTRY","시작 함수의 입력 수와 지정한 인자 수가 다릅니다.");
     Expr *literals[MAX_PARAMS]={0};
@@ -238,7 +238,7 @@ int wmain(int argc,wchar_t **wargv) {
     if(task_measuring) fold_measure();
 #endif
     if(has_grant) use_core=1;
-    if(use_core&&!loaded_obc) compile_core(index);
+    if(use_core&&!uses_obc(task_run)) compile_core(index);
     if(watching) watch_file_offsets();
     Value args[MAX_PARAMS]={0}; int slots[MAX_PARAMS];
     if(has_grant) file_begin_inputs();
@@ -246,7 +246,7 @@ int wmain(int argc,wchar_t **wargv) {
         slots[k]=k;
         if(!literals[k]) args[k]=file_grant(functions[index].inputs[k]->declared,k,wargv[input_args[k]+1]);
     }
-    use_core=prepare_entry(index,use_core||loaded_obc,args,has_data?literals:NULL);
+    use_core=prepare_entry(index,use_core||uses_obc(task_run),args,has_data?literals:NULL);
 #ifdef OMNIS_TASK_REVIEW
     int separate_review=comparing_tasks && core_limited_run();
     ReviewScratch header={0};

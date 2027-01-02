@@ -498,6 +498,9 @@ static int run_images(int argc,wchar_t **argv) {
         set->rows[set->count]=r;
         jobs[set->count++]=&r->slot;
     }
+    /* No input may depend on the last document, including its choice
+       of instruction and display budgets. Detach before opening grants. */
+    reset_image_input();
     if(workers) {
         tool_document_location("<run-images>");
         if(workers>set->count) om_fail("E_ARGUMENT","작업자 수가 프로그램 수보다 많습니다 (--workers).");

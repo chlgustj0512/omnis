@@ -19,7 +19,7 @@ static int om_input_shape(Type t) {
 /* Inspect every load, even those in branches not taken by a particular test.
    No whole-record read may escape through a return, store or nested call. */
 static void om_input_prepare(void) {
-    core_require(loaded_obc);
+    core_require(uses_obc(task_run));
     om_input_masks=om_alloc((size_t)function_count*sizeof(*om_input_masks));
     for(int fn=0;fn<function_count;++fn) {
         const CoreFunction *f=&core_functions[fn];

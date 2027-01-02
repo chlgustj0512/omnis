@@ -35,6 +35,6 @@ static inline int core_dispatch(TaskRuntime *run,CoreMachine *m,CoreFrame *frame
 #ifdef OM_VISIT_CAP
     if(om_visits && om_visits->sample) om_visit_record(frame->fn,i);
 #endif
-    if(loaded_obc && ++run->budget.instructions>OBC_DISPATCH_LIMIT) image_exhausted();
+    if(uses_obc(run) && ++run->budget.instructions>OBC_DISPATCH_LIMIT) image_exhausted();
     return 1;
 }

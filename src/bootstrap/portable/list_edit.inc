@@ -73,7 +73,7 @@ static Buffer verified_image(const char *source,const char *path) {
     int sites=0;
     (void)generate_program(source,&sites);
     Buffer image=encode_obc(path);
-    reset_document();active_lock=NULL;prepare_commands=NULL;core_function_count=0;obc_proof_work=0;steps=0;
+    reset_document();active_lock=NULL;prepare_commands=NULL;reset_core_input();
     tool_document_location(path);
     load_obc(image.data,image.length);
     return image;

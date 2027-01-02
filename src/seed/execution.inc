@@ -22,10 +22,14 @@ typedef struct {
 /* The command owns the preparation counter. Each admitted program takes
    its initial charge into its own root counter. Children and observers
    temporarily redirect only ticks, never the shared instruction count. */
+/* All three rules survive a yield or a new document in the loader.
+   Source has no OBC dispatch cap. Only a precharged image shares its
+   original step allowance with display. Zero initialization is source. */
+typedef enum { EXEC_SOURCE, EXEC_OBC, EXEC_PRECHARGED_OBC } ExecutionOrigin;
 typedef struct {
     unsigned long *ticks;
     unsigned long instructions;
-    int precharged;
+    ExecutionOrigin origin;
 } ExecutionBudget;
 /* Measured from this program's own heap boundary. A suspended program's
    next collection does not move when a neighbour allocates or exits. */
@@ -74,6 +78,9 @@ typedef struct {
     unsigned count,actor,channel_serial,channel_parks;
     size_t channel_reserved;
 } TaskRuntime;
+static inline int uses_obc(const TaskRuntime *run) {
+    return run->budget.origin!=EXEC_SOURCE;
+}
 static unsigned long steps;
 static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT,
                                   .site={"<입력>","-",NULL,1}};

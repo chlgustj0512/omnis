@@ -37,7 +37,7 @@ static void collect_chunk_space(void) {
 #include "../ir/dispatch.inc"
 static int core_limited_run(void) {
 #ifdef OM_REGION_CELLS
-    if(om_region_running || om_blocks_active) return 0;
+    if(region_guarded()) return 0;
 #endif
     return om_limited_run();
 }
@@ -206,7 +206,7 @@ static int core_advance(CoreMachine *m,unsigned budget,TurnPoint *observed,int s
 #endif
     int lend=!scheduled && !operand_trace && !inspect_frames && watch_function<0;
 #ifdef OM_REGION_CELLS
-    if(om_region_running || om_blocks_active) lend=0;
+    if(region_guarded()) lend=0;
 #endif
 resume: ;
     CoreFrame *frame=core_frame(m,m->depth);
@@ -410,7 +410,7 @@ resume: ;
                 Value v={.type=t,.length=size};
                 if(size) {
 #ifdef OM_REGION_CELLS
-                    if(om_region_running && info[t].family==F_ARRAY) v.storage=om_region_array(size);
+                    if(task_run->region.running && info[t].family==F_ARRAY) v.storage=om_region_array(size);
                     else
 #endif
                     v.storage=core_storage(frame,width+sp,size);
@@ -542,24 +542,29 @@ static unsigned task_frame_count(int fn) {
 #ifndef OMNIS_GENERATOR_EXPORT
 #include "region_frames.inc"
 #endif
-static Value run_core_args(int fn,const Value *args,const int *slots) {
-    memset(main_deeper,0,sizeof(main_deeper));
-    main_machine=(CoreMachine){.deeper=main_deeper,.frame_limit=MAX_DEPTH}; task_run->head=task_run->root=&main_machine;
+static Value core_invoke(CoreMachine *machine,int fn,const Value *args,const int *slots) {
+    task_run->head=task_run->root=machine;
 #ifndef OMNIS_GENERATOR_EXPORT
     if(om_region_reserved) om_region_enter(args,core_functions[fn].params);
 #endif
-    core_enter(&main_machine,fn,args,slots);
+    core_enter(machine,fn,args,slots);
     if(operand_trace&&slots) {
         CoreInst entry={.source=functions[fn].node};
         for(int p=0;p<core_functions[fn].params;++p)
-            operand_define(&entry,-1,"boundary",operand_place(&main_machine,-1-slots[p]),operand_place(&main_machine,0),0,"entry.input");
+            operand_define(&entry,-1,"boundary",operand_place(machine,-1-slots[p]),operand_place(machine,0),0,"entry.input");
     }
-    if(fn==watch_function) watch_enter(&main_machine,functions[fn].node,-1,0,0);
-    if(task_program()) task_schedule(); else (void)core_turn(&main_machine,0,NULL);
+    if(fn==watch_function) watch_enter(machine,functions[fn].node,-1,0,0);
+    if(task_program()) task_schedule(); else (void)core_turn(machine,0,NULL);
 #ifndef OMNIS_GENERATOR_EXPORT
     if(om_region_reserved) om_region_leave();
 #endif
-    Value result=main_machine.result;
+    Value result=machine->result;
     task_run->head=NULL;
     return result;
+}
+
+static Value run_core_args(int fn,const Value *args,const int *slots) {
+    memset(main_deeper,0,sizeof(main_deeper));
+    main_machine=(CoreMachine){.deeper=main_deeper,.frame_limit=MAX_DEPTH};
+    return core_invoke(&main_machine,fn,args,slots);
 }

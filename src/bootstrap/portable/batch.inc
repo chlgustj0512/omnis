@@ -228,13 +228,13 @@ static int portable_batch(int argc,wchar_t **argv) {
 #endif
 #ifdef OM_REGION_FRAMES
     if(region) {
-        core_require(om_region_pool.completed==batch->count && !om_region_running);
+        core_require(om_region_pool.completed==batch->count && !task_run->region.running);
         append(&out,",\"region\":");
         om_region_summary(&out,&plan);
         if(plan.outputs) {
             char row[160];
             snprintf(row,sizeof(row),",\"outputCapacity\":%u,\"outputBytes\":%zu,\"outputItems\":%zu",
-                     plan.space.capacity,plan.space.output_bytes,om_region_items);
+                     plan.space.capacity,plan.space.output_bytes,om_region_pool.items);
             append(&out,row);
         }
         append(&out,",\"guardedCalls\":");

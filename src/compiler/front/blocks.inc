@@ -4,9 +4,10 @@
 #include "pace_clock.inc"
 #include "cooperate.inc"
 #include "front/block_timer.inc"
+#include "worker_team.inc"
 
 #define OM_BLOCK_USAGE "omnis run-blocks 파일.obc 함수 --read-file 파일 [--arg 값 | --state 초깃값] ... " \
-                       "[--expect 파일지문] [--pace-bytes 초당바이트 [--slots 칸수]] [--yield-every 조각수] [--lower-priority] [--trace-progress]"
+                       "[--expect 파일지문] [--workers 작업자수] [--pace-bytes 초당바이트 [--slots 칸수]] [--yield-every 조각수] [--lower-priority] [--trace-progress]"
 typedef struct {
     uint64_t taken, start, returned, done;
     unsigned long instructions;
@@ -18,7 +19,8 @@ typedef struct {
     int slots[MAX_PARAMS];
     Value args[MAX_PARAMS], initial;
     Expr *literals[MAX_PARAMS];
-    unsigned count, capacity, lost, late, resets;
+    unsigned count, capacity, lost, late, resets, workers;
+    int completed;
     size_t size, width, out_width, stride;
     uint64_t frequency, rate, instructions, origin;
     OmCooperation share;
@@ -89,7 +91,6 @@ static void block_bind(BlockRun *b,const wchar_t **params,int count,int state) {
         b->stride=max_items*b->out_width;
         b->binding=(OmRegionCase){.input=b->input+1,.result=result};
         b->binding.arrays=b->plan.nodes[b->fn].arrays;
-        om_repeated_case=&b->binding;
         b->plan.space.capacity=(unsigned)max_items;
         b->plan.space.output_bytes=sizeof(Allocation)+sizeof(ListStorage)+b->stride;
     } else {
@@ -108,38 +109,137 @@ static unsigned block_items(const BlockRun *b,unsigned i) {
     size_t remaining=b->size-(size_t)i*FOLD_CHUNK_BYTES;
     return (unsigned)((remaining<FOLD_CHUNK_BYTES?remaining:FOLD_CHUNK_BYTES)/b->width);
 }
-static void block_execute(BlockRun *b) {
-    if(b->count>MEMORY_LIMIT/b->stride) om_fail("E_RESOURCE","결과 기록이 준비 한도를 넘었습니다.");
-    b->rows=om_alloc(sizeof(*b->rows)*b->count);
-    b->output=om_alloc(b->stride*b->count);
-    om_region_reserve(&b->plan.space);
-    size_t buffers=allocated;
-    unsigned capacity=b->capacity<b->count?b->capacity:b->count;
-    unsigned *queue=om_alloc((size_t)capacity*sizeof(*queue));
-    om_region_input=om_alloc(sizeof(ListStorage)+FOLD_CHUNK_BYTES);
-    om_region_input->packed=1;
-    om_region_input->capacity=(unsigned)(FOLD_CHUNK_BYTES/b->width);
-    /* Include input and FIFO in the execution allowance, even though their
-       storage must outlive any collection during literal evaluation. */
-    om_region_reserved+=allocated-buffers;
-    if(om_policy && om_policy->split && om_region_reserved>om_policy->run_limit)
-        om_fail("E_RESOURCE","조각과 보관함의 예약 공간이 실행 메모리 예산을 넘었습니다 (--run-memory).");
-    (void)prepare_entry(b->fn,1,b->args,b->literals);
-    if(b->state>=0) b->initial=b->args[b->state];
-    Value *input=b->args+b->input;
-    input->storage=om_region_input;
-    size_t before=allocated,cycles=task_run->gc.cycles;
+/* Inputs and outputs of one call never alias another call. The verified
+   image, entry literals and clock are immutable until every worker leaves. */
+static ListStorage *block_buffer(const BlockRun *b) {
+    ListStorage *s=om_alloc(sizeof(*s)+FOLD_CHUNK_BYTES);
+    s->packed=1;
+    s->capacity=(unsigned)(FOLD_CHUNK_BYTES/b->width);
+    return s;
+}
+static void block_call(const BlockRun *b,unsigned i,BlockClock *clock,Value *args,CoreFrame *deeper) {
+    BlockSample *r=b->rows+i;
+    Value *input=args+b->input;
+    OmRegionPool *pool=task_run->region.pool;
+    input->storage=task_run->region.input;
+    input->length=input->storage->used=block_items(b,i);
+    if(pool->repeat) pool->repeat->length=input->length;
+    memcpy(dense_bytes(input->storage),b->source+(size_t)i*FOLD_CHUNK_BYTES,input->length*b->width);
+    begin_execution_budget(0);
+    r->start=block_time(clock,0);
+    CoreMachine machine={.deeper=deeper,.frame_limit=pool->depth};
+    Value value=core_invoke(&machine,b->fn,args,b->slots);
+    task_run->root=NULL;
+    r->returned=block_time(clock,0);
+    r->instructions=task_run->budget.instructions;
+    unsigned char *out=b->output+(size_t)i*b->stride;
+    if(b->list_result) {
+        r->items=value.length;
+        if(value.length) memcpy(out,dense_bytes(value.storage),value.length*b->out_width);
+    } else {
+        core_require(value.type==functions[b->fn].result && value.number.word && value.number.d==1);
+        memcpy(out,&value.number,sizeof(value.number));
+        if(b->state>=0) args[b->state]=value;
+    }
+    r->done=block_time(clock,0);
+    if(r->taken>r->start||r->start>r->returned||r->returned>r->done)
+        om_fail("E_CLOCK","조각 실행 시간이 거꾸로 갔습니다.");
+    r->accepted=1;
+}
+
+typedef struct {
+    TaskRuntime run;
+    OmRegionPool pool;
+    OmRegionCase binding;
+    CoreFrame *deeper;
+    Value args[MAX_PARAMS];
+    unsigned long ticks;
+    unsigned index;
+    ReviewFailure failure;
+    char message[BLOCK_NOTICE_BYTES];
+} BlockWorker;
+typedef struct {
+    const BlockRun *blocks;
+    BlockWorker *workers;
+    BlockClock *clock;
+    _Atomic unsigned stop_at;
+} BlockTeam;
+
+/* Increasing indexes per worker make the first failure in input order
+   deterministic. A later fault can never cancel an earlier block. */
+static void block_worker(void *context,unsigned index) {
+    BlockTeam *team=context;
+    const BlockRun *b=team->blocks;
+    BlockWorker *w=team->workers+index;
+    TaskRuntime *host=task_run;
+    w->index=index;
+    w->run.failure=&w->failure;
+    w->failure.message=w->message;
+    task_run=&w->run;
+    if(setjmp(w->failure.jump)) {
+        unsigned stop=team->stop_at;
+        while(w->index<stop && !atomic_compare_exchange_weak(&team->stop_at,&stop,w->index)) {}
+    } else {
+        for(;w->index<team->stop_at;w->index+=b->workers) {
+            b->rows[w->index].taken=block_time(team->clock,0);
+            block_call(b,w->index,team->clock,w->args,w->deeper);
+        }
+    }
+    w->run.failure=NULL;
+    w->run.root=w->run.head=NULL;
+    task_run=host;
+}
+static BlockWorker *block_reserve_workers(const BlockRun *b) {
+    size_t before=allocated;
+    BlockWorker *group=om_alloc(sizeof(*group)*b->workers);
+    const OmRegionSpace *space=&b->plan.space;
+    for(unsigned k=0;k<b->workers;++k) {
+        BlockWorker *w=group+k;
+        w->pool.frames=om_alloc(sizeof(CoreFrame)*(size_t)space->depth);
+        if(space->depth>1) w->deeper=om_alloc(sizeof(CoreFrame)*(size_t)(space->depth-1));
+        om_region_prepare(&w->run,&w->pool,space);
+        w->run.region.input=block_buffer(b);
+        if(b->list_result) {
+            w->binding=b->binding;
+            w->pool.repeat=&w->binding;
+        }
+    }
+    om_region_reserved=allocated-before;
+    return group;
+}
+static void block_parallel(BlockRun *b,BlockWorker *group,BlockClock *clock) {
+    BlockTeam team={.blocks=b,.workers=group,.clock=clock,.stop_at=b->count};
+    for(unsigned k=0;k<b->workers;++k) {
+        BlockWorker *w=group+k;
+        w->run.budget=(ExecutionBudget){.ticks=&w->ticks,.origin=task_run->budget.origin};
+        w->run.site=task_run->site;
+        w->run.gc=task_run->gc;
+        w->run.region.blocks=1;
+        memcpy(w->args,b->args,sizeof(w->args));
+    }
+    if(!om_workers(b->workers,block_worker,&team,NULL))
+        om_fail("E_INTERNAL","작업자 종료 확인 또는 핸들 해제에 실패했습니다.");
+    if(team.stop_at<b->count) {
+        BlockWorker *w=group+team.stop_at%b->workers;
+        task_run->site=w->run.site;
+        om_fail(w->failure.code,"%s",w->message);
+    }
+    for(unsigned k=0;k<b->workers;++k) {
+        BlockWorker *w=group+k;
+        core_require(!w->run.region.running && w->run.gc.cycles==task_run->gc.cycles);
+        b->completed+=w->pool.completed;
+    }
+    for(unsigned i=0;i<b->count;++i) {
+        core_require(b->rows[i].accepted);
+        b->instructions+=b->rows[i].instructions;
+    }
+}
+
+static void block_serial(BlockRun *b,BlockClock *clock,unsigned *queue,unsigned capacity) {
     unsigned head=0,pending=0,next=0,previous=0;
     uint64_t done=0;
-    om_cooperation_begin(&b->share);
-    om_blocks_active=1;
-    BlockClock clock=block_clock(b->rate&&b->count);
-    b->origin=clock.origin;
-    b->frequency=clock.frequency;
-    b->high_resolution=clock.high_resolution;
-    if(b->rate) pace_validate(b->count,b->frequency,b->rate);
     while(next<b->count||pending) {
-        uint64_t taken=block_time(&clock,pending?0:block_target(b,next));
+        uint64_t taken=block_time(clock,pending?0:block_target(b,next));
         if(taken<done) om_fail("E_CLOCK","조각 인수 시간이 거꾸로 갔습니다.");
         while(next<b->count && block_target(b,next)<=taken) {
             if(pending<capacity) {
@@ -154,7 +254,6 @@ static void block_execute(BlockRun *b) {
         head=(head+1)%capacity;
         --pending;
         BlockSample *r=b->rows+i;
-        r->accepted=1;
         r->taken=taken;
         if(b->state>=0 && i!=previous) {
             b->args[b->state]=b->initial;
@@ -162,35 +261,53 @@ static void block_execute(BlockRun *b) {
             r->reset=1;
         }
         previous=i+1;
-        input->length=om_region_input->used=b->binding.length=block_items(b,i);
-        memcpy(dense_bytes(om_region_input),b->source+(size_t)i*FOLD_CHUNK_BYTES,input->length*b->width);
-        begin_execution_budget(0);
-        r->start=block_time(&clock,0);
-        Value value=run_core_args(b->fn,b->args,b->slots);
-        r->returned=block_time(&clock,0);
-        r->instructions=task_run->budget.instructions;
-        b->instructions+=task_run->budget.instructions;
-        unsigned char *out=b->output+(size_t)i*b->stride;
-        if(b->list_result) {
-            r->items=value.length;
-            if(value.length) memcpy(out,dense_bytes(value.storage),value.length*b->out_width);
-        } else {
-            core_require(value.type==functions[b->fn].result && value.number.word && value.number.d==1);
-            memcpy(out,&value.number,sizeof(value.number));
-            if(b->state>=0) b->args[b->state]=value;
-        }
-        done=r->done=block_time(&clock,0);
-        if(taken>r->start||r->start>r->returned||r->returned>done)
-            om_fail("E_CLOCK","조각 실행 시간이 거꾸로 갔습니다.");
+        block_call(b,i,clock,b->args,main_deeper);
+        b->instructions+=r->instructions;
+        done=r->done;
         if(b->rate && done>block_target(b,i+1)) ++b->late;
         if(b->share.every && (next<b->count||pending))
             om_cooperate(&b->share,(uint64_t)om_region_pool.completed,1);
     }
+    b->completed=om_region_pool.completed;
+}
+
+static void block_execute(BlockRun *b) {
+    if(b->count>MEMORY_LIMIT/b->stride) om_fail("E_RESOURCE","결과 기록이 준비 한도를 넘었습니다.");
+    b->rows=om_alloc(sizeof(*b->rows)*b->count);
+    b->output=om_alloc(b->stride*b->count);
+    unsigned capacity=b->capacity<b->count?b->capacity:b->count;
+    unsigned *queue=NULL;
+    BlockWorker *group=NULL;
+    if(b->workers>1) group=block_reserve_workers(b);
+    else {
+        om_region_reserve(&b->plan.space);
+        if(b->list_result) om_region_pool.repeat=&b->binding;
+        size_t buffers=allocated;
+        queue=om_alloc((size_t)capacity*sizeof(*queue));
+        task_run->region.input=block_buffer(b);
+        om_region_reserved+=allocated-buffers;
+    }
+    /* All working storage belongs to the run, including every worker's
+       private frames, arguments, input, result, arrays and failure record. */
+    if(om_policy && om_policy->split && om_region_reserved>om_policy->run_limit)
+        om_fail("E_RESOURCE","조각과 보관함의 예약 공간이 실행 메모리 예산을 넘었습니다 (--run-memory).");
+    (void)prepare_entry(b->fn,1,b->args,b->literals);
+    if(b->state>=0) b->initial=b->args[b->state];
+    size_t before=allocated,cycles=task_run->gc.cycles;
+    om_cooperation_begin(&b->share);
+    task_run->region.blocks=1;
+    BlockClock clock=block_clock(b->rate&&b->count);
+    b->origin=clock.origin;
+    b->frequency=clock.frequency;
+    b->high_resolution=clock.high_resolution;
+    if(b->rate) pace_validate(b->count,b->frequency,b->rate);
+    if(group) block_parallel(b,group,&clock);
+    else block_serial(b,&clock,queue,capacity);
     block_close(&clock);
-    om_blocks_active=0;
+    task_run->region.blocks=0;
     om_cooperation_end(&b->share);
-    if(allocated!=before || task_run->gc.cycles!=cycles || om_region_running ||
-       (unsigned)om_region_pool.completed!=b->count-b->lost)
+    if(allocated!=before || task_run->gc.cycles!=cycles || task_run->region.running ||
+       (unsigned)b->completed!=b->count-b->lost)
         om_fail("E_REGION_GUARD","주기 입력 도중 확보한 공간 또는 보호된 호출 수가 다릅니다.");
 }
 
@@ -207,7 +324,7 @@ static void block_emit(const BlockRun *b,const char *hash,const char *input_hash
            b->lost,b->late,b->lost?"false":"true",b->state>=0?"true":"false",b->resets,
            b->instructions,task_run->gc.cycles,scalar_key(types[b->args[b->input].type].first),
            scalar_key(b->list_result?types[result].first:result),b->list_result?"true":"false",
-           region,om_region_pool.completed,b->plan.space.output_bytes);
+           region,b->completed,b->plan.space.output_bytes);
     for(unsigned i=0;i<b->count;++i) {
         const BlockSample *r=b->rows+i;
         printf("%s{\"index\":%u,\"items\":%u",i?",":"",i,block_items(b,i));
@@ -234,6 +351,7 @@ static void block_emit(const BlockRun *b,const char *hash,const char *input_hash
     putchar(']');
     om_cooperation_emit(&b->share);
     if(b->share.trace) printf(",\"progress\":{\"originTicks\":\"%llu\"}",b->origin);
+    if(b->workers) printf(",\"workers\":%u",b->workers);
     if(puts("}")==EOF || ferror(stdout) || fflush(stdout))
         om_fail("E_IO","주기 입력 결과를 출력하지 못했습니다.");
 }
@@ -253,6 +371,7 @@ static int om_run_blocks(int argc,wchar_t **argv) {
         const wchar_t *value=argv[k++];
         if(!path&&!wcscmp(flag,L"--read-file")) path=value;
         else if(!expected&&!wcscmp(flag,L"--expect")) expected=value;
+        else if(!b.workers&&!wcscmp(flag,L"--workers")) b.workers=worker_count(value);
         else if(!b.share.every&&!wcscmp(flag,L"--yield-every")) b.share.every=(unsigned)fold_byte_count(utf8(value));
         else if(!b.rate&&!wcscmp(flag,L"--pace-bytes")) b.rate=fold_byte_count(utf8(value));
         else if(!b.capacity&&!wcscmp(flag,L"--slots")) b.capacity=(unsigned)fold_byte_count(utf8(value));
@@ -261,11 +380,14 @@ static int om_run_blocks(int argc,wchar_t **argv) {
         else block_usage();
     }
     if(!path||(!b.rate&&b.capacity)) block_usage();
+    if(b.workers>1 && (state>=0 || b.rate || b.share.every || b.share.lower))
+        om_fail("E_ARGUMENT","--workers 병렬 실행은 독립 조각 전용입니다. --state, --pace-bytes, --yield-every, --lower-priority와 함께 쓸 수 없습니다.");
     if(!b.capacity) b.capacity=b.rate?2:1;
     const char *hash=om_region_load(argv[2],expected);
     b.fn=find_callable(utf8(argv[3]));
     block_bind(&b,params,count,state);
     block_load(&b,path);
+    if(b.workers>b.count) b.workers=b.count?b.count:1;
     if(b.count) om_region_size_arrays(&b.plan.space,b.binding.arrays,block_items(&b,0));
     const char *input_hash=revision_hash((const char *)b.source,b.size);
     Buffer region={0};

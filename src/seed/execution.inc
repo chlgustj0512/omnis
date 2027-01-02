@@ -61,6 +61,16 @@ typedef struct {
 #endif
     ImageMemory memory;
 #endif
+#ifdef OM_REGION_CELLS
+    /* Only the selected execution can see the mutable cells in its region.
+       Interior array headers are traced, never separately released. */
+    struct {
+        struct OmRegionPool *pool;
+        struct ListStorage *input,*result;
+        Allocation *arrays;
+        int running,blocks;
+    } region;
+#endif
     struct CoreMachine *head,*root;
     ExecutionBudget budget;
     GcState gc;
@@ -84,9 +94,9 @@ static inline int uses_obc(const TaskRuntime *run) {
 static unsigned long steps;
 static TaskRuntime primary_tasks={.budget.ticks=&steps,.io.channel_budget=MEMORY_LIMIT,
                                   .site={"<입력>","-",NULL,1}};
-/* Only the standalone image driver selects a program on a worker.
+/* Independent images and protected calculations select their own runtime.
    The default command, its counters and its grants remain host-owned. */
-#if defined(OMNIS_GENERATOR_EXPORT) && defined(OMNIS_SOURCE_COMPILER)
+#ifdef OMNIS_SOURCE_COMPILER
 static _Thread_local TaskRuntime *task_run=&primary_tasks;
 #else
 static TaskRuntime *const task_run=&primary_tasks;

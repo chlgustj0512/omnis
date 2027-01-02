@@ -112,6 +112,8 @@ static void readback_drop(void);
 static void discard_idle_code(void);
 #ifndef OMNIS_GENERATOR_EXPORT
 #define OMNIS_TYPE_ORIGINS
+#define OM_REGION_CELLS 1
+enum { BLOCK_NOTICE_BYTES=512 };
 #endif
 typedef struct {
     jmp_buf jump;
@@ -178,6 +180,20 @@ static TypeDetail take_type_detail(int explain,int json);
 static void print_contract(FILE *stream,const struct Node *n);
 _Noreturn void om_fail(const char *code, const char *format, ...) {
     ReviewFailure *failure=task_run->failure;
+#ifdef OM_REGION_CELLS
+    /* Parallel blocks share the checked document, never the host's
+       diagnostic stack or allocator. The host reports after all joins. */
+    if(task_run!=&primary_tasks) {
+        va_list args; va_start(args,format);
+        int n=vsnprintf(failure->message,BLOCK_NOTICE_BYTES,format,args); va_end(args);
+        failure->code=code;
+        if(n<0 || n>=BLOCK_NOTICE_BYTES) {
+            failure->code="E_INTERNAL";
+            strcpy(failure->message,"계산 구간 오류 문구를 보존할 수 없습니다.");
+        }
+        longjmp(failure->jump,1);
+    }
+#endif
     /* A diagnostic may unwind the checker and start another document.
        Never leave the previous declaration active on a recovery path. */
     const struct Node *contract=NULL;
@@ -259,7 +275,15 @@ _Noreturn void om_fail(const char *code, const char *format, ...) {
 #endif
     exit(status);
 }
+static inline void require_allocation_allowed(void) {
+#ifndef OMNIS_GENERATOR_EXPORT
+    if(region_guarded()) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
+#endif
+}
 static _Noreturn void allocation_failure(const char *message) {
+    /* A size overflow can refuse a request before new_storage. Keep
+       the private worker's handler installed through that refusal. */
+    require_allocation_allowed();
     /* An admission or child trap can recover and keep running. In that
        case the outer image still needs its diagnostic handler. */
     if(!task_run->trap) task_run->failure=NULL;
@@ -295,9 +319,7 @@ static size_t reserve_storage(size_t minimum,size_t extra,size_t width,const cha
 /* A reservation cannot outlive this call, even on a failed second
    allocation. No incomplete header is visible to the collector. */
 static void *new_storage(size_t minimum,size_t extra,size_t width,size_t separate_at,const char *reason) {
-#ifndef OMNIS_GENERATOR_EXPORT
-    if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 할당을 요청했습니다.");
-#endif
+    require_allocation_allowed();
     size_t bytes=reserve_storage(minimum,extra,width,reason);
     if(!bytes) return NULL;
     Allocation *p=calloc(1,separate_at?separate_at:bytes);

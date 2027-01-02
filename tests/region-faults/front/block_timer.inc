@@ -6,8 +6,8 @@
 static uint64_t block_time(BlockClock *clock,uint64_t target) {
     if(!clock->timer) {
         /* Before any call frame exists, exercise the broader block guard. */
-        if(om_repeated_case) {
-            if(om_repeated_case->input==1) (void)om_alloc(1);
+        if(task_run->region.pool->repeat) {
+            if(task_run->region.pool->repeat->input==1) (void)om_alloc(1);
             else gc_collect();
         }
         return real_block_time(clock,target);

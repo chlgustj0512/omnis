@@ -334,6 +334,8 @@ static unsigned image_worker(RunSlot **jobs,unsigned count,unsigned slice,_Atomi
 #ifdef OMNIS_TEST_FILE_READS
 #include "image_worker_probe.inc"
 #endif
+#include "worker_team.inc"
+_Static_assert(RUN_IMAGES_MAX<=OM_WORKERS_MAX,"image worker capacity");
 /* Each worker owns entire programs until retirement. No program or
    borrowed jump target migrates between threads. */
 typedef struct {
@@ -341,17 +343,10 @@ typedef struct {
     unsigned count,slice;
     _Atomic int *stop;
     WorkerUsage usage;
-    SRWLOCK *start;
-    HANDLE thread;
-    _Atomic int finished;
 } ImageWorker;
-static DWORD WINAPI image_thread(void *context) {
-    ImageWorker *w=context;
-    AcquireSRWLockShared(w->start);
-    ReleaseSRWLockShared(w->start);
+static void run_image_worker(void *context,unsigned index) {
+    ImageWorker *w=(ImageWorker *)context+index;
     if(!*w->stop) image_worker(w->jobs,w->count,w->slice,w->stop,&w->usage);
-    atomic_store_explicit(&w->finished,1,memory_order_release);
-    return 0;
 }
 static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,unsigned workers,_Atomic int *stop) {
     ImageWorker group[RUN_IMAGES_MAX]={0};
@@ -362,40 +357,18 @@ static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,uns
         ImageWorker *w=&group[i%workers];
         w->jobs[w->count++]=jobs[i];
     }
-    /* No input may run if even one thread could not start. Keep every
-       handle and all borrowed data alive until every worker has left. */
-    SRWLOCK start=SRWLOCK_INIT;
-    AcquireSRWLockExclusive(&start);
-    unsigned created=1;
-    for(;created<workers;++created) {
-        ImageWorker *w=&group[created];
-        w->slice=slice; w->stop=stop; w->start=&start;
-        w->thread=CreateThread(NULL,0,image_thread,w,0,NULL);
-        if(!w->thread) { *stop=3; break; }
+    for(unsigned i=0;i<workers;++i) {
+        group[i].slice=slice; group[i].stop=stop;
     }
-    if(created==workers) om_memory_open_run();
-    ReleaseSRWLockExclusive(&start);
-    if(created==workers) image_worker(group[0].jobs,group[0].count,slice,stop,&group[0].usage);
-    int joined=1;
-    for(unsigned i=1;i<created;++i) {
-        ImageWorker *w=&group[i];
-        if(WaitForSingleObject(w->thread,INFINITE)!=WAIT_OBJECT_0) {
-            /* A failed wait is not evidence of termination. Wait for
-               the worker's last access before unwinding the host. */
-            while(!atomic_load_explicit(&w->finished,memory_order_acquire)) Sleep(1);
-            joined=0;
-        }
-        if(!CloseHandle(w->thread)) joined=0;
-    }
+    int joined=om_workers(workers,run_image_worker,group,om_memory_open_run);
     /* Also retain observations from a stopped worker. Never add the
        independent image peaks, which need not have overlapped. */
-    if(om_policy->report) for(unsigned i=0;i<created;++i) {
+    if(om_policy->report) for(unsigned i=0;i<workers;++i) {
         const WorkerUsage *usage=&group[i].usage;
         if(usage->peak>om_policy->run_peak) om_policy->run_peak=usage->peak;
         om_policy->allocations+=usage->allocations;
         om_policy->allocated_bytes+=usage->bytes;
     }
-    if(created!=workers) om_fail("E_RESOURCE","요청한 작업자를 모두 시작하지 못했습니다 (--workers).");
     if(!joined) om_fail("E_INTERNAL","작업자 종료 확인 또는 핸들 해제에 실패했습니다.");
     if(*stop) return 0;
     size_t answers=take_image_answers(jobs,count);
@@ -417,9 +390,6 @@ static unsigned parallel_images(RunSlot **jobs,unsigned count,unsigned slice,uns
     }
     return total;
 }
-#ifdef OMNIS_TEST_FILE_READS
-#undef CreateThread
-#endif
 static int run_images(int argc,wchar_t **argv) {
     SetConsoleOutputCP(CP_UTF8);
     atexit(cleanup);
@@ -428,9 +398,7 @@ static int run_images(int argc,wchar_t **argv) {
     int first=4;
     unsigned workers=0;
     if(!wcscmp(argv[first],L"--workers")) {
-        workers=run_count(argv[first+1],RUN_IMAGES_MAX);
-        if(!workers||workers>RUN_IMAGES_MAX)
-            om_fail("E_ARGUMENT","작업자 수는 1부터 %u까지의 정수입니다 (--workers).",(unsigned)RUN_IMAGES_MAX);
+        workers=worker_count(argv[first+1]);
         first+=2;
     }
     ImageHeaps *set=om_alloc(sizeof(*set));

@@ -4,6 +4,7 @@ from collections import deque
 from hashlib import sha256
 from itertools import product
 import json
+import os
 from pathlib import Path
 from random import Random
 import struct
@@ -56,9 +57,11 @@ def check_trace(result, raw, image, rate=0, capacity=0, state=False):
         else:
             assert not row["lost"]
             waiting.append(row)
-    previous = end = late = resets = 0
+    previous = late = resets = 0
+    ends = [0]*result.get("workers", 1)
     for row in active:
-        assert end <= row["taken"] <= row["start"] <= row["returned"] <= row["done"]
+        lane = row["index"] % len(ends)
+        assert ends[lane] <= row["taken"] <= row["start"] <= row["returned"] <= row["done"]
         if rate:
             assert row["taken"] >= row["release"]
             late += row["done"] > row["deadline"]
@@ -66,7 +69,7 @@ def check_trace(result, raw, image, rate=0, capacity=0, state=False):
         assert row["instructions"] > 0
         assert ("hexLE" in row) == result["listResult"] == ("value" not in row)
         resets += row["reset"]
-        previous, end = row["index"]+1, row["done"]
+        previous, ends[lane] = row["index"]+1, row["done"]
     assert result["stateResets"] == resets and result["late"] == late
     assert result["processed"] == result["region"]["guardedCalls"] == len(active)
     assert result["instructions"] == sum(r["instructions"] for r in active)
@@ -86,6 +89,7 @@ def replay(exe, image, entry, file, *params, rate=0, capacity=0):
     p = subprocess.run(args, capture_output=True, timeout=15)
     assert p.returncode in (0, 1), (p.returncode, p.stderr)
     result, stats = json.loads(p.stdout), json.loads(p.stderr)
+    assert ("workers" in result) == ("--workers" in params)
     assert result["region"]["entry"] == entry
     assert p.returncode == int(result["lost"] > 0)
     assert stats["runsStarted"] == 1
@@ -119,6 +123,63 @@ def loudness(exe, wave, file):
             values = struct.iter_unpack("<h", raw[start:start+512])
             assert bytes.fromhex(row["hexLE"]) == b"".join(struct.pack("<h", v) for v, in values if v)
     assert file.read_bytes() == raw
+
+
+def parallel(exe, fault, home, image, wave, file):
+    raw = pcm(16)+bytes(512)+struct.pack("<hhh", -32768, 32767, 1)
+    file.write_bytes(raw)
+    peaks = [max(abs(v) for v, in struct.iter_unpack("<h", raw[i:i+512]))
+             for i in range(0, len(raw), 512)]
+    limits = []
+    for n in (1, 2, 4, 16):
+        flags = ["--workers", str(n)]
+        doc, rows, memory = replay(exe, image, PEAK, file, *flags)
+        assert doc["workers"] == n and [int(r["value"]) for r in rows] == peaks
+        limits.append(memory["runPeakBytes"])
+        doc, _, _ = replay(exe, wave, GAIN, file, "--arg", "-2", *flags)
+        check_gain(doc, raw, -2)
+        _, rows, _ = replay(exe, wave, "유효표본", file, *flags)
+        for row in rows:
+            start = row["index"]*512
+            values = struct.iter_unpack("<h", raw[start:start+512])
+            assert bytes.fromhex(row["hexLE"]) == b"".join(struct.pack("<h", v) for v, in values if v)
+    assert all(a < b for a, b in zip(limits, limits[1:]))
+    args = ["run-blocks", image, PEAK, "--read-file", file, "--workers", "2"]
+    call(exe, "--run-memory", str(limits[1]), *args)
+    p = call(exe, "--run-memory", str(limits[1]-1), *args, code=3)
+    assert not p.stdout and b"--run-memory" in p.stderr
+    assert file.read_bytes() == raw
+    if fault:
+        file.write_bytes(raw+b"\x00\x00")  # Whole 16-bit and 32-bit inputs reach the injected guard.
+        for obc, entry, extra in [(image, PEAK, []), (image, MOVE, ["--arg", "1"]), (wave, GAIN, ["--arg", "1"])]:
+            p = call(fault, "run-blocks", obc, entry, "--read-file", file, "--workers", "2", *extra, code=2)
+            assert b"E_REGION_GUARD" in p.stderr and not p.stdout
+    for size, workers in [(0, 1), (2, 1), (514, 2)]:
+        file.write_bytes(raw[:size])
+        doc, rows, _ = replay(exe, image, PEAK, file, "--workers", "16")
+        assert doc["workers"] == workers and len(rows) == (size+511)//512
+
+    # A slow step-limit failure and a fast negative count must be reported
+    # in input order. Neither order may publish even the valid first row.
+    source, broken = home/"limits.omni", home/"limits.obc"
+    source.write_bytes(b"""1 function delta
+1-1 input xs type:list<signed<32>>
+1-2 output signed<32>
+1-3 var y type:signed<32> value:0
+1-4 loop mode:each items:xs name:x
+1-4-1 loop mode:times count:integer.widen(x)
+1-4-1-1 set target:y value:x
+1-5 return y
+""")
+    call(exe, "build", source, broken)
+    args = ["run-blocks", broken, "delta", "--read-file", file]
+    for a, b, status, expected in [(2**31-1, -1, 3, b":7 [1-4-1-1] E_RESOURCE"),
+                                    (-1, 2**31-1, 2, b":6 [1-4-1] E_DOMAIN")]:
+        file.write_bytes(b"".join(struct.pack("<i", v)+bytes(508) for v in (0, a, b)))
+        serial = call(exe, *args, code=status)
+        concurrent = call(exe, *args, "--workers", "2", code=status)
+        assert not serial.stdout and not concurrent.stdout
+        assert expected in serial.stderr and concurrent.stderr == serial.stderr
 
 
 def scalar(exe, image, file):
@@ -254,6 +315,14 @@ def interruption(exe, fault, home, image, wave, file):
     assert [int(r["value"]) for r in rows] == [-10+i*(i+3)//2 for i in range(1, 10)]
     if not fault:
         return
+    args2 = [fault, "run-blocks", accum, "이동합계", "--read-file", file, "--arg", "-10", "--arg", "1", "--workers"]
+    for flag, count in [("OMNIS_TEST_BLOCK_PAIR", "2"), ("OMNIS_TEST_PARTIAL_START", "3")]:
+        p = subprocess.run([*args2, count], capture_output=True, timeout=15, env={**os.environ, flag: "1"})
+        if count == "2":
+            assert not p.returncode and p.stderr.splitlines() == [b"paired"], p.stderr
+            assert [int(r["value"]) for r in json.loads(p.stdout)["samples"]] == list(range(-8, 1))
+        else:
+            assert p.returncode == 3 and not p.stdout and b"E_RESOURCE" in p.stderr and b"--workers" in p.stderr
     for entry in (GAIN, "이동경로"):
         p = call(fault, "run-blocks", wave, entry, "--read-file", file, "--arg", "2", code=2)
         assert not p.stdout and b"E_REGION_GUARD" in p.stderr
@@ -321,6 +390,11 @@ def errors(exe, home, image, wave, file):
     for v in ("0", "-1", "1.5", "4294967296"):
         bad.append((args+["--pace-bytes", v], "E_ARGUMENT"))
         bad.append((args+["--pace-bytes", "10000", "--slots", v], "E_ARGUMENT"))
+    for v in ("0", "17", "-1", "1.5", "4294967296"):
+        bad.append((args+["--workers", v], "E_ARGUMENT"))
+    for flags in (["--workers", "2"], ["--slots", "1"], ["--pace-bytes", "512"],
+                  ["--lower-priority"], ["--yield-every", "1"], ["--state", "0"]):
+        bad.append((["run-blocks", image, MOVE, "--read-file", home/"missing", "--workers", "2", *flags], "E_ARGUMENT"))
     for command, error in bad:
         p = call(exe, *command, code=2)
         assert error.encode() in p.stderr and not p.stdout, p.stderr
@@ -350,12 +424,13 @@ def main(exe, fault):
         assert b"run-blocks" in call(exe, "--help").stdout
         loudness(exe, wave, file)
         scalar(exe, image, file)
+        parallel(exe, fault, home, image, wave, file)
         widths(exe, home, file)
         conversions(exe, home, file)
         interruption(exe, fault, home, image, wave, file)
         variable_load(exe, image, wave, file)
         errors(exe, home, image, wave, file)
-    print("주기 계산 · 부호와 폭 8종, 변환 80종, 입력 96건, 결과 목록과 상태, 누락·기한·회복, 예약 예산 확인")
+    print("주기 계산 · 부호와 폭 8종, 변환 80종, 입력 96건, 결과 목록과 상태, 누락·기한·회복, 병렬 조각·오류 순서·예약 예산 확인")
 
 
 if __name__ == "__main__":

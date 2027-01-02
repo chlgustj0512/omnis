@@ -234,6 +234,12 @@ def fixed_arrays(w, exe, fault):
         assert result["collections"] == 0 and result["complete"]
         assert b"".join(bytes.fromhex(r["hexLE"]) for r in result["samples"]) == raw
         assert result["region"].get("arrayBytes", 0) == (header+unit*min(len(raw)//2, 256) if raw else 0)
+    raw = bytes(range(256))*11+b"\x00\x80"
+    pcm.write_bytes(raw)
+    result = json.loads(run(exe, "run-blocks", image, "pass0", "--read-file", pcm, "--workers", "3"))
+    assert result["workers"] == 3 and result["collections"] == 0 and result["complete"]
+    assert b"".join(bytes.fromhex(r["hexLE"]) for r in result["samples"]) == raw
+    assert result["region"]["arrayBytes"] == header+unit*256
     if fault:
         cmd = ["run-many", image, "--usage", "--region"]
         args = command([["wrap3", "1", "[[2],[3,4],[]]", "[5]"], ["wrap3", "1", "[[7]]", "[]"]])

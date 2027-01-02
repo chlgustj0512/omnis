@@ -192,7 +192,7 @@ static Value binary_value(ExprKind kind,const char *op,Type type,Value a,Value b
     if(kind==EX_AT) return list_at(type,a,list_position(a,b));
     if(kind==EX_APPEND) {
 #ifdef OM_REGION_CELLS
-        if(om_region_running) return om_region_append(a,b);
+        if(task_run->region.running) return om_region_append(a,b);
 #endif
         /* A large copy may exhaust headroom before the next scheduled
            collection. Both operands, including a freshly computed element,

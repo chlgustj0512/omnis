@@ -45,12 +45,3 @@ static unsigned probe_worker_run(RunSlot **jobs,unsigned count,unsigned slice,_A
     return 0;
 }
 #define image_worker probe_worker_run
-
-/* Leave one real worker waiting at the start gate. Its entry into
-   probe_worker_run would abort instead of returning the host error. */
-static HANDLE probe_create_thread(LPTHREAD_START_ROUTINE start,void *context) {
-    static unsigned calls;
-    if(GetEnvironmentVariableA("OMNIS_TEST_PARTIAL_START",NULL,0)&&++calls==2) return NULL;
-    return CreateThread(NULL,0,start,context,0,NULL);
-}
-#define CreateThread(a,b,f,c,d,e) probe_create_thread(f,c)

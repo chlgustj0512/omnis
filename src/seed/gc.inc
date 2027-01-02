@@ -106,7 +106,7 @@ static void om_gc_index(GcScan *scan,Allocation *a) {
 }
 static void gc_collect_before(Allocation *boundary) {
 #ifdef OM_REGION_CELLS
-    if(om_region_running||om_blocks_active) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
+    if(region_guarded()) om_fail("E_REGION_GUARD","계산 구간 안에서 메모리 회수를 요청했습니다.");
 #endif
 #ifdef OMNIS_FOLD_BUDGET
     uint64_t fold_begin=fold_usage.enabled?fold_clock():0;
@@ -121,9 +121,9 @@ static void gc_collect_before(Allocation *boundary) {
        These raw buffers cannot point to older values. */
     for(Allocation *a=*head;a!=boundary;a=a->next) a->mark=GC_RAW;
 #ifdef OM_REGION_CELLS
-    if(om_region_input) om_gc_index(scan,(Allocation *)om_region_input-1);
-    if(om_region_result) om_gc_index(scan,(Allocation *)om_region_result-1);
-    for(Allocation *a=om_region_arrays;a;a=a->next) om_gc_index(scan,a);
+    if(task_run->region.input) om_gc_index(scan,(Allocation *)task_run->region.input-1);
+    if(task_run->region.result) om_gc_index(scan,(Allocation *)task_run->region.result-1);
+    for(Allocation *a=task_run->region.arrays;a;a=a->next) om_gc_index(scan,a);
 #endif
     gc_core_roots(scan);
     for(GcRoot *r=task_run->temps;r;r=r->prev) {
